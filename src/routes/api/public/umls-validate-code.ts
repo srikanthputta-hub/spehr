@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { corsHeadersFor, rejectDisallowedOrigin } from "@/lib/cors-allowlist";
+import { readServerEnv } from "@/integrations/supabase/env.server";
 
 /**
  * Value-set $validate-code proxy.
@@ -88,9 +89,13 @@ export const Route = createFileRoute("/api/public/umls-validate-code")({
         const rejected = rejectDisallowedOrigin(request);
         if (rejected) return rejected;
         const cors = corsFor(request);
+        // readServerEnv() reads the live per-request Cloudflare binding
+        // instead of process.env — see env.server.ts. UMLS_API_KEY isn't
+        // part of this fix's scope (not one of the two vars implicated in
+        // the Cohort Query bug), so it's left on process.env.
         const apiKey = process.env.UMLS_API_KEY;
-        const supabaseUrl = process.env.SUPABASE_URL;
-        const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+        const supabaseUrl = readServerEnv("SUPABASE_URL");
+        const supabaseKey = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
         if (!supabaseUrl || !supabaseKey)
           return json({ ok: false, error: "Supabase not configured" }, 500, cors);
 

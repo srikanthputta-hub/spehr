@@ -1,0 +1,79 @@
+// Server-only. Request-scoped access to the Cloudflare Workers bindings
+// this app reads via `process.env.SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`
+// / `SUPABASE_SERVICE_ROLE_KEY` today.
+//
+// Why this exists (what's confirmed, not guessed — see the PR description
+// for the full writeup):
+//
+// This app runs on Cloudflare Workers via Nitro's `cloudflare-module`
+// preset under the `nodejs_compat` compatibility flag (vite.config.ts,
+// wrangler.jsonc). Nitro's own Cloudflare deploy docs
+// (node_modules/nitro/dist/docs/1.deploy/2.providers/5.cloudflare.md)
+// say plainly: "Make sure to only access environment variables within the
+// event lifecycle and not in global contexts since Cloudflare only makes
+// them available during the request lifecycle and not before" — reading
+// `process.env.SECRET` at module/global scope is documented to silently
+// return `undefined`. `process.env` under nodejs_compat is not a plain,
+// always-populated object: it's workerd's own native implementation,
+// wired up by Cloudflare's Node compat layer
+// (@cloudflare/unenv-preset/dist/runtime/node/process.mjs captures
+// `globalProcess.env` — workerd's built-in `process.env` — once, and is
+// not something this codebase bridges in JS). Nitro's own
+// `cloudflare-module` runtime handler
+// (node_modules/nitro/dist/presets/cloudflare/runtime/_module-handler.mjs)
+// separately bridges the Workers `env` bindings via `globalThis.__env__`,
+// a single mutable global reassigned at the top of every `fetch()`
+// invocation — not scoped per request via AsyncLocalStorage at that layer.
+//
+// Rather than depend on exactly when/how workerd's internal process.env
+// population lines up with a given request, read the binding straight off
+// the request itself. The very same `_module-handler.mjs` attaches the
+// live Cloudflare `env` object directly onto the raw `Request` instance
+// as `request.runtime.cloudflare.env`, synchronously, before any app code
+// runs and before any `await`. TanStack Start keeps a reference to that
+// exact Request in a real, per-request `AsyncLocalStorage` context
+// (`@tanstack/start-server-core`'s `request-response.js`:
+// `eventStorage.run({ h3Event }, ...)`), so `getRequest()` resolves it
+// correctly no matter how many `await`s separate this call from the start
+// of the request — unlike `process.env`, it never depends on workerd's
+// internal I/O-context bookkeeping still being attached to the current
+// continuation. `auth-middleware.ts` already calls `getRequest()`
+// successfully today, confirming this resolves correctly from inside a
+// `createServerFn`/`createMiddleware` handler in this app.
+//
+// Falls back to `process.env` when there's no active request (local
+// scripts, Vitest, `supabase/functions/*` Deno runtime if this module were
+// ever imported there, or a non-Workers environment) so this keeps working
+// anywhere `process.env` already did.
+import { getRequest } from "@tanstack/react-start/server";
+
+type CloudflareEnvRecord = Record<string, string | undefined>;
+
+function cloudflareEnvForCurrentRequest(): CloudflareEnvRecord | undefined {
+  let request: Request | undefined;
+  try {
+    // Throws "No StartEvent found in AsyncLocalStorage" outside an active
+    // server-function/middleware/route-handler request (e.g. a plain
+    // script or a cron-triggered path with no HTTP request behind it).
+    request = getRequest();
+  } catch {
+    return undefined;
+  }
+
+  const env = (request as unknown as { runtime?: { cloudflare?: { env?: unknown } } })?.runtime
+    ?.cloudflare?.env;
+  return env && typeof env === "object" ? (env as CloudflareEnvRecord) : undefined;
+}
+
+/**
+ * Read a server-side env var, preferring the current request's live
+ * Cloudflare binding over `process.env`. Safe to call from anywhere
+ * (module scope included) — it never throws.
+ */
+export function readServerEnv(name: string): string | undefined {
+  const fromCloudflareBinding = cloudflareEnvForCurrentRequest()?.[name];
+  if (typeof fromCloudflareBinding === "string" && fromCloudflareBinding.length > 0) {
+    return fromCloudflareBinding;
+  }
+  return process.env[name];
+}
