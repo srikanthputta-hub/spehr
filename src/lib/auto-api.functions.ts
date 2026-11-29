@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { recommendDefinitionType, suggestedRootConceptForStorage } from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
-import { readServerEnv } from "@/integrations/supabase/env.server";
+import { readServerEnv, debugServerEnvContext } from "@/integrations/supabase/env.server";
 
 /**
  * AUTO API server functions — back the QA Governance Queue, Custom Value
@@ -39,7 +39,11 @@ function client() {
       ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
       ...(!SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
     ];
-    const message = `Missing Supabase environment variable(s): ${missing.join(", ")}. Set SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY.`;
+    // TEMPORARY: the readServerEnv() fix (PR #92) still reproduced this
+    // same error live, so the debug suffix below is appended to get real
+    // production evidence of what's actually reachable here, since this
+    // can't be reproduced outside the real Worker. Remove once resolved.
+    const message = `Missing Supabase environment variable(s): ${missing.join(", ")}. Set SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY. [debug: ${debugServerEnvContext()}]`;
     console.error(`[Supabase] ${message}`);
     throw new Error(message);
   }

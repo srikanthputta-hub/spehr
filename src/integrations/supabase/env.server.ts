@@ -77,3 +77,37 @@ export function readServerEnv(name: string): string | undefined {
   }
   return process.env[name];
 }
+
+/**
+ * TEMPORARY diagnostic, added after readServerEnv() was deployed and the
+ * Cohort Query env-var error still reproduced live — meaning the
+ * request.runtime.cloudflare.env lookup this module was built around isn't
+ * actually resolving against the real production Worker the way the
+ * _module-handler.mjs source read suggested it would. Returns only
+ * booleans/key-name lists (never secret values) so the failure's own error
+ * message can carry real production evidence back out, since this sandbox
+ * cannot reach spehr.live directly. Remove once the real mechanism is
+ * confirmed and fixed.
+ */
+export function debugServerEnvContext(): string {
+  let request: Request | undefined;
+  let getRequestError: string | undefined;
+  try {
+    request = getRequest();
+  } catch (e) {
+    getRequestError = e instanceof Error ? e.message : String(e);
+  }
+  const runtime = (request as unknown as { runtime?: unknown })?.runtime;
+  const cloudflare = (runtime as { cloudflare?: unknown } | undefined)?.cloudflare;
+  const cfEnv = (cloudflare as { env?: unknown } | undefined)?.env;
+  const parts = [
+    `getRequest=${request ? "ok" : `failed(${getRequestError ?? "no request"})`}`,
+    `request.runtime keys=[${runtime && typeof runtime === "object" ? Object.keys(runtime).join(",") : "n/a"}]`,
+    `runtime.cloudflare keys=[${cloudflare && typeof cloudflare === "object" ? Object.keys(cloudflare).join(",") : "n/a"}]`,
+    `cloudflare.env keys=[${cfEnv && typeof cfEnv === "object" ? Object.keys(cfEnv as object).join(",") : "n/a"}]`,
+    `globalThis.__env__ keys=[${typeof (globalThis as any).__env__ === "object" && (globalThis as any).__env__ ? Object.keys((globalThis as any).__env__).join(",") : "n/a"}]`,
+    `process.env has SUPABASE_URL=${Boolean(process.env.SUPABASE_URL)} SUPABASE_PUBLISHABLE_KEY=${Boolean(process.env.SUPABASE_PUBLISHABLE_KEY)}`,
+    `process.env key count=${Object.keys(process.env ?? {}).length}`,
+  ];
+  return parts.join(" | ");
+}
