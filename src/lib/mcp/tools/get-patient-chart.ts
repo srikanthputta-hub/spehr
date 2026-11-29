@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { defineTool } from "../define-tool";
+import { readServerEnv } from "@/integrations/supabase/env.server";
 import { z } from "zod";
 
 export default defineTool({
@@ -12,9 +13,11 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ mrn }) => {
+    // readServerEnv() reads the live per-request Cloudflare binding
+    // instead of process.env — see env.server.ts.
     const supabase = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_PUBLISHABLE_KEY!,
+      readServerEnv("SUPABASE_URL")!,
+      readServerEnv("SUPABASE_PUBLISHABLE_KEY")!,
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
     const { data, error } = await supabase

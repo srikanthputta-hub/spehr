@@ -3,11 +3,15 @@ import { createMiddleware } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
+import { readServerEnv } from "./env.server";
 
 export const requireSupabaseAuth = createMiddleware({ type: "function" }).server(
   async ({ next }) => {
-    const SUPABASE_URL = process.env.SUPABASE_URL;
-    const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
+    // See env.server.ts: reads the live per-request Cloudflare binding
+    // instead of process.env, which this Workers deployment does not
+    // reliably populate outside an active request's I/O context.
+    const SUPABASE_URL = readServerEnv("SUPABASE_URL");
+    const SUPABASE_PUBLISHABLE_KEY = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
 
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const missing = [

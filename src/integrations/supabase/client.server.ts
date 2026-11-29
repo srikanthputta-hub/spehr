@@ -4,10 +4,18 @@
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
+import { readServerEnv } from "./env.server";
 
 function createSupabaseAdminClient() {
-  const SUPABASE_URL = process.env.SUPABASE_URL;
-  const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // See env.server.ts: reads the live per-request Cloudflare binding
+  // instead of process.env, which this Workers deployment does not
+  // reliably populate outside an active request's I/O context. The
+  // resulting client below is still cached module-wide (bindings don't
+  // vary across requests to the same Worker version), so this only
+  // affects which request's env is consulted at the moment of the first
+  // successful construction, not a per-request lookup cost.
+  const SUPABASE_URL = readServerEnv("SUPABASE_URL");
+  const SUPABASE_SERVICE_ROLE_KEY = readServerEnv("SUPABASE_SERVICE_ROLE_KEY");
 
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     const missing = [

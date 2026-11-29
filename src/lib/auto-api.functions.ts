@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { recommendDefinitionType, suggestedRootConceptForStorage } from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
+import { readServerEnv } from "@/integrations/supabase/env.server";
 
 /**
  * AUTO API server functions — back the QA Governance Queue, Custom Value
@@ -16,16 +17,23 @@ function client() {
   // client.server.ts, auth-middleware.ts) checks these env vars before
   // calling createClient() and throws a descriptive error if either is
   // missing. This one used non-null assertions (`!`) instead and skipped
-  // the check entirely, so whenever process.env.SUPABASE_URL /
-  // SUPABASE_PUBLISHABLE_KEY weren't populated yet for this request (e.g.
-  // a race on initial load before the Worker's runtime env is bridged into
-  // process.env), supabase-js's own constructor threw the raw, unhelpful
-  // "Error: supabaseKey is required." straight out of every server
-  // function in this file (listValueSets/logCdsOverride/getAutoApiLoopStatus
-  // etc. — several of which the physician board and patient chart call on
-  // mount) instead of a clear, catchable error (H18). Guard it the same way.
-  const SUPABASE_URL = process.env.SUPABASE_URL;
-  const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
+  // the check entirely, so a missing/unavailable env var made supabase-js's
+  // own constructor throw the raw, unhelpful "Error: supabaseKey is
+  // required." straight out of every server function in this file
+  // (listValueSets/logCdsOverride/getAutoApiLoopStatus etc. — several of
+  // which the physician board and patient chart call on mount) instead of
+  // a clear, catchable error (H18).
+  //
+  // H18 added this check but still read `process.env` directly, which on
+  // this Cloudflare Workers deployment is not a reliably-populated plain
+  // object (see env.server.ts for the full writeup — short version:
+  // Nitro's own docs warn these vars are only available "within the event
+  // lifecycle", and the actual process.env bridge is internal to
+  // workerd's nodejs_compat layer, not something this codebase controls).
+  // readServerEnv() reads the live Cloudflare binding straight off the
+  // current request instead, which is immune to that.
+  const SUPABASE_URL = readServerEnv("SUPABASE_URL");
+  const SUPABASE_PUBLISHABLE_KEY = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     const missing = [
       ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),

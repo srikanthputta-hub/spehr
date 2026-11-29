@@ -45,6 +45,7 @@ export function PopulationHealth() {
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
   const [valueSetId, setValueSetId] = useState<string>("");
   const [valueSets, setValueSets] = useState<
     Array<{ id: string; name: string; codes_count: number }>
@@ -102,6 +103,7 @@ export function PopulationHealth() {
 
   const submit = async () => {
     setLoading(true);
+    setError(null);
     try {
       const useRange = Boolean(fromDate || toDate);
       const since = useRange
@@ -124,6 +126,16 @@ export function PopulationHealth() {
         },
       });
       setResult(r);
+    } catch (e) {
+      // Previously uncaught: the server function's rejection surfaced only
+      // as an "Uncaught (in promise)" console error, with the button's
+      // spinner just stopping and nothing else happening on screen. Any
+      // failure here — the Supabase env-var guard in auto-api.functions.ts,
+      // a network error, or anything else runPopulationQuery can throw —
+      // is now shown to the user instead of silently disappearing.
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
+      setResult(null);
     } finally {
       setLoading(false);
     }
@@ -354,6 +366,11 @@ export function PopulationHealth() {
             </button>
           )}
         </div>
+        {error && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
+            Query failed: {error}
+          </div>
+        )}
 
         {result && (
           <div className="border-t border-slate-100 pt-3 space-y-2">
