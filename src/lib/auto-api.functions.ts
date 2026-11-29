@@ -489,11 +489,18 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
 
     // ── 1b. Published value-set gate ───────────────────────────────────
     // When a value set is selected, narrow to MRNs whose coded conditions
-    // (snomed/icd10) or lab_orders (loinc) contain ANY code from the set.
+    // (snomed/icd10), lab_orders (loinc), or medication_orders (rxnorm)
+    // contain ANY code from the set. A value set's codes can live in any
+    // one of these vocabularies (e.g. an "... RXNORM" allergy/medication
+    // value set only ever matches medication_orders.rxnorm_code — it has
+    // no snomed/icd10/loinc codes to match against conditions/lab_orders),
+    // so all three tables must be checked or an RxNorm-only value set
+    // silently gates to zero patients.
     let vsMeta: { name: string; codes_count: number } | null = null;
     let allCodesDebug: string[] | null = null;
     let vsCondErrMsg: string | null = null;
     let vsLabErrMsg: string | null = null;
+    let vsMedErrMsg: string | null = null;
     const patientBatchErrors: string[] = [];
     if (data.value_set_id) {
       const { data: vs } = await sb
@@ -509,23 +516,32 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
       allCodesDebug = allCodes;
       vsMrns = new Set();
       if (allCodes.length > 0) {
-        const [{ data: vsCond, error: vsCondErr }, { data: vsLab, error: vsLabErr }] =
-          await Promise.all([
-            sb
-              .from("conditions")
-              .select("mrn, snomed_code, snomed_display, icd10_code, icd10_display")
-              .or(
-                `snomed_code.in.(${allCodes.map((c: string) => `"${c}"`).join(",")}),icd10_code.in.(${allCodes.map((c: string) => `"${c}"`).join(",")})`,
-              )
-              .order("created_at", { ascending: false })
-              .limit(5000),
-            sb
-              .from("lab_orders")
-              .select("patient_mrn, loinc_code, loinc_display")
-              .in("loinc_code", allCodes)
-              .order("created_at", { ascending: false })
-              .limit(5000),
-          ]);
+        const [
+          { data: vsCond, error: vsCondErr },
+          { data: vsLab, error: vsLabErr },
+          { data: vsMed, error: vsMedErr },
+        ] = await Promise.all([
+          sb
+            .from("conditions")
+            .select("mrn, snomed_code, snomed_display, icd10_code, icd10_display")
+            .or(
+              `snomed_code.in.(${allCodes.map((c: string) => `"${c}"`).join(",")}),icd10_code.in.(${allCodes.map((c: string) => `"${c}"`).join(",")})`,
+            )
+            .order("created_at", { ascending: false })
+            .limit(5000),
+          sb
+            .from("lab_orders")
+            .select("patient_mrn, loinc_code, loinc_display")
+            .in("loinc_code", allCodes)
+            .order("created_at", { ascending: false })
+            .limit(5000),
+          sb
+            .from("medication_orders")
+            .select("patient_mrn, rxnorm_code, rxnorm_display")
+            .in("rxnorm_code", allCodes)
+            .order("created_at", { ascending: false })
+            .limit(5000),
+        ]);
         if (vsCondErr) {
           vsCondErrMsg = vsCondErr.message;
           console.error("[population-query] vsCond failed", vsCondErr.message);
@@ -533,6 +549,10 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         if (vsLabErr) {
           vsLabErrMsg = vsLabErr.message;
           console.error("[population-query] vsLab failed", vsLabErr.message);
+        }
+        if (vsMedErr) {
+          vsMedErrMsg = vsMedErr.message;
+          console.error("[population-query] vsMed failed", vsMedErr.message);
         }
         for (const r of (vsCond as any[]) ?? []) {
           if (r.mrn) vsMrns.add(r.mrn);
@@ -549,6 +569,13 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
             ? `${r.loinc_code ?? "?"} · ${r.loinc_display}`
             : (r.loinc_code ?? "uncoded");
           topLoinc[key] = (topLoinc[key] ?? 0) + 1;
+        }
+        for (const r of (vsMed as any[]) ?? []) {
+          if (r.patient_mrn) vsMrns.add(r.patient_mrn);
+          const key = r.rxnorm_display
+            ? `${r.rxnorm_code ?? "?"} · ${r.rxnorm_display}`
+            : (r.rxnorm_code ?? "uncoded");
+          topRxnorm[key] = (topRxnorm[key] ?? 0) + 1;
         }
       }
     }
