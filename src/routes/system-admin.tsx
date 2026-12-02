@@ -157,6 +157,8 @@ import {
   getAutomationEnabled,
   setLocalAutomationEnabled,
   useAutomationEnabled,
+  useVitalsSimulationEnabled,
+  setVitalsSimulationEnabled,
 } from "@/hooks/useAutomationEnabled";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
@@ -737,6 +739,8 @@ function SystemAdminPage() {
   const [selectedFacility, setSelectedFacility] = useState<Facility>("Memorial Hospital");
   const [automation, setAutomation] = useState<boolean | null>(true);
   const [automationSaving, setAutomationSaving] = useState(false);
+  const vitalsSim = useVitalsSimulationEnabled();
+  const [vitalsSimSaving, setVitalsSimSaving] = useState(false);
   const [discharging, setDischarging] = useState(false);
   // SECURITY: this app has no real authentication/session system anywhere —
   // every request runs as the Postgres `anon` role, there is no sign-in flow
@@ -819,6 +823,31 @@ function SystemAdminPage() {
     } else {
       toast("System Automation Paused", {
         description: "Manual mode active.",
+      });
+    }
+  };
+
+  const toggleVitalsSimulation = async () => {
+    if (vitalsSimSaving) return;
+    const next = !vitalsSim;
+    setVitalsSimSaving(true);
+    const ok = await setVitalsSimulationEnabled(next);
+    setVitalsSimSaving(false);
+    if (!ok) {
+      toast.error("Could not update Vitals Simulation", {
+        description: "system_settings write failed — try again in a moment.",
+      });
+      return;
+    }
+    if (next) {
+      toast.success("Vitals Simulation Engaged", {
+        description:
+          "The server now generates simulated vitals for every admitted patient, visible on every open Nursing Board across all facilities.",
+      });
+    } else {
+      toast("Vitals Simulation Paused", {
+        description:
+          "The background simulation job will stop writing on its next run (within ~1 minute).",
       });
     }
   };
@@ -1114,6 +1143,69 @@ function SystemAdminPage() {
                   )}
                 </button>
                 <InfoHint text="NETWORK-WIDE, not scoped to the currently selected facility: discharges every admitted patient across all 5 facilities, releases all occupied beds (into the Cleaning cycle), and triggers a FHIR Discharge Summary + invoice generation for each patient. Cannot be undone." />
+              </div>
+            </div>
+          </div>
+        )}
+        {isAdmin && tab === "feature_controls" && (
+          <div
+            className={`mb-6 rounded-xl border shadow-sm overflow-hidden ${
+              vitalsSim
+                ? "border-emerald-300 bg-gradient-to-r from-emerald-50 to-white"
+                : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-6 px-6 py-5">
+              <div className="flex items-center gap-4 min-w-0">
+                <div
+                  className={`grid place-items-center h-12 w-12 rounded-lg ${
+                    vitalsSim ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"
+                  }`}
+                >
+                  <Activity className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+                    🩺 Vitals Simulation
+                  </div>
+                  <div className="text-base font-semibold text-slate-900 inline-flex items-center gap-1">
+                    Server-Side Vitals Simulation
+                    <InfoHint
+                      text={
+                        'GLOBAL switch — not scoped to the facility selector above. It gates the simulate_vitals_tick() pg_cron job, which writes real rows to vitals/patients for every Admitted patient and broadcasts them over Supabase Realtime to every open Nursing Board across every facility. OFF by default. This does NOT affect the Nurse Dashboard\'s own separate cosmetic client-side vitals jitter (that one is controlled by the "Automate Hospital Network" switch above) — turning this off only stops real database writes and cross-facility broadcasts, not the local animation.'
+                      }
+                    />
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Controls the background job that writes simulated vitals for every Admitted
+                    patient and broadcasts them live to all facilities.
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2">
+                  <StatusBadge
+                    status={vitalsSim ? "success" : "warning"}
+                    label={vitalsSim ? "Simulating" : "Off"}
+                  />
+                </div>
+                <button
+                  onClick={toggleVitalsSimulation}
+                  disabled={vitalsSimSaving}
+                  className={`relative inline-flex h-7 w-14 items-center rounded-full border transition-colors disabled:opacity-50 cursor-pointer ${
+                    vitalsSim
+                      ? "bg-emerald-500 border-emerald-600"
+                      : "bg-slate-200 border-slate-300"
+                  }`}
+                  aria-pressed={vitalsSim}
+                  aria-label="Toggle server-side vitals simulation — a global switch that starts or stops the server-side simulation job for every facility"
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                      vitalsSim ? "translate-x-8" : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
             </div>
           </div>
