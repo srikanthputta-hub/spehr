@@ -41,6 +41,7 @@ import {
   ClipboardCheck,
   Receipt,
   BedDouble,
+  Lock,
 } from "lucide-react";
 import { FACILITIES, useActiveStaff, type Facility } from "@/lib/facility-context";
 import {
@@ -772,6 +773,40 @@ function SystemAdminPage() {
     };
   }, []);
 
+  // Lightweight stand-in unlock for this tab until real authentication
+  // exists (see the SECURITY note above `isAdmin`). Deliberately NOT a
+  // replacement for `isAdmin` — just ORed alongside it everywhere this tab
+  // gates content, so a future real-auth fix keeps working automatically.
+  const ADMIN_UNLOCK_STORAGE_KEY = "spehr_admin_unlocked";
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.sessionStorage.getItem(ADMIN_UNLOCK_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [passcodeError, setPasscodeError] = useState(false);
+
+  const unlockAdmin = () => {
+    if (passcodeInput.trim() === "1998") {
+      setAdminUnlocked(true);
+      if (typeof window !== "undefined") {
+        try {
+          window.sessionStorage.setItem(ADMIN_UNLOCK_STORAGE_KEY, "true");
+        } catch {
+          /* ignore */
+        }
+      }
+      setPasscodeInput("");
+      setPasscodeError(false);
+    } else {
+      setPasscodeError(true);
+      setPasscodeInput("");
+    }
+  };
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -1063,14 +1098,14 @@ function SystemAdminPage() {
       </div>
 
       <section className="max-w-6xl mx-auto px-6 py-8">
-        {isAdmin && tab === "feature_controls" && (
+        {(adminUnlocked || isAdmin) && tab === "feature_controls" && (
           <div className="mb-3 flex items-center justify-end">
             <AutoApiStatusPill />
           </div>
         )}
-        {isAdmin && tab === "feature_controls" && <WatchdogStatusWidget />}
-        {isAdmin && tab === "feature_controls" && <ErrorLogPanel />}
-        {isAdmin && tab === "feature_controls" && (
+        {(adminUnlocked || isAdmin) && tab === "feature_controls" && <WatchdogStatusWidget />}
+        {(adminUnlocked || isAdmin) && tab === "feature_controls" && <ErrorLogPanel />}
+        {(adminUnlocked || isAdmin) && tab === "feature_controls" && (
           <div
             className={`mb-6 rounded-xl border shadow-sm overflow-hidden ${
               automation
@@ -1147,7 +1182,7 @@ function SystemAdminPage() {
             </div>
           </div>
         )}
-        {isAdmin && tab === "feature_controls" && (
+        {(adminUnlocked || isAdmin) && tab === "feature_controls" && (
           <div
             className={`mb-6 rounded-xl border shadow-sm overflow-hidden ${
               vitalsSim
@@ -1211,7 +1246,45 @@ function SystemAdminPage() {
           </div>
         )}
 
-        {tab === "feature_controls" && (
+        {tab === "feature_controls" && !(adminUnlocked || isAdmin) && (
+          <div className="flex items-center justify-center py-16">
+            <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-8 text-center">
+              <div className="mx-auto mb-4 grid place-items-center h-12 w-12 rounded-full bg-slate-100 text-slate-500">
+                <Lock className="h-5 w-5" />
+              </div>
+              <h2 className="text-base font-semibold text-slate-900">IT Admin Access Required</h2>
+              <p className="mt-2 text-xs text-slate-500">
+                This tab holds sensitive, network-wide controls — the automation master switch, bulk
+                "Discharge All Patients", vitals simulation, and more. Enter the IT admin passcode
+                to continue.
+              </p>
+              <div className="mt-5 space-y-2 text-left">
+                <input
+                  type="password"
+                  value={passcodeInput}
+                  autoFocus
+                  onChange={(e) => {
+                    setPasscodeInput(e.target.value);
+                    setPasscodeError(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") unlockAdmin();
+                  }}
+                  placeholder="Passcode"
+                  className="w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-[#2d8a9e] focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+                />
+                {passcodeError && (
+                  <p className="text-[11px] font-medium text-red-600">Incorrect passcode.</p>
+                )}
+              </div>
+              <Button onClick={unlockAdmin} className="mt-4 w-full">
+                Unlock
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {tab === "feature_controls" && (adminUnlocked || isAdmin) && (
           <div className="space-y-6">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
@@ -1221,7 +1294,7 @@ function SystemAdminPage() {
                   text="Master switches for in-app actions, scoped per facility. Toggling a switch instantly changes button visibility for every user with that clinical role at the selected facility — no redeploy required."
                 />
               </h1>
-              {isAdmin && (
+              {(adminUnlocked || isAdmin) && (
                 <Button
                   size="sm"
                   onClick={() => {
