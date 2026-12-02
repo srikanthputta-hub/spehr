@@ -19,13 +19,8 @@ import {
 import { toast } from "sonner";
 import { type CodeStatus } from "@/lib/patients";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
-import {
-  useAutomationEnabled,
-  useVitalsSimulationEnabled,
-  setVitalsSimulationEnabled,
-} from "@/hooks/useAutomationEnabled";
+import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { Switch } from "@/components/ui/switch";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
@@ -367,33 +362,7 @@ function Dashboard() {
   const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
   const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
   const automationEnabled = useAutomationEnabled();
-  const vitalsSimEnabled = useVitalsSimulationEnabled();
-  const [vitalsSimSaving, setVitalsSimSaving] = useState(false);
   const { gate } = useRolePermissions("RN");
-
-  const toggleVitalsSimulation = async (next: boolean) => {
-    if (vitalsSimSaving) return;
-    setVitalsSimSaving(true);
-    const ok = await setVitalsSimulationEnabled(next);
-    setVitalsSimSaving(false);
-    if (!ok) {
-      toast.error("Could not update Live Vitals Simulation", {
-        description: "system_settings write failed — try again in a moment.",
-      });
-      return;
-    }
-    if (next) {
-      toast.success("Live Vitals Simulation enabled", {
-        description:
-          "The server now generates simulated vitals for every admitted patient, visible on every open Nursing Board across all facilities.",
-      });
-    } else {
-      toast("Live Vitals Simulation disabled", {
-        description:
-          "The background simulation job will stop writing on its next run (within ~1 minute).",
-      });
-    }
-  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -825,29 +794,6 @@ function Dashboard() {
                 className="w-full bg-transparent outline-none text-sm placeholder:text-white/45"
               />
             </div>
-          </div>
-          <div className="hidden sm:flex items-center gap-2 shrink-0 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3">
-            <Activity
-              className={cn(
-                "h-3.5 w-3.5 shrink-0",
-                vitalsSimEnabled ? "text-emerald-400 animate-pulse" : "text-white/40",
-              )}
-            />
-            <div className="flex flex-col leading-tight">
-              <span className="text-[11px] font-semibold text-white/90 whitespace-nowrap">
-                Live Vitals Simulation
-              </span>
-              <span className="hidden lg:block text-[9px] text-white/45 italic whitespace-nowrap">
-                writes real data · visible to all facilities, not just you
-              </span>
-            </div>
-            <Switch
-              checked={vitalsSimEnabled}
-              onCheckedChange={toggleVitalsSimulation}
-              disabled={vitalsSimSaving}
-              aria-label="Toggle live vitals simulation — a global switch that starts or stops the server-side simulation job for every facility"
-              className="ml-1"
-            />
           </div>
           <div className="hidden sm:flex flex-col items-end leading-tight tabular-nums">
             <LiveClock
