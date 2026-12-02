@@ -45,6 +45,7 @@ import { StatusBadge, type StatusBadgeProps } from "@/components/common/StatusBa
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -1598,6 +1599,45 @@ function ActivityView({ mrn, patient }: { mrn: string; patient: PatientRecord })
   );
 }
 
+type SimulatedVitals = {
+  hr: number;
+  sys: number;
+  dia: number;
+  spo2: number;
+  temp: number;
+  resp: number;
+};
+
+// Mean-reverting random walk (Ornstein-Uhlenbeck style), same shape as the
+// nursing board's live-feed effect (nursing-board.tsx): each tick takes a
+// small step and is pulled back 35% of the way toward this patient's own
+// seeded baseline, so the "live" reading stays physiologically plausible
+// instead of independently re-randomizing every tick. This is a purely
+// client-side cosmetic effect — no network/database calls — scoped to the
+// single patient viewing this flowsheet.
+function nextSimulatedVitals(
+  cur: SimulatedVitals,
+  baseline: { hr: number; sys: number; dia: number; spo2: number; resp: number; temp: number },
+): SimulatedVitals {
+  const jitter = (range: number) => (Math.random() * 2 - 1) * range;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const REVERT = 0.35;
+  const nextHr = Math.round(cur.hr + REVERT * (baseline.hr - cur.hr) + jitter(2));
+  const nextSys = Math.round(cur.sys + REVERT * (baseline.sys - cur.sys) + jitter(2.5));
+  const nextDia = Math.round(cur.dia + REVERT * (baseline.dia - cur.dia) + jitter(1.5));
+  const nextSpo2 = Math.round(cur.spo2 + REVERT * (baseline.spo2 - cur.spo2) + jitter(0.8));
+  const nextResp = Math.round(cur.resp + REVERT * (baseline.resp - cur.resp) + jitter(0.6));
+  const nextTemp = Number((cur.temp + REVERT * (baseline.temp - cur.temp) + jitter(0.08)).toFixed(1));
+  return {
+    hr: clamp(nextHr, 30, 180),
+    sys: clamp(nextSys, 60, 220),
+    dia: clamp(nextDia, 35, 140),
+    spo2: clamp(nextSpo2, 70, 100),
+    resp: clamp(nextResp, 6, 40),
+    temp: clamp(nextTemp, 35, 41), // Celsius, matches the static flowsheet's units
+  };
+}
+
 function FlowsheetsView({ patient }: { patient: PatientRecord }) {
   // Synthesize a vitals trend (4 timepoints) based on baseline
   const base = baselineVitals(patient.diagnosis ?? patient.chief_complaint);
@@ -1616,16 +1656,105 @@ function FlowsheetsView({ patient }: { patient: PatientRecord }) {
     })
     .reverse();
 
+  // Live Vitals Simulation toggle — defaults OFF, so the flowsheet renders
+  // exactly as it did before this feature for anyone who doesn't touch it.
+  // When switched on, the most recent ("now") column starts mean-reverting
+  // every ~4s using the same approach as the nursing board's simulation,
+  // seeded from this patient's own baseline. It's purely a client-side demo
+  // effect: no vitals row is written anywhere, nothing is persisted.
+  const [liveSim, setLiveSim] = useState(false);
+  const [simVitals, setSimVitals] = useState<SimulatedVitals | null>(null);
+  const latestStatic = cols[cols.length - 1];
+  const simBaseline = {
+    hr: base.hr,
+    sys: base.sys,
+    dia: base.dia,
+    spo2: base.spo2,
+    resp: 18,
+    temp: 37.0,
+  };
+
+  useEffect(() => {
+    if (!liveSim) return;
+    // Seed from the flowsheet's own most-recent static reading the first
+    // time the toggle is switched on, so there's no visible jump.
+    setSimVitals(
+      (prev) =>
+        prev ?? {
+          hr: latestStatic.hr,
+          sys: latestStatic.sys,
+          dia: latestStatic.dia,
+          spo2: latestStatic.spo2,
+          temp: latestStatic.temp,
+          resp: latestStatic.resp,
+        },
+    );
+    const id = setInterval(() => {
+      setSimVitals((prev) =>
+        nextSimulatedVitals(
+          prev ?? {
+            hr: latestStatic.hr,
+            sys: latestStatic.sys,
+            dia: latestStatic.dia,
+            spo2: latestStatic.spo2,
+            temp: latestStatic.temp,
+            resp: latestStatic.resp,
+          },
+          simBaseline,
+        ),
+      );
+    }, 4000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveSim, base.hr, base.sys, base.dia, base.spo2]);
+
+  // Once the toggle has been turned on at least once, the "now" column
+  // shows the simulated reading — including after switching back off, where
+  // it simply freezes at its last simulated value rather than snapping back
+  // to the static synthesized number (simpler than reverting, no jank).
+  const displayCols = simVitals
+    ? [
+        ...cols.slice(0, -1),
+        { ...latestStatic, ...simVitals },
+      ]
+    : cols;
+
   return (
     <div className={widgetBox + " overflow-hidden"}>
       <WidgetHeader title="Vital Signs Flowsheet" icon={<TrendingUp className="h-3.5 w-3.5" />} />
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-200 bg-slate-50">
+        <div className="flex items-center gap-1.5">
+          <Activity
+            className={`h-3 w-3 ${liveSim ? "text-emerald-600 animate-pulse" : "text-slate-400"}`}
+          />
+          <span className="text-[10.5px] font-semibold text-slate-600">
+            Live Vitals Simulation
+          </span>
+          <span className="text-[9.5px] text-slate-400 italic">
+            demo visual only — not a real bedside monitor feed
+          </span>
+        </div>
+        <Switch
+          checked={liveSim}
+          onCheckedChange={setLiveSim}
+          aria-label="Toggle live vitals simulation"
+        />
+      </div>
       <table className="w-full text-[12px]">
         <thead>
           <tr>
             <th className={thClass}>Parameter</th>
-            {cols.map((c) => (
+            {displayCols.map((c, i) => (
               <th key={c.time} className={thClass + " text-center"}>
                 {c.time}
+                {i === displayCols.length - 1 && simVitals ? (
+                  <span
+                    className={`ml-1 inline-block h-1.5 w-1.5 rounded-full ${
+                      liveSim ? "bg-emerald-500 animate-pulse" : "bg-slate-400"
+                    }`}
+                    title={liveSim ? "Simulating" : "Simulation paused"}
+                  />
+                ) : null}
               </th>
             ))}
           </tr>
@@ -1644,7 +1773,7 @@ function FlowsheetsView({ patient }: { patient: PatientRecord }) {
           ].map((r) => (
             <tr key={r.lbl} className="hover:bg-slate-50">
               <td className={tdClass + " font-semibold"}>{r.lbl}</td>
-              {cols.map((c) => (
+              {displayCols.map((c) => (
                 <td key={c.time} className={tdClass + " text-center font-mono"}>
                   <span className={r.abn(c) ? "bg-yellow-200 px-1 rounded font-bold" : ""}>
                     {r.val(c)}
