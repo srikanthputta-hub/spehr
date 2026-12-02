@@ -91,6 +91,7 @@ export const updateSystemSettings = createServerFn({ method: "POST" })
     (d: {
       automation_enabled?: boolean;
       auto_api_enabled?: boolean;
+      vitals_simulation_enabled?: boolean;
       author_id?: string | null;
     }) => d,
   )

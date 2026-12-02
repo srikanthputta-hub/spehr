@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchWithTimeout } from "@/lib/async-timeout";
+import { updateSystemSettings } from "@/lib/auto-api.functions";
 
 export const AUTOMATION_STORAGE_KEY = "spehr_automation_enabled";
 const AUTOMATION_EVENT = "automation-toggle";
@@ -122,6 +123,115 @@ export function useAutomationEnabled(): boolean {
   }, []);
 
   return enabled;
+}
+
+/* ----------------------------------------------------------------
+ * Vitals Simulation flag (system_settings.vitals_simulation_enabled).
+ *
+ * Gates the server-side pg_cron job (`vitals-simulation-tick-1min`) that
+ * drives simulate_vitals_tick(): when OFF (the column default) that job is
+ * a cheap no-op, so no UPDATEs/INSERTs are written for "Admitted" patients
+ * and nothing is broadcast over Supabase Realtime to any open Nursing
+ * Board. This is a GLOBAL, server-side switch (one row, all facilities,
+ * every open tab) — unlike the purely client-side "Live Vitals Simulation"
+ * toggle on the patient chart page, flipping this one actually starts or
+ * stops real database writes for the whole system.
+ *
+ * Defaults to false (matching the column default) so a tab that hasn't
+ * fetched the flag yet never assumes simulation is running.
+ * ---------------------------------------------------------------- */
+let cachedVitalsSim: boolean | null = null;
+const vitalsSimListeners = new Set<(v: boolean) => void>();
+let vitalsSimChannelStarted = false;
+
+async function fetchVitalsSimFlag(): Promise<boolean> {
+  const { data } = await fetchWithTimeout(
+    async () => {
+      const res = await supabase
+        .from("system_settings")
+        .select("vitals_simulation_enabled")
+        .eq("id", 1)
+        .maybeSingle();
+      return { data: res.data, error: res.error };
+    },
+    { data: null, error: null },
+  );
+  // Default false if the column is missing/unreadable — never assume the
+  // server-side simulation is running when we can't confirm it.
+  return Boolean((data as { vitals_simulation_enabled?: boolean } | null)?.vitals_simulation_enabled);
+}
+
+function ensureVitalsSimChannel() {
+  if (vitalsSimChannelStarted) return;
+  vitalsSimChannelStarted = true;
+  supabase
+    .channel("system-settings-vitals-simulation")
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "system_settings" },
+      (payload) => {
+        const next = Boolean(
+          (payload.new as { vitals_simulation_enabled?: boolean } | null)
+            ?.vitals_simulation_enabled,
+        );
+        cachedVitalsSim = next;
+        vitalsSimListeners.forEach((cb) => cb(next));
+      },
+    )
+    .subscribe();
+}
+
+export function useVitalsSimulationEnabled(): boolean {
+  // Default to false (unlike automation/auto-api) — this flag's column
+  // default is false, and first paint should never imply the server-side
+  // simulation is already running before we've confirmed it.
+  const [enabled, setEnabled] = useState<boolean>(cachedVitalsSim ?? false);
+
+  useEffect(() => {
+    let mounted = true;
+    ensureVitalsSimChannel();
+    if (cachedVitalsSim === null) {
+      fetchVitalsSimFlag()
+        .then((v) => {
+          if (!mounted) return;
+          cachedVitalsSim = v;
+          vitalsSimListeners.forEach((cb) => cb(v));
+        })
+        .catch(() => {});
+    }
+    const cb = (v: boolean) => {
+      if (mounted) setEnabled(v);
+    };
+    vitalsSimListeners.add(cb);
+    return () => {
+      mounted = false;
+      vitalsSimListeners.delete(cb);
+    };
+  }, []);
+
+  return enabled;
+}
+
+/**
+ * Writes `{ vitals_simulation_enabled: v }` to system_settings (id = 1).
+ * `system_settings` only grants anon SELECT / authenticated UPDATE, so —
+ * same as the System Automation and AUTO API toggles — this routes through
+ * the `updateSystemSettings` service-role server function rather than
+ * writing via the anon Supabase client directly, which would be rejected
+ * by RLS. Resolves to whether the write succeeded so callers can roll the
+ * UI back and surface a toast on failure, exactly like the other two
+ * toggles.
+ */
+export async function setVitalsSimulationEnabled(v: boolean): Promise<boolean> {
+  const { ok } = await fetchWithTimeout(
+    () => updateSystemSettings({ data: { vitals_simulation_enabled: v } }),
+    { ok: false, error: "system_settings write timeout" },
+  );
+  if (ok) {
+    cachedVitalsSim = v;
+    vitalsSimListeners.forEach((cb) => cb(v));
+  }
+  return ok;
 }
 
 /** One-shot read (no subscription) — useful inside event handlers. */
