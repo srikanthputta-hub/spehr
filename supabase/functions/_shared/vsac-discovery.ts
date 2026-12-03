@@ -228,7 +228,23 @@ export function gradeableSeeds(seeds: DiscoverySeed[]): DiscoverySeed[] {
   return seeds.filter((s) => s.code && GRADEABLE_FAMILIES.has(vocabFamily(s.vocabulary)));
 }
 
-const QUOTED_REQUEST_NAME = /^(?:condition|allergy-class|drug-allergy)\s+coverage\s+for\s+"(.+)"$/i;
+/**
+ * Statuses a request can be in while VSAC discovery may still work on it.
+ * `awaiting_steward` is where the demand pass parks a request once it has
+ * been looked at (it still needs a steward decision), so discovery must keep
+ * seeing it there or moving rows out of `pending` would silently switch VSAC
+ * discovery off for every request.
+ */
+const DISCOVERABLE_STATUSES = ["pending", "awaiting_steward"];
+
+/**
+ * The auto-generated request names the proactive sweep files, e.g.
+ * `Condition coverage for "Hypertension"` / `Allergen-class coverage for
+ * "Penicillin"`. The quoted clinical term is the search keyword. Exported so
+ * the demand pass's UMLS candidate search extracts it the same way.
+ */
+export const QUOTED_REQUEST_NAME =
+  /^(?:condition|allergy-class|allergen-class|drug-allergy)\s+coverage\s+for\s+"(.+)"$/i;
 
 /**
  * The keyword(s) to search VSAC's catalog for. The proactive sweep files
@@ -741,7 +757,7 @@ export async function runVsacDiscoveryPass(
     const { data, error } = await client
       .from("terminology_requests")
       .select(REQUEST_COLUMNS)
-      .eq("status", "pending")
+      .in("status", DISCOVERABLE_STATUSES)
       .is("linked_vsac_oid", null);
     if (error || !Array.isArray(data)) {
       summary.errors += 1;
@@ -900,7 +916,7 @@ async function processRequest(
         updated_at: nowIso,
       })
       .eq("id", row.id)
-      .eq("status", "pending");
+      .in("status", DISCOVERABLE_STATUSES);
     await ctx.logOnce(`transient:${row.id}`, {
       action: "vsac_error",
       message: `${timeLabel()} — VSAC was unreachable or erroring while working on '${requestedName}'. No verdict was recorded and no attempt was used; this request will be retried in about ${Math.round(transientCooldownMs(count) / 60_000)} min.`,
@@ -952,7 +968,7 @@ async function processRequest(
             updated_at: nowIso,
           })
           .eq("id", row.id)
-          .eq("status", "pending");
+          .in("status", DISCOVERABLE_STATUSES);
         await ctx.logOnce(`search:${kind}`, {
           action: "vsac_error",
           message: `${timeLabel()} — VSAC refused the catalog search (${ctx.searchBroken.message}). Searches are paused for this cycle; requests that already carry known VSAC candidates are unaffected. If this persists the search modifier this client uses may be unsupported by VSAC — see docs/auto-terminologist-vsac-retrieval-design.md.`,
@@ -1092,7 +1108,7 @@ async function processRequest(
         updated_at: nowIso,
       })
       .eq("id", row.id)
-      .eq("status", "pending");
+      .in("status", DISCOVERABLE_STATUSES);
     await opts.log({
       action: "vsac_no_match",
       message: `${timeLabel()} — VSAC discovery for '${requestedName}' staged nothing: ${describeOutcomes(considered)} (attempt ${attempts + 1}/${MAX_DISCOVERY_ATTEMPTS}). The request continues through the normal UMLS/authoring path.`,
@@ -1145,7 +1161,7 @@ async function parkAlreadyInLibrary(
       updated_at: nowIso,
     })
     .eq("id", row.id)
-    .eq("status", "pending");
+    .in("status", DISCOVERABLE_STATUSES);
   await opts.log({
     action: "vsac_already_in_library",
     message: `${timeLabel()} — VSAC value set ${oid} would cover '${requestedName}' but the library already has it as "${dup.name}" (${dup.status}) — noted on the request; nothing staged.`,
@@ -1221,7 +1237,7 @@ async function stage(
           updated_at: nowIso,
         })
         .eq("id", row.id)
-        .eq("status", "pending")
+        .in("status", DISCOVERABLE_STATUSES)
         .select("id");
       if (updErr || (Array.isArray(upd) && upd.length === 0)) {
         summary.errors += 1;
@@ -1271,7 +1287,7 @@ async function stage(
       updated_at: nowIso,
     })
     .eq("id", row.id)
-    .eq("status", "pending");
+    .in("status", DISCOVERABLE_STATUSES);
   await opts.log({
     action: "vsac_auto_previewed",
     message: `${timeLabel()} — Retrieved VSAC value set '${retrieval.title ?? retrieval.name ?? oid}' (OID ${oid}, ${retrieval.codes.length} codes) covering ${grade.seedMatched}/${grade.seedTotal} seed code(s) for '${requestedName}' — staged as a preview (${previewReason}); awaiting one-click human import.`,

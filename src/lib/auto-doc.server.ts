@@ -5,6 +5,7 @@
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
+  ACTIVE_REQUEST_STATUSES,
   recommendDefinitionType,
   suggestedRootConceptForStorage,
   loadPublishedValueSetsForConsumer,
@@ -158,7 +159,7 @@ async function requestHrrpValueSet(sb: typeof supabaseAdmin): Promise<void> {
     .from("terminology_requests" as any)
     .select("id")
     .eq("requested_name", HRRP_REQUEST_NAME)
-    .in("status", ["pending", "drafted", "published"])
+    .in("status", [...ACTIVE_REQUEST_STATUSES, "drafted", "published"])
     .limit(1);
   if (existing && existing.length > 0) return;
   const seedCodes = [
@@ -474,7 +475,7 @@ export async function runAutoDocPipeline(mrn: string) {
           .select("id, seed_codes, status")
           .eq("requesting_consumer", "Auto Doc")
           .eq("requested_name", tpl.condition)
-          .in("status", ["pending", "umls-suggested"])
+          .in("status", [...ACTIVE_REQUEST_STATUSES, "umls-suggested"])
           .maybeSingle();
 
         if (existingReq) {
@@ -781,7 +782,7 @@ export async function runAutoDocPipeline(mrn: string) {
           .select("id, seed_codes, status")
           .eq("requesting_consumer", "Auto Doc")
           .eq("requested_name", requestedName)
-          .in("status", ["pending", "umls-suggested"])
+          .in("status", [...ACTIVE_REQUEST_STATUSES, "umls-suggested"])
           .maybeSingle();
 
         if (existingReq) {
@@ -1567,7 +1568,7 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
             .select("id, seed_codes")
             .eq("requesting_consumer", "Auto Admin")
             .eq("requested_name", "Billing Coverage Gaps")
-            .eq("status", "pending")
+            .in("status", ACTIVE_REQUEST_STATUSES)
             .maybeSingle();
           if (existingReq) {
             const prevCodes: Array<{ code: string; display?: string }> = Array.isArray(

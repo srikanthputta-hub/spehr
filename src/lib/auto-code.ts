@@ -9,7 +9,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveConcept, type Vocabulary } from "@/lib/terminology-resolver";
 import { runMedicationOrderRules } from "@/lib/safety-alerts-engine";
-import { recommendDefinitionType, suggestedRootConceptForStorage } from "@/lib/value-set-registry";
+import {
+  ACTIVE_REQUEST_STATUSES,
+  recommendDefinitionType,
+  suggestedRootConceptForStorage,
+} from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
 
 interface AutoCodeContext {
@@ -92,7 +96,7 @@ async function requestCoverageIfMissing(args: {
       .from("terminology_requests")
       .select("id")
       .eq("requested_name", name)
-      .in("status", ["pending", "drafted"])
+      .in("status", [...ACTIVE_REQUEST_STATUSES, "drafted"])
       .limit(1);
     if (existing && existing.length > 0) return;
     const justification = `Coding-compliance check found no governed value set covering ${vocabulary} code ${code} (${name}) assigned during note finalization for MRN ${mrn ?? "unknown"}`;

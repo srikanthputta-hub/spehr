@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  VSAC_CATALOG_SEARCH_PARAM,
   VsacError,
   contentHash,
   createVsacClient,
@@ -225,6 +226,10 @@ describe("auth + transport", () => {
 });
 
 describe("search", () => {
+  it("searches the FHIR `title` (the human-readable VSAC name), not `name`", () => {
+    expect(VSAC_CATALOG_SEARCH_PARAM).toBe("title:contains");
+  });
+
   it("parses a Bundle, dedupes by OID, and clamps _count", async () => {
     const { client, calls } = harness(() =>
       json({
@@ -258,7 +263,7 @@ describe("search", () => {
       },
       { oid: "4.5.6", name: null, title: null, publisher: null, status: "retired", version: null },
     ]);
-    expect(calls[0].url).toContain("name%3Acontains=hypertension");
+    expect(calls[0].url).toContain(`${encodeURIComponent(VSAC_CATALOG_SEARCH_PARAM)}=hypertension`);
     expect(calls[0].url).toContain("_count=50");
   });
 
