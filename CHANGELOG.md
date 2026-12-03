@@ -10,6 +10,17 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Coded-data defects (Phase 0 audit): cephalosporin allergens (cefazolin, ceftriaxone, cefepime,
+  cephalexin, cefuroxime, cefdinir, "cephalosporin") no longer map to SNOMED 764146007 "Penicillin" in
+  `allergen-map.ts`; they use SNOMED codes validated active in the International 20260701 release. Other
+  allergen-map entries whose codes failed the same validation (iodine/contrast, tree nut, dairy, sulfa,
+  NSAID/ibuprofen, codeine, morphine/opioid) are flagged `needsReview` but unchanged pending terminologist
+  sign-off. New `lab_results` rows now carry the order's LOINC at creation. `fhir-bundle.ts` /
+  `fhir-outbound-poll` no longer map "Troponin T" to 89579-7 (which is Troponin I, high sensitivity).
+  PMH "GERD" now codes K21.9 instead of the non-billable K21.0 "with esophagitis". One additive migration
+  (`20261203130000_fix_coded_data_defects.sql`) backfills `lab_results.loinc_code`, corrects existing
+  cefazolin/GERD rows, and moves 82 malformed `medical_terminology` rows to `medical_terminology_quarantine`;
+  every data change is logged in the new `data_fix_log` table.
 - Discharge summary fabrication (C4): the "Physical Examination on Admission" section no longer
   invents organ-system exam findings ("Pulmonary: Clear to auscultation bilaterally") that were never
   documented â€” it now cites only the real last-recorded `vitals` row, or says plainly that nothing is

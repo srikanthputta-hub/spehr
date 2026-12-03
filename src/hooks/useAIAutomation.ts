@@ -633,6 +633,26 @@ async function cascadeLab(
       unit = unitMatch ? unitMatch[1] : null;
     }
 
+    // Stamp the LOINC on the result at creation so lab_results is coded from
+    // the start (it was 0% populated). The source of truth is the ORDER this
+    // result is for — lab_orders.loinc_code, set when the order was placed —
+    // falling back to the same LAB_PROFILE catalog the order was built from.
+    // Never derived from free text here, and left null if neither knows it.
+    let resultLoinc: string | null = null;
+    let resultLoincDisplay: string | null = null;
+    const { data: orderRow } = await supabase
+      .from("lab_orders")
+      .select("loinc_code, loinc_display")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (orderRow?.loinc_code) {
+      resultLoinc = orderRow.loinc_code;
+      resultLoincDisplay = orderRow.loinc_display ?? labMeta.name;
+    } else if (LAB_PROFILE[labMeta.name]?.loinc) {
+      resultLoinc = LAB_PROFILE[labMeta.name].loinc ?? null;
+      resultLoincDisplay = labMeta.name;
+    }
+
     const { error: labInsertError } = await supabase.from("lab_results").insert({
       mrn,
       test_name: labMeta.name,
@@ -642,6 +662,8 @@ async function cascadeLab(
       reference_range: labMeta.referenceRange || null,
       flag,
       time_drawn: resultedAt,
+      loinc_code: resultLoinc,
+      loinc_display: resultLoincDisplay,
     } as any);
     if (labInsertError) {
       console.error("[cascadeLab] lab_results insert failed", {
