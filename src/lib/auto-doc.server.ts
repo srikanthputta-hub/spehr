@@ -301,7 +301,14 @@ export async function runAutoDocPipeline(mrn: string) {
     umlsCodes(tpl.condition, "SNOMED-CT"),
     umlsCodes(tpl.condition, "ICD-10"),
     Promise.all(tpl.labs.map((l) => umlsCodes(l.name, "LOINC"))).then((arrs) =>
-      Array.from(new Set([...tpl.labs.map((l) => l.loinc), ...arrs.flat()])),
+      // UMLS' LOINC vocabulary also returns part (LP), answer (LA) and MTHU
+      // codes; only LOINC observation codes (e.g. 24323-8) are lab codes.
+      Array.from(
+        new Set([
+          ...tpl.labs.map((l) => l.loinc),
+          ...arrs.flat().filter((c) => /^\d{1,7}-\d$/.test(c)),
+        ]),
+      ),
     ),
     Promise.all(tpl.meds.map((m) => umlsCodes(m.name, "RxNorm"))).then((arrs) =>
       Array.from(new Set([...tpl.meds.map((m) => m.rxnorm), ...arrs.flat()])),
@@ -387,11 +394,14 @@ export async function runAutoDocPipeline(mrn: string) {
   }
   const labByCode = new Map(tpl.labs.map((l) => [l.loinc, l]));
   for (const c of labCodesFinal) {
-    const lab = labByCode.get(c);
+    const lab = labByCode.get(c) ?? (c === FALLBACK_LAB.loinc ? FALLBACK_LAB : undefined);
+    // A UMLS-expanded code with no verified display is not registered: the old
+    // fallback labelled every such code "Comprehensive metabolic panel".
+    if (!lab) continue;
     dictRows.push({
       code_system: "LOINC",
       code: c,
-      display: lab?.name ?? FALLBACK_LAB.name,
+      display: lab.name,
       category: "Laboratory",
       description: `Laboratory analyte ordered by Auto Doc for ${tpl.condition}.`,
       status: "Active",
