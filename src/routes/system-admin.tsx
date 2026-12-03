@@ -424,7 +424,7 @@ function SystemAdminPage() {
   const admin = useActiveStaff("Admin");
   // The URL can carry the tab (/system-admin?tab=dictionary&subtab=autoterm&packet=<slug>).
   // Local state stays the source of truth for clicks; the effect below only reacts to URL changes
-  // (deep links, the packet links in the Steward Inbox, back/forward).
+  // (deep links, the packet links on the Auto Terminologist board, back/forward).
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const [tab, setTabState] = useState<(typeof TABS)[number]["id"]>(
@@ -1233,6 +1233,7 @@ function SystemAdminPage() {
           <MedicalDictionary
             urlSubtab={search.subtab}
             packetSlug={search.packet}
+            view={search.view}
             onSubtabChange={(subtab) =>
               navigate({
                 search:
@@ -5216,10 +5217,12 @@ function TaxonomyTree({
 function MedicalDictionary({
   urlSubtab,
   packetSlug,
+  view,
   onSubtabChange,
 }: {
   urlSubtab?: DictionarySubtabId;
   packetSlug?: string;
+  view?: "attention";
   onSubtabChange?: (subtab: DictionarySubtabId) => void;
 }) {
   const [subtab, setSubtabState] = useState<DictionarySubtabId>(urlSubtab ?? "library");
@@ -5844,7 +5847,7 @@ function MedicalDictionary({
       {subtab === "matrix" && <LiveTerminologyMatrix dict={rows} facility={facilityFilter} />}
       {subtab === "safety" && <SafetyQueue facility={facilityFilter} />}
       {subtab === "safety" && <CdsOverridesFeed />}
-      {subtab === "autoterm" && <VsacAuthoringWorkspace packetSlug={packetSlug} />}
+      {subtab === "autoterm" && <VsacAuthoringWorkspace packetSlug={packetSlug} view={view} />}
       {subtab === "taxonomy" &&
         (loading ? (
           // `rows` (medical_terminology) loads async; without this, the tree

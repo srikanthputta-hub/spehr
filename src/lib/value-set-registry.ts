@@ -21,7 +21,7 @@
  *
  * `linkPendingDependencies` and its describe/format helpers below are
  * frontend-only (used by ValueSetLibrary.tsx's manual "Import from VSAC"
- * dialog and AutoTerminologistActivity.tsx's one-click import flows) — the
+ * dialog and the packet panel's "import by OID" flow) — the
  * server-side cycle never calls them, so they stay here rather than moving
  * to the shared module.
  */
@@ -136,9 +136,7 @@ export async function requestTerminologyUpdate(
 // the dependency row stayed NULL forever and the human had no visible
 // signal that the consumer rule it names was now ready to go live. This is
 // the shared post-import step that closes that loop for every import path
-// (ValueSetLibrary.tsx's manual dialog, and both of Auto Terminologist's
-// one-click flows, which already share one insert tail —
-// `importExpansionAndResolve` in AutoTerminologistActivity.tsx).
+// (ValueSetLibrary.tsx's manual dialog and the packet panel's import by OID).
 
 /** One `value_set_dependencies` row this import satisfied. */
 export type LinkedDependency = {

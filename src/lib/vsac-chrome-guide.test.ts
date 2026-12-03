@@ -1,35 +1,56 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CHROME_RULES, CHROME_STEPS, chromePrompt } from "./vsac-chrome-guide";
+import {
+  AGENT_AUTHOR_NAME,
+  CHROME_RULES,
+  CHROME_STEPS,
+  ENTRY_RULE_LINES,
+  chromePrompt,
+} from "./vsac-chrome-guide";
 
 const doc = readFileSync(`${process.cwd()}/docs/vsac-authoring-with-claude-in-chrome.md`, "utf8");
+const everything = [...CHROME_STEPS, ...CHROME_RULES, ...ENTRY_RULE_LINES].join("\n").toLowerCase();
 
-describe("Claude in Chrome guidance", () => {
-  it("has 6-8 steps", () => {
-    expect(CHROME_STEPS.length).toBeGreaterThanOrEqual(6);
-    expect(CHROME_STEPS.length).toBeLessThanOrEqual(8);
+describe("Claude in Chrome guidance (verified-only board)", () => {
+  it("is the short five-step flow", () => {
+    expect(CHROME_STEPS).toHaveLength(5);
+    expect(CHROME_STEPS[0].toLowerCase()).toContain("open an item from to author");
+    expect(CHROME_STEPS[2]).toContain("NEVER submit or publish");
+    expect(CHROME_STEPS[3]).toContain("Mark as authored");
+    expect(CHROME_STEPS[3]).toContain(`"${AGENT_AUTHOR_NAME}"`);
+    expect(CHROME_STEPS[4].toLowerCase()).toContain("next item");
   });
 
-  it("states every required safety rule explicitly", () => {
-    const rules = CHROME_RULES.join("\n").toLowerCase();
-    expect(rules).toContain("read the packet from this page only");
-    expect(rules).toContain("exactly as listed");
-    expect(rules).toContain("never add a code");
-    expect(rules).toContain("unverified_codes");
-    expect(rules).toContain("confirm in vsac");
-    expect(rules).toContain("every clinical question");
-    expect(rules).toContain("submit, publish or steward");
-    expect(rules).toContain("human's identity");
-    expect(rules).toContain("report the assigned oid");
+  it("has a four-line rule box", () => {
+    expect(ENTRY_RULE_LINES).toHaveLength(4);
+  });
+
+  it("never tells the agent to verify, cross-check or stop at clinical questions", () => {
+    expect(everything).not.toMatch(
+      /\bverify\b|cross-check|double-check|confirm in vsac|reuse candidate/,
+    );
+    expect(everything).not.toContain("clinical question");
+    expect(everything).not.toContain("report the assigned oid");
+    // the one place "verif" may appear: nothing. Verification is not the agent's job.
+    expect(everything).not.toContain("verif");
+  });
+
+  it("forbids submitting or publishing, and any change to the codes", () => {
+    const rules = CHROME_RULES.join("\n");
+    expect(rules).toContain("NEVER submit or publish");
+    expect(rules).toContain("Never add, remove or change a code");
+    expect(rules).toContain("Do not look anything up elsewhere");
   });
 
   it("is mirrored word for word in the docs file", () => {
-    for (const line of [...CHROME_STEPS, ...CHROME_RULES]) expect(doc).toContain(line);
+    for (const line of [...CHROME_STEPS, ...CHROME_RULES, ...ENTRY_RULE_LINES]) {
+      expect(doc).toContain(line);
+    }
   });
 
   it("builds a paste-ready prompt containing the URL, every step and every rule", () => {
-    const prompt = chromePrompt("https://example.test/system-admin?packet=nsaids");
-    expect(prompt).toContain("https://example.test/system-admin?packet=nsaids");
+    const prompt = chromePrompt("https://example.test/system-admin?tab=dictionary&subtab=autoterm");
+    expect(prompt).toContain("https://example.test/system-admin?tab=dictionary&subtab=autoterm");
     for (const line of [...CHROME_STEPS, ...CHROME_RULES]) expect(prompt).toContain(line);
     // the docs file carries the same prompt body (URL placeholder aside)
     const body = prompt.split("\n").slice(3).join("\n");

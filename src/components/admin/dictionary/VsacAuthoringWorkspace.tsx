@@ -1,20 +1,22 @@
-import { AutoTerminologistActivity } from "@/components/admin/dictionary/AutoTerminologistActivity";
-import { StewardInbox } from "@/components/admin/dictionary/StewardInbox";
+import { AttentionView } from "@/components/admin/dictionary/AttentionView";
+import { AuthoringBoard } from "@/components/admin/dictionary/AuthoringBoard";
 import { PacketView } from "@/components/admin/dictionary/PacketView";
 
 /**
  * Body of the "Auto Terminologist" subtab.
  *
- *  - no `packet` in the URL: Steward Inbox (with the engine-health strip), then the
- *    existing Auto Terminologist activity feed, unchanged, below it.
- *  - `packet=<slug>`: that packet's view (agent-readable, plus the human-only panel).
+ *  - default: the board (To author / Authored), nothing else.
+ *  - `view=attention`: the human-only list of everything else that is not finished.
+ *  - `packet=<slug>`: one packet. Its page is chosen from the packet itself (see `packetMode`).
  */
-export function VsacAuthoringWorkspace({ packetSlug }: { packetSlug?: string }) {
+export function VsacAuthoringWorkspace({
+  packetSlug,
+  view,
+}: {
+  packetSlug?: string;
+  view?: "attention";
+}) {
   if (packetSlug) return <PacketView slug={packetSlug} />;
-  return (
-    <div className="space-y-6">
-      <StewardInbox />
-      <AutoTerminologistActivity />
-    </div>
-  );
+  if (view === "attention") return <AttentionView />;
+  return <AuthoringBoard />;
 }

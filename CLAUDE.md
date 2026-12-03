@@ -220,7 +220,7 @@ Other passes in the cycle: VSAC discovery (before the demand pass; works on \`pe
 
 Statuses of \`terminology\_requests.status\` (plain text, no CHECK constraint): \`pending\` (just filed), \`awaiting\_steward\`, \`clarification\_needed\`, \`vsac\_staged\`, \`ready\_to\_import\`, \`sent\_to\_vsac\`, \`drafted\` (deprecate: target flagged), \`resolved\`, \`rejected\`, \`superseded\` (closed by the Phase 0 migration; the old sweep's mis-keyed requests), and legacy \`umls-suggested\`.
 
-The \`confidence\` column on \`auto\_terminologist\_log\` and the confidence display in \`AutoTerminologistActivity.tsx\` are vestigial from the old scanner — no current code path populates them. To see what it's doing: \`terminology\_requests\` by \`status\`, and \`auto\_terminologist\_log\` ordered by \`run\_at desc\` — or the Auto Terminologist Activity panel in the Medical Dictionary admin UI.
+The \`confidence\` column on \`auto\_terminologist\_log\` is vestigial from the old scanner — no current code path populates it. To see what it's doing: \`terminology\_requests\` by \`status\`, and \`auto\_terminologist\_log\` ordered by \`run\_at desc\`. (The Activity panel that used to show these was removed in Phase 1b: the Auto Terminologist tab is now only the To author / Authored board.)
 
 \## Auto Terminologist — autonomous VSAC discovery & retrieval (as of 2026-11-27)
 

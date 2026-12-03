@@ -1,26 +1,39 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  INBOX_GROUPS,
+  ENTRY_PURPOSE_FIELDS,
   PACKET_PATCH_KEYS,
   PACKET_STATUSES,
   PACKET_TRANSITIONS,
+  PacketApiError,
+  SETUP_MISSING_REASON,
   TERMINAL_STATUSES,
-  UNVERIFIED_LABEL,
-  compareInbox,
-  effectiveChecklist,
-  groupPacketsForInbox,
+  attentionReason,
+  authored,
+  authoredStatusLabel,
+  beingVerified,
+  buildEntrySteps,
+  entrySpecToMarkdown,
   isMigrationMissingError,
+  isToAuthor,
   isTransitionAllowed,
+  markAuthored,
+  needsAttention,
   normalizePacket,
-  packetToJson,
-  packetToMarkdown,
+  packetMode,
   sanitizePatch,
+  toAuthor,
   transitionBlockers,
+  verificationSetupMissing,
   type PacketStatus,
   type VsacPacket,
 } from "./vsac-packets";
 import { diffCodeSets } from "./vsac-import";
 import { parseSystemAdminSearch } from "./system-admin-search";
+
+const rpcMock = vi.fn();
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { rpc: (...a: unknown[]) => rpcMock(...a), from: () => ({}) },
+}));
 
 function makePacket(over: Partial<VsacPacket> = {}): VsacPacket {
   return normalizePacket({
@@ -77,6 +90,8 @@ function makePacket(over: Partial<VsacPacket> = {}): VsacPacket {
       },
     ],
     entry_checklist: ["Enter the name", "Enter the codes"],
+    verification_status: "passed",
+    verified_at: "2026-12-02T00:00:00Z",
     created_at: "2026-11-01T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",
     ...over,
@@ -216,96 +231,155 @@ describe("transitionBlockers", () => {
   });
 });
 
-describe("packetToMarkdown", () => {
-  const md = packetToMarkdown(makePacket());
+/** A packet that is fully eligible for To author. */
+const eligible = (over: Partial<VsacPacket> = {}) =>
+  makePacket({
+    clinical_questions: [],
+    status: "ready_to_author",
+    verification_status: "passed",
+    ...over,
+  });
 
-  it("orders sections the way VSAC asks", () => {
+describe("buildEntrySteps (generated from the fields, never from entry_checklist)", () => {
+  const p = eligible();
+  const steps = buildEntrySteps(p);
+
+  it("is pure and ignores the stored entry_checklist", () => {
+    expect(steps).toEqual(
+      buildEntrySteps(eligible({ entry_checklist: ["something else entirely"] })),
+    );
+    expect(steps.join("\n")).not.toContain("something else entirely");
+    expect(steps.join("\n")).not.toContain("Enter the name");
+  });
+
+  it("follows the entry order and ends with save-as-draft then Mark as authored", () => {
+    expect(steps[0]).toBe("Open the VSAC Authoring Tool and create a new value set.");
+    expect(steps[1]).toBe('Name it exactly "Anticoagulants (ingredient level)".');
+    expect(steps[2]).toContain("Clinical Focus");
+    expect(steps[3]).toContain("Data Element Scope");
+    expect(steps[4]).toContain("Inclusion Criteria");
+    expect(steps[5]).toContain("Exclusion Criteria");
+    expect(steps[6]).toBe("Set the code system to RxNorm (RxNorm 2026-11-02).");
+    expect(steps[7]).toBe(
+      "Set the definition type to Extensional: every code is added explicitly.",
+    );
+    expect(steps[8]).toMatch(/^Add the 2 codes listed under Codes \(1 IN\)\./);
+    expect(steps[steps.length - 2]).toBe(
+      "Save the value set in VSAC as a draft. Do not submit it or publish it.",
+    );
+    expect(steps[steps.length - 1]).toBe('Click "Mark as authored" on this page.');
+    expect(steps).toHaveLength(11);
+  });
+
+  it("refers to the page's own block labels, so they cannot drift", () => {
+    for (const [, vsacName, block] of ENTRY_PURPOSE_FIELDS) {
+      expect(steps.join("\n")).toContain(
+        `Enter the ${vsacName} purpose field exactly as shown under "${block}".`,
+      );
+    }
+  });
+
+  it("changes with the fields", () => {
+    const g = buildEntrySteps({
+      ...p,
+      definition_type: "grouping",
+      grouping_oids: ["1.2.3", "4.5"],
+      codes: [],
+    });
+    expect(g.join("\n")).toContain("Grouping and include these value set OIDs: 1.2.3, 4.5.");
+    expect(g.join("\n")).not.toContain("Add the");
+    const one = buildEntrySteps({ ...p, title: "Renamed", codes: [p.codes[0]] });
+    expect(one[1]).toBe('Name it exactly "Renamed".');
+    expect(one[8]).toMatch(/^Add the 1 code listed/);
+  });
+
+  it("never mentions excluded or unverified codes, reuse, steward, import or binding", () => {
+    const text = steps.join("\n").toLowerCase();
+    for (const w of [
+      "excluded",
+      "unverified",
+      "reuse",
+      "steward",
+      "import",
+      "bind",
+      "clinical question",
+    ]) {
+      expect(text).not.toContain(w);
+    }
+  });
+
+  it("tells the agent not to submit or publish and never to verify", () => {
+    const text = steps.join("\n");
+    expect(text).toContain("Do not submit it or publish it.");
+    expect(text.toLowerCase()).not.toMatch(/verif|cross-check|check in vsac/);
+  });
+});
+
+describe("entrySpecToMarkdown (the plain Markdown view of a To-author page)", () => {
+  const md = entrySpecToMarkdown(eligible());
+
+  it("orders sections: name, system+version, definition, purposes, codes, steps", () => {
     const order = [
       "## 1. Value set name",
-      "## 2. Purpose",
-      "## 3. Code system and version",
-      "## 4. Definition type",
-      "## 5. Codes to enter",
-      "## 6. Excluded codes",
-      "## 7. Unverified codes",
-      "## 8. Reuse candidates",
-      "## 9. Clinical questions",
-      "## 10. VSAC entry checklist",
-      "## 11. Result recorded after VSAC",
+      "## 2. Code system and version",
+      "## 3. Definition type",
+      "## 4. Purpose",
+      "## 5. Codes",
+      "## 6. Steps",
     ];
     const idx = order.map((h) => md.indexOf(h));
     expect(idx.every((i) => i >= 0)).toBe(true);
     expect([...idx].sort((a, b) => a - b)).toEqual(idx);
   });
 
-  it("contains all four purpose fields", () => {
-    expect(md).toContain("### Clinical focus\nDrugs that thin the blood");
-    expect(md).toContain("### Data element scope\nMedication ingredient");
-    expect(md).toContain("### Inclusion criteria\nSystemic anticoagulants");
-    expect(md).toContain("### Exclusion criteria\nTopical agents");
+  it("opens with the four-line rule box", () => {
+    expect(md).toContain("> Enter exactly what is listed.");
+    expect(md).toContain("> Then click Mark as authored.");
+    expect(md.indexOf("> Enter exactly")).toBeLessThan(md.indexOf("## 1."));
   });
 
-  it("lays the code list out as a code | display | note table, escaping pipes", () => {
+  it("lays codes out as a code | display | note table, escaping pipes", () => {
     expect(md).toContain("| Code | Display | Note |");
     expect(md).toContain("| 1364430 | apixaban | TTY IN; level ingredient |");
     expect(md).toContain("| 1599538 | heparin \\| porcine | pipe in display |");
   });
 
-  it("lists excluded codes with reasons", () => {
-    expect(md).toContain("| 161 | acetaminophen | Not an anticoagulant |");
+  it("contains NOTHING beyond the entry spec", () => {
+    const rich = eligible({
+      notes: "SECRET-NOTE",
+      consumer: "SECRET-CONSUMER",
+      excluded_codes: [{ code: "EXC-1", display: "EXC-DISPLAY", reason: "r" }],
+      unverified_codes: [{ code: "UNV-1", display: "UNV-DISPLAY", note: "n" }],
+    });
+    const m = entrySpecToMarkdown(rich);
+    for (const leak of [
+      "SECRET-NOTE",
+      "SECRET-CONSUMER",
+      "EXC-1",
+      "EXC-DISPLAY",
+      "UNV-1",
+      "UNV-DISPLAY",
+      "NSAIDs",
+      "2.16.840.1.113762.1.4.1200.168",
+      "Include reversal agents",
+      "Rules for any agent",
+    ]) {
+      expect(m).not.toContain(leak);
+    }
   });
 
-  it("labels unverified codes and keeps them out of the codes table", () => {
-    expect(md).toContain(`| 999 | mystery drug | could not verify | ${UNVERIFIED_LABEL} |`);
-    const codesSection = md.slice(md.indexOf("## 5."), md.indexOf("## 6."));
-    expect(codesSection).not.toContain("999");
-  });
-
-  it("flags a code with validated=false inside the codes table", () => {
-    const m = packetToMarkdown(
-      makePacket({ codes: [{ code: "5", display: "x", validated: false }] }),
-    );
-    expect(m).toMatch(/\| 5 \| x \| NOT VALIDATED — CHECK IN VSAC/);
-  });
-
-  it("includes reuse candidates and clinical questions with decisions and OPEN markers", () => {
-    expect(md).toContain("2.16.840.1.113762.1.4.1200.168");
-    expect(md).toContain("DECISION: **OPEN — stop and ask the human. Do not guess.**");
-    expect(md).toContain("DECISION: no");
-    expect(md).toContain("Rationale: Different class");
-  });
-
-  it("numbers the entry checklist and never truncates", () => {
-    expect(md).toContain("1. Enter the name\n2. Enter the codes");
+  it("never truncates", () => {
     const long = "x".repeat(2000);
     expect(
-      packetToMarkdown(makePacket({ codes: [{ code: "1", display: long, validated: true }] })),
+      entrySpecToMarkdown(eligible({ codes: [{ code: "1", display: long, validated: true }] })),
     ).toContain(long);
   });
 
-  it("falls back to a generated checklist when none is stored", () => {
-    const p = makePacket({ entry_checklist: [] });
-    const { steps, generated } = effectiveChecklist(p);
-    expect(generated).toBe(true);
-    expect(steps.join("\n")).toMatch(/Leave the Unverified codes out/);
-    expect(packetToMarkdown(p)).toContain("Do NOT enter any code in the Excluded codes table.");
-  });
-
-  it("states the agent safety rules at the top", () => {
-    expect(md.indexOf("Rules for any agent")).toBeLessThan(md.indexOf("## 1."));
-  });
-});
-
-describe("packetToJson", () => {
-  it("is valid JSON carrying every authoring field in a stable order", () => {
-    const j = JSON.parse(packetToJson(makePacket()));
-    expect(j.schema).toBe("spehr.vsac_authoring_packet.v1");
-    expect(Object.keys(j).slice(0, 4)).toEqual(["schema", "slug", "title", "status"]);
-    expect(j.purpose.inclusion_criteria).toBe("Systemic anticoagulants");
-    expect(j.codes).toHaveLength(2);
-    expect(j.unverified_codes[0].code).toBe("999");
-    expect(j.clinical_questions[1].decision).toBe("no");
-    expect(j.entry_checklist).toEqual(["Enter the name", "Enter the codes"]);
+  it("flags a code with validated=false inside the codes table", () => {
+    const m = entrySpecToMarkdown(
+      eligible({ codes: [{ code: "5", display: "x", validated: false }] }),
+    );
+    expect(m).toMatch(/\| 5 \| x \| NOT VALIDATED — CHECK IN VSAC/);
   });
 });
 
@@ -324,6 +398,38 @@ describe("normalizePacket", () => {
     expect(p.entry_checklist).toEqual(["a", "b", "c"]);
   });
 
+  it("treats a missing or unrecognised verification_status as NOT verified (null)", () => {
+    expect(normalizePacket({ status: "ready_to_author" }).verification_status).toBeNull();
+    expect(normalizePacket({ verification_status: "PASSED" }).verification_status).toBeNull();
+    expect(normalizePacket({ verification_status: "ok" }).verification_status).toBeNull();
+    expect(normalizePacket({ verification_status: "passed" }).verification_status).toBe("passed");
+  });
+
+  it("normalises the verification jsonb defensively", () => {
+    const p = normalizePacket({
+      verification_status: "failed",
+      verification: {
+        checked_at: "2026-12-03T00:00:00Z",
+        failures: ["Code 1 is inactive in RxNorm", 5],
+        warnings: ["display differs"],
+        checks: [
+          { name: "codes_active", ok: false, severity: "error", detail: "1 inactive" },
+          "junk",
+        ],
+        last_error: "503 from RxNav",
+      },
+      verified_at: "2026-12-03T00:00:00Z",
+      authored_at: null,
+    });
+    expect(p.verification.failures).toEqual(["Code 1 is inactive in RxNorm"]);
+    expect(p.verification.warnings).toEqual(["display differs"]);
+    expect(p.verification.checks).toHaveLength(1);
+    expect(p.verification.checks[0]).toMatchObject({ name: "codes_active", ok: false });
+    expect(p.verification.last_error).toBe("503 from RxNav");
+    expect(normalizePacket({ verification: "nope" }).verification.failures).toEqual([]);
+    expect(p.authored_at).toBeNull();
+  });
+
   it("only treats validated === true as validated", () => {
     expect(normalizePacket({ codes: [{ code: "1", display: "x" }] }).codes[0].validated).toBe(
       false,
@@ -331,67 +437,265 @@ describe("normalizePacket", () => {
   });
 });
 
-describe("Steward Inbox grouping and sorting", () => {
-  const now = new Date("2026-12-03T00:00:00Z").getTime();
+describe("board selectors", () => {
   const mk = (slug: string, status: PacketStatus, over: Partial<VsacPacket> = {}) =>
-    makePacket({ slug, id: slug, status, ...over });
+    eligible({ slug, id: slug, title: slug, status, ...over });
+  const slugs = (l: VsacPacket[]) => l.map((p) => p.slug);
 
-  it("puts each status in its group and drops closed packets", () => {
-    const { groups, closedCount } = groupPacketsForInbox(
-      [
-        mk("a", "needs_clinical_decision"),
-        mk("b", "ready_to_author"),
-        mk("c", "authoring_in_vsac"),
-        mk("d", "submitted_for_steward"),
-        mk("e", "published"),
-        mk("f", "imported"),
-        mk("g", "bound", { review_due_at: "2026-12-01T00:00:00Z" }),
-        mk("h", "bound", { review_due_at: "2027-12-01T00:00:00Z" }),
-        mk("i", "rejected"),
-        mk("j", "withdrawn"),
-        mk("k", "draft"),
-      ],
-      now,
-    );
-    const by = Object.fromEntries(groups.map((g) => [g.id, g.packets.map((p) => p.slug)]));
-    expect(by.needs_decision).toEqual(["a"]);
-    expect(by.ready).toEqual(["b"]);
-    expect(by.in_vsac.sort()).toEqual(["c", "d"]);
-    expect(by.published).toEqual(["e"]);
-    expect(by.imported).toEqual(["f"]);
-    expect(by.review_due).toEqual(["g"]);
-    expect(by.draft).toEqual(["k"]);
-    expect(closedCount).toBe(3); // h (bound, not due), i, j
-  });
-
-  it("lists the groups in the required order", () => {
-    expect(INBOX_GROUPS.map((g) => g.id).slice(0, 6)).toEqual([
-      "needs_decision",
-      "ready",
-      "in_vsac",
-      "published",
-      "imported",
-      "review_due",
-    ]);
-  });
-
-  it("sorts by priority (error first), then patient impact, then age", () => {
-    const list = [
-      mk("low-big", "ready_to_author", { priority: "low", patient_impact: 900 }),
-      mk("normal-small", "ready_to_author", { priority: "normal", patient_impact: 1 }),
-      mk("high-small", "ready_to_author", { priority: "high", patient_impact: 2 }),
-      mk("high-big", "ready_to_author", { priority: "high", patient_impact: 50 }),
-      mk("error-zero", "ready_to_author", { priority: "error", patient_impact: 0 }),
+  it("To author requires status ready_to_author AND verification_status passed", () => {
+    const all = [
+      mk("ok", "ready_to_author", { verification_status: "passed" }),
+      mk("pending", "ready_to_author", { verification_status: "pending" }),
+      mk("failed", "ready_to_author", { verification_status: "failed" }),
+      mk("missing", "ready_to_author", { verification_status: null }),
+      mk("draft-passed", "draft", { verification_status: "passed" }),
+      mk("needs-passed", "needs_clinical_decision", { verification_status: "passed" }),
+      mk("authoring-passed", "authoring_in_vsac", { verification_status: "passed" }),
+      mk("published-passed", "published", { verification_status: "passed" }),
+      mk("withdrawn-passed", "withdrawn", { verification_status: "passed" }),
     ];
-    expect([...list].sort(compareInbox).map((p) => p.slug)).toEqual([
+    expect(slugs(toAuthor(all))).toEqual(["ok"]);
+  });
+
+  it("every (status x verification) combination except ready+passed is excluded", () => {
+    for (const status of PACKET_STATUSES) {
+      for (const v of ["pending", "passed", "failed", null] as const) {
+        const included = isToAuthor(mk("x", status, { verification_status: v }));
+        expect(included).toBe(status === "ready_to_author" && v === "passed");
+      }
+    }
+  });
+
+  it("a packet row without verification_status (migration not applied) is not verified", () => {
+    const raw = normalizePacket({ slug: "a", title: "A", status: "ready_to_author", codes: [] });
+    expect(isToAuthor(raw)).toBe(false);
+    expect(toAuthor([raw])).toEqual([]);
+    expect(verificationSetupMissing([raw])).toBe(true);
+    expect(needsAttention([raw]).map((p) => p.slug)).toEqual(["a"]);
+    expect(attentionReason(raw).headline).toBe(SETUP_MISSING_REASON);
+  });
+
+  it("an open clinical question keeps even a passed packet out of To author", () => {
+    const open = [
+      {
+        id: "q",
+        question: "?",
+        decision: null,
+        rationale: null,
+        decided_by: null,
+        decided_at: null,
+      },
+    ];
+    const p = mk("q", "ready_to_author", { clinical_questions: open });
+    expect(isToAuthor(p)).toBe(false);
+    expect(attentionReason(p).headline).toMatch(/1 clinical question is undecided/);
+    expect(needsAttention([p])).toHaveLength(1);
+  });
+
+  it("sorts To author by priority (error first), patient impact desc, then title", () => {
+    const list = [
+      mk("b-low", "ready_to_author", { priority: "low", patient_impact: 900, title: "b-low" }),
+      mk("normal-small", "ready_to_author", {
+        priority: "normal",
+        patient_impact: 1,
+        title: "normal-small",
+      }),
+      mk("high-small", "ready_to_author", {
+        priority: "high",
+        patient_impact: 2,
+        title: "high-small",
+      }),
+      mk("high-big", "ready_to_author", {
+        priority: "high",
+        patient_impact: 50,
+        title: "high-big",
+      }),
+      mk("error-zero", "ready_to_author", {
+        priority: "error",
+        patient_impact: 0,
+        title: "error-zero",
+      }),
+      mk("tie-b", "ready_to_author", { priority: "normal", patient_impact: 1, title: "Bravo" }),
+      mk("tie-a", "ready_to_author", { priority: "normal", patient_impact: 1, title: "Alpha" }),
+    ];
+    expect(slugs(toAuthor(list))).toEqual([
       "error-zero",
       "high-big",
       "high-small",
+      "tie-a",
+      "tie-b",
       "normal-small",
-      "low-big",
+      "b-low",
     ]);
-    const { groups } = groupPacketsForInbox(list, now);
-    expect(groups.find((g) => g.id === "ready")!.packets.map((p) => p.slug)[0]).toBe("error-zero");
+  });
+
+  it("does not mutate its input", () => {
+    const list = [
+      mk("a", "ready_to_author", { priority: "low" }),
+      mk("b", "ready_to_author", { priority: "error" }),
+    ];
+    const copy = [...list];
+    toAuthor(list);
+    expect(list).toEqual(copy);
+  });
+
+  it("Authored lists the five authored statuses, newest first, and nothing else", () => {
+    const list = [
+      mk("old", "authoring_in_vsac", { authored_at: "2026-12-01T00:00:00Z" }),
+      mk("new", "submitted_for_steward", { authored_at: "2026-12-03T00:00:00Z" }),
+      mk("mid", "published", { authored_at: "2026-12-02T00:00:00Z" }),
+      mk("imp", "imported", { authored_at: "2026-11-30T00:00:00Z" }),
+      mk("bnd", "bound", { authored_at: "2026-11-29T00:00:00Z" }),
+      mk("ready", "ready_to_author"),
+      mk("draft", "draft"),
+      mk("rej", "rejected"),
+      mk("wd", "withdrawn"),
+    ];
+    expect(slugs(authored(list))).toEqual(["new", "mid", "old", "imp", "bnd"]);
+  });
+
+  it("labels authored statuses plainly", () => {
+    expect(authoredStatusLabel("authoring_in_vsac")).toBe("Authored, awaiting publish");
+    expect(authoredStatusLabel("submitted_for_steward")).toBe("Authored, awaiting publish");
+    expect(authoredStatusLabel("published")).toBe("Published");
+    expect(authoredStatusLabel("imported")).toBe("Imported");
+    expect(authoredStatusLabel("bound")).toBe("Bound");
+  });
+
+  it("splits everything else into being-verified and needs-attention (terminal and authored excluded)", () => {
+    const failed = mk("failed", "ready_to_author", {
+      verification_status: "failed",
+      verification: {
+        checked_at: null,
+        checks: [],
+        failures: ["Code 9 is inactive"],
+        warnings: [],
+        last_error: null,
+      },
+    });
+    const list = [
+      mk("ok", "ready_to_author"),
+      mk("pending", "ready_to_author", { verification_status: "pending" }),
+      failed,
+      mk("draft", "draft", { verification_status: "pending" }),
+      mk("ncd", "needs_clinical_decision", { verification_status: "pending" }),
+      mk("auth", "authoring_in_vsac"),
+      mk("rej", "rejected"),
+      mk("wd", "withdrawn"),
+    ];
+    expect(slugs(beingVerified(list))).toEqual(["pending"]);
+    expect(slugs(needsAttention(list)).sort()).toEqual(["draft", "failed", "ncd"]);
+    // every non-terminal, non-authored packet lands in exactly one of the three lists
+    const seen = [...toAuthor(list), ...beingVerified(list), ...needsAttention(list)];
+    expect(new Set(slugs(seen)).size).toBe(seen.length);
+    expect(attentionReason(failed)).toEqual({
+      headline: "Verification failed.",
+      details: ["Code 9 is inactive"],
+    });
+  });
+
+  it("explains a pending packet that hit a transient error", () => {
+    const p = mk("p", "ready_to_author", {
+      verification_status: "pending",
+      verification: {
+        checked_at: null,
+        checks: [],
+        failures: [],
+        warnings: [],
+        last_error: "RxNav 503",
+      },
+    });
+    expect(attentionReason(p).details[0]).toContain("RxNav 503");
+  });
+
+  it("picks the page by the same gate: only to_author gets the entry spec", () => {
+    expect(packetMode(mk("a", "ready_to_author"))).toBe("to_author");
+    expect(packetMode(mk("a", "ready_to_author", { verification_status: "failed" }))).toBe(
+      "attention",
+    );
+    expect(packetMode(mk("a", "ready_to_author", { verification_status: null }))).toBe("attention");
+    expect(packetMode(mk("a", "draft", { verification_status: "passed" }))).toBe("attention");
+    expect(packetMode(mk("a", "published"))).toBe("authored");
+    expect(packetMode(mk("a", "withdrawn"))).toBe("closed");
+  });
+
+  it("verification setup is missing when any row lacks the column", () => {
+    expect(verificationSetupMissing([mk("a", "draft")])).toBe(false);
+    expect(
+      verificationSetupMissing([mk("a", "draft"), mk("b", "draft", { verification_status: null })]),
+    ).toBe(true);
+    expect(verificationSetupMissing([])).toBe(false);
+  });
+});
+
+describe("transitionBlockers and verification", () => {
+  it("blocks ready_to_author -> authoring_in_vsac unless verification passed", () => {
+    expect(transitionBlockers(eligible(), "authoring_in_vsac")).toEqual([]);
+    for (const v of ["pending", "failed"] as const) {
+      expect(
+        transitionBlockers(eligible({ verification_status: v }), "authoring_in_vsac")[0],
+      ).toContain(v);
+    }
+    expect(
+      transitionBlockers(eligible({ verification_status: null }), "authoring_in_vsac")[0],
+    ).toMatch(/not set up/);
+  });
+});
+
+describe("markAuthored", () => {
+  beforeEach(() => rpcMock.mockReset());
+
+  it("calls packet_mark_authored with trimmed author, actor and optional note", async () => {
+    rpcMock.mockResolvedValue({
+      data: { id: "x", slug: "s", status: "authoring_in_vsac", verification_status: "passed" },
+      error: null,
+    });
+    const out = await markAuthored({
+      packetId: "abc",
+      author: "  Claude in Chrome ",
+      actor: "Admin A",
+      note: "  done ",
+    });
+    expect(rpcMock).toHaveBeenCalledWith("packet_mark_authored", {
+      p_packet_id: "abc",
+      p_author: "Claude in Chrome",
+      p_actor: "Admin A",
+      p_note: "done",
+    });
+    expect(out.status).toBe("authoring_in_vsac");
+  });
+
+  it("sends a blank note as null", async () => {
+    rpcMock.mockResolvedValue({ data: [{ id: "x", status: "authoring_in_vsac" }], error: null });
+    await markAuthored({ packetId: "abc", author: "A", actor: "B", note: "   " });
+    expect(rpcMock.mock.calls[0][1].p_note).toBeNull();
+  });
+
+  it("rejects a blank or over-long author without calling the database", async () => {
+    await expect(markAuthored({ packetId: "a", author: "   ", actor: "x" })).rejects.toThrow(
+      /who authored/,
+    );
+    await expect(
+      markAuthored({ packetId: "a", author: "y".repeat(201), actor: "x" }),
+    ).rejects.toThrow(/too long/);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the database's message, and flags a missing function as setup", async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { message: "packet is not verified" } });
+    await expect(markAuthored({ packetId: "a", author: "A", actor: "x" })).rejects.toThrow(
+      "packet is not verified",
+    );
+    rpcMock.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "PGRST202",
+        message: "Could not find the function public.packet_mark_authored",
+      },
+    });
+    const err = await markAuthored({ packetId: "a", author: "A", actor: "x" }).catch((e) => e);
+    expect(err).toBeInstanceOf(PacketApiError);
+    expect(err.migrationMissing).toBe(true);
   });
 });
 
@@ -451,6 +755,19 @@ describe("parseSystemAdminSearch", () => {
       subtab: "autoterm",
       packet: "nsaids",
     });
+  });
+  it("accepts view=attention and forces the autoterm location; a packet link wins", () => {
+    expect(parseSystemAdminSearch({ view: "attention" })).toEqual({
+      tab: "dictionary",
+      subtab: "autoterm",
+      view: "attention",
+    });
+    expect(parseSystemAdminSearch({ view: "attention", packet: "nsaids" })).toEqual({
+      tab: "dictionary",
+      subtab: "autoterm",
+      packet: "nsaids",
+    });
+    expect(parseSystemAdminSearch({ view: "other" })).toEqual({});
   });
   it("keeps plain tab/subtab params", () => {
     expect(parseSystemAdminSearch({ tab: "dictionary", subtab: "matrix" })).toEqual({
