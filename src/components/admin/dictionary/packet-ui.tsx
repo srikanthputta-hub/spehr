@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
-import { STATUS_LABELS, type PacketPriority, type PacketStatus } from "@/lib/vsac-packets";
+import { STATUS_LABELS, type PacketStatus } from "@/lib/vsac-packets";
 
 /** Clipboard write with a textarea fallback (insecure origins, older browsers). */
 export async function copyText(text: string): Promise<boolean> {
@@ -120,40 +120,6 @@ export function StatusChip({ status }: { status: PacketStatus }) {
   );
 }
 
-const PRIORITY_TONE: Record<PacketPriority, string> = {
-  error: "border-red-400 bg-red-50 text-red-800",
-  high: "border-orange-300 bg-orange-50 text-orange-800",
-  normal: "border-slate-300 bg-white text-slate-700",
-  low: "border-slate-200 bg-slate-50 text-slate-500",
-};
-
-export function PriorityChip({ priority }: { priority: PacketPriority }) {
-  return (
-    <span
-      data-testid="priority-chip"
-      data-priority={priority}
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${PRIORITY_TONE[priority]}`}
-    >
-      {priority}
-    </span>
-  );
-}
-
-/** "3 days ago" style age from an ISO timestamp. */
-export function ageLabel(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return "unknown";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "unknown";
-  const mins = Math.max(0, Math.floor((now - t) / 60_000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs} hr ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 60) return `${days} day${days === 1 ? "" : "s"} ago`;
-  return `${Math.floor(days / 30)} months ago`;
-}
-
 export function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -161,11 +127,21 @@ export function formatWhen(iso: string | null | undefined): string {
 }
 
 /** Deep link to one packet: /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>. */
-export function PacketLink({ slug, children }: { slug: string; children: ReactNode }) {
+export function PacketLink({
+  slug,
+  title,
+  children = "Open",
+}: {
+  slug: string;
+  /** names the target for assistive tech and for an agent choosing between several "Open" links */
+  title: string;
+  children?: ReactNode;
+}) {
   return (
     <Link
       to="/system-admin"
       search={{ tab: "dictionary", subtab: "autoterm", packet: slug }}
+      aria-label={`${typeof children === "string" ? children : "Open"} ${title}`}
       className="font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
       data-testid={`packet-link-${slug}`}
     >
@@ -174,33 +150,48 @@ export function PacketLink({ slug, children }: { slug: string; children: ReactNo
   );
 }
 
-export function InboxLink({ children }: { children: ReactNode }) {
+export function BoardLink({ children }: { children: ReactNode }) {
   return (
     <Link
       to="/system-admin"
       search={{ tab: "dictionary", subtab: "autoterm" }}
       className="font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
-      data-testid="back-to-inbox"
+      data-testid="back-to-board"
     >
       {children}
     </Link>
   );
 }
 
-/** Shown when the Phase 1 tables / RPCs are not in the database yet. */
-export function MigrationMissingNotice({ detail }: { detail?: string }) {
+export function AttentionLink({ children }: { children: ReactNode }) {
+  return (
+    <Link
+      to="/system-admin"
+      search={{ tab: "dictionary", subtab: "autoterm", view: "attention" }}
+      className="font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+      data-testid="attention-link"
+    >
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * Shown when the database does not have what the board needs yet: the Phase 1 tables
+ * or functions, or the Phase 1b verification columns. Always says WHY nothing is listed.
+ */
+export function SetupNotFinishedNotice({ detail }: { detail?: string }) {
   return (
     <div
       role="alert"
-      data-testid="migration-missing"
+      data-testid="setup-not-finished"
       className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
     >
-      <h3 className="font-semibold">VSAC authoring packets are not set up in the database yet</h3>
+      <h3 className="font-semibold">Setup not finished</h3>
       <p className="mt-1">
-        The Phase 1 migration (tables <code>vsac_authoring_packets</code>, <code>audit_events</code>
-        , <code>terminology_decisions</code> and the <code>packet_*</code> functions) has not been
-        applied to this database. Nothing is broken: the rest of the Medical Dictionary works as
-        before. The Steward Inbox and packets will appear once the migration is applied.
+        The database does not have background verification set up yet (the Phase 1b migration), so
+        no value set can be shown as ready to author. Nothing is broken and nothing is lost. The
+        list appears once the migration is applied and the background check has run.
       </p>
       {detail ? <p className="mt-1 text-xs text-amber-800">Database said: {detail}</p> : null}
     </div>

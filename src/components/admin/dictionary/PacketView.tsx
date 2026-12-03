@@ -1,30 +1,29 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
 import {
+  ENTRY_PURPOSE_FIELDS,
   PacketApiError,
   UNVERIFIED_LABEL,
+  attentionReason,
+  authoredStatusLabel,
+  buildEntrySteps,
   codeNote,
-  codesToMarkdownTable,
-  effectiveChecklist,
-  excludedToMarkdownTable,
+  entrySpecToMarkdown,
   getPacketBySlug,
   isQuestionDecided,
-  packetToJson,
-  packetToMarkdown,
-  questionsToMarkdown,
-  reuseToMarkdownTable,
-  unverifiedToMarkdownTable,
+  packetMode,
   type VsacPacket,
 } from "@/lib/vsac-packets";
+import { ENTRY_RULE_LINES } from "@/lib/vsac-chrome-guide";
 import {
+  AttentionLink,
+  BoardLink,
   CopyButton,
-  InboxLink,
-  MigrationMissingNotice,
-  PriorityChip,
+  SetupNotFinishedNotice,
   StatusChip,
   btnNeutral,
   formatWhen,
 } from "@/components/admin/dictionary/packet-ui";
+import { MarkAuthoredPanel } from "@/components/admin/dictionary/MarkAuthoredPanel";
 import { PacketChromeGuide } from "@/components/admin/dictionary/PacketChromeGuide";
 import { PacketHumanPanel } from "@/components/admin/dictionary/PacketHumanPanel";
 import { PacketTimeline } from "@/components/admin/dictionary/PacketTimeline";
@@ -33,26 +32,30 @@ type LoadState =
   | { kind: "loading" }
   | { kind: "ready"; packet: VsacPacket }
   | { kind: "notfound" }
-  | { kind: "missing"; detail: string }
+  | { kind: "setup"; detail: string }
   | { kind: "error"; message: string };
 
+const th = "border-b border-slate-200 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
+const td = "border-b border-slate-100 px-2 py-1.5 align-top text-sm text-slate-800 break-words";
+const NOT_SET = <span className="text-slate-500 italic">(not set)</span>;
+
 /**
- * One section per field. `data-field` is the stable machine name (e.g.
- * "purpose.inclusion_criteria"); the heading is the human label. Every section
- * has its own visible Copy button. Nothing here is truncated or hover-only.
+ * One block per field. `data-field` is the stable machine name; the heading is the human
+ * label. Every block has its own visible Copy button. Nothing is truncated or hover-only.
  */
 function FieldSection({
   field,
   label,
   copy,
-  extraActions,
+  copyLabel,
+  copyWhat,
   children,
 }: {
   field: string;
   label: string;
-  /** exact text the Copy button puts on the clipboard */
   copy: string;
-  extraActions?: ReactNode;
+  copyLabel?: string;
+  copyWhat?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -67,17 +70,17 @@ function FieldSection({
         <h3 id={id} className="text-sm font-semibold text-slate-900">
           {label}
         </h3>
-        <div className="flex flex-wrap gap-2">
-          {extraActions}
-          <CopyButton text={copy} what={label} testId={`copy-${field}`} />
-        </div>
+        <CopyButton
+          text={copy}
+          what={copyWhat ?? label}
+          label={copyLabel}
+          testId={`copy-${field}`}
+        />
       </div>
       {children}
     </section>
   );
 }
-
-const NOT_SET = <span className="text-slate-500 italic">(not set)</span>;
 
 function TextValue({ value }: { value: string | null | undefined }) {
   return value && value.trim() ? (
@@ -87,17 +90,562 @@ function TextValue({ value }: { value: string | null | undefined }) {
   );
 }
 
-/** Table cells wrap; nothing is clipped, ellipsised or line-clamped. */
-const th = "border-b border-slate-200 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
-const td = "border-b border-slate-100 px-2 py-1.5 align-top text-sm text-slate-800 break-words";
-
-function EmptyTable({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-slate-500 italic">{children}</p>;
+/**
+ * A collapsible section whose content is NOT in the DOM until it is opened, so a browser
+ * agent reading the page never sees it unless someone expands it.
+ */
+function Reveal({
+  testId,
+  label,
+  children,
+}: {
+  testId: string;
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <section data-testid={testId} data-open={String(open)} className="space-y-3">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={panelId}
+        data-testid={`${testId}-toggle`}
+        className={btnNeutral}
+      >
+        {open ? `Hide ${label.toLowerCase()}` : label}
+      </button>
+      {open && (
+        <div id={panelId} data-testid={`${testId}-content`} className="space-y-3">
+          {children}
+        </div>
+      )}
+    </section>
+  );
 }
+
+// ---------------------------------------------------------------------------
+// To-author page: the entry spec, the numbered steps, Mark as authored. Nothing else.
+// ---------------------------------------------------------------------------
+
+function EntryPage({ p }: { p: VsacPacket }) {
+  const [showMarkdown, setShowMarkdown] = useState(false);
+  const steps = buildEntrySteps(p);
+  const markdown = entrySpecToMarkdown(p);
+  const grouping = p.definition_type === "grouping";
+
+  return (
+    <article
+      aria-labelledby="packet-title"
+      data-testid="packet-view"
+      data-mode="to_author"
+      data-slug={p.slug}
+      data-status={p.status}
+      className="space-y-4"
+    >
+      <nav aria-label="Packet navigation" className="text-sm">
+        <BoardLink>← Back to the board</BoardLink>
+      </nav>
+
+      <div
+        role="note"
+        data-testid="rule-box"
+        className="rounded-lg border-2 border-sky-300 bg-sky-50 p-3 text-sm font-medium text-slate-900"
+      >
+        {ENTRY_RULE_LINES.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+
+      <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+        {p.title}
+      </h2>
+
+      <div className="flex flex-wrap gap-2" data-testid="packet-toolbar">
+        <button
+          type="button"
+          onClick={() => setShowMarkdown((v) => !v)}
+          aria-expanded={showMarkdown}
+          aria-controls="packet-markdown-view"
+          data-testid="toggle-markdown-view"
+          className={btnNeutral}
+        >
+          {showMarkdown ? "Hide plain Markdown view" : "Show plain Markdown view"}
+        </button>
+        {showMarkdown && (
+          <CopyButton
+            text={markdown}
+            what="as Markdown"
+            label="Copy Markdown"
+            testId="copy-packet-markdown"
+          />
+        )}
+      </div>
+      {showMarkdown && (
+        <pre
+          id="packet-markdown-view"
+          data-testid="packet-markdown"
+          data-field="packet_markdown"
+          tabIndex={0}
+          aria-label="Entry spec as plain Markdown"
+          className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-md border border-slate-300 bg-white p-3 font-mono text-xs text-slate-900"
+        >
+          {markdown}
+        </pre>
+      )}
+
+      <div className="space-y-3">
+        <FieldSection field="title" label="Value set name" copy={p.title}>
+          <p className="break-words text-sm font-medium text-slate-900">{p.title}</p>
+        </FieldSection>
+        <FieldSection field="code_system" label="Code system" copy={p.code_system ?? ""}>
+          <TextValue value={p.code_system} />
+        </FieldSection>
+        <FieldSection
+          field="code_system_version"
+          label="Code system version"
+          copy={p.code_system_version ?? ""}
+        >
+          <TextValue value={p.code_system_version} />
+        </FieldSection>
+        <FieldSection
+          field="definition_type"
+          label="Definition type"
+          copy={
+            grouping && p.grouping_oids.length > 0
+              ? `${p.definition_type}: ${p.grouping_oids.join(", ")}`
+              : p.definition_type
+          }
+        >
+          <p className="text-sm font-medium text-slate-900">{p.definition_type}</p>
+          {grouping && (
+            <div data-field="grouping_oids" className="mt-1 text-sm text-slate-800">
+              <span className="font-semibold">Member value sets (OIDs): </span>
+              {p.grouping_oids.length > 0 ? (
+                <span className="break-all">{p.grouping_oids.join(", ")}</span>
+              ) : (
+                NOT_SET
+              )}
+            </div>
+          )}
+        </FieldSection>
+        {ENTRY_PURPOSE_FIELDS.map(([key, , label]) => (
+          <FieldSection
+            key={key}
+            field={`purpose.${key}`}
+            label={label}
+            copy={p.purpose[key] ?? ""}
+          >
+            <TextValue value={p.purpose[key]} />
+          </FieldSection>
+        ))}
+
+        <FieldSection
+          field="codes"
+          label={`Codes (${p.codes.length})`}
+          copy={p.codes.map((c) => c.code).join("\n")}
+          copyLabel="Copy all codes"
+          copyWhat="codes, one per line"
+        >
+          {p.codes.length === 0 ? (
+            <p className="text-sm italic text-slate-500">No codes listed.</p>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full table-auto border-collapse" data-testid="codes-table">
+                  <caption className="sr-only">Codes to enter into VSAC, exactly as listed</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" className={th}>
+                        Code
+                      </th>
+                      <th scope="col" className={th}>
+                        Display
+                      </th>
+                      <th scope="col" className={th}>
+                        Type / note
+                      </th>
+                      <th scope="col" className={th}>
+                        <span className="sr-only">Copy</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {p.codes.map((c, i) => (
+                      <tr key={`${c.code}-${i}`} data-code={c.code}>
+                        <td className={`${td} font-mono`}>{c.code}</td>
+                        <td className={td}>{c.display}</td>
+                        <td className={td}>{codeNote(c)}</td>
+                        <td className={td}>
+                          <CopyButton text={c.code} what={`code ${c.code}`} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </FieldSection>
+
+        <section
+          aria-labelledby="entry-steps-heading"
+          data-testid="field-entry_steps"
+          data-field="entry_steps"
+          className="rounded-lg border border-slate-200 bg-white p-4"
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 id="entry-steps-heading" className="text-sm font-semibold text-slate-900">
+              Steps
+            </h3>
+            <CopyButton
+              text={steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+              what="steps"
+              testId="copy-entry_steps"
+            />
+          </div>
+          <ol
+            className="list-decimal space-y-1 pl-5 text-sm text-slate-800"
+            data-testid="entry-steps"
+          >
+            {steps.map((s, i) => (
+              <li key={i} className="break-words">
+                {s}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+
+      <MarkAuthoredPanel packet={p} />
+
+      <Reveal testId="reviewer-details" label="Reviewer details">
+        <PacketChromeGuide />
+        <ReviewerExtras p={p} />
+        <PacketTimeline packet={p} />
+      </Reveal>
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Everything that is not the entry spec. Only ever rendered inside a Reveal.
+// ---------------------------------------------------------------------------
+
+function Block({
+  title,
+  testId,
+  children,
+}: {
+  title: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid={testId}
+      className="rounded-lg border border-slate-200 bg-white p-4"
+    >
+      <h3 id={id} className="mb-2 text-sm font-semibold text-slate-900">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function ReviewerExtras({ p }: { p: VsacPacket }) {
+  const meta: Array<[string, ReactNode]> = [
+    ["Slug", p.slug],
+    ["Consumer", p.consumer ?? "not recorded"],
+    ["Patients affected", p.patient_impact],
+    ["Priority", p.priority],
+    ["Source", p.source],
+    ["Packet version", p.version],
+    ["Verification", p.verification_status ?? "unknown (not set up)"],
+    ["Verified at", formatWhen(p.verified_at)],
+    ["Updated", formatWhen(p.updated_at)],
+  ];
+  if (p.consumer_ref.dependency_names && p.consumer_ref.dependency_names.length > 0) {
+    meta.push(["Waiting dependencies", p.consumer_ref.dependency_names.join("; ")]);
+  }
+  if (p.consumer_ref.files && p.consumer_ref.files.length > 0) {
+    meta.push(["Consumer files", p.consumer_ref.files.join("; ")]);
+  }
+  return (
+    <>
+      <Block title="Packet details" testId="reviewer-meta">
+        <dl className="grid gap-x-6 gap-y-1 text-xs text-slate-700 sm:grid-cols-2">
+          {meta.map(([k, v]) => (
+            <div key={k} className="flex gap-1">
+              <dt className="font-semibold">{k}:</dt>
+              <dd className="break-words">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {p.verification.warnings.length > 0 && (
+          <div className="mt-2 text-xs text-slate-700">
+            <p className="font-semibold">Verification warnings</p>
+            <ul className="list-disc pl-5">
+              {p.verification.warnings.map((w, i) => (
+                <li key={i} className="break-words">
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {p.verification.checks.length > 0 && (
+          <div className="mt-2 text-xs text-slate-700">
+            <p className="font-semibold">Checks run in the background</p>
+            <ul className="list-disc pl-5">
+              {p.verification.checks.map((c, i) => (
+                <li key={i} className="break-words">
+                  {c.ok ? "Passed" : c.severity === "warning" ? "Warning" : "Failed"}: {c.name}
+                  {c.detail ? ` (${c.detail})` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Block>
+
+      <Block title={`Excluded codes (${p.excluded_codes.length})`} testId="reviewer-excluded">
+        {p.excluded_codes.length === 0 ? (
+          <p className="text-sm italic text-slate-500">None.</p>
+        ) : (
+          <ul className="space-y-1 text-sm text-slate-800">
+            {p.excluded_codes.map((c, i) => (
+              <li key={i} className="break-words">
+                <span className="font-mono">{c.code ?? ""}</span> {c.display}: {c.reason}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Block>
+
+      <Block title={`Unverified codes (${p.unverified_codes.length})`} testId="reviewer-unverified">
+        {p.unverified_codes.length === 0 ? (
+          <p className="text-sm italic text-slate-500">None.</p>
+        ) : (
+          <ul className="space-y-1 text-sm text-slate-800">
+            {p.unverified_codes.map((c, i) => (
+              <li key={i} className="break-words">
+                <span className="font-mono">{c.code ?? ""}</span> {c.display}: {c.note}{" "}
+                <span className="font-semibold text-amber-800">({UNVERIFIED_LABEL})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Block>
+
+      <Block title={`Reuse candidates (${p.reuse_candidates.length})`} testId="reviewer-reuse">
+        {p.reuse_candidates.length === 0 ? (
+          <p className="text-sm italic text-slate-500">None found.</p>
+        ) : (
+          <ul className="space-y-2 text-sm text-slate-800">
+            {p.reuse_candidates.map((c, i) => (
+              <li key={i} className="break-words rounded-md border border-slate-200 p-2">
+                <span className="font-mono">{c.oid}</span> {c.name} (
+                {c.steward ?? "steward not recorded"}; {c.code_system ?? "code system not recorded"}
+                ; {c.expansion_size ?? "size not recorded"} codes). Fit: {c.fit}. {c.note}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Block>
+
+      <Block
+        title={`Clinical questions and decisions (${p.clinical_questions.length})`}
+        testId="reviewer-questions"
+      >
+        {p.clinical_questions.length === 0 ? (
+          <p className="text-sm italic text-slate-500">None.</p>
+        ) : (
+          <ol className="space-y-2 text-sm text-slate-800">
+            {p.clinical_questions.map((q) => (
+              <li key={q.id} className="break-words rounded-md border border-slate-200 p-2">
+                <p className="font-semibold">{q.question}</p>
+                {isQuestionDecided(q) ? (
+                  <p>
+                    Decision: {q.decision}. Rationale: {q.rationale}. Decided by{" "}
+                    {q.decided_by ?? "unknown"} on {formatWhen(q.decided_at)}.
+                  </p>
+                ) : (
+                  <p className="font-semibold text-amber-800">Undecided.</p>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Block>
+
+      <Block title="Notes" testId="reviewer-notes">
+        <TextValue value={p.notes} />
+      </Block>
+    </>
+  );
+}
+
+/** The packet's authoring spec, read-only (no copy buttons, no steps). Only inside a Reveal. */
+function SpecReadOnly({ p }: { p: VsacPacket }) {
+  return (
+    <Block title="What was authored" testId="spec-readonly">
+      <dl className="space-y-2 text-sm text-slate-800">
+        <div>
+          <dt className="font-semibold">Value set name</dt>
+          <dd className="break-words">{p.title}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Code system</dt>
+          <dd className="break-words">
+            {p.code_system ?? "not set"}
+            {p.code_system_version ? `, ${p.code_system_version}` : ""}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Definition type</dt>
+          <dd>
+            {p.definition_type}
+            {p.definition_type === "grouping" && p.grouping_oids.length > 0
+              ? `: ${p.grouping_oids.join(", ")}`
+              : ""}
+          </dd>
+        </div>
+        {ENTRY_PURPOSE_FIELDS.map(([key, , label]) => (
+          <div key={key}>
+            <dt className="font-semibold">{label}</dt>
+            <dd className="whitespace-pre-wrap break-words">{p.purpose[key] || "not set"}</dd>
+          </div>
+        ))}
+      </dl>
+      <h4 className="mt-3 text-sm font-semibold text-slate-900">Codes ({p.codes.length})</h4>
+      {p.codes.length === 0 ? (
+        <p className="text-sm italic text-slate-500">None listed.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full table-auto border-collapse" data-testid="readonly-codes-table">
+            <caption className="sr-only">Codes in the packet</caption>
+            <thead>
+              <tr>
+                <th scope="col" className={th}>
+                  Code
+                </th>
+                <th scope="col" className={th}>
+                  Display
+                </th>
+                <th scope="col" className={th}>
+                  Type / note
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {p.codes.map((c, i) => (
+                <tr key={`${c.code}-${i}`}>
+                  <td className={`${td} font-mono`}>{c.code}</td>
+                  <td className={td}>{c.display}</td>
+                  <td className={td}>{codeNote(c)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Block>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Human pages: authored, needs attention, closed. The decision controls live here and
+// nowhere on the To-author page.
+// ---------------------------------------------------------------------------
+
+function HumanPage({
+  p,
+  mode,
+  onPacket,
+}: {
+  p: VsacPacket;
+  mode: "authored" | "attention" | "closed";
+  onPacket: (next: VsacPacket) => void;
+}) {
+  const reason = mode === "attention" ? attentionReason(p) : null;
+  return (
+    <article
+      aria-labelledby="packet-title"
+      data-testid="packet-view"
+      data-mode={mode}
+      data-slug={p.slug}
+      data-status={p.status}
+      data-human-only="true"
+      className="space-y-4"
+    >
+      <nav aria-label="Packet navigation" className="text-sm">
+        {mode === "attention" ? (
+          <AttentionLink>← Back to needs attention</AttentionLink>
+        ) : (
+          <BoardLink>← Back to the board</BoardLink>
+        )}
+      </nav>
+
+      <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+          {p.title}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusChip status={p.status} />
+          {mode === "authored" && (
+            <span className="text-xs text-slate-600" data-testid="authored-summary">
+              {authoredStatusLabel(p.status)} · by {p.authored_by ?? "author not recorded"} ·{" "}
+              {formatWhen(p.authored_at)}
+            </span>
+          )}
+        </div>
+        {reason && (
+          <div data-testid="attention-reason-block" className="text-sm text-slate-800">
+            <p className="font-semibold">{reason.headline}</p>
+            {reason.details.length > 0 && (
+              <ul className="list-disc pl-5 text-xs">
+                {reason.details.map((d, i) => (
+                  <li key={i} className="break-words">
+                    {d}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {mode === "closed" && (
+          <p className="text-sm text-slate-700">This packet is closed and cannot change.</p>
+        )}
+      </header>
+
+      {p.verification_status === null && mode === "attention" && <SetupNotFinishedNotice />}
+
+      <PacketHumanPanel packet={p} onPacket={onPacket} />
+
+      {mode === "authored" && <PacketTimeline packet={p} />}
+
+      <Reveal
+        testId="packet-details"
+        label={mode === "authored" ? "Show what was authored" : "Show packet details"}
+      >
+        <SpecReadOnly p={p} />
+        <ReviewerExtras p={p} />
+        {mode !== "authored" && <PacketTimeline packet={p} />}
+      </Reveal>
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 export function PacketView({ slug }: { slug: string }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [showMarkdown, setShowMarkdown] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -105,7 +653,7 @@ export function PacketView({ slug }: { slug: string }) {
       setState(packet ? { kind: "ready", packet } : { kind: "notfound" });
     } catch (e) {
       if (e instanceof PacketApiError && e.migrationMissing) {
-        setState({ kind: "missing", detail: e.message });
+        setState({ kind: "setup", detail: e.message });
       } else {
         setState({ kind: "error", message: e instanceof Error ? e.message : String(e) });
       }
@@ -119,7 +667,7 @@ export function PacketView({ slug }: { slug: string }) {
 
   const back = (
     <nav aria-label="Packet navigation" className="text-sm">
-      <InboxLink>← Back to Steward Inbox</InboxLink>
+      <BoardLink>← Back to the board</BoardLink>
     </nav>
   );
 
@@ -128,16 +676,16 @@ export function PacketView({ slug }: { slug: string }) {
       <div className="space-y-3" data-testid="packet-loading">
         {back}
         <p role="status" className="text-sm text-slate-500">
-          Loading packet “{slug}”…
+          Loading…
         </p>
       </div>
     );
   }
-  if (state.kind === "missing") {
+  if (state.kind === "setup") {
     return (
       <div className="space-y-3">
         {back}
-        <MigrationMissingNotice detail={state.detail} />
+        <SetupNotFinishedNotice detail={state.detail} />
       </div>
     );
   }
@@ -150,7 +698,7 @@ export function PacketView({ slug }: { slug: string }) {
           data-testid="packet-error"
           className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
         >
-          Could not load packet “{slug}”: {state.message}{" "}
+          Could not load this item: {state.message}{" "}
           <button type="button" className={btnNeutral} onClick={() => void load()}>
             Try again
           </button>
@@ -167,491 +715,18 @@ export function PacketView({ slug }: { slug: string }) {
           data-testid="packet-notfound"
           className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm text-slate-700"
         >
-          No authoring packet has the slug “{slug}”. Go back to the Steward Inbox and pick one from
-          the list.
+          There is no item with that name. Go back to the board and pick one from the list.
         </div>
       </div>
     );
   }
 
   const p = state.packet;
-  const { steps, generated } = effectiveChecklist(p);
-  const markdown = packetToMarkdown(p);
-  const openQuestions = p.clinical_questions.filter((q) => !isQuestionDecided(q)).length;
-
+  const mode = packetMode(p);
+  // The ONLY branch that renders the entry spec (codes, purpose fields) is `to_author`, chosen by
+  // the same `isToAuthor` gate as the board list: ready AND verified.
+  if (mode === "to_author") return <EntryPage p={p} />;
   return (
-    <article
-      aria-labelledby="packet-title"
-      data-testid="packet-view"
-      data-slug={p.slug}
-      data-status={p.status}
-      className="space-y-4"
-    >
-      {back}
-
-      <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
-        <h2
-          id="packet-title"
-          data-field="title"
-          className="text-xl font-semibold text-[#0c2340] break-words"
-        >
-          {p.title}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusChip status={p.status} />
-          <PriorityChip priority={p.priority} />
-          {openQuestions > 0 && (
-            <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-              {openQuestions} open clinical question{openQuestions === 1 ? "" : "s"}
-            </span>
-          )}
-        </div>
-        <dl
-          className="grid gap-x-6 gap-y-1 text-xs text-slate-600 sm:grid-cols-2"
-          data-testid="packet-meta"
-        >
-          <div className="flex gap-1">
-            <dt className="font-semibold">Slug:</dt>
-            <dd data-field="slug" className="break-all">
-              {p.slug}
-            </dd>
-          </div>
-          <div className="flex gap-1">
-            <dt className="font-semibold">Consumer:</dt>
-            <dd data-field="consumer" className="break-words">
-              {p.consumer ?? "not recorded"}
-            </dd>
-          </div>
-          <div className="flex gap-1">
-            <dt className="font-semibold">Patients affected:</dt>
-            <dd data-field="patient_impact">{p.patient_impact}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt className="font-semibold">Source:</dt>
-            <dd>{p.source}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt className="font-semibold">Packet version:</dt>
-            <dd data-field="version">{p.version}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt className="font-semibold">Updated:</dt>
-            <dd>{formatWhen(p.updated_at)}</dd>
-          </div>
-          {p.consumer_ref.dependency_names && p.consumer_ref.dependency_names.length > 0 && (
-            <div className="flex gap-1 sm:col-span-2">
-              <dt className="font-semibold">Waiting dependencies:</dt>
-              <dd data-field="consumer_ref.dependency_names" className="break-words">
-                {p.consumer_ref.dependency_names.join("; ")}
-              </dd>
-            </div>
-          )}
-          {p.consumer_ref.files && p.consumer_ref.files.length > 0 && (
-            <div className="flex gap-1 sm:col-span-2">
-              <dt className="font-semibold">Consumer files:</dt>
-              <dd data-field="consumer_ref.files" className="break-all">
-                {p.consumer_ref.files.join("; ")}
-              </dd>
-            </div>
-          )}
-        </dl>
-      </header>
-
-      <PacketChromeGuide slug={p.slug} />
-
-      <section
-        aria-label="Copy and view the whole packet"
-        data-testid="packet-toolbar"
-        className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
-      >
-        <div className="flex flex-wrap gap-2">
-          <CopyButton
-            text={markdown}
-            what="packet as Markdown"
-            label="Copy packet as Markdown"
-            testId="copy-packet-markdown"
-          />
-          <CopyButton
-            text={() => packetToJson(p)}
-            what="packet as JSON"
-            label="Copy as JSON"
-            testId="copy-packet-json"
-          />
-          <button
-            type="button"
-            onClick={() => setShowMarkdown((v) => !v)}
-            aria-expanded={showMarkdown}
-            aria-controls="packet-markdown-view"
-            data-testid="toggle-markdown-view"
-            className={btnNeutral}
-          >
-            {showMarkdown ? "Hide plain Markdown view" : "Show plain Markdown view"}
-          </button>
-          <button type="button" onClick={() => void load()} className={btnNeutral}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-            Reload packet
-          </button>
-        </div>
-        {showMarkdown && (
-          <pre
-            id="packet-markdown-view"
-            data-testid="packet-markdown"
-            data-field="packet_markdown"
-            tabIndex={0}
-            aria-label="Whole packet as plain Markdown"
-            className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-md border border-slate-300 bg-white p-3 font-mono text-xs text-slate-900"
-          >
-            {markdown}
-          </pre>
-        )}
-      </section>
-
-      <div className="space-y-3">
-        <p className="text-xs text-slate-500">
-          Sections below follow the order the VSAC Authoring Tool asks for things.
-        </p>
-
-        <FieldSection field="title" label="1. Value set name" copy={p.title}>
-          <p className="break-words text-sm font-medium text-slate-900">{p.title}</p>
-        </FieldSection>
-
-        <FieldSection
-          field="purpose.clinical_focus"
-          label="2a. Purpose: clinical focus"
-          copy={p.purpose.clinical_focus ?? ""}
-        >
-          <TextValue value={p.purpose.clinical_focus} />
-        </FieldSection>
-        <FieldSection
-          field="purpose.data_element_scope"
-          label="2b. Purpose: data element scope"
-          copy={p.purpose.data_element_scope ?? ""}
-        >
-          <TextValue value={p.purpose.data_element_scope} />
-        </FieldSection>
-        <FieldSection
-          field="purpose.inclusion_criteria"
-          label="2c. Purpose: inclusion criteria"
-          copy={p.purpose.inclusion_criteria ?? ""}
-        >
-          <TextValue value={p.purpose.inclusion_criteria} />
-        </FieldSection>
-        <FieldSection
-          field="purpose.exclusion_criteria"
-          label="2d. Purpose: exclusion criteria"
-          copy={p.purpose.exclusion_criteria ?? ""}
-        >
-          <TextValue value={p.purpose.exclusion_criteria} />
-        </FieldSection>
-
-        <FieldSection field="code_system" label="3a. Code system" copy={p.code_system ?? ""}>
-          <TextValue value={p.code_system} />
-        </FieldSection>
-        <FieldSection
-          field="code_system_version"
-          label="3b. Code system version"
-          copy={p.code_system_version ?? ""}
-        >
-          <TextValue value={p.code_system_version} />
-        </FieldSection>
-
-        <FieldSection
-          field="definition_type"
-          label="4. Definition type"
-          copy={
-            p.definition_type === "grouping" && p.grouping_oids.length > 0
-              ? `${p.definition_type}: ${p.grouping_oids.join(", ")}`
-              : p.definition_type
-          }
-        >
-          <p className="text-sm font-medium text-slate-900">{p.definition_type}</p>
-          {p.definition_type === "grouping" && (
-            <div data-field="grouping_oids" className="mt-1 text-sm text-slate-800">
-              <span className="font-semibold">Member value sets (OIDs): </span>
-              {p.grouping_oids.length > 0 ? (
-                <span className="break-all">{p.grouping_oids.join(", ")}</span>
-              ) : (
-                NOT_SET
-              )}
-            </div>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="codes"
-          label={`5. Codes to enter (${p.codes.length})`}
-          copy={codesToMarkdownTable(p.codes)}
-          extraActions={
-            p.codes.length > 0 ? (
-              <CopyButton
-                text={p.codes.map((c) => c.code).join("\n")}
-                what="code values only, one per line"
-                label="Copy codes only"
-                testId="copy-codes-only"
-              />
-            ) : null
-          }
-        >
-          {p.codes.length === 0 ? (
-            <EmptyTable>No codes listed.</EmptyTable>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full table-auto border-collapse" data-testid="codes-table">
-                <caption className="sr-only">Codes to enter into VSAC, exactly as listed</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className={th}>
-                      Code
-                    </th>
-                    <th scope="col" className={th}>
-                      Display
-                    </th>
-                    <th scope="col" className={th}>
-                      Note
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.codes.map((c, i) => (
-                    <tr
-                      key={`${c.code}-${i}`}
-                      data-code={c.code}
-                      data-validated={String(c.validated)}
-                    >
-                      <td className={`${td} font-mono`}>{c.code}</td>
-                      <td className={td}>{c.display}</td>
-                      <td className={td}>{codeNote(c)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="excluded_codes"
-          label={`6. Excluded codes: do NOT enter (${p.excluded_codes.length})`}
-          copy={excludedToMarkdownTable(p.excluded_codes)}
-        >
-          {p.excluded_codes.length === 0 ? (
-            <EmptyTable>No excluded codes.</EmptyTable>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full table-auto border-collapse" data-testid="excluded-table">
-                <caption className="sr-only">
-                  Codes that must not be entered, with the reason
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className={th}>
-                      Code
-                    </th>
-                    <th scope="col" className={th}>
-                      Display
-                    </th>
-                    <th scope="col" className={th}>
-                      Reason excluded
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.excluded_codes.map((c, i) => (
-                    <tr key={`${c.code ?? "x"}-${i}`} data-code={c.code ?? ""}>
-                      <td className={`${td} font-mono`}>{c.code ?? ""}</td>
-                      <td className={td}>{c.display}</td>
-                      <td className={td}>{c.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="unverified_codes"
-          label={`7. Unverified codes: ${UNVERIFIED_LABEL} (${p.unverified_codes.length})`}
-          copy={unverifiedToMarkdownTable(p.unverified_codes)}
-        >
-          {p.unverified_codes.length === 0 ? (
-            <EmptyTable>No unverified codes.</EmptyTable>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full table-auto border-collapse" data-testid="unverified-table">
-                <caption className="sr-only">
-                  Codes the engine could not verify. A human confirms each one inside VSAC.
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className={th}>
-                      Code
-                    </th>
-                    <th scope="col" className={th}>
-                      Display
-                    </th>
-                    <th scope="col" className={th}>
-                      Note
-                    </th>
-                    <th scope="col" className={th}>
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.unverified_codes.map((c, i) => (
-                    <tr key={`${c.code ?? "x"}-${i}`} data-code={c.code ?? ""}>
-                      <td className={`${td} font-mono`}>{c.code ?? ""}</td>
-                      <td className={td}>{c.display}</td>
-                      <td className={td}>{c.note}</td>
-                      <td className={`${td} font-semibold text-amber-800`}>{UNVERIFIED_LABEL}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="reuse_candidates"
-          label={`8. Reuse candidates: check in VSAC before authoring (${p.reuse_candidates.length})`}
-          copy={reuseToMarkdownTable(p.reuse_candidates)}
-        >
-          {p.reuse_candidates.length === 0 ? (
-            <EmptyTable>No reuse candidates found.</EmptyTable>
-          ) : (
-            // Cards, not a 7-column table: every value stays visible and wraps on a phone.
-            <ul className="space-y-2" data-testid="reuse-list">
-              {p.reuse_candidates.map((c, i) => (
-                <li
-                  key={`${c.oid}-${i}`}
-                  data-oid={c.oid}
-                  className="rounded-md border border-slate-200 p-3"
-                >
-                  <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr]">
-                    <dt className="font-semibold text-slate-600">OID</dt>
-                    <dd className="break-all font-mono text-slate-900">{c.oid}</dd>
-                    <dt className="font-semibold text-slate-600">Name</dt>
-                    <dd className="break-words text-slate-900">{c.name}</dd>
-                    <dt className="font-semibold text-slate-600">Steward</dt>
-                    <dd className="break-words text-slate-900">{c.steward ?? "not recorded"}</dd>
-                    <dt className="font-semibold text-slate-600">Code system</dt>
-                    <dd className="break-words text-slate-900">
-                      {c.code_system ?? "not recorded"}
-                    </dd>
-                    <dt className="font-semibold text-slate-600">Expansion size</dt>
-                    <dd className="text-slate-900">{c.expansion_size ?? "not recorded"}</dd>
-                    <dt className="font-semibold text-slate-600">Fit</dt>
-                    <dd className="break-words text-slate-900">{c.fit}</dd>
-                    <dt className="font-semibold text-slate-600">Note</dt>
-                    <dd className="break-words text-slate-900">{c.note}</dd>
-                  </dl>
-                </li>
-              ))}
-            </ul>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="clinical_questions"
-          label={`9. Clinical questions and recorded decisions (${p.clinical_questions.length})`}
-          copy={questionsToMarkdown(p.clinical_questions)}
-        >
-          {p.clinical_questions.length === 0 ? (
-            <EmptyTable>No clinical questions.</EmptyTable>
-          ) : (
-            <ol className="space-y-3" data-testid="questions-list">
-              {p.clinical_questions.map((q) => {
-                const decided = isQuestionDecided(q);
-                return (
-                  <li
-                    key={q.id}
-                    data-question-id={q.id}
-                    data-decided={String(decided)}
-                    className="rounded-md border border-slate-200 p-3 text-sm"
-                  >
-                    <p className="break-words font-semibold text-slate-900">{q.question}</p>
-                    {q.options && q.options.length > 0 && (
-                      <p className="mt-1 break-words text-slate-700">
-                        <span className="font-semibold">Options: </span>
-                        {q.options.join(" / ")}
-                      </p>
-                    )}
-                    {decided ? (
-                      <dl className="mt-1 space-y-0.5 text-slate-800">
-                        <div>
-                          <dt className="inline font-semibold">Decision: </dt>
-                          <dd className="inline break-words">{q.decision}</dd>
-                        </div>
-                        <div>
-                          <dt className="inline font-semibold">Rationale: </dt>
-                          <dd className="inline break-words">{q.rationale}</dd>
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          Decided by {q.decided_by ?? "unknown"} on {formatWhen(q.decided_at)}
-                        </div>
-                      </dl>
-                    ) : (
-                      <p className="mt-1 font-semibold text-amber-800">
-                        OPEN: stop and ask the human. Do not guess.
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </FieldSection>
-
-        <FieldSection
-          field="entry_checklist"
-          label="10. VSAC entry checklist (in order)"
-          copy={steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}
-        >
-          {generated && (
-            <p className="mb-1 text-xs text-slate-500">
-              No checklist is stored on this packet, so this one is generated from the fields above.
-            </p>
-          )}
-          <ol
-            className="list-decimal space-y-1 pl-5 text-sm text-slate-800"
-            data-testid="entry-checklist"
-          >
-            {steps.map((s, i) => (
-              <li key={i} className="break-words">
-                {s}
-              </li>
-            ))}
-          </ol>
-        </FieldSection>
-
-        <h3 className="pt-2 text-sm font-semibold text-slate-900">
-          11. Result recorded after VSAC (filled in by the human)
-        </h3>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <FieldSection field="vsac_oid" label="VSAC OID" copy={p.vsac_oid ?? ""}>
-            <p className="break-all font-mono text-sm text-slate-900">{p.vsac_oid ?? NOT_SET}</p>
-          </FieldSection>
-          <FieldSection field="vsac_version" label="VSAC version" copy={p.vsac_version ?? ""}>
-            <TextValue value={p.vsac_version} />
-          </FieldSection>
-          <FieldSection field="vsac_steward" label="VSAC steward" copy={p.vsac_steward ?? ""}>
-            <TextValue value={p.vsac_steward} />
-          </FieldSection>
-          <FieldSection field="authored_by" label="Authored by" copy={p.authored_by ?? ""}>
-            <TextValue value={p.authored_by} />
-          </FieldSection>
-        </div>
-
-        <FieldSection field="notes" label="Notes" copy={p.notes ?? ""}>
-          <TextValue value={p.notes} />
-        </FieldSection>
-      </div>
-
-      <PacketHumanPanel packet={p} onPacket={(next) => setState({ kind: "ready", packet: next })} />
-
-      <PacketTimeline packet={p} />
-    </article>
+    <HumanPage p={p} mode={mode} onPacket={(next) => setState({ kind: "ready", packet: next })} />
   );
 }

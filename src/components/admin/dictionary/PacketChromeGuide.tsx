@@ -3,17 +3,17 @@ import { CHROME_RULES, CHROME_STEPS, chromePrompt } from "@/lib/vsac-chrome-guid
 import { CopyButton } from "@/components/admin/dictionary/packet-ui";
 
 /**
- * Collapsible "Using this with Claude in Chrome" panel. Open by default so a
- * browser agent that reads the page sees the safety rules before anything else.
+ * "Using this with Claude in Chrome": the short flow and the paste-ready prompt.
+ * Human-facing: it lives in Reviewer details and the needs-attention view, never in the
+ * always-visible part of an agent-facing page.
  */
-export function PacketChromeGuide({ slug }: { slug: string }) {
+export function PacketChromeGuide() {
   const url =
     typeof window !== "undefined"
-      ? `${window.location.origin}/system-admin?tab=dictionary&subtab=autoterm&packet=${encodeURIComponent(slug)}`
-      : `/system-admin?tab=dictionary&subtab=autoterm&packet=${encodeURIComponent(slug)}`;
+      ? `${window.location.origin}/system-admin?tab=dictionary&subtab=autoterm`
+      : "/system-admin?tab=dictionary&subtab=autoterm";
   return (
     <details
-      open
       data-testid="chrome-guide"
       data-field="chrome_guide"
       className="rounded-lg border border-sky-200 bg-sky-50/60 p-4"
@@ -34,12 +34,8 @@ export function PacketChromeGuide({ slug }: { slug: string }) {
           </ol>
         </div>
         <div>
-          <h4 className="font-semibold text-red-800">Safety rules</h4>
-          <ul
-            className="mt-1 list-disc space-y-1 pl-5"
-            data-testid="chrome-rules"
-            data-field="chrome_safety_rules"
-          >
+          <h4 className="font-semibold text-red-800">Rules</h4>
+          <ul className="mt-1 list-disc space-y-1 pl-5" data-testid="chrome-rules">
             {CHROME_RULES.map((r) => (
               <li key={r} className="break-words">
                 {r}
@@ -47,14 +43,12 @@ export function PacketChromeGuide({ slug }: { slug: string }) {
             ))}
           </ul>
         </div>
-        <div>
-          <CopyButton
-            text={() => chromePrompt(url)}
-            what="the Claude in Chrome prompt"
-            label="Copy Claude in Chrome prompt"
-            testId="copy-chrome-prompt"
-          />
-        </div>
+        <CopyButton
+          text={() => chromePrompt(url)}
+          what="the Claude in Chrome prompt"
+          label="Copy Claude in Chrome prompt"
+          testId="copy-chrome-prompt"
+        />
       </div>
     </details>
   );

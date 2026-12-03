@@ -2,6 +2,7 @@
  * URL search params for /system-admin.
  *
  *   /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>
+ *   /system-admin?tab=dictionary&subtab=autoterm&view=attention   (human-only list)
  *
  * Parsing never throws: anything unrecognised is dropped, so a stale or
  * hand-edited link falls back to the page's normal defaults.
@@ -31,6 +32,8 @@ export type SystemAdminSearch = {
   tab?: SystemAdminTabId;
   subtab?: DictionarySubtabId;
   packet?: string;
+  /** Auto Terminologist board view: only "attention" (the human-only list) exists besides the board. */
+  view?: "attention";
 };
 
 /** kebab-case packet slug (matches the contract's slug convention). */
@@ -39,7 +42,12 @@ export const PACKET_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export function parseSystemAdminSearch(search: Record<string, unknown>): SystemAdminSearch {
   // Every key is always present (undefined when invalid): the router merges the validated
   // object over the raw URL search, so an omitted key would let a rejected raw value leak through.
-  const out: SystemAdminSearch = { tab: undefined, subtab: undefined, packet: undefined };
+  const out: SystemAdminSearch = {
+    tab: undefined,
+    subtab: undefined,
+    packet: undefined,
+    view: undefined,
+  };
   const tab = search.tab;
   if (typeof tab === "string" && (SYSTEM_ADMIN_TAB_IDS as readonly string[]).includes(tab)) {
     out.tab = tab as SystemAdminTabId;
@@ -52,6 +60,11 @@ export function parseSystemAdminSearch(search: Record<string, unknown>): SystemA
   if (typeof packet === "string" && packet.length <= 100 && PACKET_SLUG_RE.test(packet)) {
     out.packet = packet;
     // A packet link only makes sense on the Auto Terminologist subtab of the dictionary tab.
+    out.tab = "dictionary";
+    out.subtab = "autoterm";
+  } else if (search.view === "attention") {
+    // The attention view only exists on the Auto Terminologist subtab (a packet link wins over it).
+    out.view = "attention";
     out.tab = "dictionary";
     out.subtab = "autoterm";
   }
