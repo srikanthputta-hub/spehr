@@ -10,6 +10,8 @@
  *  - `terminology_request_evidence` UNIQUE (request_id, mrn), and the trigger
  *    that recomputes terminology_requests.occurrence_count as
  *    GREATEST(1, count of evidence rows).
+ *  - Phase 1: `vsac_authoring_packets` UNIQUE (slug) and the partial UNIQUE index
+ *    on request_id (where not null): a duplicate insert -> 23505.
  *
  * `.or()` is a no-op (callers re-assert their filter in code where it matters).
  */
@@ -167,6 +169,12 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
       if (this.table === "terminology_requests") {
         row.occurrence_count ??= 1;
         if (activeConflict(row)) return { error: { code: "23505", message: "duplicate key" } };
+      }
+      if (this.table === "vsac_authoring_packets") {
+        const dup = rows.some(
+          (r) => r.slug === row.slug || (row.request_id != null && r.request_id === row.request_id),
+        );
+        if (dup) return { error: { code: "23505", message: "duplicate key" } };
       }
       rows.push(row);
       if (this.table === "terminology_request_evidence") recountEvidence(row.request_id);

@@ -105,6 +105,7 @@ import {
   type VsacDiscoverySummary,
 } from "./vsac-discovery.ts";
 import type { VsacGateway } from "./vsac-client.ts";
+import { buildEntryChecklist } from "./vsac-packet-checklist.ts";
 import { allergenClassRequestName, findAllergenClassGaps } from "./allergen-class.ts";
 import {
   classTokens,
@@ -1560,6 +1561,324 @@ export async function runValueSetDormancyPass(
 }
 
 /* ------------------------------------------------------------------ */
+/*  VSAC authoring packets — draft a packet for each steward request   */
+/* ------------------------------------------------------------------ */
+
+// Bounds: one cycle drafts at most PACKET_DRAFT_LIMIT packets and reads at
+// most PACKET_SCAN_LIMIT requests; a first run over a backlog drains over a
+// few cycles.
+const PACKET_DRAFT_LIMIT = 10;
+const PACKET_SCAN_LIMIT = 500;
+const PACKET_ACTOR = "auto-terminologist";
+const PACKET_DEFINITION_TYPES = new Set(["extensional", "intensional", "grouping"]);
+const OID_SHAPE = /^[0-9]+(\.[0-9]+)+$/;
+
+export type PacketDraftResult = {
+  /** awaiting_steward requests with coded seeds that have no packet yet. */
+  candidates: number;
+  /** Packets inserted this cycle. */
+  drafted: number;
+  errors: number;
+  skipped?: string;
+};
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRow = Record<string, any>;
+
+function str(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+/**
+ * Turn one `awaiting_steward` request into a DRAFT packet row.
+ *
+ * Nothing is validated at this point, so the request's seed codes go into
+ * `unverified_codes` and `codes` stays EMPTY (the table also CHECKs that
+ * every entry in `codes` carries validated = true). UMLS candidates are
+ * suggestions and land in `unverified_codes` too. Pure: no I/O.
+ */
+export function buildDraftPacketFromRequest(
+  req: AnyRow,
+  patientImpact: number,
+): { row: AnyRow; seedCount: number; umlsCount: number; reuseCount: number } {
+  const id = String(req.id);
+  const requestedName = str(req.requested_name);
+  const title = (umlsSearchKeyword(requestedName) || requestedName || "Untitled value set").slice(
+    0,
+    300,
+  );
+  const seeds: SeedCode[] = (Array.isArray(req.seed_codes) ? req.seed_codes : []).filter(
+    (c: AnyRow) => c && str(c.code),
+  );
+  const vocab = str(req.vocabulary) || str(seeds[0]?.vocabulary) || null;
+
+  const seen = new Set<string>();
+  const unverified: AnyRow[] = [];
+  for (const c of seeds.slice(0, 200)) {
+    const code = str(c.code);
+    if (seen.has(code)) continue;
+    seen.add(code);
+    unverified.push({
+      code,
+      display: str(c.display) || code,
+      note: `Seed code from the chart (request ${id}${c.vocabulary ? `, ${str(c.vocabulary)}` : ""}). Not validated: check in VSAC.`,
+    });
+  }
+  const seedCount = unverified.length;
+  const umls = req.umls_candidates as AnyRow | null | undefined;
+  let umlsCount = 0;
+  if (umls && Array.isArray(umls.hits)) {
+    for (const h of umls.hits.slice(0, 15)) {
+      const code = str(h?.code);
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      umlsCount += 1;
+      unverified.push({
+        code,
+        display: str(h.display) || code,
+        note: `UMLS candidate for "${str(umls.keyword)}"${umls.sab ? ` (${str(umls.sab)})` : ""}. A suggestion only, not validated: check in VSAC.`,
+      });
+    }
+  }
+
+  const reuse: AnyRow[] = [];
+  const seenOid = new Set<string>();
+  const addReuse = (c: AnyRow) => {
+    const oid = str(c.oid);
+    if (!OID_SHAPE.test(oid) || seenOid.has(oid) || reuse.length >= 10) return;
+    seenOid.add(oid);
+    reuse.push({ oid, name: str(c.name) || oid, ...c.extra });
+  };
+  const preview = req.vsac_expansion_preview as AnyRow | null | undefined;
+  if (preview && typeof preview === "object") {
+    addReuse({
+      oid: preview.oid,
+      name: str(preview.title) || str(preview.name),
+      extra: {
+        ...(str(preview.publisher) ? { steward: str(preview.publisher) } : {}),
+        ...(vocab ? { code_system: vocab } : {}),
+        ...(Number.isFinite(Number(preview.total))
+          ? { expansion_size: Number(preview.total) }
+          : {}),
+        fit: "candidate",
+        note: "Expansion preview captured by the VSAC publication poll. Confirm it is Active in VSAC.",
+      },
+    });
+  }
+  const considered = (req.vsac_discovery_result as AnyRow | null | undefined)?.considered;
+  if (Array.isArray(considered)) {
+    for (const c of considered) {
+      addReuse({
+        oid: c?.oid,
+        name: str(c?.name),
+        extra: {
+          ...(str(c?.publisher) ? { steward: str(c.publisher) } : {}),
+          ...(vocab ? { code_system: vocab } : {}),
+          ...(Number.isFinite(Number(c?.total)) ? { expansion_size: Number(c.total) } : {}),
+          fit:
+            c?.outcome === "rejected"
+              ? "not_a_fit"
+              : c?.outcome === "accepted"
+                ? "candidate"
+                : "check_in_vsac",
+          note: str(c?.reason) || "Found by the VSAC discovery pass. Confirm it is Active in VSAC.",
+        },
+      });
+    }
+  }
+  if (Array.isArray(req.known_vsac_candidates)) {
+    for (const c of req.known_vsac_candidates) {
+      addReuse({
+        oid: c?.oid,
+        name: str(c?.title) || str(c?.name),
+        extra: {
+          ...(str(c?.publisher) ? { steward: str(c.publisher) } : {}),
+          fit: "check_in_vsac",
+          note: "Name match only; not graded against the seed codes.",
+        },
+      });
+    }
+  }
+
+  const purpose = {
+    clinical_focus:
+      str(req.clinical_focus) || str(req.clinical_application) || str(req.justification),
+    data_element_scope: str(req.data_element_scope),
+    inclusion_criteria: str(req.inclusion_criteria),
+    exclusion_criteria: str(req.exclusion_criteria),
+  };
+  const consumer_ref = { dependency_names: [] as string[], files: [] as string[] };
+  const definition_type = PACKET_DEFINITION_TYPES.has(str(req.recommended_type))
+    ? str(req.recommended_type)
+    : "extensional";
+
+  const row = {
+    slug: `${slugify(title) || "request"}-${id.replace(/-/g, "").slice(0, 8)}`,
+    request_id: id,
+    source: "auto",
+    status: "draft",
+    priority: "normal",
+    patient_impact: Math.max(0, Math.trunc(patientImpact)),
+    title,
+    consumer: str(req.requesting_consumer) || null,
+    consumer_ref,
+    purpose,
+    code_system: vocab,
+    code_system_version: null,
+    definition_type,
+    // `codes` stays empty on purpose: nothing has been validated yet.
+    codes: [] as AnyRow[],
+    excluded_codes: [] as AnyRow[],
+    unverified_codes: unverified,
+    reuse_candidates: reuse,
+    clinical_questions: [] as AnyRow[],
+    entry_checklist: [] as string[],
+    notes: `Auto-drafted by the Auto Terminologist from terminology request ${id} ("${requestedName}"). The request's seed codes are UNVALIDATED chart codes: they are listed under unverified_codes, never in codes. A person must validate them in VSAC and settle any clinical questions before authoring.`,
+  };
+  row.entry_checklist = buildEntryChecklist({
+    title,
+    purpose,
+    code_system: vocab,
+    code_system_version: null,
+    definition_type,
+    codes: [],
+    excluded_codes: [],
+    unverified_codes: unverified,
+    reuse_candidates: reuse,
+    clinical_questions: [],
+    consumer_ref,
+  });
+  return { row, seedCount, umlsCount, reuseCount: reuse.length };
+}
+
+/**
+ * For each `awaiting_steward` request that has coded seed codes and no
+ * packet yet, insert one DRAFT authoring packet (source 'auto') plus its
+ * 'created' audit row. Needs a SERVICE-ROLE client: anon has no write grant on
+ * the packet tables, so the browser copy of the cycle never calls this
+ * (the edge function opts in with `draftPackets`).
+ *
+ * Idempotent and bounded: the partial unique index on
+ * vsac_authoring_packets.request_id makes a second insert for a request fail
+ * with 23505, which is treated as "already done". Logs once per packet created,
+ * never per cycle, and never writes `seed_codes` or the request row.
+ */
+export async function runVsacPacketDraftPass(
+  client: MinimalUmlsClient,
+): Promise<PacketDraftResult> {
+  const result: PacketDraftResult = { candidates: 0, drafted: 0, errors: 0 };
+  const { data: awaiting, error } = await client
+    .from("terminology_requests")
+    .select(
+      "id, requesting_consumer, requested_name, justification, priority, vocabulary, seed_codes, clinical_application, clinical_focus, data_element_scope, inclusion_criteria, exclusion_criteria, recommended_type, request_type, requested_at, related_mrn, status, known_vsac_candidates, vsac_discovery_result, vsac_expansion_preview, umls_candidates",
+    )
+    .eq("status", "awaiting_steward")
+    .order("requested_at", { ascending: true })
+    .limit(PACKET_SCAN_LIMIT);
+  if (error || !awaiting) return { ...result, skipped: "request-query-failed" };
+
+  const coded = (awaiting as AnyRow[]).filter(
+    (r) =>
+      r?.status === "awaiting_steward" &&
+      String(r.request_type ?? "create").toLowerCase() !== "deprecate" &&
+      Array.isArray(r.seed_codes) &&
+      r.seed_codes.some((c: AnyRow) => c && str(c.code)),
+  );
+  if (coded.length === 0) return result;
+
+  // Which of them already have a packet? If this lookup fails, do nothing:
+  // the unique index would stop duplicates, but there is no point trying.
+  const hasPacket = new Set<string>();
+  for (let i = 0; i < coded.length; i += 100) {
+    const chunk = coded.slice(i, i + 100).map((r) => String(r.id));
+    const { data, error: lookupErr } = await client
+      .from("vsac_authoring_packets")
+      .select("request_id")
+      .in("request_id", chunk);
+    if (lookupErr || !data) return { ...result, skipped: "packet-lookup-failed" };
+    for (const p of data as AnyRow[]) hasPacket.add(String(p.request_id));
+  }
+  const todo = coded
+    .filter((r) => !hasPacket.has(String(r.id)))
+    .sort((a, b) => {
+      const dp = normalizePriority(a.priority) - normalizePriority(b.priority);
+      return dp !== 0
+        ? dp
+        : String(a.requested_at ?? "").localeCompare(String(b.requested_at ?? ""));
+    });
+  result.candidates = todo.length;
+
+  for (const req of todo.slice(0, PACKET_DRAFT_LIMIT)) {
+    try {
+      // Distinct patients behind the request (the evidence table is UNIQUE per
+      // request+mrn); a request filed before evidence existed falls back to its
+      // related patient, if any.
+      const { data: ev } = await client
+        .from("terminology_request_evidence")
+        .select("mrn")
+        .eq("request_id", req.id);
+      const distinct = new Set(((ev as AnyRow[] | null) ?? []).map((e) => String(e.mrn))).size;
+      const impact = distinct > 0 ? distinct : req.related_mrn ? 1 : 0;
+
+      const { row, seedCount, umlsCount, reuseCount } = buildDraftPacketFromRequest(req, impact);
+      const { data: inserted, error: insErr } = await client
+        .from("vsac_authoring_packets")
+        .insert(row)
+        .select("id, slug")
+        .single();
+      if (insErr || !inserted) {
+        if (insErr?.code === "23505") continue; // a packet appeared meanwhile: done
+        result.errors += 1;
+        console.warn("[auto-term] packet draft insert failed", req.id, insErr?.message ?? insErr);
+        if (insErr?.code === "42501") {
+          // permission denied: this is not a service-role client. Stop trying.
+          return { ...result, skipped: "no-write-access" };
+        }
+        continue;
+      }
+      result.drafted += 1;
+      const { error: auditErr } = await client.from("audit_events").insert({
+        data_context: `vsac_packet:${inserted.slug}`,
+        operation: "created",
+        actor: PACKET_ACTOR,
+        notes: `Drafted from terminology request ${req.id}.`,
+        detail: {
+          packet_id: inserted.id,
+          source: "auto",
+          status: "draft",
+          version: 1,
+          request_id: req.id,
+          seed_codes: seedCount,
+          umls_candidates: umlsCount,
+          reuse_candidates: reuseCount,
+        },
+      });
+      if (auditErr)
+        console.warn("[auto-term] packet audit insert failed", inserted.slug, auditErr.message);
+      await logActivity(client, {
+        action: "packet_drafted",
+        message: `${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — Drafted VSAC authoring packet "${row.title}" from request '${str(req.requested_name)}': ${seedCount} seed code(s) listed as unverified, ${reuseCount} reuse candidate(s). Nothing is validated; a person reviews it in the Steward Inbox.`,
+        theme: str(req.requested_name) || null,
+        codes_count: 0,
+      });
+    } catch (e) {
+      result.errors += 1;
+      console.warn("[auto-term] packet draft failed", req?.id, e);
+    }
+  }
+  return result;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Cycle orchestration                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1573,6 +1892,7 @@ export type CycleSummary = {
   proactiveSweep?: { patientsChecked: number; gapsFiled: number };
   staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
+  packets?: PacketDraftResult;
 };
 
 async function isAutomationEnabled(client: MinimalUmlsClient): Promise<boolean> {
@@ -1604,6 +1924,10 @@ export type CycleDeps = {
   vsac?: VsacGateway | null;
   /** `draft` | `preview` (the default when unset) | `off` — see the publish-gate note above. */
   vsacStageMode?: StageMode;
+  /** Draft VSAC authoring packets for awaiting_steward requests. Set ONLY by
+   * the edge function (service role): the browser runs as anon, which has no
+   * write grant on the packet tables. */
+  draftPackets?: boolean;
 };
 
 export async function runAutoTerminologistCycle(
@@ -1680,6 +2004,22 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] demand pass failed", e);
     }
 
+    // After the demand pass, so a request parked as awaiting_steward (with its
+    // UMLS candidates) this cycle gets its packet in the same cycle.
+    let packets: PacketDraftResult = {
+      candidates: 0,
+      drafted: 0,
+      errors: 0,
+      skipped: "not-enabled",
+    };
+    if (deps.draftPackets) {
+      try {
+        packets = await runVsacPacketDraftPass(client);
+      } catch (e) {
+        console.warn("[auto-term] packet draft pass failed", e);
+      }
+    }
+
     let pairsLinked = 0;
     try {
       pairsLinked = await runPairAutoLinkPass(client);
@@ -1728,6 +2068,7 @@ export async function runAutoTerminologistCycle(
       demand.gated +
       demand.deprecationSuggested +
       demand.rejected +
+      packets.drafted +
       vsacDiscovery.staged +
       vsacDiscovery.previewed +
       vsacDiscovery.reconciledResolved +
@@ -1744,7 +2085,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.candidates > packets.drafted ? ` (${packets.candidates - packets.drafted} more waiting)` : ""}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
@@ -1757,6 +2098,8 @@ export async function runAutoTerminologistCycle(
       deprecation_suggested: demand.deprecationSuggested,
       requests_rejected: demand.rejected,
       vsac_discovery: vsacDiscovery,
+      vsac_packets_drafted: packets.drafted,
+      vsac_packet_candidates: packets.candidates,
       drug_allergy_pairs_linked: pairsLinked,
       vsac_oids_checked: vsacPoll.checked,
       vsac_newly_ready_to_import: vsacPoll.readyToImport,
@@ -1787,6 +2130,7 @@ export async function runAutoTerminologistCycle(
       proactiveSweep,
       staleness,
       dormancy,
+      packets,
     };
   } finally {
     clearInterval(heartbeatIntervalId);
