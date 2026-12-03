@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDraftPacketFromRequest,
+  normalizePacketTitle,
+  PACKET_INTAKE,
   runAutoTerminologistCycle,
   runVsacPacketDraftPass,
+  selectPacketsToDraft,
+  type PacketCandidate,
 } from "../../supabase/functions/_shared/auto-terminologist-cycle";
 import { buildEntryChecklist } from "../../supabase/functions/_shared/vsac-packet-checklist";
 import { makeFakeDb, type FakeDb, type Row } from "./test-support/fake-supabase";
@@ -196,7 +200,7 @@ describe("runVsacPacketDraftPass", () => {
     expect(packets(db).map((p) => p.request_id)).toEqual(["f"]);
   });
 
-  it("drafts at most 10 per cycle, highest priority first, then drains the rest", async () => {
+  it("drafts at most 10 per cycle, highest priority first, then stops at the WIP cap until slots free up", async () => {
     const rows = Array.from({ length: 12 }, (_, i) =>
       request({
         id: `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
@@ -207,10 +211,17 @@ describe("runVsacPacketDraftPass", () => {
     );
     db = makeFakeDb({ terminology_requests: rows });
     const first = await runVsacPacketDraftPass(db);
-    expect(first).toMatchObject({ candidates: 12, drafted: 10 });
+    expect(first).toMatchObject({ candidates: 12, admitted: 12, drafted: 10, atCapacity: true });
     expect(packets(db).map((p) => p.request_id)).toContain(rows[11].id); // the high-priority one went first
+    // 10 open auto packets = the WIP cap: nothing more is drafted
     const second = await runVsacPacketDraftPass(db);
-    expect(second).toMatchObject({ candidates: 2, drafted: 2 });
+    expect(second).toMatchObject({ candidates: 2, drafted: 0, atCapacity: true });
+    expect(packets(db)).toHaveLength(10);
+    // a packet is bound -> one slot frees up per bound packet
+    packets(db)[0].status = "bound";
+    packets(db)[1].status = "rejected";
+    const third = await runVsacPacketDraftPass(db);
+    expect(third).toMatchObject({ candidates: 2, drafted: 2, atCapacity: false });
     expect(packets(db)).toHaveLength(12);
     expect(new Set(packets(db).map((p) => p.slug)).size).toBe(12);
   });
@@ -221,7 +232,10 @@ describe("runVsacPacketDraftPass", () => {
       from: (t: string) =>
         t === "vsac_authoring_packets"
           ? {
-              select: () => ({ in: async () => ({ data: [], error: null }) }),
+              select: () => ({
+                in: async () => ({ data: [], error: null }),
+                not: async () => ({ data: [], error: null }),
+              }),
               insert: () => ({
                 select: () => ({
                   single: async () => ({
@@ -235,6 +249,293 @@ describe("runVsacPacketDraftPass", () => {
     };
     const out = await runVsacPacketDraftPass(denied as never);
     expect(out).toMatchObject({ drafted: 0, errors: 1, skipped: "no-write-access" });
+  });
+});
+
+const SWEEP = "Auto Terminologist · Proactive Sweep";
+const rid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+const evidence = (requestId: string, n: number): Row[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `${requestId}-e${i}`,
+    request_id: requestId,
+    mrn: `M${i}`,
+  }));
+
+describe("packet intake policy (runVsacPacketDraftPass)", () => {
+  const sweep = (n: number, over: Row = {}) =>
+    request({
+      id: rid(n),
+      requesting_consumer: SWEEP,
+      requested_name: `Sweep topic ${n}`,
+      ...over,
+    });
+
+  it("admits a named consumer with a single patient", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [request({ id: rid(1), related_mrn: "A1" })],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 1, admitted: 1, deferred: 0, drafted: 1 });
+    expect(packets(db)[0]).toMatchObject({ patient_impact: 1 });
+  });
+
+  it("defers a sweep request with 9 patients and admits one with 10, touching nothing for the deferred one", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [sweep(1), sweep(2)],
+      terminology_request_evidence: [...evidence(rid(1), 9), ...evidence(rid(2), 10)],
+    });
+    const before = JSON.stringify(db.tables.terminology_requests);
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 2, admitted: 1, deferred: 1, drafted: 1 });
+    expect(packets(db).map((p) => p.request_id)).toEqual([rid(2)]);
+    expect(packets(db)[0].patient_impact).toBe(10);
+    expect(JSON.stringify(db.tables.terminology_requests)).toBe(before);
+    expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
+    // the deferred request is reconsidered next cycle, and still has no packet
+    const again = await runVsacPacketDraftPass(db);
+    expect(again).toMatchObject({ candidates: 1, admitted: 0, deferred: 1, drafted: 0 });
+    expect(packets(db)).toHaveLength(1);
+  });
+
+  it("admits a high or urgent priority sweep request with one patient", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        sweep(1, { priority: "high", related_mrn: "A1" }),
+        sweep(2, { priority: "urgent" }),
+        sweep(3, { priority: "normal", related_mrn: "A1" }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 3, admitted: 2, deferred: 1, drafted: 2 });
+    expect(
+      packets(db)
+        .map((p) => p.request_id)
+        .sort(),
+    ).toEqual([rid(1), rid(2)]);
+  });
+
+  it("computes impact with one batched evidence query per 100 requests, not one per request", async () => {
+    const rows = Array.from({ length: 120 }, (_, i) =>
+      request({ id: rid(i), requested_name: `T ${i}` }),
+    );
+    const db = makeFakeDb({ terminology_requests: rows });
+    const evidenceQueries: unknown[] = [];
+    const spy = {
+      ...db,
+      from: (t: string) => {
+        if (t === "terminology_request_evidence") evidenceQueries.push(t);
+        return db.from(t);
+      },
+    };
+    await runVsacPacketDraftPass(spy as never);
+    expect(evidenceQueries).toHaveLength(2);
+  });
+
+  it("WIP cap: with 9 open auto packets only one is drafted; with 10 none, and it reports atCapacity", async () => {
+    const open = (n: number): Row[] =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `open-${i}`,
+        slug: `open-${i}`,
+        title: `Open packet ${i}`,
+        source: "auto",
+        status: i % 2 ? "draft" : "needs_clinical_decision",
+        request_id: null,
+      }));
+    const reqs = [1, 2, 3].map((n) => request({ id: rid(n), requested_name: `Topic ${n}` }));
+    let db = makeFakeDb({ terminology_requests: reqs, vsac_authoring_packets: open(9) });
+    let out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 3, admitted: 3, drafted: 1, atCapacity: true });
+    db = makeFakeDb({ terminology_requests: reqs, vsac_authoring_packets: open(10) });
+    out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ drafted: 0, atCapacity: true });
+    expect(db.writes.filter((w) => w.table === "vsac_authoring_packets")).toHaveLength(0);
+  });
+
+  it("only draft/needs_clinical_decision auto packets count toward the cap", async () => {
+    const mk = (i: number, over: Row): Row => ({
+      id: `p${i}`,
+      slug: `p${i}`,
+      title: `P ${i}`,
+      ...over,
+    });
+    const existing = [
+      ...Array.from({ length: 5 }, (_, i) => mk(i, { source: "auto", status: "bound" })),
+      ...Array.from({ length: 5 }, (_, i) => mk(10 + i, { source: "manual", status: "draft" })),
+      ...Array.from({ length: 5 }, (_, i) =>
+        mk(20 + i, { source: "auto", status: "ready_to_author" }),
+      ),
+    ];
+    const db = makeFakeDb({
+      terminology_requests: [request({ id: rid(1) })],
+      vsac_authoring_packets: existing,
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ drafted: 1, atCapacity: false });
+  });
+
+  it("skips a candidate whose title matches an existing open packet, ignoring case and punctuation", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({ id: rid(1), requested_name: "Chest pain" }),
+        request({ id: rid(2), requested_name: "Fall" }),
+      ],
+      vsac_authoring_packets: [
+        { id: "x", slug: "x", title: "chest  PAIN!", source: "manual", status: "ready_to_author" },
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ admitted: 2, duplicates: 1, drafted: 1 });
+    expect(
+      packets(db)
+        .filter((p) => p.request_id)
+        .map((p) => p.request_id),
+    ).toEqual([rid(2)]);
+  });
+
+  it("does not treat a terminal (bound/rejected/withdrawn) packet's title as a duplicate", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [request({ id: rid(1), requested_name: "Chest pain" })],
+      vsac_authoring_packets: [
+        { id: "x", slug: "x", title: "Chest pain", source: "auto", status: "withdrawn" },
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ duplicates: 0, drafted: 1 });
+  });
+
+  it("skips a second candidate that duplicates one chosen in the same cycle", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({
+          id: rid(1),
+          requested_name: "Abdominal pain",
+          requested_at: "2026-11-01T00:00:00Z",
+        }),
+        request({
+          id: rid(2),
+          requesting_consumer: "Auto Admin",
+          requested_name: "abdominal pain",
+          requested_at: "2026-11-02T00:00:00Z",
+        }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ admitted: 2, duplicates: 1, drafted: 1 });
+    expect(packets(db)[0].request_id).toBe(rid(1));
+  });
+
+  it("is idempotent for deferred requests: a second run writes and logs nothing", async () => {
+    const db = makeFakeDb({ terminology_requests: [sweep(1, { related_mrn: "A1" })] });
+    await runVsacPacketDraftPass(db);
+    expect(db.writes).toHaveLength(0);
+    await runVsacPacketDraftPass(db);
+    expect(db.writes).toHaveLength(0);
+    expect(logs(db)).toHaveLength(0);
+  });
+});
+
+describe("selectPacketsToDraft (pure)", () => {
+  const cand = (
+    id: string,
+    over: {
+      consumer?: string;
+      priority?: string;
+      impact?: number;
+      at?: string;
+      title?: string;
+    } = {},
+  ): PacketCandidate => ({
+    req: {
+      id,
+      requesting_consumer: over.consumer ?? "Safety Alerts Engine",
+      priority: over.priority ?? "normal",
+      requested_at: over.at ?? "2026-11-01T00:00:00Z",
+    },
+    impact: over.impact ?? 1,
+    title: over.title ?? id,
+  });
+  const ids = (cs: PacketCandidate[]) => cs.map((c) => c.req.id);
+
+  it("exports the default policy", () => {
+    expect(PACKET_INTAKE).toEqual({ sweepMinPatients: 10, wipCap: 10 });
+  });
+
+  it("orders by priority, then named consumer before sweep, then impact desc, then oldest first", () => {
+    const out = selectPacketsToDraft(
+      [
+        cand("sweep-big", { consumer: SWEEP, impact: 50 }),
+        cand("named-old", { impact: 1, at: "2026-10-01T00:00:00Z" }),
+        cand("named-new", { impact: 1, at: "2026-11-05T00:00:00Z" }),
+        cand("named-big", { impact: 5 }),
+        cand("sweep-high", { consumer: SWEEP, priority: "high", impact: 1 }),
+        cand("named-urgent", { priority: "urgent", impact: 1 }),
+        cand("named-low", { priority: "low", impact: 99 }),
+      ],
+      [],
+      0,
+      PACKET_INTAKE,
+    );
+    expect(ids(out.selected)).toEqual([
+      "named-urgent",
+      "sweep-high",
+      "named-big",
+      "named-old",
+      "named-new",
+      "sweep-big",
+      "named-low",
+    ]);
+  });
+
+  it("counts admitted/deferred and respects min(limit, slots)", () => {
+    const cs = [
+      cand("a"),
+      cand("b"),
+      cand("c"),
+      cand("s1", { consumer: SWEEP, impact: 9 }),
+      cand("s2", { consumer: "auto terminologist · PROACTIVE SWEEP", impact: 10 }),
+    ];
+    const out = selectPacketsToDraft(cs, [], 8, { sweepMinPatients: 10, wipCap: 10 });
+    expect(out).toMatchObject({ admitted: 4, deferred: 1, duplicates: 0, atCapacity: true });
+    expect(out.selected).toHaveLength(2);
+    const roomy = selectPacketsToDraft(cs, [], 0, { sweepMinPatients: 10, wipCap: 10 });
+    expect(roomy.selected).toHaveLength(4);
+    expect(roomy.atCapacity).toBe(false);
+  });
+
+  it("is not atCapacity when the per-cycle limit, not the WIP cap, bounds the batch", () => {
+    const cs = Array.from({ length: 15 }, (_, i) => cand(`n${i}`));
+    const out = selectPacketsToDraft(cs, [], 0, { sweepMinPatients: 10, wipCap: 100 });
+    expect(out.selected).toHaveLength(10);
+    expect(out.atCapacity).toBe(false);
+  });
+
+  it("is not atCapacity when full but nothing eligible is waiting", () => {
+    const out = selectPacketsToDraft([cand("s", { consumer: SWEEP })], [], 10, PACKET_INTAKE);
+    expect(out).toMatchObject({ selected: [], admitted: 0, deferred: 1, atCapacity: false });
+  });
+
+  it("dedupes against open titles and earlier picks using normalised titles", () => {
+    expect(normalizePacketTitle("  Chest-Pain / (acute) ")).toBe("chest pain acute");
+    const out = selectPacketsToDraft(
+      [
+        cand("1", { title: "Chest pain" }),
+        cand("2", { title: "chest   pain", at: "2026-11-02T00:00:00Z" }),
+        cand("3", { title: "Fall" }),
+      ],
+      ["FALL"],
+      0,
+      PACKET_INTAKE,
+    );
+    expect(ids(out.selected)).toEqual(["1"]);
+    expect(out.duplicates).toBe(2);
+  });
+
+  it("treats a missing consumer as named, and does not mutate its input", () => {
+    const cs = [{ ...cand("x"), req: { id: "x", requesting_consumer: null, priority: null } }];
+    const before = JSON.stringify(cs);
+    const out = selectPacketsToDraft(cs, [], 0, PACKET_INTAKE);
+    expect(out.admitted).toBe(1);
+    expect(JSON.stringify(cs)).toBe(before);
   });
 });
 

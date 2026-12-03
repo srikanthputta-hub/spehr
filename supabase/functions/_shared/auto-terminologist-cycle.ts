@@ -1578,6 +1578,23 @@ export async function runValueSetDormancyPass(
 // few cycles.
 const PACKET_DRAFT_LIMIT = 10;
 const PACKET_SCAN_LIMIT = 500;
+
+/**
+ * Packet intake policy: a terminology team does not author a value set per
+ * phrase, it triages by demand and keeps work-in-progress small. Tune here.
+ *  - sweepMinPatients: a request from the "Proactive Sweep" consumer needs at
+ *    least this many distinct patients to earn a packet (unless it is
+ *    urgent/high priority). Requests from a named consumer or rule (Safety
+ *    Alerts Engine, Auto Admin, ...) are always admitted.
+ *  - wipCap: at most this many open auto packets (status draft or
+ *    needs_clinical_decision) at once; new drafts only fill free slots.
+ * Requests that are not admitted stay awaiting_steward with no packet and are
+ * reconsidered every cycle.
+ */
+export const PACKET_INTAKE = { sweepMinPatients: 10, wipCap: 10 };
+export type PacketIntakePolicy = { sweepMinPatients: number; wipCap: number; draftLimit?: number };
+const PACKET_WIP_STATUSES = ["draft", "needs_clinical_decision"];
+const PACKET_TERMINAL_STATUSES = ["bound", "rejected", "withdrawn"];
 const PACKET_ACTOR = "auto-terminologist";
 const PACKET_DEFINITION_TYPES = new Set(["extensional", "intensional", "grouping"]);
 const OID_SHAPE = /^[0-9]+(\.[0-9]+)+$/;
@@ -1588,8 +1605,112 @@ export type PacketDraftResult = {
   /** Packets inserted this cycle. */
   drafted: number;
   errors: number;
+  /** Candidates that meet the intake policy (named consumer, high priority or enough patients). */
+  admitted: number;
+  /** Candidates that do not (yet): left as awaiting_steward requests with no packet. */
+  deferred: number;
+  /** Admitted candidates skipped because an open packet or another candidate has the same title. */
+  duplicates: number;
+  /** True when the WIP cap, not the per-cycle limit, kept admitted candidates from being drafted. */
+  atCapacity: boolean;
   skipped?: string;
 };
+
+const EMPTY_PACKET_RESULT: PacketDraftResult = {
+  candidates: 0,
+  drafted: 0,
+  errors: 0,
+  admitted: 0,
+  deferred: 0,
+  duplicates: 0,
+  atCapacity: false,
+};
+
+/** Lowercase, non-alphanumerics collapsed to one space, trimmed. */
+export function normalizePacketTitle(title: unknown): string {
+  return String(title ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export type PacketCandidate = {
+  req: AnyRow;
+  /** Distinct patients behind the request. */
+  impact: number;
+  title: string;
+};
+
+export function isProactiveSweepConsumer(consumer: unknown): boolean {
+  return String(consumer ?? "")
+    .toLowerCase()
+    .includes("proactive sweep");
+}
+
+/**
+ * Pure intake decision: which candidates become packets this cycle.
+ * Admit if a named consumer waits, priority is urgent/high, or impact meets
+ * the sweep threshold; order by priority, named before sweep, impact desc,
+ * oldest first; skip titles that match an open packet or an earlier pick;
+ * fill at most min(draftLimit, wipCap - openCount) slots.
+ */
+export function selectPacketsToDraft(
+  candidates: PacketCandidate[],
+  existingOpenTitles: Iterable<string>,
+  openCount: number,
+  policy: PacketIntakePolicy = PACKET_INTAKE,
+): {
+  selected: PacketCandidate[];
+  admitted: number;
+  deferred: number;
+  duplicates: number;
+  atCapacity: boolean;
+} {
+  const limit = policy.draftLimit ?? PACKET_DRAFT_LIMIT;
+  const slots = Math.max(0, policy.wipCap - openCount);
+  const max = Math.min(limit, slots);
+  const admittedList = candidates
+    .filter(
+      (c) =>
+        !isProactiveSweepConsumer(c.req.requesting_consumer) ||
+        normalizePriority(c.req.priority) <= 1 ||
+        c.impact >= policy.sweepMinPatients,
+    )
+    .sort((a, b) => {
+      const dp = normalizePriority(a.req.priority) - normalizePriority(b.req.priority);
+      if (dp !== 0) return dp;
+      const sa = isProactiveSweepConsumer(a.req.requesting_consumer) ? 1 : 0;
+      const sb = isProactiveSweepConsumer(b.req.requesting_consumer) ? 1 : 0;
+      if (sa !== sb) return sa - sb;
+      if (a.impact !== b.impact) return b.impact - a.impact;
+      return String(a.req.requested_at ?? "").localeCompare(String(b.req.requested_at ?? ""));
+    });
+  const seen = new Set<string>();
+  for (const t of existingOpenTitles) seen.add(normalizePacketTitle(t));
+  const selected: PacketCandidate[] = [];
+  let duplicates = 0;
+  let leftover = 0; // eligible but not drafted this cycle
+  for (const c of admittedList) {
+    const key = normalizePacketTitle(c.title);
+    if (seen.has(key)) {
+      duplicates += 1;
+      continue;
+    }
+    if (selected.length < max) {
+      seen.add(key);
+      selected.push(c);
+    } else {
+      leftover += 1;
+    }
+  }
+  return {
+    selected,
+    admitted: admittedList.length,
+    deferred: candidates.length - admittedList.length,
+    duplicates,
+    atCapacity: leftover > 0 && slots <= limit,
+  };
+}
 
 function slugify(text: string): string {
   return text
@@ -1607,6 +1728,12 @@ function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
+/** The title a draft packet for this request would get. */
+export function packetTitleForRequest(req: AnyRow): string {
+  const requestedName = str(req.requested_name);
+  return (umlsSearchKeyword(requestedName) || requestedName || "Untitled value set").slice(0, 300);
+}
+
 /**
  * Turn one `awaiting_steward` request into a DRAFT packet row.
  *
@@ -1621,10 +1748,7 @@ export function buildDraftPacketFromRequest(
 ): { row: AnyRow; seedCount: number; umlsCount: number; reuseCount: number } {
   const id = String(req.id);
   const requestedName = str(req.requested_name);
-  const title = (umlsSearchKeyword(requestedName) || requestedName || "Untitled value set").slice(
-    0,
-    300,
-  );
+  const title = packetTitleForRequest(req);
   const seeds: SeedCode[] = (Array.isArray(req.seed_codes) ? req.seed_codes : []).filter(
     (c: AnyRow) => c && str(c.code),
   );
@@ -1784,7 +1908,7 @@ export function buildDraftPacketFromRequest(
 export async function runVsacPacketDraftPass(
   client: MinimalUmlsClient,
 ): Promise<PacketDraftResult> {
-  const result: PacketDraftResult = { candidates: 0, drafted: 0, errors: 0 };
+  const result: PacketDraftResult = { ...EMPTY_PACKET_RESULT };
   const { data: awaiting, error } = await client
     .from("terminology_requests")
     .select(
@@ -1816,28 +1940,61 @@ export async function runVsacPacketDraftPass(
     if (lookupErr || !data) return { ...result, skipped: "packet-lookup-failed" };
     for (const p of data as AnyRow[]) hasPacket.add(String(p.request_id));
   }
-  const todo = coded
-    .filter((r) => !hasPacket.has(String(r.id)))
-    .sort((a, b) => {
-      const dp = normalizePriority(a.priority) - normalizePriority(b.priority);
-      return dp !== 0
-        ? dp
-        : String(a.requested_at ?? "").localeCompare(String(b.requested_at ?? ""));
-    });
-  result.candidates = todo.length;
+  const todoReqs = coded.filter((r) => !hasPacket.has(String(r.id)));
+  result.candidates = todoReqs.length;
+  if (todoReqs.length === 0) return result;
 
-  for (const req of todo.slice(0, PACKET_DRAFT_LIMIT)) {
+  // Patient impact for ALL candidates, one batched query per 100 request ids
+  // (the evidence table is UNIQUE per request+mrn). A request filed before
+  // evidence existed falls back to its related patient, if any.
+  const mrnsByRequest = new Map<string, Set<string>>();
+  for (let i = 0; i < todoReqs.length; i += 100) {
+    const chunk = todoReqs.slice(i, i + 100).map((r) => String(r.id));
+    const { data: ev, error: evErr } = await client
+      .from("terminology_request_evidence")
+      .select("request_id, mrn")
+      .in("request_id", chunk);
+    if (evErr) return { ...result, skipped: "evidence-lookup-failed" };
+    for (const e of (ev as AnyRow[] | null) ?? []) {
+      const k = String(e.request_id);
+      if (!mrnsByRequest.has(k)) mrnsByRequest.set(k, new Set());
+      mrnsByRequest.get(k)!.add(String(e.mrn));
+    }
+  }
+  const candidates: PacketCandidate[] = todoReqs.map((req) => {
+    const distinct = mrnsByRequest.get(String(req.id))?.size ?? 0;
+    return {
+      req,
+      impact: distinct > 0 ? distinct : req.related_mrn ? 1 : 0,
+      title: packetTitleForRequest(req),
+    };
+  });
+
+  // Work already in progress: the WIP cap counts open auto packets, and the
+  // duplicate check looks at every non-terminal packet.
+  const { data: openRows, error: openErr } = await client
+    .from("vsac_authoring_packets")
+    .select("id, title, source, status")
+    .not("status", "in", `(${PACKET_TERMINAL_STATUSES.join(",")})`);
+  if (openErr || !openRows) return { ...result, skipped: "packet-lookup-failed" };
+  const open = (openRows as AnyRow[]).filter((p) => !PACKET_TERMINAL_STATUSES.includes(p.status));
+  const openCount = open.filter(
+    (p) => p.source === "auto" && PACKET_WIP_STATUSES.includes(p.status),
+  ).length;
+
+  const pick = selectPacketsToDraft(
+    candidates,
+    open.map((p) => String(p.title ?? "")),
+    openCount,
+    PACKET_INTAKE,
+  );
+  result.admitted = pick.admitted;
+  result.deferred = pick.deferred;
+  result.duplicates = pick.duplicates;
+  result.atCapacity = pick.atCapacity;
+
+  for (const { req, impact } of pick.selected) {
     try {
-      // Distinct patients behind the request (the evidence table is UNIQUE per
-      // request+mrn); a request filed before evidence existed falls back to its
-      // related patient, if any.
-      const { data: ev } = await client
-        .from("terminology_request_evidence")
-        .select("mrn")
-        .eq("request_id", req.id);
-      const distinct = new Set(((ev as AnyRow[] | null) ?? []).map((e) => String(e.mrn))).size;
-      const impact = distinct > 0 ? distinct : req.related_mrn ? 1 : 0;
-
       const { row, seedCount, umlsCount, reuseCount } = buildDraftPacketFromRequest(req, impact);
       const { data: inserted, error: insErr } = await client
         .from("vsac_authoring_packets")
@@ -2326,12 +2483,7 @@ export async function runAutoTerminologistCycle(
 
     // After the demand pass, so a request parked as awaiting_steward (with its
     // UMLS candidates) this cycle gets its packet in the same cycle.
-    let packets: PacketDraftResult = {
-      candidates: 0,
-      drafted: 0,
-      errors: 0,
-      skipped: "not-enabled",
-    };
+    let packets: PacketDraftResult = { ...EMPTY_PACKET_RESULT, skipped: "not-enabled" };
     if (deps.draftPackets) {
       try {
         packets = await runVsacPacketDraftPass(client);
@@ -2427,7 +2579,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.candidates > packets.drafted ? ` (${packets.candidates - packets.drafted} more waiting)` : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
