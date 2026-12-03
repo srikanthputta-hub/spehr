@@ -101,11 +101,11 @@ describe("buildAdmissionTransactionBundle — coding wiring", () => {
 
   it("attaches a real SNOMED code to an AllergyIntolerance whose substance matches an already-coded allergy row", () => {
     const { bundle } = buildAdmissionTransactionBundle(basePatient, {
-      allergies: [{ substance: "Sulfa", substance_snomed: "416897008" }],
+      allergies: [{ substance: "Sulfa", substance_snomed: "372788003" }],
     });
     const allergy = entriesOf(bundle, "AllergyIntolerance").find((a) => a.code?.text === "Sulfa");
     expect(allergy).toBeTruthy();
-    expect(allergy.code.coding?.[0]).toMatchObject({ code: "416897008" });
+    expect(allergy.code.coding?.[0]).toMatchObject({ code: "372788003" });
     // Reaction manifestation parsing from the "(Hives)" parenthetical is unaffected.
     expect(allergy.reaction?.[0]?.manifestation?.[0]?.text).toBe("Hives");
   });

@@ -113,11 +113,24 @@ export const ALLERGEN_CLASSES: AllergenClass[] = [
 // "Penicillin"). Anything not listed is accepted as charted.
 const SUBSTANCE_CODE_CLASS: Record<string, string> = {
   "764146007": "penicillin",
-  "373270004": "penicillin",
-  "416897008": "sulfonamide",
-  "372687004": "nsaid",
-  "373492002": "opioid",
-  "319898004": "opioid",
+  // Sulfonamide class and the sulfonamide antibacterial concept.
+  "387406002": "sulfonamide",
+  "372788003": "sulfonamide",
+  "363528007": "sulfonamide", // sulfamethoxazole
+  // NSAID class and ingredients (validated active, SNOMED CT Intl 20260701).
+  "372665008": "nsaid",
+  "387207008": "nsaid", // ibuprofen
+  "372588000": "nsaid", // naproxen
+  "372501008": "nsaid", // ketorolac
+  "7034005": "nsaid", // diclofenac
+  "116081000": "nsaid", // celecoxib
+  // Opioid class and ingredients.
+  "404642006": "opioid",
+  "373529000": "opioid", // morphine
+  "387494007": "opioid", // codeine
+  "55452001": "opioid", // oxycodone
+  "372671002": "opioid", // hydrocodone
+  "373492002": "opioid", // fentanyl
   "387458008": "aspirin",
 };
 

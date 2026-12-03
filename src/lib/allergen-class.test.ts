@@ -30,7 +30,7 @@ describe("allergen classes", () => {
 
   it("builds a gap only from the allergen's own code and class members", () => {
     const gaps = findAllergenClassGaps(
-      [{ substance: "Penicillin", substance_snomed: "373270004" }],
+      [{ substance: "Penicillin", substance_snomed: "764146007" }],
       [
         { rxnorm_code: "723", rxnorm_display: "Amoxicillin" },
         { rxnorm_code: "29046", rxnorm_display: "Lisinopril" },
@@ -39,14 +39,14 @@ describe("allergen classes", () => {
       [],
     );
     expect(gaps).toHaveLength(1);
-    expect(gaps[0].seeds.map((s) => s.code).sort()).toEqual(["373270004", "723"]);
+    expect(gaps[0].seeds.map((s) => s.code).sort()).toEqual(["723", "764146007"]);
   });
 
   it("groups two allergens of one class into one request", () => {
     const gaps = findAllergenClassGaps(
       [
-        { substance: "Morphine", substance_snomed: "373492002" },
-        { substance: "Codeine", substance_snomed: "319898004" },
+        { substance: "Morphine", substance_snomed: "373529000" },
+        { substance: "Codeine", substance_snomed: "387494007" },
       ],
       [],
       [],
