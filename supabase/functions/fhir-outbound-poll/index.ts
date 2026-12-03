@@ -339,8 +339,14 @@ const LAB_LOINC_BY_NAME: Record<string, string> = {
   "white blood cell count": "6690-2",
   glucose: "2345-7",
   creatinine: "2160-0",
-  "troponin t": "89579-7",
-  "troponin t hs": "89579-7",
+  // Verified against loinc.org: 89579-7 is Troponin I (high sensitivity), NOT
+  // troponin T. Mirrors LAB_LOINC_BY_NAME in src/lib/fhir-bundle.ts.
+  "troponin i hs": "89579-7",
+  "high sensitivity troponin i": "89579-7",
+  "troponin t hs": "67151-1",
+  "high sensitivity troponin t": "67151-1",
+  "troponin i": "10839-9",
+  "troponin t": "6598-7",
   "creatine kinase": "2157-6",
   ck: "2157-6",
   platelets: "777-3",

@@ -162,3 +162,36 @@ describe("buildEncounterBundle — radiology orders", () => {
     expect(entriesOf(bundle, "ServiceRequest")).toHaveLength(1);
   });
 });
+
+describe("buildEncounterBundle — troponin LOINC fallback by name", () => {
+  // LOINC 89579-7 is Troponin I (high sensitivity), NOT troponin T. SPEHR's labs
+  // order Troponin I (10839-9). These rows carry no loinc_code, so the name map
+  // is what assigns the code in the FHIR export.
+  function loincFor(testType: string): string | undefined {
+    const bundle = buildEncounterBundle({
+      patient: basePatient,
+      labs: [
+        {
+          id: "lab-trop",
+          test_type: testType,
+          result_value: "0.02 ng/mL",
+          status: "Reported",
+          created_at: "2026-11-21T17:32:51Z",
+        },
+      ],
+    });
+    const obs = entriesOf(bundle, "Observation").find((o) => o.code?.text === testType);
+    return obs?.code?.coding?.[0]?.code;
+  }
+
+  it("maps plain Troponin I to 10839-9", () => {
+    expect(loincFor("Troponin I")).toBe("10839-9");
+  });
+  it("maps high-sensitivity Troponin I to 89579-7", () => {
+    expect(loincFor("High sensitivity troponin I")).toBe("89579-7");
+  });
+  it("no longer maps Troponin T to 89579-7 (the Troponin I hs code)", () => {
+    expect(loincFor("Troponin T")).toBe("6598-7");
+    expect(loincFor("Troponin T hs")).toBe("67151-1");
+  });
+});

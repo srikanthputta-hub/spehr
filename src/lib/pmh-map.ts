@@ -129,8 +129,11 @@ export const PMH_MAP: PmhCode[] = [
     aliases: ["gerd", "reflux", "gastroesophageal reflux"],
     snomed_code: "235595009",
     snomed_display: "GERD",
-    icd10_code: "K21.0",
-    icd10_display: "GERD with esophagitis",
+    // K21.9 (billable). The previous K21.0 "with esophagitis" is a non-billable
+    // parent code since FY2021 and asserted esophagitis for every patient whose
+    // history merely says "GERD"; esophagitis needs its own documentation.
+    icd10_code: "K21.9",
+    icd10_display: "Gastro-esophageal reflux disease without esophagitis",
   },
 ];
 

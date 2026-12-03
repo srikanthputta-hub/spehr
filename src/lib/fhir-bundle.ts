@@ -949,9 +949,19 @@ const LAB_LOINC_BY_NAME: Record<string, string> = {
   "white blood cell count": "6690-2",
   glucose: "2345-7",
   creatinine: "2160-0",
-  "troponin t": "89579-7",
-  "troponin t hs": "89579-7",
-  "high sensitivity troponin t": "89579-7",
+  // Troponin codes verified against loinc.org (all Active): 10839-9 = Troponin
+  // I.cardiac [Mass/volume] in Serum or Plasma (the analyte SPEHR's labs order,
+  // see lab_orders / auto-doc-catalog); 89579-7 = Troponin I.cardiac ... by High
+  // sensitivity method; 6598-7 = Troponin T.cardiac; 67151-1 = Troponin T.cardiac
+  // ... by High sensitivity method. 89579-7 was previously (wrongly) keyed to
+  // "troponin t". Order matters for the substring fallback: hs keys come before
+  // the plain "troponin i"/"troponin t" keys.
+  "troponin i hs": "89579-7",
+  "high sensitivity troponin i": "89579-7",
+  "troponin t hs": "67151-1",
+  "high sensitivity troponin t": "67151-1",
+  "troponin i": "10839-9",
+  "troponin t": "6598-7",
   "creatine kinase": "2157-6",
   ck: "2157-6",
 };
