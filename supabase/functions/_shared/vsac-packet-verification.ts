@@ -1,0 +1,978 @@
+/**
+ * Background verification of VSAC authoring packets (Phase 1b).
+ * --------------------------------------------------------------
+ * Why this exists: the owner's browser agent (Claude in Chrome) reads the
+ * dashboard and authors value sets in the VSAC Authoring Tool, and does NOT
+ * cross-verify. So every check happens here, in the background, and only a
+ * packet that PASSED all of them is ever offered as work to do.
+ *
+ * HARD RULES (do not weaken; the tests pin each one):
+ *  - Deterministic. No LLM anywhere. The packet's own `validated: true` flag is
+ *    NOT evidence; every code is looked up in an authoritative source:
+ *      RxNorm    -> RxNav REST (https://rxnav.nlm.nih.gov/REST)
+ *      SNOMED CT -> a public FHIR terminology server (CodeSystem/$lookup) or,
+ *                   as a fallback when a UMLS key is configured, the UMLS UTS
+ *                   search API (the same endpoint the `umls-proxy` function uses).
+ *  - `passed` ONLY when every check affirmatively succeeds. Network errors,
+ *    timeouts, HTTP 429/5xx, unparseable bodies, an exhausted request budget and
+ *    a terminology server that cannot be calibrated are INCONCLUSIVE: the caller
+ *    keeps the packet `pending`, records `last_error`, and retries next cycle.
+ *    A transient problem is never `failed` and never `passed`.
+ *  - A definitive negative answer (code unknown or inactive in the source,
+ *    wrong tty, duplicate, ...) beats an inconclusive one elsewhere: the packet
+ *    is `failed`, because it cannot pass whatever the other lookups say.
+ *  - Display-text differences are WARNINGS (recorded, never fail a packet).
+ *  - Bounded: at most MAX_CODES codes per packet, a request budget, a per-request
+ *    timeout, a small worker pool, and a spacing between request starts (RxNav
+ *    asks for <= 20 requests per second per IP).
+ *
+ * Pure of Supabase: the database reads it needs (consumer dependencies, the
+ * published value-set names) are injected, so the module is unit-testable with a
+ * mocked `fetch` and runs unchanged in Deno (edge function) and Node (vitest).
+ */
+
+/* ------------------------------------------------------------------ */
+/*  Public types                                                       */
+/* ------------------------------------------------------------------ */
+
+export type CheckSeverity = "error" | "warning";
+export type VerificationCheck = {
+  name: string;
+  ok: boolean;
+  severity: CheckSeverity;
+  detail: string;
+};
+export type Verification = {
+  checked_at: string;
+  versions: { rxnorm?: string; snomed?: string };
+  /** Which authoritative source answered, e.g. {rxnorm:"RxNav REST ...", snomed:"FHIR terminology server ..."}. */
+  sources: { rxnorm?: string; snomed?: string };
+  checks: VerificationCheck[];
+  failures: string[];
+  warnings: string[];
+  last_error?: string;
+};
+
+/** The packet columns verification reads. */
+export type PacketForVerification = {
+  title?: unknown;
+  consumer_ref?: unknown;
+  purpose?: unknown;
+  code_system?: unknown;
+  code_system_version?: unknown;
+  definition_type?: unknown;
+  grouping_oids?: unknown;
+  codes?: unknown;
+  excluded_codes?: unknown;
+  clinical_questions?: unknown;
+  vsac_oid?: unknown;
+};
+
+export type VerifyOutcome =
+  | { kind: "passed"; verification: Verification }
+  | { kind: "failed"; verification: Verification }
+  | { kind: "inconclusive"; error: string; checks: VerificationCheck[] };
+
+export type FetchLike = (
+  input: string,
+  init?: { signal?: AbortSignal; headers?: Record<string, string> },
+) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+export type DependencyLookup = (
+  ids: string[],
+) => Promise<{ ok: true; found: string[] } | { ok: false; error: string }>;
+
+export type PublishedValueSetName = { name: string; oid: string | null };
+
+export type HttpEnv = {
+  fetchImpl: FetchLike;
+  sleep: (ms: number) => Promise<void>;
+  /** Per-request timeout. */
+  timeoutMs: number;
+  /** Shared across everything one verification run does; null = unlimited (tests). */
+  budget: { remaining: number } | null;
+  /** Minimum gap between request starts, ms. */
+  rateGapMs: number;
+  /** Wall-clock deadline (ms since epoch) after which no new request starts; null = none. */
+  deadlineAt: number | null;
+  now: () => number;
+  /** Internal: when the next request may start. */
+  nextSlotAt: { at: number };
+};
+
+/* ------------------------------------------------------------------ */
+/*  Constants                                                          */
+/* ------------------------------------------------------------------ */
+
+export const RXNAV_BASE = "https://rxnav.nlm.nih.gov/REST";
+export const DEFAULT_SNOMED_FHIR_BASE = "https://tx.fhir.org/r4";
+const UTS_BASE = "https://uts-ws.nlm.nih.gov/rest";
+const SNOMED_SYSTEM = "http://snomed.info/sct";
+/** SNOMED CT root concept: always active; used to calibrate a terminology source. */
+const SNOMED_CANARY = "138875005";
+
+export const MAX_CODES = 400;
+export const MAX_DEPENDENCY_IDS = 100;
+const WORKERS = 4;
+const MAX_LISTED = 25;
+const PURPOSE_FIELDS = [
+  "clinical_focus",
+  "data_element_scope",
+  "inclusion_criteria",
+  "exclusion_criteria",
+] as const;
+
+/* ------------------------------------------------------------------ */
+/*  Small pure helpers                                                 */
+/* ------------------------------------------------------------------ */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRec = Record<string, any>;
+
+function isRec(v: unknown): v is AnyRec {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function s(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+export type CodeSystemKind = "rxnorm" | "snomed" | "other";
+
+/** Map the free-text code_system label to a verifiable system. */
+export function classifyCodeSystem(label: unknown): CodeSystemKind {
+  const k = s(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (k === "rxnorm") return "rxnorm";
+  if (k === "snomed" || k.startsWith("snomedct")) return "snomed";
+  return "other";
+}
+
+/** Case, whitespace and (SNOMED) trailing semantic tag are not differences. */
+export function normalizeDisplay(text: unknown): string {
+  return s(text)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s*\([a-z][a-z /-]*\)\s*$/, "") // "Sepsis (disorder)" -> "sepsis"
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normName(text: unknown): string {
+  return s(text).normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RXCUI_RE = /^[0-9]{1,12}$/;
+const SCTID_RE = /^[1-9][0-9]{4,17}$/;
+
+function listed(items: string[]): string {
+  const head = items.slice(0, MAX_LISTED).join("; ");
+  return items.length > MAX_LISTED ? `${head}; and ${items.length - MAX_LISTED} more` : head;
+}
+
+/** 8-digit or ISO date inside a version label -> "YYYYMMDD". */
+function versionDate(label: string): string | null {
+  const iso = label.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}${iso[2]}${iso[3]}`;
+  const compact = label.match(/(?<!\d)(\d{8})(?!\d)/);
+  return compact ? compact[1] : null;
+}
+
+const MONTHS: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+/** RxNav `version` is e.g. "02-Nov-2026". */
+function rxnavVersionToIso(v: string): string | null {
+  const m = v.match(/^(\d{1,2})-([A-Za-z]{3})[A-Za-z]*-(\d{4})$/);
+  if (!m) return null;
+  const mm = MONTHS[m[2].toLowerCase()];
+  return mm ? `${m[3]}-${mm}-${m[1].padStart(2, "0")}` : null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  HTTP with timeout, budget, spacing, one retry                      */
+/* ------------------------------------------------------------------ */
+
+type HttpResult =
+  | { kind: "ok"; status: number; body: unknown }
+  | { kind: "http"; status: number; body: unknown }
+  | { kind: "transient"; error: string };
+
+function redact(text: string): string {
+  return text.replace(/apiKey=[^&\s)"']+/gi, "apiKey=***").slice(0, 300);
+}
+
+async function httpJsonOnce(
+  url: string,
+  env: HttpEnv,
+  headers?: Record<string, string>,
+): Promise<HttpResult> {
+  if (env.budget) {
+    if (env.budget.remaining <= 0) return { kind: "transient", error: "request budget exhausted" };
+    env.budget.remaining -= 1;
+  }
+  if (env.deadlineAt != null && env.now() >= env.deadlineAt) {
+    return { kind: "transient", error: "time budget for this cycle exhausted" };
+  }
+  // spacing between request starts, shared by all workers
+  if (env.rateGapMs > 0) {
+    const t = env.now();
+    const startAt = Math.max(t, env.nextSlotAt.at);
+    env.nextSlotAt.at = startAt + env.rateGapMs;
+    if (startAt > t) await env.sleep(startAt - t);
+  }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), env.timeoutMs);
+  try {
+    const res = await env.fetchImpl(url, { signal: ctl.signal, headers });
+    const status = res.status;
+    if (status === 429 || status === 408 || status >= 500) {
+      return { kind: "transient", error: `HTTP ${status}` };
+    }
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    if (status >= 200 && status < 300) {
+      if (body === null)
+        return { kind: "transient", error: `HTTP ${status} with an unreadable body` };
+      return { kind: "ok", status, body };
+    }
+    return { kind: "http", status, body };
+  } catch (e) {
+    const name = (e as { name?: string })?.name;
+    return {
+      kind: "transient",
+      error:
+        name === "AbortError"
+          ? `timed out after ${env.timeoutMs} ms`
+          : redact(`network error: ${e instanceof Error ? e.message : String(e)}`),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One retry for a transient failure; a 4xx or a 2xx is final. */
+async function httpJson(
+  url: string,
+  env: HttpEnv,
+  headers?: Record<string, string>,
+): Promise<HttpResult> {
+  const first = await httpJsonOnce(url, env, headers);
+  if (first.kind !== "transient" || /budget/.test(first.error)) return first;
+  await env.sleep(300);
+  return httpJsonOnce(url, env, headers);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Per-code verdicts                                                  */
+/* ------------------------------------------------------------------ */
+
+export type CodeVerdict =
+  | { code: string; outcome: "active"; display?: string; tty?: string; suppress?: string }
+  | { code: string; outcome: "invalid"; reason: string }
+  | { code: string; outcome: "inconclusive"; error: string };
+
+/**
+ * RxNorm via RxNav. Two calls per code, based on the live responses of
+ * 2026-12-03 (see the PR for samples):
+ *   GET {RXNAV}/rxcui/{rxcui}/historystatus.json
+ *     -> rxcuiStatusHistory.metaData.status   "Active" | "Remapped" | "Obsolete" | "Quantified" | "NotCurrent" | "UNKNOWN"
+ *   GET {RXNAV}/rxcui/{rxcui}/properties.json
+ *     -> properties.{rxcui, name, tty, suppress}      ({} for an unknown rxcui)
+ * Active requires BOTH status "Active" and a properties object whose rxcui
+ * matches and whose suppress flag is "N".
+ */
+export async function verifyRxNormCode(
+  code: string,
+  env: HttpEnv,
+  base = RXNAV_BASE,
+): Promise<CodeVerdict> {
+  if (!RXCUI_RE.test(code)) {
+    return {
+      code,
+      outcome: "invalid",
+      reason: `"${code.slice(0, 40)}" is not a valid RxCUI (digits only)`,
+    };
+  }
+  const hist = await httpJson(`${base}/rxcui/${code}/historystatus.json`, env);
+  if (hist.kind === "transient")
+    return { code, outcome: "inconclusive", error: `RxNav status lookup: ${hist.error}` };
+  if (hist.kind === "http")
+    return {
+      code,
+      outcome: "inconclusive",
+      error: `RxNav status lookup: unexpected HTTP ${hist.status}`,
+    };
+  const meta =
+    isRec(hist.body) && isRec(hist.body.rxcuiStatusHistory)
+      ? hist.body.rxcuiStatusHistory.metaData
+      : null;
+  const status = isRec(meta) ? s(meta.status) : "";
+  if (!status)
+    return {
+      code,
+      outcome: "inconclusive",
+      error: "RxNav status lookup: unexpected response shape (no metaData.status)",
+    };
+  if (status.toLowerCase() !== "active") {
+    return {
+      code,
+      outcome: "invalid",
+      reason:
+        status.toUpperCase() === "UNKNOWN"
+          ? "unknown to RxNorm (RxNav status UNKNOWN)"
+          : `not active in RxNorm (RxNav status ${status})`,
+    };
+  }
+
+  const props = await httpJson(`${base}/rxcui/${code}/properties.json`, env);
+  if (props.kind === "transient")
+    return { code, outcome: "inconclusive", error: `RxNav properties lookup: ${props.error}` };
+  if (props.kind === "http")
+    return {
+      code,
+      outcome: "inconclusive",
+      error: `RxNav properties lookup: unexpected HTTP ${props.status}`,
+    };
+  const p = isRec(props.body) ? props.body.properties : null;
+  if (!isRec(p) || s(p.rxcui) !== code || !s(p.tty)) {
+    // status says Active but no properties to confirm tty/suppress: cannot affirm.
+    return {
+      code,
+      outcome: "inconclusive",
+      error:
+        "RxNav properties lookup: unexpected response shape (no properties for an Active rxcui)",
+    };
+  }
+  const suppress = s(p.suppress).toUpperCase();
+  if (suppress !== "N") {
+    return {
+      code,
+      outcome: "invalid",
+      reason: `suppressed in RxNorm (suppress flag ${suppress || "missing"}, expected N)`,
+    };
+  }
+  return { code, outcome: "active", display: s(p.name), tty: s(p.tty), suppress };
+}
+
+/* ---- SNOMED sources --------------------------------------------- */
+
+export type SnomedSource = {
+  /** Human-readable, recorded in verification.sources.snomed. */
+  label: string;
+  /** Release/version string the source reported, recorded in verification.versions.snomed. */
+  version: string;
+  verify(code: string, env: HttpEnv): Promise<CodeVerdict>;
+};
+
+type LookupParse = { display?: string; version?: string; inactive?: boolean };
+
+/** Parse a FHIR Parameters resource from CodeSystem/$lookup. */
+export function parseFhirLookup(body: unknown): LookupParse | null {
+  if (!isRec(body) || body.resourceType !== "Parameters" || !Array.isArray(body.parameter))
+    return null;
+  const out: LookupParse = {};
+  for (const prm of body.parameter) {
+    if (!isRec(prm)) continue;
+    if (prm.name === "display" && typeof prm.valueString === "string")
+      out.display = prm.valueString;
+    if (prm.name === "version" && typeof prm.valueString === "string")
+      out.version = prm.valueString;
+    if (prm.name === "property" && Array.isArray(prm.part)) {
+      let code = "";
+      let val: unknown;
+      for (const part of prm.part) {
+        if (!isRec(part)) continue;
+        if (part.name === "code") code = s(part.valueCode ?? part.valueString);
+        if (part.name === "value" && typeof part.valueBoolean === "boolean")
+          val = part.valueBoolean;
+      }
+      if (code === "inactive" && typeof val === "boolean") out.inactive = val;
+    }
+  }
+  return out;
+}
+
+function fhirNotFound(status: number, body: unknown): boolean {
+  if (![400, 404, 422].includes(status) || !isRec(body) || body.resourceType !== "OperationOutcome")
+    return false;
+  const issues = Array.isArray(body.issue) ? body.issue : [];
+  return issues.some((i) => {
+    if (!isRec(i)) return false;
+    const text = `${s(i.diagnostics)} ${s(i.details?.text)}`;
+    return (
+      ["not-found", "code-invalid"].includes(s(i.code)) ||
+      /unable to find|not found|unknown code|not a valid|could not be found/i.test(text)
+    );
+  });
+}
+
+/**
+ * SNOMED via a FHIR terminology server (default tx.fhir.org/r4):
+ *   GET {base}/CodeSystem/$lookup?system=http://snomed.info/sct&code={sctid}&property=inactive
+ *   200 Parameters: display (valueString), version (valueString,
+ *     e.g. "http://snomed.info/sct/900000000000207008/version/20260701"),
+ *     property[{part:[{name:"code",valueCode:"inactive"},{name:"value",valueBoolean:false}]}]
+ * Active requires an EXPLICIT inactive=false: absence of the flag is not evidence.
+ * A not-found OperationOutcome is a definitive "unknown code" (only trusted after
+ * the source was calibrated against a known-active concept).
+ */
+export function fhirSnomedSource(base: string, version: string): SnomedSource {
+  const root = base.replace(/\/+$/, "");
+  const url = (code: string) =>
+    `${root}/CodeSystem/$lookup?system=${encodeURIComponent(SNOMED_SYSTEM)}&code=${encodeURIComponent(code)}&property=inactive`;
+  return {
+    label: `FHIR terminology server ${root} (CodeSystem/$lookup)`,
+    version,
+    async verify(code, env) {
+      if (!SCTID_RE.test(code)) {
+        return {
+          code,
+          outcome: "invalid",
+          reason: `"${code.slice(0, 40)}" is not a valid SNOMED CT identifier`,
+        };
+      }
+      const r = await httpJson(url(code), env, { Accept: "application/fhir+json" });
+      if (r.kind === "transient")
+        return { code, outcome: "inconclusive", error: `SNOMED lookup: ${r.error}` };
+      if (r.kind === "http") {
+        if (fhirNotFound(r.status, r.body)) {
+          return {
+            code,
+            outcome: "invalid",
+            reason: "not found in SNOMED CT (terminology server: unknown code)",
+          };
+        }
+        return {
+          code,
+          outcome: "inconclusive",
+          error: `SNOMED lookup: unexpected HTTP ${r.status}`,
+        };
+      }
+      const parsed = parseFhirLookup(r.body);
+      if (!parsed || typeof parsed.display !== "string") {
+        return {
+          code,
+          outcome: "inconclusive",
+          error: "SNOMED lookup: unexpected response shape (no Parameters.display)",
+        };
+      }
+      if (parsed.inactive === true)
+        return {
+          code,
+          outcome: "invalid",
+          reason: "inactive in SNOMED CT (terminology server: inactive = true)",
+        };
+      if (parsed.inactive !== false) {
+        return {
+          code,
+          outcome: "inconclusive",
+          error:
+            "SNOMED lookup: the server did not return an explicit inactive flag, so activity cannot be confirmed",
+        };
+      }
+      return { code, outcome: "active", display: parsed.display };
+    },
+  };
+}
+
+/**
+ * SNOMED via UMLS (needs UMLS_API_KEY; same endpoint family as `umls-proxy`'s
+ * "validate" action):
+ *   GET {UTS}/search/current?string={sctid}&sabs=SNOMEDCT_US&inputType=sourceUi&searchType=exact
+ *       &returnIdType=sourceUi&includeObsolete=false&includeSuppressible=false&pageSize=5&apiKey=...
+ *   200 {"result":{"results":[{"ui":"91302008","name":"Sepsis (disorder)","rootSource":"SNOMEDCT_US"}]}}
+ *   No match: results [{"ui":"NONE","name":"NO RESULTS"}].
+ * Obsolete and suppressible concepts are excluded from the search, so a hit is
+ * an active concept in the US edition (which contains the International content).
+ */
+export function umlsSnomedSource(apiKey: string): SnomedSource {
+  const url = (code: string) =>
+    `${UTS_BASE}/search/current?${new URLSearchParams({
+      string: code,
+      sabs: "SNOMEDCT_US",
+      inputType: "sourceUi",
+      searchType: "exact",
+      returnIdType: "sourceUi",
+      includeObsolete: "false",
+      includeSuppressible: "false",
+      pageSize: "5",
+      apiKey,
+    }).toString()}`;
+  return {
+    label: "UMLS UTS search (SNOMEDCT_US, obsolete and suppressible excluded)",
+    version: "UMLS current release (SNOMEDCT_US)",
+    async verify(code, env) {
+      if (!SCTID_RE.test(code)) {
+        return {
+          code,
+          outcome: "invalid",
+          reason: `"${code.slice(0, 40)}" is not a valid SNOMED CT identifier`,
+        };
+      }
+      const r = await httpJson(url(code), env);
+      if (r.kind === "transient")
+        return { code, outcome: "inconclusive", error: `UMLS lookup: ${r.error}` };
+      if (r.kind === "http")
+        return { code, outcome: "inconclusive", error: `UMLS lookup: unexpected HTTP ${r.status}` };
+      const results = isRec(r.body) && isRec(r.body.result) ? r.body.result.results : null;
+      if (!Array.isArray(results)) {
+        return {
+          code,
+          outcome: "inconclusive",
+          error: "UMLS lookup: unexpected response shape (no result.results)",
+        };
+      }
+      const hit = results.find((x) => isRec(x) && s(x.ui) === code);
+      if (!hit) {
+        return {
+          code,
+          outcome: "invalid",
+          reason:
+            "not an active SNOMED CT concept (no current, non-obsolete match in UMLS SNOMEDCT_US)",
+        };
+      }
+      return { code, outcome: "active", display: s(hit.name) };
+    },
+  };
+}
+
+export type SnomedResolver = {
+  resolve(env: HttpEnv): Promise<{ ok: true; source: SnomedSource } | { ok: false; error: string }>;
+};
+
+/**
+ * Picks the first SNOMED source that passes a calibration lookup of a concept
+ * that is always active (138875005). Without it a wrong base URL or a server
+ * that never reports activity would turn every real code into a bogus
+ * "unknown code" failure. Memoised for the lifetime of the resolver (one pass).
+ */
+export function createSnomedResolver(opts: {
+  fhirBase?: string | null;
+  umlsApiKey?: string | null;
+}): SnomedResolver {
+  let memo: Promise<{ ok: true; source: SnomedSource } | { ok: false; error: string }> | null =
+    null;
+  const attempt = async (env: HttpEnv) => {
+    const problems: string[] = [];
+    const base = (opts.fhirBase ?? "").trim() || DEFAULT_SNOMED_FHIR_BASE;
+    // Calibrate the FHIR source (also reads the server's SNOMED release).
+    {
+      const url = `${base.replace(/\/+$/, "")}/CodeSystem/$lookup?system=${encodeURIComponent(SNOMED_SYSTEM)}&code=${SNOMED_CANARY}&property=inactive`;
+      const r = await httpJson(url, env, { Accept: "application/fhir+json" });
+      if (r.kind === "ok") {
+        const parsed = parseFhirLookup(r.body);
+        if (parsed && typeof parsed.display === "string" && parsed.inactive === false) {
+          return {
+            ok: true as const,
+            source: fhirSnomedSource(base, parsed.version || "version not reported"),
+          };
+        }
+        problems.push(
+          "FHIR server answered the calibration lookup without display + explicit inactive=false",
+        );
+      } else if (r.kind === "transient") {
+        problems.push(`FHIR server calibration: ${r.error}`);
+      } else {
+        problems.push(`FHIR server calibration: unexpected HTTP ${r.status}`);
+      }
+    }
+    if (opts.umlsApiKey) {
+      const umls = umlsSnomedSource(opts.umlsApiKey);
+      const v = await umls.verify(SNOMED_CANARY, env);
+      if (v.outcome === "active") return { ok: true as const, source: umls };
+      problems.push(`UMLS calibration: ${v.outcome === "inconclusive" ? v.error : v.reason}`);
+    }
+    return { ok: false as const, error: `no usable SNOMED CT source (${problems.join("; ")})` };
+  };
+  return {
+    resolve(env) {
+      // Do not memoise a transient failure past this pass: the resolver is per-pass anyway.
+      memo ??= attempt(env);
+      return memo;
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Packet verification                                                */
+/* ------------------------------------------------------------------ */
+
+export type VerifyContext = {
+  env: HttpEnv;
+  snomed: SnomedResolver;
+  rxnavBase?: string;
+  lookupDependencies: DependencyLookup;
+  /** Published custom_value_sets (name, oid), loaded once per pass. */
+  publishedValueSets: PublishedValueSetName[];
+  nowIso: () => string;
+};
+
+type CodeEntry = { code: string; display: string; tty: string };
+
+function readCodes(raw: unknown): CodeEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((e) => ({
+    code: isRec(e) ? s(e.code) : "",
+    display: isRec(e) ? s(e.display) : "",
+    tty: isRec(e) ? s(e.tty) : "",
+  }));
+}
+
+async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, run));
+  return out;
+}
+
+/**
+ * Verify one packet. Never throws for network problems (they come back as
+ * `inconclusive`); an unexpected programming error propagates to the caller,
+ * which treats it as inconclusive too.
+ */
+export async function verifyPacket(
+  packet: PacketForVerification,
+  ctx: VerifyContext,
+): Promise<VerifyOutcome> {
+  const checks: VerificationCheck[] = [];
+  const failures: string[] = [];
+  const warnings: string[] = [];
+  const versions: Verification["versions"] = {};
+  const sources: Verification["sources"] = {};
+
+  const error = (name: string, detail: string) => {
+    checks.push({ name, ok: false, severity: "error", detail });
+    failures.push(detail);
+  };
+  const okCheck = (name: string, detail: string) =>
+    checks.push({ name, ok: true, severity: "error", detail });
+  const warn = (name: string, detail: string) => {
+    checks.push({ name, ok: false, severity: "warning", detail });
+    warnings.push(detail);
+  };
+
+  const kind = classifyCodeSystem(packet.code_system);
+  const definitionType = s(packet.definition_type);
+  const codes = readCodes(packet.codes);
+
+  /* -- 3. required fields ------------------------------------------ */
+  const missing: string[] = [];
+  if (!s(packet.title)) missing.push("title");
+  if (!s(packet.code_system)) missing.push("code system");
+  if (!s(packet.code_system_version)) missing.push("code system version");
+  if (!definitionType) missing.push("definition type");
+  const purpose = isRec(packet.purpose) ? packet.purpose : {};
+  for (const f of PURPOSE_FIELDS) if (!s(purpose[f])) missing.push(`purpose.${f}`);
+  if (missing.length) error("required_fields", `Missing required field(s): ${missing.join(", ")}.`);
+  else
+    okCheck(
+      "required_fields",
+      "Title, code system, version, definition type and all four purpose fields are present.",
+    );
+
+  /* -- definition type ------------------------------------------------- */
+  if (definitionType && definitionType !== "extensional") {
+    error(
+      "definition_type_verifiable",
+      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets.`,
+    );
+  }
+  const extensional = definitionType === "extensional";
+
+  /* -- code system supported ------------------------------------------ */
+  if (s(packet.code_system) && kind === "other") {
+    error(
+      "code_system_verifiable",
+      `Code system "${s(packet.code_system)}" has no automatic verifier yet (supported: RxNorm, SNOMED CT).`,
+    );
+  }
+
+  /* -- 2. duplicates, overlap, non-empty ---------------------------------- */
+  if (extensional && codes.length === 0)
+    error("codes_present", "An extensional value set needs at least one code in `codes`.");
+  if (codes.length > MAX_CODES)
+    error(
+      "codes_bounded",
+      `Too many codes to verify automatically (${codes.length}; limit ${MAX_CODES}).`,
+    );
+  const blank = codes.filter((c) => !c.code).length;
+  if (blank)
+    error("codes_well_formed", `${blank} entr${blank === 1 ? "y" : "ies"} in codes have no code.`);
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const c of codes) {
+    if (!c.code) continue;
+    if (seen.has(c.code)) dups.add(c.code);
+    seen.add(c.code);
+  }
+  if (dups.size) error("no_duplicate_codes", `Duplicate code(s) in codes: ${listed([...dups])}.`);
+  else if (codes.length) okCheck("no_duplicate_codes", "No code appears twice.");
+  const excluded = new Set(
+    (Array.isArray(packet.excluded_codes) ? packet.excluded_codes : [])
+      .map((e) => (isRec(e) ? s(e.code) : ""))
+      .filter(Boolean),
+  );
+  const both = [...seen].filter((c) => excluded.has(c));
+  if (both.length)
+    error(
+      "no_code_in_both_lists",
+      `Code(s) listed both in codes and in excluded_codes: ${listed(both)}.`,
+    );
+  else if (codes.length) okCheck("no_code_in_both_lists", "No code is both included and excluded.");
+
+  /* -- 5. clinical questions --------------------------------------------- */
+  const undecided = (
+    Array.isArray(packet.clinical_questions) ? packet.clinical_questions : []
+  ).filter((q) => !isRec(q) || !s(q.decision)).length;
+  if (undecided)
+    error("clinical_questions_decided", `${undecided} clinical question(s) are still undecided.`);
+  else okCheck("clinical_questions_decided", "Every clinical question has a recorded decision.");
+
+  /* -- 6. name collision ------------------------------------------------------ */
+  const title = normName(packet.title);
+  if (title && !s(packet.vsac_oid)) {
+    const clash = ctx.publishedValueSets.filter((v) => normName(v.name) === title);
+    if (clash.length) {
+      error(
+        "name_collision",
+        `A published value set named "${s(packet.title)}" already exists (OID ${clash.map((c) => c.oid || "none recorded").join(", ")}). Choose another name or reuse that set.`,
+      );
+    } else okCheck("name_collision", "No published value set has this name.");
+  } else if (title) {
+    okCheck("name_collision", "The packet already has a VSAC OID; name collision not applicable.");
+  }
+
+  /* -- 4. consumer dependencies ---------------------------------------------- */
+  {
+    const raw = isRec(packet.consumer_ref) ? packet.consumer_ref.dependency_ids : undefined;
+    const ids = Array.isArray(raw) ? raw.map((x) => s(x)) : [];
+    if (ids.length === 0) {
+      error(
+        "consumer_dependencies",
+        "No consumer dependency is recorded (consumer_ref.dependency_ids is empty), so nothing is known to wait on this value set.",
+      );
+    } else if (ids.length > MAX_DEPENDENCY_IDS) {
+      error(
+        "consumer_dependencies",
+        `Too many consumer dependency ids (${ids.length}; limit ${MAX_DEPENDENCY_IDS}).`,
+      );
+    } else if (ids.some((i) => !UUID_RE.test(i))) {
+      error(
+        "consumer_dependencies",
+        "consumer_ref.dependency_ids contains an entry that is not a valid id.",
+      );
+    } else {
+      const unique = [...new Set(ids.map((i) => i.toLowerCase()))];
+      const r = await ctx.lookupDependencies(unique);
+      if (!r.ok)
+        return {
+          kind: "inconclusive",
+          error: `consumer dependency lookup failed: ${r.error}`,
+          checks,
+        };
+      const found = new Set(r.found.map((i) => i.toLowerCase()));
+      const missingIds = unique.filter((i) => !found.has(i));
+      if (missingIds.length)
+        error(
+          "consumer_dependencies",
+          `Consumer dependency id(s) not found in value_set_dependencies: ${listed(missingIds)}.`,
+        );
+      else
+        okCheck(
+          "consumer_dependencies",
+          `${unique.length} consumer dependenc${unique.length === 1 ? "y exists" : "ies exist"} in value_set_dependencies.`,
+        );
+    }
+  }
+
+  /* -- 1. every code, against the authoritative source -------------------------- */
+  // Network lookups run only when every local check passed: a packet that is
+  // already going to fail should not cost hundreds of requests.
+  const localOk = failures.length === 0;
+  if (!localOk) {
+    checks.push({
+      name: "codes_active",
+      ok: false,
+      severity: "error",
+      detail: "Not checked against the terminology source yet: fix the errors above first.",
+    });
+    return finish("failed");
+  }
+
+  let verdicts: CodeVerdict[];
+  if (kind === "rxnorm") {
+    sources.rxnorm = `RxNav REST ${ctx.rxnavBase ?? RXNAV_BASE}`;
+    verdicts = await pool(codes, WORKERS, (c) => verifyRxNormCode(c.code, ctx.env, ctx.rxnavBase));
+    // release label (informational)
+    const v = await httpJson(`${ctx.rxnavBase ?? RXNAV_BASE}/version.json`, ctx.env);
+    if (v.kind === "ok" && isRec(v.body) && s(v.body.version)) {
+      versions.rxnorm = rxnavVersionToIso(s(v.body.version)) ?? s(v.body.version);
+    } else {
+      warn(
+        "rxnorm_version",
+        "Could not read the current RxNorm release from RxNav, so the claimed version was not compared.",
+      );
+    }
+  } else {
+    const resolved = await ctx.snomed.resolve(ctx.env);
+    if (!resolved.ok) return { kind: "inconclusive", error: resolved.error, checks };
+    sources.snomed = resolved.source.label;
+    versions.snomed = resolved.source.version;
+    verdicts = await pool(codes, WORKERS, (c) => resolved.source.verify(c.code, ctx.env));
+  }
+
+  const byCode = new Map(codes.map((c) => [c.code, c]));
+  const invalid = verdicts.filter(
+    (v): v is Extract<CodeVerdict, { outcome: "invalid" }> => v.outcome === "invalid",
+  );
+  const inconclusive = verdicts.filter(
+    (v): v is Extract<CodeVerdict, { outcome: "inconclusive" }> => v.outcome === "inconclusive",
+  );
+  const active = verdicts.filter(
+    (v): v is Extract<CodeVerdict, { outcome: "active" }> => v.outcome === "active",
+  );
+  const sourceName = kind === "rxnorm" ? "RxNorm" : "SNOMED CT";
+
+  if (invalid.length) {
+    error(
+      "codes_active",
+      `${invalid.length} of ${codes.length} code(s) are not active in ${sourceName}: ${listed(invalid.map((v) => `${v.code} ${v.reason}`))}.`,
+    );
+  }
+
+  // tty (RxNorm): a claimed tty must equal the authoritative one.
+  if (kind === "rxnorm") {
+    const wrong = active.filter((v) => {
+      const claimed = byCode.get(v.code)?.tty;
+      return claimed && v.tty && claimed.toLowerCase() !== v.tty.toLowerCase();
+    });
+    const unclaimed = active.filter((v) => !byCode.get(v.code)?.tty);
+    if (wrong.length) {
+      error(
+        "code_tty",
+        `Term type mismatch for ${wrong.length} code(s): ${listed(wrong.map((v) => `${v.code} is ${v.tty} in RxNorm, packet says ${byCode.get(v.code)?.tty}`))}.`,
+      );
+    } else if (!unclaimed.length)
+      okCheck("code_tty", "Every code's term type (tty) matches RxNorm.");
+    if (unclaimed.length)
+      warn(
+        "code_tty_claimed",
+        `${unclaimed.length} code(s) state no tty, so it was not compared: ${listed(unclaimed.map((v) => v.code))}.`,
+      );
+  }
+
+  if (inconclusive.length && invalid.length === 0 && failures.length === 0) {
+    return {
+      kind: "inconclusive",
+      error: `${inconclusive.length} of ${codes.length} code lookup(s) were inconclusive; first: ${inconclusive[0].error}`,
+      checks,
+    };
+  }
+
+  if (invalid.length === 0 && inconclusive.length > 0) {
+    // Definitively failed by another check (e.g. tty); record that the rest were not conclusive.
+    checks.push({
+      name: "codes_active",
+      ok: false,
+      severity: "error",
+      detail: `${inconclusive.length} of ${codes.length} code lookup(s) were inconclusive (retried next cycle).`,
+    });
+  }
+  if (invalid.length === 0 && inconclusive.length === 0) {
+    // Affirmative for EVERY code, by construction: each verdict is `active`.
+    okCheck(
+      "codes_active",
+      `All ${codes.length} code(s) confirmed active in ${sourceName} (${versions.rxnorm ?? versions.snomed ?? "current release"}) via ${kind === "rxnorm" ? sources.rxnorm : sources.snomed}.`,
+    );
+  }
+
+  // display text: warnings only
+  const mism = active.filter((v) => {
+    const mine = byCode.get(v.code)?.display ?? "";
+    return v.display && mine && normalizeDisplay(v.display) !== normalizeDisplay(mine);
+  });
+  if (mism.length) {
+    warn(
+      "display_text",
+      `${mism.length} display text(s) differ from ${sourceName}: ${listed(mism.map((v) => `${v.code} "${byCode.get(v.code)?.display}" vs "${v.display}"`))}.`,
+    );
+  }
+
+  // claimed code system version vs the source's release: warning only
+  const claimed = versionDate(s(packet.code_system_version));
+  const actual = versionDate(versions.rxnorm ?? versions.snomed ?? "");
+  if (claimed && actual && claimed !== actual) {
+    warn(
+      "version_matches",
+      `Claimed version ${s(packet.code_system_version)} but the terminology source is at ${versions.rxnorm ?? versions.snomed}; codes were checked against the source's current release.`,
+    );
+  }
+
+  return finish(failures.length ? "failed" : "passed");
+
+  function finish(kindOut: "passed" | "failed"): VerifyOutcome {
+    const verification: Verification = {
+      checked_at: ctx.nowIso(),
+      versions,
+      sources,
+      checks,
+      failures,
+      warnings,
+    };
+    // Defence in depth: never report a pass unless every error check is ok and
+    // every code was individually confirmed active.
+    if (kindOut === "passed") {
+      const allOk = checks.every((c) => c.ok || c.severity === "warning");
+      const confirmed = checks.some((c) => c.name === "codes_active" && c.ok);
+      if (!allOk || !confirmed || failures.length > 0 || codes.length === 0)
+        return { kind: "failed", verification };
+    }
+    return { kind: kindOut, verification };
+  }
+}
+
+/** A fresh HttpEnv for one verification pass. */
+export function makeHttpEnv(opts: {
+  fetchImpl?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  timeoutMs?: number;
+  maxRequests?: number | null;
+  rateGapMs?: number;
+  deadlineAt?: number | null;
+}): HttpEnv {
+  return {
+    fetchImpl: opts.fetchImpl ?? ((url, init) => fetch(url, init)),
+    sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    now: opts.now ?? (() => Date.now()),
+    timeoutMs: opts.timeoutMs ?? 8000,
+    budget: opts.maxRequests == null ? null : { remaining: opts.maxRequests },
+    rateGapMs: opts.rateGapMs ?? 60,
+    deadlineAt: opts.deadlineAt ?? null,
+    nextSlotAt: { at: 0 },
+  };
+}

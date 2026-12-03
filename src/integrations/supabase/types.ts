@@ -3421,6 +3421,7 @@ export type Database = {
       };
       vsac_authoring_packets: {
         Row: {
+          authored_at: string | null;
           authored_by: string | null;
           bound_dependency_ids: string[];
           clinical_questions: Json;
@@ -3449,12 +3450,16 @@ export type Database = {
           title: string;
           unverified_codes: Json;
           updated_at: string;
+          verification: Json;
+          verification_status: string;
+          verified_at: string | null;
           version: number;
           vsac_oid: string | null;
           vsac_steward: string | null;
           vsac_version: string | null;
         };
         Insert: {
+          authored_at?: string | null;
           authored_by?: string | null;
           bound_dependency_ids?: string[];
           clinical_questions?: Json;
@@ -3483,12 +3488,16 @@ export type Database = {
           title: string;
           unverified_codes?: Json;
           updated_at?: string;
+          verification?: Json;
+          verification_status?: string;
+          verified_at?: string | null;
           version?: number;
           vsac_oid?: string | null;
           vsac_steward?: string | null;
           vsac_version?: string | null;
         };
         Update: {
+          authored_at?: string | null;
           authored_by?: string | null;
           bound_dependency_ids?: string[];
           clinical_questions?: Json;
@@ -3517,6 +3526,9 @@ export type Database = {
           title?: string;
           unverified_codes?: Json;
           updated_at?: string;
+          verification?: Json;
+          verification_status?: string;
+          verified_at?: string | null;
           version?: number;
           vsac_oid?: string | null;
           vsac_steward?: string | null;
@@ -3667,6 +3679,21 @@ export type Database = {
           p_actor: string;
           p_packet_id: string;
           p_value_set_id: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_mark_authored: {
+        Args: {
+          p_actor: string;
+          p_author: string;
+          p_note?: string;
+          p_packet_id: string;
         };
         Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
         SetofOptions: {

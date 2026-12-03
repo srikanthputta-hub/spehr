@@ -46,6 +46,11 @@ const UMLS_API_KEY = Deno.env.get("UMLS_API_KEY") ?? "";
 // _shared/auto-terminologist-cycle.ts. `draft` is an explicit opt-in; unknown
 // values fail safe to preview.
 const VSAC_AUTO_STAGE_MODE = parseStageMode(Deno.env.get("VSAC_AUTO_STAGE_MODE"));
+// Phase 1b packet verification. SNOMED CT is checked against a public FHIR
+// terminology server (default https://tx.fhir.org/r4; override with
+// SNOMED_FHIR_BASE) and, if that cannot be calibrated, against UMLS with the
+// key above. RxNorm is checked against RxNav (no key). No secret is logged.
+const SNOMED_FHIR_BASE = Deno.env.get("SNOMED_FHIR_BASE") ?? "";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,6 +98,9 @@ Deno.serve(async (req) => {
       vsac,
       vsacStageMode: VSAC_AUTO_STAGE_MODE,
       draftPackets: true, // service-role client: may write vsac_authoring_packets
+      // Phase 1b: deterministic background verification (no LLM); only a packet
+      // that passes it can be authored. Writes the verification_* columns.
+      verifyPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },
     });
     return json({ ok: true, ...summary });
   } catch (e) {
