@@ -106,6 +106,15 @@ import {
 } from "./vsac-discovery.ts";
 import type { VsacGateway } from "./vsac-client.ts";
 import { buildEntryChecklist } from "./vsac-packet-checklist.ts";
+import {
+  createSnomedResolver,
+  makeHttpEnv,
+  verifyPacket,
+  type FetchLike,
+  type PacketForVerification,
+  type PublishedValueSetName,
+  type Verification,
+} from "./vsac-packet-verification.ts";
 import { allergenClassRequestName, findAllergenClassGaps } from "./allergen-class.ts";
 import {
   classTokens,
@@ -1879,6 +1888,312 @@ export async function runVsacPacketDraftPass(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Phase 1b: background verification of authoring packets             */
+/* ------------------------------------------------------------------ */
+
+// At most this many packets are verified per cycle (a 40-code RxNorm packet is
+// ~80 RxNav requests), and the whole pass stops starting new work after the
+// deadline so it can never eat the lease or the function's wall-clock limit.
+const PACKET_VERIFY_LIMIT = 5;
+const PACKET_VERIFY_DEADLINE_MS = 90_000;
+const PACKET_VERIFY_MAX_REQUESTS = 1_000; // per packet (MAX_CODES x 2 lookups + extras)
+// Terminology moves: re-verify a PASSED packet at most this often.
+const PACKET_PASS_RECHECK_MS = 24 * 60 * 60_000;
+// A FAILED packet is re-checked more often because what failed it (a name
+// collision, a missing dependency row) can be fixed outside the packet.
+const PACKET_FAILED_RECHECK_MS = 6 * 60 * 60_000;
+// A previously PASSED, unchanged packet whose re-verification is only
+// inconclusive (RxNav down) keeps its pass this long, then drops to pending.
+const PACKET_PASS_GRACE_MS = 72 * 60 * 60_000;
+const VERIFIABLE_STATUSES = ["draft", "needs_clinical_decision", "ready_to_author"];
+const PUBLISHED_NAMES_LIMIT = 5_000;
+
+export type PacketVerificationOptions = {
+  /** Injected for tests; defaults to the global fetch. */
+  fetchImpl?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** Packets verified per cycle (default 5). */
+  limit?: number;
+  /** FHIR terminology server for SNOMED CT (default https://tx.fhir.org/r4). */
+  snomedFhirBase?: string | null;
+  /** UMLS key: enables the UMLS fallback for SNOMED CT. Never logged. */
+  umlsApiKey?: string | null;
+  timeoutMs?: number;
+  maxRequestsPerPacket?: number;
+  rateGapMs?: number;
+  deadlineMs?: number;
+};
+
+export type PacketVerificationResult = {
+  /** Packets in a verifiable status. */
+  candidates: number;
+  /** Of those, due for (re-)verification. */
+  due: number;
+  /** Verified this cycle (conclusive or not). */
+  attempted: number;
+  passed: number;
+  failed: number;
+  /** Lookups that could not conclude (transient); retried next cycle. */
+  inconclusive: number;
+  errors: number;
+  skipped?: string;
+};
+
+type VerifyRow = AnyRow;
+
+function ms(v: unknown): number | null {
+  if (typeof v !== "string" || !v) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
+
+function verificationOf(row: VerifyRow): AnyRow {
+  const v = row.verification;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as AnyRow) : {};
+}
+
+/** When this packet is next due, and in which order: pending first, then oldest check. */
+export function packetVerificationDue(
+  row: VerifyRow,
+  nowMs: number,
+): { due: boolean; rank: number; since: number } {
+  const status = String(row.verification_status ?? "pending");
+  const v = verificationOf(row);
+  if (status === "passed") {
+    const at = ms(row.verified_at);
+    return { due: at === null || nowMs - at >= PACKET_PASS_RECHECK_MS, rank: 1, since: at ?? 0 };
+  }
+  if (status === "failed") {
+    const at = ms(v.checked_at) ?? ms(v.last_attempt_at);
+    return { due: at === null || nowMs - at >= PACKET_FAILED_RECHECK_MS, rank: 1, since: at ?? 0 };
+  }
+  // pending (and anything unexpected): always due, oldest attempt first
+  return { due: true, rank: 0, since: ms(v.last_attempt_at) ?? ms(row.updated_at) ?? 0 };
+}
+
+/**
+ * Verify authoring packets in the background (see vsac-packet-verification.ts
+ * for the rules). Needs a SERVICE-ROLE client: it writes the verification_*
+ * columns directly, which anon cannot (the browser copy of the cycle never
+ * calls this; the edge function opts in with `verifyPackets`).
+ *
+ * Bounded (PACKET_VERIFY_LIMIT packets, a request budget per packet, a deadline
+ * for the pass), respects the kill switch (re-checked before every packet; the
+ * caller already holds the lease), and logs only when a packet's
+ * verification_status CHANGES. Verification outcomes live in the packet's
+ * `verification` jsonb only; nothing is written to audit_events.
+ *
+ * Each write is conditional on the row's `updated_at` being what was read, so a
+ * packet edited while its codes were being looked up is NOT stamped with a stale
+ * pass (the edit also resets it to pending via the DB trigger).
+ */
+export async function runPacketVerificationPass(
+  client: MinimalUmlsClient,
+  opts: PacketVerificationOptions = {},
+): Promise<PacketVerificationResult> {
+  const result: PacketVerificationResult = {
+    candidates: 0,
+    due: 0,
+    attempted: 0,
+    passed: 0,
+    failed: 0,
+    inconclusive: 0,
+    errors: 0,
+  };
+  const now = opts.now ?? (() => Date.now());
+  const startedAt = now();
+  const deadlineAt = startedAt + (opts.deadlineMs ?? PACKET_VERIFY_DEADLINE_MS);
+
+  const { data, error } = await client
+    .from("vsac_authoring_packets")
+    .select(
+      "id, slug, status, title, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, clinical_questions, vsac_oid, verification_status, verification, verified_at, updated_at",
+    )
+    .in("status", VERIFIABLE_STATUSES)
+    .limit(PACKET_SCAN_LIMIT);
+  if (error || !Array.isArray(data)) {
+    // 42703/PGRST204: the Phase 1b migration is not applied yet. Quietly do nothing.
+    const missingColumns = error?.code === "42703" || error?.code === "PGRST204";
+    return { ...result, skipped: missingColumns ? "migration-not-applied" : "packet-query-failed" };
+  }
+  const rows = data as VerifyRow[];
+  result.candidates = rows.length;
+
+  const nowMs = now();
+  const due = rows
+    .map((r) => ({ r, d: packetVerificationDue(r, nowMs) }))
+    .filter((x) => x.d.due)
+    .sort((a, b) => a.d.rank - b.d.rank || a.d.since - b.d.since);
+  result.due = due.length;
+  if (due.length === 0) return result;
+
+  // Published value-set names, once per pass (name-collision check).
+  const { data: vsData, error: vsErr } = await client
+    .from("custom_value_sets")
+    .select("name, oid")
+    .eq("status", "published")
+    .limit(PUBLISHED_NAMES_LIMIT);
+  if (vsErr || !Array.isArray(vsData)) return { ...result, skipped: "value-set-lookup-failed" };
+  if (vsData.length >= PUBLISHED_NAMES_LIMIT)
+    return { ...result, skipped: "value-set-lookup-truncated" };
+  const publishedValueSets: PublishedValueSetName[] = (vsData as AnyRow[]).map((v) => ({
+    name: String(v.name ?? ""),
+    oid: v.oid ? String(v.oid) : null,
+  }));
+
+  const snomed = createSnomedResolver({
+    fhirBase: opts.snomedFhirBase,
+    umlsApiKey: opts.umlsApiKey,
+  });
+  const lookupDependencies = async (ids: string[]) => {
+    const { data: dep, error: depErr } = await client
+      .from("value_set_dependencies")
+      .select("id")
+      .in("id", ids);
+    if (depErr || !Array.isArray(dep))
+      return { ok: false as const, error: depErr?.message ?? "query failed" };
+    return { ok: true as const, found: (dep as AnyRow[]).map((d) => String(d.id)) };
+  };
+
+  for (const { r: row } of due.slice(0, opts.limit ?? PACKET_VERIFY_LIMIT)) {
+    if (now() >= deadlineAt - 15_000) break; // not enough time left for another packet
+    // The kill switch can be thrown mid-pass.
+    if (!(await isAutomationEnabled(client))) return { ...result, skipped: "automation-off" };
+
+    result.attempted += 1;
+    const previous = String(row.verification_status ?? "pending");
+    let patch: AnyRow;
+    let next: string;
+    try {
+      const env = makeHttpEnv({
+        fetchImpl: opts.fetchImpl,
+        sleep: opts.sleep,
+        now,
+        timeoutMs: opts.timeoutMs,
+        maxRequests: opts.maxRequestsPerPacket ?? PACKET_VERIFY_MAX_REQUESTS,
+        rateGapMs: opts.rateGapMs,
+        deadlineAt,
+      });
+      const outcome = await verifyPacket(row as PacketForVerification, {
+        env,
+        snomed,
+        lookupDependencies,
+        publishedValueSets,
+        nowIso: () => new Date(now()).toISOString(),
+      });
+      if (outcome.kind === "passed") {
+        patch = {
+          verification_status: "passed",
+          verified_at: new Date(now()).toISOString(),
+          verification: outcome.verification,
+        };
+        next = "passed";
+        result.passed += 1;
+      } else if (outcome.kind === "failed") {
+        patch = {
+          verification_status: "failed",
+          verified_at: null,
+          verification: outcome.verification,
+        };
+        next = "failed";
+        result.failed += 1;
+      } else {
+        patch = inconclusivePatch(row, outcome.error, outcome.checks, now());
+        next = String(patch.verification_status ?? previous);
+        result.inconclusive += 1;
+      }
+    } catch (e) {
+      // An unexpected error is inconclusive too: never a pass, never a fail.
+      result.inconclusive += 1;
+      result.errors += 1;
+      console.warn("[auto-term] packet verification threw", row.slug, e);
+      patch = inconclusivePatch(
+        row,
+        `unexpected error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300),
+        [],
+        now(),
+      );
+      next = String(patch.verification_status ?? previous);
+    }
+
+    const { data: written, error: upErr } = await client
+      .from("vsac_authoring_packets")
+      .update(patch)
+      .eq("id", row.id)
+      .eq("updated_at", row.updated_at)
+      .select("id");
+    if (upErr) {
+      result.errors += 1;
+      console.warn(
+        "[auto-term] packet verification write failed",
+        row.slug,
+        upErr.message ?? upErr,
+      );
+      if (upErr.code === "42703" || upErr.code === "PGRST204" || upErr.code === "42501") {
+        return {
+          ...result,
+          skipped: upErr.code === "42501" ? "no-write-access" : "migration-not-applied",
+        };
+      }
+      continue;
+    }
+    if (!Array.isArray(written) || written.length === 0) continue; // edited meanwhile: next cycle
+
+    if (next !== previous) {
+      const v = (patch.verification ?? {}) as Partial<Verification>;
+      const why =
+        next === "failed"
+          ? ` ${(v.failures ?? []).length} problem(s): ${String((v.failures ?? [])[0] ?? "").slice(0, 200)}`
+          : "";
+      await logActivity(client, {
+        action: next === "passed" ? "packet_verified" : "packet_verification_changed",
+        message: `${new Date(now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — VSAC authoring packet "${str(row.title)}": verification ${previous} -> ${next}.${why}`,
+        theme: str(row.title) || null,
+        codes_count: Array.isArray(row.codes) ? row.codes.length : null,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * What to write when verification could not conclude. A packet that is
+ * PASSED (and unchanged) keeps its pass for PACKET_PASS_GRACE_MS, then drops to
+ * pending; a FAILED packet stays failed (the evidence has not changed); anything
+ * else is pending. `last_error` and `last_attempt_at` are always recorded.
+ */
+function inconclusivePatch(
+  row: VerifyRow,
+  error: string,
+  checks: unknown[],
+  nowMsValue: number,
+): AnyRow {
+  const status = String(row.verification_status ?? "pending");
+  const attempt = new Date(nowMsValue).toISOString();
+  const prior = verificationOf(row);
+  const verifiedAt = ms(row.verified_at);
+  const keepPass =
+    status === "passed" && verifiedAt !== null && nowMsValue - verifiedAt < PACKET_PASS_GRACE_MS;
+  if (keepPass || status === "failed") {
+    return { verification: { ...prior, last_error: error, last_attempt_at: attempt } };
+  }
+  return {
+    verification_status: "pending",
+    verified_at: null,
+    verification: {
+      versions: {},
+      sources: {},
+      checks,
+      failures: [],
+      warnings: [],
+      last_error: error,
+      last_attempt_at: attempt,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Cycle orchestration                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1893,6 +2208,7 @@ export type CycleSummary = {
   staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
   packets?: PacketDraftResult;
+  packetVerification?: PacketVerificationResult;
 };
 
 async function isAutomationEnabled(client: MinimalUmlsClient): Promise<boolean> {
@@ -1928,6 +2244,10 @@ export type CycleDeps = {
    * the edge function (service role): the browser runs as anon, which has no
    * write grant on the packet tables. */
   draftPackets?: boolean;
+  /** Verify authoring packets in the background (Phase 1b). Set ONLY by the
+   * edge function (service role). `true` uses defaults; an object tunes the
+   * terminology sources. The browser hook passes nothing: it never verifies. */
+  verifyPackets?: boolean | PacketVerificationOptions;
 };
 
 export async function runAutoTerminologistCycle(
@@ -2061,6 +2381,28 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] dormancy pass failed", e);
     }
 
+    // Last, so a slow terminology lookup can never delay the passes above.
+    let packetVerification: PacketVerificationResult = {
+      candidates: 0,
+      due: 0,
+      attempted: 0,
+      passed: 0,
+      failed: 0,
+      inconclusive: 0,
+      errors: 0,
+      skipped: "not-enabled",
+    };
+    if (deps.verifyPackets) {
+      try {
+        packetVerification = await runPacketVerificationPass(
+          client,
+          deps.verifyPackets === true ? {} : deps.verifyPackets,
+        );
+      } catch (e) {
+        console.warn("[auto-term] packet verification pass failed", e);
+      }
+    }
+
     const totalActed =
       demand.recommended +
       demand.awaitingSteward +
@@ -2085,7 +2427,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.candidates > packets.drafted ? ` (${packets.candidates - packets.drafted} more waiting)` : ""}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.candidates > packets.drafted ? ` (${packets.candidates - packets.drafted} more waiting)` : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
@@ -2100,6 +2442,10 @@ export async function runAutoTerminologistCycle(
       vsac_discovery: vsacDiscovery,
       vsac_packets_drafted: packets.drafted,
       vsac_packet_candidates: packets.candidates,
+      vsac_packets_verified: packetVerification.attempted,
+      vsac_packets_passed: packetVerification.passed,
+      vsac_packets_failed: packetVerification.failed,
+      vsac_packets_verification_inconclusive: packetVerification.inconclusive,
       drug_allergy_pairs_linked: pairsLinked,
       vsac_oids_checked: vsacPoll.checked,
       vsac_newly_ready_to_import: vsacPoll.readyToImport,
@@ -2131,6 +2477,7 @@ export async function runAutoTerminologistCycle(
       staleness,
       dormancy,
       packets,
+      packetVerification,
     };
   } finally {
     clearInterval(heartbeatIntervalId);
