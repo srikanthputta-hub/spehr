@@ -40,10 +40,14 @@
  *      inert DRAFT. Runs BEFORE step 1 so "reuse before you create" wins:
  *      a request satisfied here never reaches UMLS-first or self-authoring.
  *      See `vsac-discovery.ts` / `vsac-client.ts`.
- *   1. Scans pending `terminology_requests` filed by consumer engines
- *      (Safety Alerts, Billing, Auto Doc, Auto Terminologist's own
- *      proactive sweep, etc.) — VSAC-style demand mode. UMLS-first for
- *      `create` requests; flags `deprecate` requests for human review.
+ *   1. Scans `terminology_requests` filed by consumer engines (Safety
+ *      Alerts, Billing, Auto Doc, Auto Terminologist's own proactive sweep,
+ *      etc.) — VSAC-style demand mode. A `create` request that passes the
+ *      quality gate is parked as `awaiting_steward` (never re-scanned, never
+ *      skipped silently); one that fails it (e.g. no seed codes) becomes
+ *      `clarification_needed`. UMLS suggestions are written to the separate
+ *      `umls_candidates` column — `seed_codes` is NEVER overwritten. Flags
+ *      `deprecate` requests for human review.
  *   2. Drug-Allergy pair auto-link pass.
  *   3. Polls human-linked VSAC OIDs for publication (detection only).
  *   4. NEW — Proactive sweep: for currently-admitted patients, checks
@@ -56,13 +60,14 @@
  *      event-driven engines only ever see *new* orders/conditions.
  *   5. NEW — Value-set staleness: flags published `custom_value_sets`
  *      rows that haven't been published or re-synced from VSAC in over
- *      ~6 months as due for a human review (never auto-re-syncs).
+ *      a year (VSAC's own review cycle) as due for a human review (never
+ *      auto-re-syncs). Persists `review_due_at` and logs once per due date.
  *   6. NEW — Value-set dormancy: the real producer behind the "N
  *      deprecation(s) suggested" UI counter. Files a governed
  *      `request_type: 'deprecate'` row (via the same requestTerminologyUpdate()
  *      every other producer uses) for a published value set with zero
  *      registered `value_set_dependencies` consumers, sustained over the
- *      same ~6-month governance cadence as step 5 — never deprecates
+ *      6-month dormancy grace (its own constant) — never deprecates
  *      anything itself; step 1's demand pass is what flags the target
  *      "deprecation-suggested" once filed, and only a human steward's
  *      explicit Approve (AutoTerminologistActivity.tsx) ever retires it.
@@ -85,6 +90,7 @@
  */
 
 import {
+  cleanedSearchKeyword,
   recommendDefinitionType,
   requestTerminologyUpdate,
   suggestedRootConceptForStorage,
@@ -93,11 +99,13 @@ import {
 } from "./value-set-registry.ts";
 import {
   parseStageMode,
+  QUOTED_REQUEST_NAME,
   runVsacDiscoveryPass,
   type StageMode,
   type VsacDiscoverySummary,
 } from "./vsac-discovery.ts";
 import type { VsacGateway } from "./vsac-client.ts";
+import { allergenClassRequestName, findAllergenClassGaps } from "./allergen-class.ts";
 import {
   classTokens,
   extensionalContains,
@@ -128,15 +136,29 @@ const VSAC_POLL_INTERVAL_MS = 20 * 60 * 60_000;
 const SWEEP_BATCH_SIZE = 15;
 const SWEEP_RECHECK_MS = 4 * 60 * 60_000;
 
-// Real VSAC value sets need periodic re-review: RxNorm updates monthly,
-// SNOMED CT biannually, ICD-10-CM annually. 6 months is a conservative
-// middle ground — short enough to catch SNOMED's cadence, long enough
-// that a healthy, frequently-re-synced library doesn't get flagged
-// constantly. This is a flag for a human (via the existing "Re-sync from
-// VSAC" action), never an auto-re-sync.
-const VALUE_SET_REVIEW_DUE_MS = 183 * 24 * 60 * 60_000;
-// Don't re-log the same stale value set's flag more than once/day.
-const STALE_RENOTIFY_MS = 24 * 60 * 60_000;
+// Real VSAC value sets need periodic re-review. VSAC's own value set
+// lifecycle is a one-year review cycle, and the Auto Terminologist activity
+// panel already treats 365 days as "stale" — this used to be 183 days, which
+// made the server and the UI disagree. This is a flag for a human (via the
+// existing "Re-sync from VSAC" action), never an auto-re-sync.
+const VALUE_SET_REVIEW_DUE_MS = 365 * 24 * 60 * 60_000;
+
+// A published value set with zero consumers is only called dormant after it
+// has sat unused this long. Kept at the 6-month grace the dormancy pass has
+// always used; it previously borrowed VALUE_SET_REVIEW_DUE_MS, so changing
+// the review clock to a year would silently have changed dormancy too.
+const VALUE_SET_DORMANCY_GRACE_MS = 183 * 24 * 60 * 60_000;
+
+// Demand pass bounds. One cycle never reads more than DEMAND_SCAN_LIMIT
+// requests, never runs more than UMLS_SEARCHES_PER_CYCLE candidate searches,
+// and stops searching after UMLS_ERROR_BREAKER consecutive failures, so the
+// first run over a backlog drains over a few cycles instead of hammering UMLS.
+const DEMAND_SCAN_LIMIT = 500;
+const UMLS_SEARCHES_PER_CYCLE = 25;
+const UMLS_ERROR_BREAKER = 3;
+// "approximate" is less strict than the default "words" (which needs every
+// word to match and finds nothing for multi-word clinical phrases).
+const UMLS_CANDIDATE_SEARCH_TYPE = "approximate";
 
 const VALID_VOCABS = new Set(["SNOMED CT", "ICD-10", "RxNorm", "LOINC"]);
 
@@ -366,16 +388,51 @@ function normalizePriority(p: string | null | undefined): number {
   return 2;
 }
 
-// Cadence guard so still-pending requests don't spam the activity log
-// every tick — key = request id, value = last log timestamp + notes.
-// Module-level state is a best-effort noise-suppression heuristic, not a
-// correctness guarantee: it resets on a cold start (new browser tab, or a
-// fresh edge function isolate) and that's fine.
-const requestLogTracker = new Map<string, { loggedAt: number; notes: string }>();
+/**
+ * Short deterministic fingerprint (FNV-1a, 32-bit, hex) of "what a request's
+ * log line would say". Persisted as `terminology_requests.last_logged_state_hash`
+ * so the log only gets a new row when the state actually changed — the
+ * previous in-memory Map reset on every cold edge-function isolate (and, with
+ * its 10-minute staleness window equal to the cycle interval, would have
+ * re-logged every cycle even in a warm one).
+ */
+export function stateHash(...parts: Array<string | number | null | undefined>): string {
+  const text = parts.map((p) => String(p ?? "")).join("␟");
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * Log a request-level event only when its state changed since the last time
+ * it was logged, and persist that fact on the row. Returns true if a log row
+ * was written. `prevHash` is the row's stored `last_logged_state_hash`.
+ */
+async function logOnStateChange(
+  client: MinimalUmlsClient,
+  requestId: string,
+  prevHash: string | null | undefined,
+  nextHash: string,
+  entry: Parameters<typeof logActivity>[1],
+): Promise<boolean> {
+  if (prevHash === nextHash) return false;
+  await logActivity(client, entry);
+  try {
+    await client
+      .from("terminology_requests")
+      .update({ last_logged_at: new Date().toISOString(), last_logged_state_hash: nextHash })
+      .eq("id", requestId);
+  } catch (e) {
+    console.warn("[auto-term] persisting last_logged state failed", requestId, e);
+  }
+  return true;
+}
 
 /* ------------------------------------------------------------------ */
-/*  UMLS-first suggestion — check for an existing real value set       */
-/*  before self-authoring a fresh draft from thin air.                 */
+/*  UMLS candidates — suggestions for the steward, never seeds         */
 /* ------------------------------------------------------------------ */
 
 function pickSabForRequest(vocabHint: string | null | undefined): {
@@ -390,36 +447,67 @@ function pickSabForRequest(vocabHint: string | null | undefined): {
 }
 
 /**
- * Search UMLS for concepts matching the requested term. If UMLS returns a
- * plausible set (>=3 coded matches in a real vocabulary), record the
- * suggestion on the request row and skip self-authoring — the terminologist
- * can approve the import from the Auto Terminologist Activity panel.
- *
- * Returns true when a suggestion was staged (caller should skip drafting).
+ * The clinical keyword to search UMLS for: the quoted term inside the
+ * sweep's boilerplate names (`Condition coverage for "GERD"` -> `GERD`),
+ * otherwise the name with the other known boilerplate stripped. Searching
+ * the whole sentence is why the old UMLS-first step never matched anything.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function tryUmlsSuggestion(client: MinimalUmlsClient, req: any): Promise<boolean> {
-  const requestedName = String(req?.requested_name ?? "").trim();
-  if (!requestedName) return false;
-  const { sab, vocabLabel } = pickSabForRequest(req?.vocabulary);
+export function umlsSearchKeyword(requestedName: string): string {
+  const name = String(requestedName ?? "").trim();
+  const quoted = QUOTED_REQUEST_NAME.exec(name);
+  return (quoted ? quoted[1] : cleanedSearchKeyword(name)).trim();
+}
 
+export type UmlsCandidates = {
+  keyword: string;
+  search_type: string;
+  sab: string;
+  searched_at: string;
+  hits: SeedCode[];
+};
+
+/**
+ * Search UMLS for concepts matching the request's clinical keyword and return
+ * them as CANDIDATES. Returns null when UMLS could not be reached (so the
+ * caller leaves `umls_candidates` NULL and retries next cycle) and an object
+ * with an empty `hits` array when UMLS answered but found nothing.
+ *
+ * This function never writes: in particular it never touches `seed_codes`.
+ * The seeds are real codes derived from the chart; UMLS word-search hits are
+ * suggestions for a human steward and live only in `umls_candidates`.
+ */
+async function searchUmlsCandidates(
+  client: MinimalUmlsClient,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  req: any,
+): Promise<UmlsCandidates | null> {
+  const keyword = umlsSearchKeyword(String(req?.requested_name ?? ""));
+  if (!keyword)
+    return {
+      keyword,
+      search_type: UMLS_CANDIDATE_SEARCH_TYPE,
+      sab: "",
+      searched_at: new Date().toISOString(),
+      hits: [],
+    };
+  const { sab, vocabLabel } = pickSabForRequest(req?.vocabulary);
   try {
     const { data, error } = await client.functions.invoke("umls-proxy", {
       body: {
         action: "search",
         params: {
-          string: requestedName,
+          string: keyword,
           sabs: sab,
           pageSize: 15,
-          searchType: "words",
+          searchType: UMLS_CANDIDATE_SEARCH_TYPE,
           returnIdType: "sourceUi",
         },
       },
     });
-    if (error) return false;
+    if (error || !data || data.error) return null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const results: any[] = data?.result?.results ?? [];
-    const codes: SeedCode[] = [];
+    const hits: SeedCode[] = [];
     const seen = new Set<string>();
     for (const r of results) {
       const code = String(r?.ui ?? "").trim();
@@ -427,88 +515,123 @@ async function tryUmlsSuggestion(client: MinimalUmlsClient, req: any): Promise<b
       if (!code || code === "NONE" || code === "NO RESULTS" || seen.has(code)) continue;
       if (!codeShapeMatches(vocabLabel, code)) continue;
       seen.add(code);
-      codes.push({ code, display, vocabulary: vocabLabel });
-      if (codes.length >= 15) break;
+      hits.push({ code, display, vocabulary: vocabLabel });
+      if (hits.length >= 15) break;
     }
-    if (codes.length < 3) return false;
-
-    const now = new Date().toISOString();
-    const notes = `UMLS match: ${codes.length} ${vocabLabel} concept(s) available for import — awaiting terminologist approval.`;
-    await client
-      .from("terminology_requests")
-      .update({
-        status: "umls-suggested",
-        seed_codes: codes,
-        vocabulary: vocabLabel,
-        quality_gate_notes: notes,
-        updated_at: now,
-      })
-      .eq("id", req.id);
-
-    const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    await logActivity(client, {
-      action: "umls-suggested-import",
-      message: `${timeLabel} — UMLS lookup for '${requestedName}' returned ${codes.length} ${vocabLabel} concept(s) — staged as import suggestion (awaiting terminologist approval).`,
-      theme: requestedName,
-      codes_count: codes.length,
-    });
-    return true;
+    return {
+      keyword,
+      search_type: UMLS_CANDIDATE_SEARCH_TYPE,
+      sab,
+      searched_at: new Date().toISOString(),
+      hits,
+    };
   } catch (e) {
-    console.warn("[auto-term] UMLS suggestion failed", e);
-    return false;
+    console.warn("[auto-term] UMLS candidate search failed", e);
+    return null;
   }
 }
 
-export async function processPendingTerminologyRequests(client: MinimalUmlsClient): Promise<{
+export type DemandPassResult = {
+  /** Suggestion Brief stamped on a row that had none. */
   recommended: number;
+  /** Rows newly sent to clarification_needed (or whose gate note changed). */
   gated: number;
+  /** Rows newly parked as awaiting_steward. */
+  awaitingSteward: number;
+  /** umls_candidates written this cycle. */
+  umlsCandidates: number;
   deprecationSuggested: number;
   rejected: number;
   scanned: number;
-}> {
-  let recommended = 0;
-  let gated = 0;
-  let deprecationSuggested = 0;
-  let rejected = 0;
+};
+
+const EMPTY_DEMAND: DemandPassResult = {
+  recommended: 0,
+  gated: 0,
+  awaitingSteward: 0,
+  umlsCandidates: 0,
+  deprecationSuggested: 0,
+  rejected: 0,
+  scanned: 0,
+};
+
+export async function processPendingTerminologyRequests(
+  client: MinimalUmlsClient,
+): Promise<DemandPassResult> {
+  const result: DemandPassResult = { ...EMPTY_DEMAND };
+  // Rows to look at: new (pending) requests; clarification_needed rows, which
+  // are re-gated because a later hit may have merged seed codes into them; and
+  // awaiting_steward rows that have never had a UMLS candidate search (the
+  // migration parks the historical queue there with umls_candidates NULL).
   const { data: pending, error } = await client
     .from("terminology_requests")
     .select(
-      "id, requesting_consumer, requested_name, justification, priority, vocabulary, seed_codes, clinical_application, related_mrn, quality_gate_notes, request_type, target_value_set_id, requested_at, recommended_type",
+      "id, requesting_consumer, requested_name, justification, priority, vocabulary, seed_codes, clinical_application, related_mrn, quality_gate_notes, request_type, target_value_set_id, requested_at, recommended_type, status, umls_candidates, last_logged_state_hash",
     )
-    .eq("status", "pending");
-  if (error || !pending) return { recommended, gated, deprecationSuggested, rejected, scanned: 0 };
+    .or(
+      "status.eq.pending,status.eq.clarification_needed,and(status.eq.awaiting_steward,umls_candidates.is.null)",
+    )
+    .order("requested_at", { ascending: true })
+    .limit(DEMAND_SCAN_LIMIT);
+  if (error || !pending) return result;
 
+  // Re-assert the filter in code: the query above is the cheap path, this is
+  // the guarantee that a row in any other state (vsac_staged, sent_to_vsac,
+  // resolved, ...) is never touched, whatever the query layer returns.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = [...(pending as any[])].sort((a, b) => {
-    const dp = normalizePriority(a.priority) - normalizePriority(b.priority);
-    if (dp !== 0) return dp;
-    return String(a.requested_at ?? "").localeCompare(String(b.requested_at ?? ""));
-  });
+  const rows = (pending as any[])
+    .filter((r) => {
+      const st = String(r?.status ?? "pending");
+      return (
+        st === "pending" ||
+        st === "clarification_needed" ||
+        (st === "awaiting_steward" && r?.umls_candidates == null)
+      );
+    })
+    .sort((a, b) => {
+      const dp = normalizePriority(a.priority) - normalizePriority(b.priority);
+      if (dp !== 0) return dp;
+      return String(a.requested_at ?? "").localeCompare(String(b.requested_at ?? ""));
+    });
+  result.scanned = rows.length;
+
+  let umlsSearches = 0;
+  let umlsConsecutiveErrors = 0;
 
   for (const req of rows) {
     try {
       const requestedName = String(req.requested_name ?? "").trim();
       const requestType = String(req.request_type ?? "create").toLowerCase();
+      const currentStatus = String(req.status ?? "pending");
       const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       // ---------------- Deprecation branch ----------------
       if (requestType === "deprecate") {
+        // Deprecate rows only ever move out of `pending`; the other statuses
+        // selected above are create-request states.
+        if (currentStatus !== "pending") continue;
         const targetId = req.target_value_set_id ? String(req.target_value_set_id) : null;
         const nowIso = new Date().toISOString();
         if (!targetId) {
-          gated += 1;
-          await client
-            .from("terminology_requests")
-            .update({
-              quality_gate_notes: "Deprecation request missing target_value_set_id",
-              updated_at: nowIso,
-            })
-            .eq("id", req.id);
-          await logActivity(client, {
-            action: "gated",
-            message: `${timeLabel} — Deprecation request from ${req.requesting_consumer} rejected: no target_value_set_id supplied.`,
-            theme: requestedName || null,
-          });
+          const notes = "Deprecation request missing target_value_set_id";
+          const changed = await logOnStateChange(
+            client,
+            req.id,
+            req.last_logged_state_hash,
+            stateHash("deprecate-gated", notes),
+            {
+              action: "gated",
+              message: `${timeLabel} — Deprecation request from ${req.requesting_consumer} rejected: no target_value_set_id supplied.`,
+              theme: requestedName || null,
+            },
+          );
+          if (changed) {
+            result.gated += 1;
+            await client
+              .from("terminology_requests")
+              .update({ quality_gate_notes: notes, updated_at: nowIso })
+              .eq("id", req.id);
+          }
           continue;
         }
         const { data: target, error: targetErr } = await client
@@ -517,16 +640,25 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
           .eq("id", targetId)
           .maybeSingle();
         if (targetErr || !target) {
-          gated += 1;
-          await client
-            .from("terminology_requests")
-            .update({ quality_gate_notes: "Target value set not found", updated_at: nowIso })
-            .eq("id", req.id);
-          await logActivity(client, {
-            action: "gated",
-            message: `${timeLabel} — Deprecation request from ${req.requesting_consumer} rejected: target value set ${targetId} not found.`,
-            theme: requestedName || null,
-          });
+          const notes = "Target value set not found";
+          const changed = await logOnStateChange(
+            client,
+            req.id,
+            req.last_logged_state_hash,
+            stateHash("deprecate-gated", notes, targetId),
+            {
+              action: "gated",
+              message: `${timeLabel} — Deprecation request from ${req.requesting_consumer} rejected: target value set ${targetId} not found.`,
+              theme: requestedName || null,
+            },
+          );
+          if (changed) {
+            result.gated += 1;
+            await client
+              .from("terminology_requests")
+              .update({ quality_gate_notes: notes, updated_at: nowIso })
+              .eq("id", req.id);
+          }
           continue;
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -534,7 +666,7 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
         const tStatus = String(tRow.status ?? "draft");
         const tName = String(tRow.name ?? "");
         if (tStatus === "draft") {
-          rejected += 1;
+          result.rejected += 1;
           await client
             .from("terminology_requests")
             .update({
@@ -593,7 +725,7 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
             `${timeLabel} — Deprecation suggested for '${tName}' (was ${tStatus}) — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
             tRow.id ?? null,
           );
-          deprecationSuggested += 1;
+          result.deprecationSuggested += 1;
           continue;
         }
         // Any other status (e.g. already deprecation-suggested / retired) — no-op
@@ -606,19 +738,12 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
             quality_gate_notes: `Target value set is '${tStatus}' — no deprecation action taken.`,
           })
           .eq("id", req.id);
-        rejected += 1;
+        result.rejected += 1;
         continue;
       }
 
       // ---------------- Create branch (default) ----------------
       if (!requestedName) continue;
-
-      // UMLS-first: prefer an existing real value set over self-authoring.
-      const suggested = await tryUmlsSuggestion(client, req);
-      if (suggested) {
-        requestLogTracker.delete(String(req.id));
-        continue;
-      }
 
       const seedCodes: SeedCode[] = Array.isArray(req.seed_codes)
         ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -630,57 +755,84 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
         : [];
 
       const gate = runQualityGate(seedCodes, req.vocabulary);
+      const nowIso = new Date().toISOString();
 
+      // A request the gate rejects (no seed codes, malformed codes) is parked
+      // as clarification_needed: someone has to supply real codes, and the
+      // row is re-gated each cycle in case a later hit merges some in. It is
+      // logged once per distinct reason, not once per cycle.
       if (!gate.ok) {
-        gated += 1;
-        await client
-          .from("terminology_requests")
-          .update({ quality_gate_notes: gate.notes, updated_at: new Date().toISOString() })
-          .eq("id", req.id);
-
-        const prev = requestLogTracker.get(String(req.id));
-        const changed = !prev || prev.notes !== gate.notes;
-        const stale = !prev || Date.now() - prev.loggedAt >= RUN_INTERVAL_MS;
-        if (changed || stale) {
-          await logActivity(client, {
+        const hash = stateHash("clarification_needed", gate.notes);
+        if (currentStatus !== "clarification_needed") {
+          result.gated += 1;
+          await client
+            .from("terminology_requests")
+            .update({
+              status: "clarification_needed",
+              quality_gate_notes: gate.notes,
+              updated_at: nowIso,
+            })
+            .eq("id", req.id);
+          await logOnStateChange(client, req.id, req.last_logged_state_hash, hash, {
             action: "requested",
-            message: `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — quality gate failed: ${gate.notes}`,
+            message: `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — needs clarification: ${gate.notes}`,
             theme: requestedName,
             codes_count: seedCodes.length,
           });
-          requestLogTracker.set(String(req.id), { loggedAt: Date.now(), notes: gate.notes });
+        } else if (req.last_logged_state_hash == null) {
+          // Parked here by the migration: just remember the state, no log.
+          await client
+            .from("terminology_requests")
+            .update({ last_logged_at: nowIso, last_logged_state_hash: hash })
+            .eq("id", req.id);
+        } else if (req.last_logged_state_hash !== hash || req.quality_gate_notes !== gate.notes) {
+          result.gated += 1;
+          await client
+            .from("terminology_requests")
+            .update({ quality_gate_notes: gate.notes, updated_at: nowIso })
+            .eq("id", req.id);
+          await logOnStateChange(client, req.id, req.last_logged_state_hash, hash, {
+            action: "requested",
+            message: `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — still needs clarification: ${gate.notes}`,
+            theme: requestedName,
+            codes_count: seedCodes.length,
+          });
         }
         continue;
       }
 
-      if (req.recommended_type) {
-        requestLogTracker.delete(String(req.id));
-        continue;
+      // Gate passed. Build ONE update: park as awaiting_steward, stamp the
+      // Suggestion Brief if the row somehow has none, and attach UMLS
+      // candidates (never touching seed_codes).
+      const update: Record<string, unknown> = {};
+      let stamped = false;
+      if (currentStatus !== "awaiting_steward") {
+        update.status = "awaiting_steward";
+        // Clear only the gate's own note (set while it was clarification_needed);
+        // other notes, e.g. VSAC discovery's "already in the library" pointer, stay.
+        if (currentStatus === "clarification_needed") update.quality_gate_notes = null;
       }
 
-      const dominantVocab = seedCodes[0].vocabulary;
-      const now = new Date().toISOString();
-      const recommendation = await recommendDefinitionType(
-        {
-          vocabulary: dominantVocab,
-          candidates: seedCodes.map((s) => ({
-            code: s.code,
-            display: s.display,
-            vocabulary: s.vocabulary,
-          })),
-          requestedName,
-          justification: req.justification,
-          context: {
-            clinicalApplication: req.clinical_application,
-            requestingConsumer: req.requesting_consumer,
+      if (!req.recommended_type) {
+        const dominantVocab = seedCodes[0].vocabulary;
+        const recommendation = await recommendDefinitionType(
+          {
+            vocabulary: dominantVocab,
+            candidates: seedCodes.map((s) => ({
+              code: s.code,
+              display: s.display,
+              vocabulary: s.vocabulary,
+            })),
+            requestedName,
+            justification: req.justification,
+            context: {
+              clinicalApplication: req.clinical_application,
+              requestingConsumer: req.requesting_consumer,
+            },
           },
-        },
-        client,
-      );
-
-      await client
-        .from("terminology_requests")
-        .update({
+          client,
+        );
+        Object.assign(update, {
           recommended_type: recommendation.recommendedType,
           reasoning: recommendation.reasoning,
           suggested_root_concept: suggestedRootConceptForStorage(recommendation),
@@ -694,49 +846,81 @@ export async function processPendingTerminologyRequests(client: MinimalUmlsClien
             recommendation.knownVsacCandidates && recommendation.knownVsacCandidates.length > 0
               ? recommendation.knownVsacCandidates
               : null,
-          quality_gate_notes: null,
-          updated_at: now,
-        })
-        .eq("id", req.id);
+        });
+        stamped = true;
+      }
 
-      const activityMessage =
-        `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — quality gate passed; stamped a ${recommendation.recommendedType} recommendation for the Suggestion Brief (no value set created — awaiting human review and authoring in VSAC). ${req.justification ?? ""}`.trim();
+      let candidatesWritten = false;
+      if (
+        req.umls_candidates == null &&
+        umlsSearches < UMLS_SEARCHES_PER_CYCLE &&
+        umlsConsecutiveErrors < UMLS_ERROR_BREAKER
+      ) {
+        umlsSearches += 1;
+        const candidates = await searchUmlsCandidates(client, req);
+        if (candidates) {
+          umlsConsecutiveErrors = 0;
+          update.umls_candidates = candidates;
+          candidatesWritten = true;
+        } else {
+          umlsConsecutiveErrors += 1;
+        }
+      }
 
-      await logActivity(client, {
-        action: "recommendation_stamped",
-        message: activityMessage,
-        theme: requestedName,
-        codes_count: seedCodes.length,
-      });
+      if (Object.keys(update).length === 0) continue;
+      update.updated_at = nowIso;
+      await client.from("terminology_requests").update(update).eq("id", req.id);
+      if (candidatesWritten) result.umlsCandidates += 1;
 
-      requestLogTracker.delete(String(req.id));
-      recommended += 1;
+      if (stamped) {
+        result.recommended += 1;
+        await logActivity(client, {
+          action: "recommendation_stamped",
+          message:
+            `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — quality gate passed; stamped a ${update.recommended_type} recommendation for the Suggestion Brief (no value set created — awaiting human review and authoring in VSAC). ${req.justification ?? ""}`.trim(),
+          theme: requestedName,
+          codes_count: seedCodes.length,
+        });
+      }
+      if (currentStatus !== "awaiting_steward") {
+        result.awaitingSteward += 1;
+        await logOnStateChange(
+          client,
+          req.id,
+          req.last_logged_state_hash,
+          stateHash("awaiting_steward"),
+          {
+            action: "awaiting_steward",
+            message: `${timeLabel} — Terminology request from ${req.requesting_consumer}: '${requestedName}' — quality gate passed; awaiting a steward's decision (${seedCodes.length} coded seed(s)${candidatesWritten ? ", UMLS candidates attached" : ""}).`,
+            theme: requestedName,
+            codes_count: seedCodes.length,
+          },
+        );
+      }
     } catch (e) {
       console.warn("[auto-term] request processing failed", req?.id, e);
       const errorNote = `Processing error: ${e instanceof Error ? e.message : String(e)}`;
       try {
-        await client
-          .from("terminology_requests")
-          .update({ quality_gate_notes: errorNote, updated_at: new Date().toISOString() })
-          .eq("id", req.id);
-        await logActivity(client, {
-          action: "error",
-          message: `Terminology request from ${req?.requesting_consumer ?? "unknown"} ('${req?.requested_name ?? "unknown"}') failed to process: ${errorNote}`,
-          theme: req?.requested_name ?? null,
-        });
+        // Log the error once per distinct message, not every cycle.
+        const hash = stateHash("error", errorNote);
+        if (req?.last_logged_state_hash !== hash) {
+          await client
+            .from("terminology_requests")
+            .update({ quality_gate_notes: errorNote, updated_at: new Date().toISOString() })
+            .eq("id", req.id);
+          await logOnStateChange(client, req.id, req.last_logged_state_hash, hash, {
+            action: "error",
+            message: `Terminology request from ${req?.requesting_consumer ?? "unknown"} ('${req?.requested_name ?? "unknown"}') failed to process: ${errorNote}`,
+            theme: req?.requested_name ?? null,
+          });
+        }
       } catch (e2) {
         console.warn("[auto-term] failed to record processing error", req?.id, e2);
       }
     }
   }
 
-  return {
-    recommended,
-    gated,
-    deprecationSuggested,
-    rejected,
-    scanned: rows.length,
-  };
+  return result;
 }
 
 /* ------------------------------------------------------------------ */
@@ -921,6 +1105,8 @@ type SweepValueSetRow = MatchableValueSet & {
   id: string;
   published_at: string | null;
   change_history: Array<{ at?: string; change?: string }> | null;
+  /** When the next review falls due; written by the staleness pass. */
+  review_due_at?: string | null;
 };
 
 async function loadPublishedValueSetsForSweep(
@@ -929,10 +1115,18 @@ async function loadPublishedValueSetsForSweep(
   try {
     const { data, error } = await client
       .from("custom_value_sets")
+      .select("id, name, codes, published_at, change_history, status, review_due_at")
+      .eq("status", "published");
+    if (!error && data) return data as SweepValueSetRow[];
+    // The Phase 0 migration adds review_due_at; if it has not been applied
+    // yet, degrade to the old column list instead of blinding the sweep and
+    // dormancy passes (they would otherwise see zero published value sets).
+    const fallback = await client
+      .from("custom_value_sets")
       .select("id, name, codes, published_at, change_history, status")
       .eq("status", "published");
-    if (error || !data) return [];
-    return data as SweepValueSetRow[];
+    if (fallback.error || !fallback.data) return [];
+    return fallback.data as SweepValueSetRow[];
   } catch (e) {
     console.warn("[auto-term] loadPublishedValueSetsForSweep failed", e);
     return [];
@@ -959,6 +1153,43 @@ async function loadPublishedValueSetsForSweep(
 /* ------------------------------------------------------------------ */
 
 const SWEEP_CONSUMER = "Auto Terminologist · Proactive Sweep";
+const SWEEP_EVIDENCE_SOURCE = "proactive_sweep";
+
+/** The request name for a standing-condition gap, built from the coded
+ * display (`snomed_display` / `icd10_display`), never the free-text chief
+ * complaint stored in `conditions.display_text`. */
+export function conditionRequestName(codedDisplay: string): string {
+  return `Condition coverage for "${codedDisplay}"`;
+}
+
+/**
+ * Find the live sweep request that already carries this condition code, so
+ * condition requests are keyed by code rather than by whichever display
+ * string a chart happened to use. Returns its requested_name (filing under
+ * that exact name merges into it) or null if there is none.
+ */
+async function findLiveConditionRequestName(
+  client: MinimalUmlsClient,
+  code: string,
+): Promise<string | null> {
+  try {
+    const { data } = await client
+      .from("terminology_requests")
+      .select("requested_name")
+      .eq("requesting_consumer", SWEEP_CONSUMER)
+      .eq("request_type", "create")
+      .like("requested_name", "Condition coverage for %")
+      .in("status", ["pending", "awaiting_steward", "clarification_needed"])
+      .contains("seed_codes", [{ code }])
+      .limit(1)
+      .maybeSingle();
+    const name = (data as { requested_name?: string } | null)?.requested_name;
+    return name ? String(name) : null;
+  } catch (e) {
+    console.warn("[auto-term] live condition request lookup failed", code, e);
+    return null;
+  }
+}
 
 export async function runProactiveSweepPass(
   client: MinimalUmlsClient,
@@ -966,6 +1197,8 @@ export async function runProactiveSweepPass(
 ): Promise<{ patientsChecked: number; gapsFiled: number }> {
   let patientsChecked = 0;
   let gapsFiled = 0;
+  // Per-cycle cache: condition code -> the request name to file under.
+  const conditionNameByCode = new Map<string, string>();
   try {
     const cutoff = new Date(Date.now() - SWEEP_RECHECK_MS).toISOString();
     const { data: candidates, error } = await client
@@ -983,83 +1216,72 @@ export async function runProactiveSweepPass(
       try {
         const [{ data: allergyRows }, { data: medRows }, { data: conditionRows }] =
           await Promise.all([
-            client.from("allergies").select("substance").eq("mrn", mrn).eq("status", "active"),
+            client
+              .from("allergies")
+              .select("substance, substance_snomed, substance_rxcui")
+              .eq("mrn", mrn)
+              .eq("status", "active"),
             client
               .from("medication_orders")
               .select("rxnorm_code, rxnorm_display, drug_name, medication_name")
               .eq("mrn", mrn),
             client
               .from("conditions")
-              .select("snomed_code, icd10_code, display_text")
+              .select("snomed_code, snomed_display, icd10_code, icd10_display")
               .eq("mrn", mrn)
               .eq("clinical_status", "active"),
           ]);
 
-        const chartAllergies = ((allergyRows ?? []) as Array<{ substance: string | null }>)
-          .map((r) => String(r?.substance ?? "").trim())
-          .filter(Boolean);
-
-        // --- A. Drug-Allergy coverage gap (standing meds, Rule 1 mirror) ---
-        if (chartAllergies.length > 0) {
-          for (const m of (medRows ?? []) as Array<{
+        // --- A. Allergen-class coverage gap ---
+        // One request per allergen CLASS that no published value set covers
+        // (Rule 1's own matching, so "covered" means Rule 1 could fire),
+        // seeded only with that allergen's coded substance and the chart's
+        // coded drugs that belong to the same class. Never unrelated drugs,
+        // never empty seeds. This replaces both the old per-medication
+        // `Drug-Allergy coverage for "<first allergy>"` requests and the
+        // seedless `Allergy-class coverage` ones.
+        const gaps = findAllergenClassGaps(
+          (allergyRows ?? []) as Array<{
+            substance: string;
+            substance_snomed: string | null;
+            substance_rxcui: string | null;
+          }>,
+          (medRows ?? []) as Array<{
             rxnorm_code: string | null;
             rxnorm_display: string | null;
             drug_name: string | null;
             medication_name: string | null;
-          }>) {
-            const code = String(m?.rxnorm_code ?? "").trim();
-            const name = String(
-              m?.rxnorm_display ?? m?.medication_name ?? m?.drug_name ?? "",
-            ).trim();
-            if (!code || !name) continue;
-            const anyDrugVsHasCode = publishedVs.some((v) => extensionalContains(v, code));
-            if (anyDrugVsHasCode) continue;
-            await requestTerminologyUpdate(
-              {
-                requesting_consumer: SWEEP_CONSUMER,
-                requested_name: `Drug-Allergy coverage for "${chartAllergies[0]}"`,
-                justification: `Standing order "${name}" (RxNorm ${code}) on an admitted patient's chart could not be cross-checked against allergy "${chartAllergies[0]}" — no published value set contains this drug and names the allergy class. Found by the proactive sweep, not a new-order event.`,
-                priority: "normal",
-                vocabulary: "RxNorm",
-                seed_codes: [{ code, display: name }],
-                clinical_application: "CDS",
-                related_mrn: mrn,
-              },
-              client,
-            );
-            gapsFiled += 1;
-          }
-
-          // --- B. Allergy-class coverage gap — no published value set even
-          // names this allergy class, so Rule 1 could never fire for it
-          // regardless of what gets ordered. ---
-          for (const substance of chartAllergies) {
-            const named = publishedVs.some((v) =>
-              substanceMatchesClass(substance, classTokens(v.name)),
-            );
-            if (named) continue;
-            await requestTerminologyUpdate(
-              {
-                requesting_consumer: SWEEP_CONSUMER,
-                requested_name: `Allergy-class coverage for "${substance}"`,
-                justification: `Active allergy "${substance}" on an admitted patient's chart is not named by any published drug-class value set — Drug-Allergy Conflict checking can never fire for this allergy until one exists.`,
-                priority: "normal",
-                vocabulary: "RxNorm",
-                seed_codes: [],
-                clinical_application: "CDS",
-                related_mrn: mrn,
-              },
-              client,
-            );
-            gapsFiled += 1;
-          }
+          }>,
+          publishedVs,
+        );
+        for (const gap of gaps) {
+          const hasRx = gap.seeds.some((s) => s.vocabulary === "RxNorm");
+          await requestTerminologyUpdate(
+            {
+              requesting_consumer: SWEEP_CONSUMER,
+              requested_name: allergenClassRequestName(gap.label),
+              justification: `Active ${gap.label}-class allergy (${gap.substances.join(", ")}) on an admitted patient's chart is not named by, or coded in, any published drug-class value set — Drug-Allergy Conflict checking can never fire for it until one exists. Seeded with the charted allergen code(s) and the ${gap.label}-class drugs on the chart only.`,
+              priority: "normal",
+              vocabulary: hasRx ? "RxNorm" : "SNOMED CT",
+              seed_codes: gap.seeds,
+              clinical_application: "CDS",
+              related_mrn: mrn,
+              evidence_source: SWEEP_EVIDENCE_SOURCE,
+            },
+            client,
+          );
+          gapsFiled += 1;
         }
 
         // --- C. Standing condition coverage gap ---
+        // Keyed by code (snomed_code, else icd10_code) and named from the
+        // coded display, so one code is one request no matter how many
+        // free-text phrasings the charts use for it.
         for (const c of (conditionRows ?? []) as Array<{
           snomed_code: string | null;
+          snomed_display: string | null;
           icd10_code: string | null;
-          display_text: string | null;
+          icd10_display: string | null;
         }>) {
           const snomed = String(c?.snomed_code ?? "").trim();
           const icd10 = String(c?.icd10_code ?? "").trim();
@@ -1068,20 +1290,30 @@ export async function runProactiveSweepPass(
             (!!snomed && publishedVs.some((v) => extensionalContains(v, snomed))) ||
             (!!icd10 && publishedVs.some((v) => extensionalContains(v, icd10)));
           if (covered) continue;
-          const display = String(c?.display_text ?? snomed ?? icd10 ?? "").trim();
-          if (!display) continue;
           const code = snomed || icd10;
           const vocabulary = snomed ? "SNOMED CT" : "ICD-10";
+          const display = String((snomed ? c?.snomed_display : c?.icd10_display) ?? "").trim();
+          // No coded display, no clean clinical name: skip rather than fall
+          // back to the free-text chief complaint.
+          if (!display) continue;
+
+          let name = conditionNameByCode.get(code);
+          if (!name) {
+            name =
+              (await findLiveConditionRequestName(client, code)) ?? conditionRequestName(display);
+            conditionNameByCode.set(code, name);
+          }
           await requestTerminologyUpdate(
             {
               requesting_consumer: SWEEP_CONSUMER,
-              requested_name: `Condition coverage for "${display}"`,
+              requested_name: name,
               justification: `Active condition "${display}" (${vocabulary} ${code}) on an admitted patient's chart is not contained in any published value set — value-set-keyed CDS rules (e.g. High-Acuity Triage, Sepsis Bundle) can never classify it.`,
               priority: "normal",
               vocabulary,
-              seed_codes: [{ code, display }],
+              seed_codes: [{ code, display, vocabulary }],
               clinical_application: "CDS",
               related_mrn: mrn,
+              evidence_source: SWEEP_EVIDENCE_SOURCE,
             },
             client,
           );
@@ -1114,12 +1346,18 @@ export async function runProactiveSweepPass(
 /* ------------------------------------------------------------------ */
 /*  NEW — Value-set staleness ("due for review")                       */
 /*  Flags published value sets that haven't been published or          */
-/*  re-synced from VSAC in VALUE_SET_REVIEW_DUE_MS. Never re-syncs      */
-/*  itself — the fix path is the existing human "Re-sync from VSAC"     */
-/*  action in the Value Set Library; this only surfaces the flag.       */
+/*  re-synced from VSAC in VALUE_SET_REVIEW_DUE_MS (one year, VSAC's   */
+/*  own review cycle). Never re-syncs itself — the fix path is the     */
+/*  existing human "Re-sync from VSAC" action in the Value Set          */
+/*  Library; this only surfaces the flag.                              */
+/*                                                                      */
+/*  State lives in the database, not in this isolate: `review_due_at`   */
+/*  on custom_value_sets is the date the review falls due (last         */
+/*  published/re-synced + 1 year), kept current here, and a due set is  */
+/*  logged exactly once per due date (an existing `review_due` log row  */
+/*  at/after that date means it was already flagged). The old           */
+/*  module-level Map reset on every cold isolate.                       */
 /* ------------------------------------------------------------------ */
-
-const staleFlagTracker = new Map<string, number>();
 
 function lastReviewedAt(vs: SweepValueSetRow): number {
   let latest = vs.published_at ? new Date(vs.published_at).getTime() : 0;
@@ -1137,22 +1375,65 @@ function lastReviewedAt(vs: SweepValueSetRow): number {
 export async function runValueSetStalenessPass(
   client: MinimalUmlsClient,
   publishedVs: SweepValueSetRow[],
-): Promise<{ checked: number; dueForReview: number }> {
+): Promise<{ checked: number; dueForReview: number; newlyFlagged: number }> {
   let dueForReview = 0;
+  let newlyFlagged = 0;
   const now = Date.now();
+
+  // Pass 1 (no writes yet): work out each set's due date and which are due.
+  const due: Array<{ vs: SweepValueSetRow; reviewedAt: number; dueAt: number }> = [];
   for (const vs of publishedVs) {
     try {
       const reviewedAt = lastReviewedAt(vs);
       if (reviewedAt === 0) continue; // no published_at at all — nothing to compare
-      if (now - reviewedAt < VALUE_SET_REVIEW_DUE_MS) continue;
+      const dueAt = reviewedAt + VALUE_SET_REVIEW_DUE_MS;
 
-      dueForReview += 1;
-      const lastFlagged = staleFlagTracker.get(vs.id);
-      if (lastFlagged && now - lastFlagged < STALE_RENOTIFY_MS) continue;
+      // Keep the persisted due date current (one write, and only on change).
+      const stored = vs.review_due_at ? new Date(vs.review_due_at).getTime() : 0;
+      if (Math.abs(stored - dueAt) > 1000) {
+        await client
+          .from("custom_value_sets")
+          .update({ review_due_at: new Date(dueAt).toISOString() })
+          .eq("id", vs.id);
+      }
+      if (now >= dueAt) due.push({ vs, reviewedAt, dueAt });
+    } catch (e) {
+      console.warn("[auto-term] staleness check failed for value set", vs?.id, e);
+    }
+  }
+  dueForReview = due.length;
+  if (due.length === 0) return { checked: publishedVs.length, dueForReview, newlyFlagged };
 
+  // Pass 2: which due sets were already flagged for their current due date?
+  const alreadyFlagged = new Set<string>();
+  try {
+    const earliest = new Date(Math.min(...due.map((d) => d.dueAt))).toISOString();
+    const { data: prior } = await client
+      .from("auto_terminologist_log")
+      .select("value_set_id, run_at")
+      .eq("action", "review_due")
+      .in(
+        "value_set_id",
+        due.map((d) => d.vs.id),
+      )
+      .gte("run_at", earliest);
+    for (const row of (prior ?? []) as Array<{ value_set_id: string | null; run_at: string }>) {
+      const d = due.find((x) => x.vs.id === row.value_set_id);
+      if (d && new Date(row.run_at).getTime() >= d.dueAt) alreadyFlagged.add(d.vs.id);
+    }
+  } catch (e) {
+    // Can't tell what was flagged: log nothing this cycle rather than
+    // re-flag everything (the exact spam this replaces).
+    console.warn("[auto-term] staleness flag lookup failed", e);
+    return { checked: publishedVs.length, dueForReview, newlyFlagged };
+  }
+
+  for (const { vs, reviewedAt } of due) {
+    if (alreadyFlagged.has(vs.id)) continue;
+    try {
       const months = Math.floor((now - reviewedAt) / (30 * 24 * 60 * 60_000));
       const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const message = `${timeLabel} — "${vs.name}" hasn't been published or re-synced from VSAC in ~${months} month(s) — due for review (use "Re-sync from VSAC" in the Value Set Library to refresh it).`;
+      const message = `${timeLabel} — "${vs.name}" hasn't been published or re-synced from VSAC in ~${months} month(s) (VSAC's review cycle is one year) — due for review (use "Re-sync from VSAC" in the Value Set Library to refresh it).`;
       await logActivity(client, {
         action: "review_due",
         message,
@@ -1160,12 +1441,12 @@ export async function runValueSetStalenessPass(
         value_set_id: vs.id,
       });
       await logToBus(client, "library", "review-due", message, vs.id);
-      staleFlagTracker.set(vs.id, now);
+      newlyFlagged += 1;
     } catch (e) {
-      console.warn("[auto-term] staleness check failed for value set", vs?.id, e);
+      console.warn("[auto-term] staleness flag failed for value set", vs?.id, e);
     }
   }
-  return { checked: publishedVs.length, dueForReview };
+  return { checked: publishedVs.length, dueForReview, newlyFlagged };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1207,11 +1488,9 @@ export async function runValueSetStalenessPass(
 /*  flips it to "deprecated".                                          */
 /* ------------------------------------------------------------------ */
 
-// Mirrors VALUE_SET_REVIEW_DUE_MS's defensible 6-month governance cadence
-// (see that constant's doc comment above) rather than picking an unrelated
-// number — a value set published less than this long ago with zero
-// consumers yet isn't "dormant," it's just new.
-const VALUE_SET_DORMANCY_GRACE_MS = VALUE_SET_REVIEW_DUE_MS;
+// The grace period is VALUE_SET_DORMANCY_GRACE_MS (6 months, defined with the
+// other constants at the top of this file): a value set published less than
+// this long ago with zero consumers yet isn't "dormant," it's just new.
 
 const DORMANCY_CONSUMER = "Auto Terminologist · Dormancy Sweep";
 
@@ -1287,18 +1566,12 @@ export async function runValueSetDormancyPass(
 export type CycleSummary = {
   ran: boolean;
   reason?: string;
-  demand?: {
-    recommended: number;
-    gated: number;
-    deprecationSuggested: number;
-    rejected: number;
-    scanned: number;
-  };
+  demand?: DemandPassResult;
   pairsLinked?: number;
   vsacDiscovery?: VsacDiscoverySummary;
   vsacPoll?: { checked: number; readyToImport: number };
   proactiveSweep?: { patientsChecked: number; gapsFiled: number };
-  staleness?: { checked: number; dueForReview: number };
+  staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
 };
 
@@ -1329,7 +1602,7 @@ export type CycleDeps = {
    * edge function builds it from `UMLS_API_KEY`; the browser hook passes
    * nothing and the pass reports itself skipped. */
   vsac?: VsacGateway | null;
-  /** `draft` (default) | `preview` | `off` — see the publish-gate note above. */
+  /** `draft` | `preview` (the default when unset) | `off` — see the publish-gate note above. */
   vsacStageMode?: StageMode;
 };
 
@@ -1400,7 +1673,7 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] vsac discovery pass failed", e);
     }
 
-    let demand = { recommended: 0, gated: 0, deprecationSuggested: 0, rejected: 0, scanned: 0 };
+    let demand: DemandPassResult = { ...EMPTY_DEMAND };
     try {
       demand = await processPendingTerminologyRequests(client);
     } catch (e) {
@@ -1430,7 +1703,11 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] proactive sweep pass failed", e);
     }
 
-    let staleness = { checked: 0, dueForReview: 0 };
+    let staleness: { checked: number; dueForReview: number; newlyFlagged?: number } = {
+      checked: 0,
+      dueForReview: 0,
+      newlyFlagged: 0,
+    };
     try {
       staleness = await runValueSetStalenessPass(client, publishedVs);
     } catch (e) {
@@ -1446,6 +1723,8 @@ export async function runAutoTerminologistCycle(
 
     const totalActed =
       demand.recommended +
+      demand.awaitingSteward +
+      demand.umlsCandidates +
       demand.gated +
       demand.deprecationSuggested +
       demand.rejected +
@@ -1465,13 +1744,15 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} pending request(s) — ${demand.recommended} recommendation(s) stamped, ${demand.gated} gated, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
     enginesChecked["auto_terminologist"] = {
       requests_scanned: demand.scanned,
       requests_recommended: demand.recommended,
+      requests_awaiting_steward: demand.awaitingSteward,
+      umls_candidates_attached: demand.umlsCandidates,
       requests_gated: demand.gated,
       deprecation_suggested: demand.deprecationSuggested,
       requests_rejected: demand.rejected,
@@ -1486,7 +1767,7 @@ export async function runAutoTerminologistCycle(
       dormancy_deprecation_requests_filed: dormancy.dormancyFlagged,
     };
     actions.push(
-      `auto_terminologist: demand queue — scanned ${demand.scanned}, recommendation(s) stamped ${demand.recommended}, gated ${demand.gated}, deprecation-suggested ${demand.deprecationSuggested}, rejected ${demand.rejected}; ${discoveryNote} drug-allergy pairs linked ${pairsLinked}; vsac OIDs checked ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import); proactive sweep ${proactiveSweep.patientsChecked} patient(s)/${proactiveSweep.gapsFiled} gap(s); ${staleness.dueForReview} value set(s) due for review; dormancy sweep filed ${dormancy.dormancyFlagged} new deprecation request(s).`,
+      `auto_terminologist: demand queue — scanned ${demand.scanned}, awaiting_steward ${demand.awaitingSteward}, recommendation(s) stamped ${demand.recommended}, umls candidates ${demand.umlsCandidates}, clarification ${demand.gated}, deprecation-suggested ${demand.deprecationSuggested}, rejected ${demand.rejected}; ${discoveryNote} drug-allergy pairs linked ${pairsLinked}; vsac OIDs checked ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import); proactive sweep ${proactiveSweep.patientsChecked} patient(s)/${proactiveSweep.gapsFiled} gap(s); ${staleness.dueForReview} value set(s) due for review; dormancy sweep filed ${dormancy.dormancyFlagged} new deprecation request(s).`,
     );
 
     await client.from("automation_watchdog_logs").insert({

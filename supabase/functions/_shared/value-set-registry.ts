@@ -1187,20 +1187,141 @@ async function fileDeprecationRequest(
 }
 
 /**
- * File (or extend) a governed change request against the Auto Terminologist
- * demand queue (`terminology_requests`). If a PENDING request already exists
- * for the same (requesting_consumer, requested_name), new seed codes are
- * merged into it (dedup by code) instead of creating a duplicate row — this
- * mirrors the real-world "change request" pattern where a terminologist
- * consolidates repeat asks rather than processing the same ask twice.
+ * Statuses in which a `create` request is still "the" live request for its
+ * (requesting_consumer, requested_name) gap, i.e. nothing has been handed to
+ * a human/VSAC yet. A repeat hit on the gap merges into the row in one of
+ * these statuses instead of filing a duplicate.
  *
- * Every duplicate hit also increments `occurrence_count` — a real signal
- * for "how many times has this exact gap actually been hit," distinct from
- * `seed_codes.length` (which only grows when a *new* code is seen, and
- * plateaus once the same handful of codes keep re-triggering the same
- * request). Starts at 1 on first insert; the human triage queue
+ * This list MUST match the predicate of the partial unique index
+ * `terminology_requests_active_dedup_idx` (migration
+ * 20261203120000_auto_terminologist_phase0.sql). It used to be `pending`
+ * only. The demand pass now moves a `pending` row to `awaiting_steward` (or
+ * `clarification_needed`) as soon as it has been looked at; if dedup still
+ * only looked at `pending`, the proactive sweep would re-file the same gap
+ * as a brand-new row on its very next visit.
+ *
+ * `sent_to_vsac`, `ready_to_import`, `vsac_staged` etc. are deliberately NOT
+ * here: a human (or the VSAC pass) has acted on those, and a fresh hit
+ * starting a new request is existing, documented behaviour.
+ */
+export const ACTIVE_REQUEST_STATUSES = ["pending", "awaiting_steward", "clarification_needed"];
+
+/** Status vocabulary for `terminology_requests.status` (a plain text column
+ * with no CHECK constraint — verified against the live schema). */
+export const REQUEST_STATUS = {
+  pending: "pending",
+  awaitingSteward: "awaiting_steward",
+  clarificationNeeded: "clarification_needed",
+  superseded: "superseded",
+} as const;
+
+type SeedCodeInput = { code: string; display?: string; vocabulary?: string };
+
+/**
+ * Record that `mrn` is one of the patients behind a request. The
+ * `terminology_request_evidence` table has UNIQUE (request_id, mrn) and a DB
+ * trigger recomputes `terminology_requests.occurrence_count` as the number
+ * of distinct patients, so a patient seen on 600 sweep visits counts once.
+ * Returns true only when this patient was new for the request. Never throws.
+ */
+async function recordRequestEvidence(
+  client: MinimalUmlsClient,
+  requestId: string,
+  mrn: string | null | undefined,
+  source: string,
+): Promise<boolean> {
+  const m = String(mrn ?? "").trim();
+  if (!m || !requestId) return false;
+  try {
+    const { data, error } = await client
+      .from("terminology_request_evidence")
+      .upsert(
+        { request_id: requestId, mrn: m, source },
+        { onConflict: "request_id,mrn", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (error) {
+      console.warn("[value-set-registry] recordRequestEvidence failed", error.message);
+      return false;
+    }
+    return Array.isArray(data) && data.length > 0;
+  } catch (e) {
+    console.warn("[value-set-registry] recordRequestEvidence threw", (e as Error)?.message);
+    return false;
+  }
+}
+
+/** The live (pending / awaiting_steward / clarification_needed) create
+ * request for this exact gap, if any. */
+async function findActiveRequest(
+  client: MinimalUmlsClient,
+  consumer: string,
+  name: string,
+): Promise<{ id: string; seed_codes: unknown } | null> {
+  const { data } = await client
+    .from("terminology_requests")
+    .select("id, seed_codes")
+    .eq("requesting_consumer", consumer)
+    .eq("requested_name", name)
+    .eq("request_type", "create")
+    .in("status", ACTIVE_REQUEST_STATUSES)
+    .limit(1)
+    .maybeSingle();
+  return (data as { id: string; seed_codes: unknown } | null) ?? null;
+}
+
+/**
+ * Merge a repeat hit into the live request: append seed codes the row does
+ * not have yet (append-only; existing seeds are never removed or rewritten)
+ * and record the patient as evidence. Writes nothing at all when the hit
+ * adds neither a new code nor a new patient, so a re-visit is free.
+ */
+async function mergeIntoActiveRequest(
+  client: MinimalUmlsClient,
+  existing: { id: string; seed_codes: unknown },
+  req: { seed_codes: SeedCodeInput[]; related_mrn?: string | null },
+  evidenceSource: string,
+): Promise<void> {
+  const prevCodes: SeedCodeInput[] = Array.isArray(existing.seed_codes)
+    ? (existing.seed_codes as SeedCodeInput[])
+    : [];
+  const seen = new Set(prevCodes.map((c) => String(c?.code ?? "")));
+  const merged = [...prevCodes];
+  for (const c of req.seed_codes) {
+    const code = String(c?.code ?? "").trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    merged.push(c);
+  }
+  if (merged.length !== prevCodes.length) {
+    await client
+      .from("terminology_requests")
+      .update({ seed_codes: merged, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+  }
+  await recordRequestEvidence(client, existing.id, req.related_mrn, evidenceSource);
+}
+
+/**
+ * File (or extend) a governed change request against the Auto Terminologist
+ * demand queue (`terminology_requests`). If a LIVE request (status pending,
+ * awaiting_steward or clarification_needed — see ACTIVE_REQUEST_STATUSES)
+ * already exists for the same (requesting_consumer, requested_name), new
+ * seed codes are merged into it (dedup by code) instead of creating a
+ * duplicate row — this mirrors the real-world "change request" pattern
+ * where a terminologist consolidates repeat asks rather than processing the
+ * same ask twice. The check happens BEFORE `recommendDefinitionType`, so a
+ * repeat hit no longer pays for UMLS/VSAC lookups whose result was thrown
+ * away on the merge path.
+ *
+ * `occurrence_count` is the number of DISTINCT PATIENTS behind the gap, not
+ * the number of times a sweep or an order re-triggered it: every hit that
+ * carries a `related_mrn` is recorded in `terminology_request_evidence`
+ * (UNIQUE (request_id, mrn)) and a DB trigger recomputes the count from it.
+ * A hit with no `related_mrn` is not counted (there is no patient to count);
+ * the row keeps its default of 1. The human triage queue
  * (AutoTerminologistActivity.tsx's "Needs Your Review" section) sorts by
- * this descending so the highest-impact gaps surface first.
+ * this descending, so the gaps affecting the most patients surface first.
  *
  * Files a suggestion brief only: `recommendDefinitionType` decides and
  * records recommended_type/reasoning/suggested_root_concept on the row, but
@@ -1230,9 +1351,14 @@ export async function requestTerminologyUpdate(
     justification: string;
     priority?: "low" | "normal" | "high" | "urgent";
     vocabulary?: string;
-    seed_codes: Array<{ code: string; display?: string }>;
+    // `vocabulary` per seed is optional; the quality gate falls back to the
+    // request-level vocabulary. A request may mix vocabularies (e.g. an
+    // allergen's SNOMED CT substance code plus RxNorm member drugs).
+    seed_codes: SeedCodeInput[];
     clinical_application?: string;
     related_mrn?: string | null;
+    // Recorded on the evidence row; defaults to the requesting consumer.
+    evidence_source?: string;
     request_type?: "create" | "deprecate";
     // Required (ignored otherwise) when request_type is "deprecate" — the
     // `custom_value_sets.id` a steward is being asked to retire.
@@ -1245,6 +1371,15 @@ export async function requestTerminologyUpdate(
     return;
   }
   try {
+    const evidenceSource = req.evidence_source ?? req.requesting_consumer;
+
+    // Live request for this gap already? Merge, don't re-file.
+    const live = await findActiveRequest(client, req.requesting_consumer, req.requested_name);
+    if (live) {
+      await mergeIntoActiveRequest(client, live, req, evidenceSource);
+      return;
+    }
+
     const recommendation = await recommendDefinitionType(
       {
         vocabulary: req.vocabulary ?? "SNOMED CT",
@@ -1258,38 +1393,47 @@ export async function requestTerminologyUpdate(
       },
       client,
     );
-    const { error: insertErr } = await client.from("terminology_requests").insert({
-      requesting_consumer: req.requesting_consumer,
-      requested_name: req.requested_name,
-      justification: req.justification,
-      priority: req.priority ?? "normal",
-      vocabulary: req.vocabulary ?? null,
-      seed_codes: req.seed_codes,
-      clinical_application: req.clinical_application ?? null,
-      related_mrn: req.related_mrn ?? null,
-      status: "pending",
-      request_type: "create",
-      requested_at: new Date().toISOString(),
-      recommended_type: recommendation.recommendedType,
-      reasoning: recommendation.reasoning,
-      suggested_root_concept: suggestedRootConceptForStorage(recommendation),
-      recommended_binding_strength: recommendation.recommendedBindingStrength,
-      possible_existing_match: recommendation.possibleExistingMatch,
-      clinical_focus: recommendation.clinicalFocus,
-      data_element_scope: recommendation.dataElementScope,
-      inclusion_criteria: recommendation.inclusionCriteria,
-      exclusion_criteria: recommendation.exclusionCriteria,
-      known_vsac_candidates:
-        recommendation.knownVsacCandidates && recommendation.knownVsacCandidates.length > 0
-          ? recommendation.knownVsacCandidates
-          : null,
-      // First real hit for this (consumer, name) gap — see the merge branch
-      // below for how repeat hits bump this.
-      occurrence_count: 1,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any);
+    const { data: inserted, error: insertErr } = await client
+      .from("terminology_requests")
+      .insert({
+        requesting_consumer: req.requesting_consumer,
+        requested_name: req.requested_name,
+        justification: req.justification,
+        priority: req.priority ?? "normal",
+        vocabulary: req.vocabulary ?? null,
+        seed_codes: req.seed_codes,
+        clinical_application: req.clinical_application ?? null,
+        related_mrn: req.related_mrn ?? null,
+        status: "pending",
+        request_type: "create",
+        requested_at: new Date().toISOString(),
+        recommended_type: recommendation.recommendedType,
+        reasoning: recommendation.reasoning,
+        suggested_root_concept: suggestedRootConceptForStorage(recommendation),
+        recommended_binding_strength: recommendation.recommendedBindingStrength,
+        possible_existing_match: recommendation.possibleExistingMatch,
+        clinical_focus: recommendation.clinicalFocus,
+        data_element_scope: recommendation.dataElementScope,
+        inclusion_criteria: recommendation.inclusionCriteria,
+        exclusion_criteria: recommendation.exclusionCriteria,
+        known_vsac_candidates:
+          recommendation.knownVsacCandidates && recommendation.knownVsacCandidates.length > 0
+            ? recommendation.knownVsacCandidates
+            : null,
+        // One row = one gap; the DB trigger on terminology_request_evidence
+        // raises this to the number of distinct patients as they are recorded.
+        occurrence_count: 1,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any)
+      .select("id")
+      .maybeSingle();
 
-    if (!insertErr) return; // fresh pending request created
+    if (!insertErr) {
+      // fresh request created — remember which patient raised it
+      const newId = (inserted as { id?: string } | null)?.id;
+      if (newId) await recordRequestEvidence(client, newId, req.related_mrn, evidenceSource);
+      return;
+    }
     if (insertErr.code !== "23505") {
       console.warn(
         "[value-set-registry] requestTerminologyUpdate insert failed",
@@ -1298,48 +1442,11 @@ export async function requestTerminologyUpdate(
       return;
     }
 
-    // Unique-violation: a pending request for this (consumer, name) already
-    // exists — merge our seed codes into it instead of creating a
-    // duplicate, and bump occurrence_count regardless of whether any seed
-    // code was actually new: hitting this branch at all means the exact
-    // same gap (requesting_consumer + requested_name) was triggered again,
-    // which is itself the real-world occurrence this counter tracks (e.g.
-    // the same MRN re-triggering the identical seed code is still one more
-    // occurrence, even though seed_codes.length doesn't grow).
-    const { data: existing } = await client
-      .from("terminology_requests")
-      .select("id, seed_codes, occurrence_count")
-      .eq("requesting_consumer", req.requesting_consumer)
-      .eq("requested_name", req.requested_name)
-      .eq("status", "pending")
-      .maybeSingle();
-    if (!existing) return; // resolved/processed between our insert attempt and this read
-
-    const prevCodes: Array<{ code: string; display?: string }> = Array.isArray(existing.seed_codes)
-      ? (existing.seed_codes as Array<{ code: string; display?: string }>)
-      : [];
-    const seen = new Set(prevCodes.map((c) => String(c?.code ?? "")));
-    const merged = [...prevCodes];
-    for (const c of req.seed_codes) {
-      const code = String(c?.code ?? "").trim();
-      if (!code || seen.has(code)) continue;
-      seen.add(code);
-      merged.push(c);
-    }
-    // Pre-migration / defensive: a row read before this column existed (or
-    // never backfilled for some other reason) reads back as null — treat
-    // that as "1 occurrence so far" rather than propagating NaN.
-    const prevOccurrenceCount = Number(existing.occurrence_count) || 1;
-    const update: {
-      occurrence_count: number;
-      updated_at: string;
-      seed_codes?: Array<{ code: string; display?: string }>;
-    } = {
-      occurrence_count: prevOccurrenceCount + 1,
-      updated_at: new Date().toISOString(),
-    };
-    if (merged.length !== prevCodes.length) update.seed_codes = merged;
-    await client.from("terminology_requests").update(update).eq("id", existing.id);
+    // Unique-violation: a concurrent caller filed this exact gap between our
+    // check and our insert — merge into theirs.
+    const raced = await findActiveRequest(client, req.requesting_consumer, req.requested_name);
+    if (!raced) return; // resolved/processed between our insert attempt and this read
+    await mergeIntoActiveRequest(client, raced, req, evidenceSource);
   } catch (e) {
     console.warn("[value-set-registry] requestTerminologyUpdate failed", (e as Error)?.message);
   }

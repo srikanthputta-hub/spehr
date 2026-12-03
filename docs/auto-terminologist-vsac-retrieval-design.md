@@ -44,7 +44,7 @@ Server `vsac-fhir` 2.26.19 · FHIR 4.0.1 · security: Basic · `ValueSet`: read 
 ### 3.3 NOT verified — needs an authenticated call, none was made
 1. **Whether `$expand` honours `offset`/`count`.** The capability statement advertises no `expansion` block and does not host the `$expand` OperationDefinition (404). 
 2. **Whether `$expand` reports `expansion.total`.** The client now *requires* it (§4.2): without a reported total nothing can be proved complete, so the candidate is refused. If VSAC omits it, discovery will correctly stage nothing until the client is adapted.
-3. **Whether `name:contains` works as a search modifier.** `name` is an advertised parameter; the `:contains` modifier is standard FHIR but is not confirmed by the capability statement.
+3. **Whether `title:contains` works as a search modifier.** `title` is an advertised parameter (it was `name:contains` until Phase 0: VSAC's `name` only accepts FHIR names, the human-readable name is the FHIR `title`); the `:contains` modifier is standard FHIR but is not confirmed by the capability statement.
 
 **All three fail safe** (see §6): if paging misbehaves or no total is sent the client throws `incomplete` and stages nothing; if the search modifier is rejected the pass records a `search_error` against the request, logs it once, and pauses catalog searches for the cycle (requests that carry filed VSAC candidates are unaffected). **Please run the check in §9 once with your own key** — it takes one minute and turns all three into facts.
 
@@ -123,7 +123,7 @@ If the draft insert fails for any reason, the pass falls back to `preview` rathe
 | **401/403** (bad/expired key, or licence lapsed) | Circuit opens, pass stops, **one** `vsac_error` row (throttled to 1 / 6 h). No request is penalised. Message says to check the UMLS key |
 | **429** or "not serviced" | Honours `Retry-After` up to 15 s; otherwise stops the pass for this cycle. No penalty; retried next cycle |
 | **5xx / network / timeout** | Backoff, 2 retries; 3 consecutive ⇒ circuit opens. **Recorded as an error, not as "no match"** — attempts are not incremented, so an NLM outage can't burn a request's retries. The request is parked (`outcome: transient_error`, 30 min doubling to 6 h) so a flaky value set cannot keep winning the queue head and starve the others |
-| VSAC **refuses the catalog search itself** (e.g. unsupported `name:contains`) | That request: `search_error`, attempts + 1; one `vsac_error` log (throttled); no further searches this cycle. Requests carrying filed VSAC candidates still work |
+| VSAC **refuses the catalog search itself** (e.g. unsupported `title:contains`) | That request: `search_error`, attempts + 1; one `vsac_error` log (throttled); no further searches this cycle. Requests carrying filed VSAC candidates still work |
 | The 40 s pass budget is spent | Stop reason `deadline`; requests not yet started are untouched; the rest of the cycle runs |
 | Paging unsupported / truncated expansion | `incomplete` ⇒ that candidate is rejected; **nothing staged** |
 | No candidate passes grading | `no_match`: attempts + 1, cooldown `attempts × 24 h`, full audit in `vsac_discovery_result`; after 3 the pass stops trying and the human queue handles it |
@@ -181,7 +181,7 @@ curl -s -u "apikey:$UMLS_API_KEY" \
   'https://cts.nlm.nih.gov/fhir/ValueSet/2.16.840.1.113883.3.464.1003.113.11.1090/$expand?offset=0&count=5' \
   | jq '{total: .expansion.total, offset: .expansion.offset, returned: (.expansion.contains | length)}'
 curl -s -u "apikey:$UMLS_API_KEY" \
-  'https://cts.nlm.nih.gov/fhir/ValueSet?name:contains=diabetes&_count=3' | jq '{total, n: (.entry|length)}'
+  'https://cts.nlm.nih.gov/fhir/ValueSet?title:contains=diabetes&_count=3' | jq '{total, n: (.entry|length)}'
 unset UMLS_API_KEY
 ```
 (That OID is NLM's own documented extensional example.) **Reading the first result:** `returned: 5` with `total` > 5 → paging works, as assumed. `returned` = `total` → the server ignored paging and sent everything; the client still accepts this (complete on one page). `returned: 5` and *no* `total` → **the client will refuse every expansion** (it cannot prove completeness without a total) and discovery will stage nothing until the client is adapted — tell me and I will. A 400 → the client's un-paged fallback applies. All of these are safe; the answer tells us which code path will run in production.

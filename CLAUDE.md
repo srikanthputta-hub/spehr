@@ -200,73 +200,33 @@ Working demo codes: 38341003→I10, 44054006→E11, 59282003→I26, 22298006 ($l
 
 
 
-\## Auto Terminologist (src/hooks/useAutoTerminologist.ts) — demand-mode architecture (as of 2026-07-05)
+\## Auto Terminologist — demand-mode architecture (corrected 2026-12-03, Phase 0)
 
-Refactored away from an opportunistic 24h-patient-data scanner with a numeric confidence score to a VSAC-style
+The engine is `supabase/functions/_shared/auto-terminologist-cycle.ts`, run every 10 min by pg_cron job 34 through the \`auto-terminologist-cycle\` edge function (and, redundantly, by `src/hooks/useAutoTerminologist.ts` while a tab is open — both race for the same DB lease, and the global `system_settings.automation_enabled` switch is checked first). Earlier versions of this section described a \`safeUpsertValueSet()\` that drafts value sets from the demand pass and a \`runQualityGate\` failure as "where a held, nothing drafts symptom would show up". THAT IS STALE: the demand pass NEVER creates a \`custom\_value\_sets\` row. The only row the engine can create is the inert VSAC draft staged by the discovery pass (see the next section). Still NEVER auto-publishes (keep this).
 
-demand queue. There is no confidence formula, no deriveThemeName(), and no UMLS \`validate\` call in this file anymore
+Flow: consumer engines (Safety Alerts, Auto Doc, Auto Admin, the engine's own proactive sweep) detect a coverage gap and file/merge a \`terminology\_requests\` row through \`requestTerminologyUpdate()\` with real coded \`seed\_codes\` (never raw chief-complaint text). \`requestTerminologyUpdate\` computes the Suggestion Brief (\`recommended\_type\`, reasoning, binding strength, ...) AT INSERT, and dedupes on the LIVE request for (requesting\_consumer, requested\_name) — status \`pending\`, \`awaiting\_steward\` or \`clarification\_needed\` (\`ACTIVE\_REQUEST\_STATUSES\`, backed by the unique index \`terminology\_requests\_active\_dedup\_idx\`). \`occurrence\_count\` is the number of DISTINCT patients (\`terminology\_request\_evidence\`, UNIQUE (request\_id, mrn), recomputed by a DB trigger), not the number of sweep visits.
 
-— do not chase the old confidence-score bug, it no longer applies. Still NEVER auto-publishes (keep this).
+Each cycle \`processPendingTerminologyRequests()\` looks at \`pending\` rows, \`clarification\_needed\` rows (re-gated, since a later hit may have merged seed codes in), and \`awaiting\_steward\` rows that have no UMLS candidate search yet:
 
-Flow: consumer engines (Safety Alerts, Auto Doc, Auto Admin) detect a coverage gap and insert/merge a row into
+1\. \`request\_type: "deprecate"\` → flags the target \`custom\_value\_sets\` row \`deprecation-suggested\` (human acts on it in the Value Set Library); drafts under review/published are never silently downgraded.
 
-\`terminology\_requests\` (status \`pending\`) with real coded \`seed\_codes\` (e.g. RxNorm/SNOMED codes already resolved
+2\. \`request\_type: "create"\` → \`runQualityGate()\` (boolean, not a score: missing code/display/vocabulary, unsupported vocabulary, too-short display, duplicates, code shape vs vocabulary). Fail (including no seed codes) → \`status: clarification\_needed\` with \`quality\_gate\_notes\`. Pass → \`status: awaiting\_steward\` (a steward decides; nothing is created). A request is never silently skipped.
 
-by their own pipelines — never raw chief-complaint text). Every \~10 min (leader-elected tab, DB-gated via
+3\. UMLS candidates: once per request, searches UMLS for the CLEANED clinical keyword (\`umlsSearchKeyword\`: the quoted term in the sweep's names, else \`cleanedSearchKeyword\`) with \`searchType: approximate\`, and writes the hits to \`terminology\_requests.umls\_candidates\` — suggestions for the steward only. It NEVER touches \`seed\_codes\`. Bounded: 25 searches per cycle, stops after 3 consecutive UMLS errors.
 
-\`auto\_terminologist\_log.run\_at\`) \`processPendingTerminologyRequests()\` reads all pending rows and for each:
+4\. Logging is by STATE CHANGE, persisted on the row (\`last\_logged\_at\`, \`last\_logged\_state\_hash\`), not in module-level Maps (which reset on every cold isolate). The staleness pass likewise persists \`custom\_value\_sets.review\_due\_at\` (last published/re-synced + 365 days, VSAC's one-year review cycle) and logs \`review\_due\` once per due date.
 
-1\. \`request\_type: "deprecate"\` → flags the target \`custom\_value\_sets\` row \`deprecation-suggested\` (human acts on it
+Other passes in the cycle: VSAC discovery (before the demand pass; works on \`pending\` and \`awaiting\_steward\` rows), \`runPairAutoLinkPass\` (links Drug-Allergy \`value\_set\_dependencies\` rows to published value sets by EXACT name — known to link nothing today), the VSAC publication poll, the proactive sweep, staleness and dormancy (6-month grace). The sweep files ONE request per allergen CLASS that no published value set covers (\`Allergen-class coverage for "<Class>"\`, seeded only with that allergen's coded substance and the chart's coded drugs of the same class — see \`\_shared/allergen-class.ts\`) and ONE per condition CODE (\`Condition coverage for "<snomed\_display>"\`). Every cycle writes one row to \`automation\_watchdog\_logs\`.
 
-   in the Value Set Library); drafts under review/published are never silently downgraded.
+Statuses of \`terminology\_requests.status\` (plain text, no CHECK constraint): \`pending\` (just filed), \`awaiting\_steward\`, \`clarification\_needed\`, \`vsac\_staged\`, \`ready\_to\_import\`, \`sent\_to\_vsac\`, \`drafted\` (deprecate: target flagged), \`resolved\`, \`rejected\`, \`superseded\` (closed by the Phase 0 migration; the old sweep's mis-keyed requests), and legacy \`umls-suggested\`.
 
-2\. \`request\_type: "create"\` (default) → \`tryUmlsSuggestion()\` first searches UMLS for an existing real value set;
-
-   if ≥3 plausible matches, stages them as \`status: "umls-suggested"\` on the request row and skips self-authoring.
-
-3\. Otherwise runs \`runQualityGate()\` — a boolean pass/fail gate (not a score) on the request's \`seed\_codes\`: checks
-
-   for missing code/display/vocabulary, unsupported vocabulary (must be SNOMED CT, ICD-10, RxNorm, or LOINC),
-
-   too-short/non-descriptive display text, duplicate codes, and code shape vs. declared vocabulary
-
-   (\`codeShapeMatches\`, e.g. SNOMED must be 6–18 digits). Failure → request stays \`pending\`, gets
-
-   \`quality\_gate\_notes\` explaining exactly why, and is logged to \`auto\_terminologist\_log\` (action \`gated\`) —
-
-   this is where a "held, nothing drafts" symptom would actually show up today.
-
-4\. On pass, \`safeUpsertValueSet()\` drafts a new \`custom\_value\_sets\` row (\`status: "draft"\`) or merges codes into an
-
-   existing draft/review/published row without ever downgrading status, then a best-effort crosswalk sanity-check
-
-   runs on the added codes (never blocks the draft).
-
-A separate pass in the same cycle (\`runPairAutoLinkPass\`) links Drug-Allergy \`value\_set\_dependencies\` rows to
-
-newly-published value sets by exact name. Every cycle writes one row to \`automation\_watchdog\_logs\`.
-
-The \`confidence\` column on \`auto\_terminologist\_log\` and the confidence display in \`AutoTerminologistActivity.tsx\`
-
-are vestigial from the old scanner — no current code path populates them.
-
-To see what it's actually doing right now: check \`terminology\_requests\` for \`status\` and \`quality\_gate\_notes\`
-
-(non-null notes on a still-\`pending\` row = held, and why), and \`auto\_terminologist\_log\` ordered by \`run\_at desc\`
-
-for \`action\` in (\`gated\`, \`drafted\`, \`extended\`, \`umls-suggested-import\`, \`deprecation-suggested\`,
-
-\`cycle\_summary\`, \`heartbeat\`) — or the Auto Terminologist Activity panel in the Medical Dictionary admin UI, which
-
-reads the same log.
-
-
+The \`confidence\` column on \`auto\_terminologist\_log\` and the confidence display in \`AutoTerminologistActivity.tsx\` are vestigial from the old scanner — no current code path populates them. To see what it's doing: \`terminology\_requests\` by \`status\`, and \`auto\_terminologist\_log\` ordered by \`run\_at desc\` — or the Auto Terminologist Activity panel in the Medical Dictionary admin UI.
 
 \## Auto Terminologist — autonomous VSAC discovery & retrieval (as of 2026-11-27)
 
 Added on branch \`feat/auto-terminologist-vsac-retrieval\`. \`docs/auto-terminologist-vsac-retrieval-design.md\` is the source of truth — read it before touching any of this. As of writing it was NOT yet committed, and its migration/function deploy had NOT been done: check \`supabase migration list\` / the function's deployed version before assuming it is live.
 
-What it does: step 0 of \`runAutoTerminologistCycle\`, BEFORE the demand pass, \`runVsacDiscoveryPass\` (\`\_shared/vsac-discovery.ts\`) takes pending \`create\` requests that have real coded \`seed\_codes\`, queries VSAC's authenticated FHIR API through \`\_shared/vsac-client.ts\` (HTTP Basic \`apikey:<UMLS key>\`; the key lives only in the edge function env as \`UMLS\_API\_KEY\` — same secret \`umls-proxy\` uses — and the browser never holds it), grades candidates DETERMINISTICALLY by seed-code overlap (a name-only match never stages; no LLM), and stages the best match as an INERT draft in \`custom\_value\_sets\` with provenance (real OID, VSAC version, expansion timestamp, retrieval time, sha256, \`provenance.staged\_by = 'auto-terminologist'\`). The request moves to \`status = 'vsac\_staged'\`. \`reconcileStagedRequests\`: draft published → request \`resolved\`; draft deleted → request back to \`pending\` with attempts maxed (never silently re-staged).
+What it does: step 0 of \`runAutoTerminologistCycle\`, BEFORE the demand pass, \`runVsacDiscoveryPass\` (\`\_shared/vsac-discovery.ts\`) takes pending / awaiting\_steward \`create\` requests that have real coded \`seed\_codes\`, queries VSAC's authenticated FHIR API through \`\_shared/vsac-client.ts\` (HTTP Basic \`apikey:<UMLS key>\`; the key lives only in the edge function env as \`UMLS\_API\_KEY\` — same secret \`umls-proxy\` uses — and the browser never holds it), grades candidates DETERMINISTICALLY by seed-code overlap (a name-only match never stages; no LLM), and stages the best match as an INERT draft in \`custom\_value\_sets\` with provenance (real OID, VSAC version, expansion timestamp, retrieval time, sha256, \`provenance.staged\_by = 'auto-terminologist'\`). The request moves to \`status = 'vsac\_staged'\`. \`reconcileStagedRequests\`: draft published → request \`resolved\`; draft deleted → request back to \`pending\` with attempts maxed (never silently re-staged).
 
 INVARIANT CHANGE (deliberate, requested by the owner): the cycle may now CREATE \`custom\_value\_sets\` rows — DRAFTS ONLY. It must never set \`review\` or \`published\` on anything. A DB trigger (\`guard\_auto\_staged\_value\_set\`) blocks \`service\_role\` (by JWT claim or Postgres role) from doing so for auto-staged rows, and from changing their codes/OID once past draft. It deliberately does NOT refuse every service\_role non-draft insert, because spehrancillary.live/spehranalytics.live share this project. Publishing stays a human click. Do not weaken this and do not add engine code that promotes a row.
 

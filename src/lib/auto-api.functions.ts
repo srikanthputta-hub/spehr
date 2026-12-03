@@ -1,6 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
-import { recommendDefinitionType, suggestedRootConceptForStorage } from "@/lib/value-set-registry";
+import {
+  ACTIVE_REQUEST_STATUSES,
+  recommendDefinitionType,
+  suggestedRootConceptForStorage,
+} from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
 import { readServerEnv, debugServerEnvContext } from "@/integrations/supabase/env.server";
 
@@ -750,7 +754,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
               .select("id, seed_codes")
               .eq("requesting_consumer", "Auto Admin")
               .eq("requested_name", kwRaw)
-              .in("status", ["pending", "umls-suggested"])
+              .in("status", [...ACTIVE_REQUEST_STATUSES, "umls-suggested"])
               .maybeSingle();
 
             if (existingReq) {

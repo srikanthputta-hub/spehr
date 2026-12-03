@@ -45,6 +45,7 @@ import {
 } from "../../supabase/functions/_shared/value-set-registry";
 
 export {
+  ACTIVE_REQUEST_STATUSES,
   suggestedRootConceptForStorage,
   buildVsacImportInsert,
   isValidVsacOid,
@@ -104,9 +105,12 @@ export async function requestTerminologyUpdate(
     justification: string;
     priority?: "low" | "normal" | "high" | "urgent";
     vocabulary?: string;
-    seed_codes: Array<{ code: string; display?: string }>;
+    seed_codes: Array<{ code: string; display?: string; vocabulary?: string }>;
     clinical_application?: string;
     related_mrn?: string | null;
+    // Recorded on the terminology_request_evidence row (defaults to the
+    // requesting consumer).
+    evidence_source?: string;
     // "deprecate" (+ target_value_set_id) files the demand queue's other
     // half — a request asking a steward to retire an EXISTING published
     // value set — instead of the default "create" (author a new one). See

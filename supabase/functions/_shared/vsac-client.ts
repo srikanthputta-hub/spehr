@@ -51,7 +51,7 @@
  *
  * STILL UNVERIFIED (needs an authenticated call; none was made): whether
  * `$expand` honours `offset`/`count`, whether it reports `expansion.total`,
- * and whether the `name:contains` search modifier is accepted — the
+ * and whether the `title:contains` search modifier is accepted — the
  * capability statement advertises no `expansion` block and does not host the
  * `$expand` OperationDefinition. The client is therefore defensive: it
  * detects a server that ignores paging parameters (no new codes on a later
@@ -118,6 +118,25 @@ export type VsacErrorKind =
   | "circuit_open"
   /** The expansion exceeds the configured size ceiling. */
   | "too_large";
+
+/**
+ * The FHIR search parameter the catalog search uses.
+ *
+ * VSAC's FHIR `name` parameter only accepts FHIR-style names (no spaces), so
+ * `name:contains=<clinical phrase>` is the leading suspect for the HTTP 400s
+ * seen on the catalog search (9 `vsac_error` rows, 137 requests exhausted at
+ * 3 attempts). The human-readable value set name — the thing a clinical
+ * keyword should match — lives in the FHIR `title` field
+ * (https://www.nlm.nih.gov/vsac/support/usingvsac/vsacname-fhirname-fhirtitle.html).
+ *
+ * UNVERIFIED against the live service (no UMLS key was available when this
+ * was changed): confirm with the one-minute curl in
+ * docs/auto-terminologist-vsac-retrieval-design.md section 9 using
+ * `title:contains`. If VSAC still refuses the search, the existing fail-safe
+ * is unchanged: that request records `search_error`, searches pause for the
+ * cycle, and nothing is staged.
+ */
+export const VSAC_CATALOG_SEARCH_PARAM = "title:contains";
 
 export class VsacError extends Error {
   readonly kind: VsacErrorKind;
@@ -526,7 +545,7 @@ class VsacClient implements VsacGateway {
     const q = query.trim();
     if (!q) return [];
     const n = Math.max(1, Math.min(50, Math.floor(count) || 10));
-    const qs = new URLSearchParams({ "name:contains": q, _count: String(n) });
+    const qs = new URLSearchParams({ [VSAC_CATALOG_SEARCH_PARAM]: q, _count: String(n) });
     const bundle = await this.getJson(`${this.base}/ValueSet?${qs}`);
     const entries = Array.isArray(bundle.entry)
       ? (bundle.entry as Array<{ resource?: unknown }>)

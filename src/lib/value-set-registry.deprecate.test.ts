@@ -1,3 +1,4 @@
+import { makeFakeDb } from "./test-support/fake-supabase";
 import { describe, expect, it, vi } from "vitest";
 import { requestTerminologyUpdate } from "./value-set-registry";
 
@@ -125,9 +126,8 @@ describe("requestTerminologyUpdate — request_type: 'deprecate'", () => {
   });
 
   it("defaults request_type to 'create' and does not take the deprecate branch when omitted", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const dedupeFilterCalls: Array<{ col: string; val: unknown }> = [];
-    const client = makeClient({ existingOpenRow: null, insertCalls, dedupeFilterCalls });
+    const db = makeFakeDb({ custom_value_sets: [] });
+    db.functions.invoke.mockResolvedValue({ data: null, error: { message: "offline" } });
 
     await requestTerminologyUpdate(
       {
@@ -136,13 +136,15 @@ describe("requestTerminologyUpdate — request_type: 'deprecate'", () => {
         justification: "test",
         seed_codes: [{ code: "7980", display: "Penicillin" }],
       },
-      client,
+      db,
     );
 
-    expect(insertCalls).toHaveLength(1);
-    expect(insertCalls[0]).toMatchObject({ request_type: "create" });
-    // No dedupe pre-check for the create path — that's the pending-only
-    // unique index's job, not an explicit query here.
-    expect(dedupeFilterCalls).toHaveLength(0);
+    const rows = db.tables.terminology_requests ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ request_type: "create", status: "pending" });
+    // The create path dedupes on the live (pending / awaiting_steward /
+    // clarification_needed) request for the same (consumer, name) — the
+    // deprecate branch's target_value_set_id lookup is never used.
+    expect(rows[0].target_value_set_id).toBeUndefined();
   });
 });

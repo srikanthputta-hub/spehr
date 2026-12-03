@@ -1,219 +1,148 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { requestTerminologyUpdate } from "../../supabase/functions/_shared/value-set-registry";
+import { makeFakeDb, type FakeDb } from "./test-support/fake-supabase";
 
 /**
- * Tests for requestTerminologyUpdate()'s occurrence_count tracking
- * (src/lib/value-set-registry.ts): a real "how many times has this exact
- * gap actually been hit" counter, distinct from seed_codes.length, which
- * only grows when a genuinely new code shows up.
+ * Tests for requestTerminologyUpdate()'s demand tracking, against an
+ * in-memory fake that emulates the Phase 0 database behaviours:
+ *  - the unique ACTIVE dedup index (pending / awaiting_steward /
+ *    clarification_needed), and
+ *  - terminology_request_evidence UNIQUE (request_id, mrn) plus the trigger
+ *    that makes occurrence_count = number of distinct patients.
  *
- * requestTerminologyUpdate() always uses the singleton `supabase` client
- * (unlike recommendDefinitionType(), which takes an injectable client), so
- * this mocks "@/integrations/supabase/client" the same way
- * useAutoTerminologist.test.ts does for the same reason, then dynamically
- * imports the module under test so the mock is in place before
- * value-set-registry.ts's own top-level `import { supabase } from ...`
- * resolves.
+ * occurrence_count is "how many distinct patients stand behind this gap",
+ * NOT "how many times a sweep re-visited it" (a single row once reached
+ * 2,788 that way).
  */
 
-const fromMock = vi.fn();
+const base = {
+  requesting_consumer: "Auto Terminologist · Proactive Sweep",
+  requested_name: 'Condition coverage for "Hypertension"',
+  justification: "test",
+  vocabulary: "SNOMED CT",
+};
+const seed = [{ code: "38341003", display: "Hypertension", vocabulary: "SNOMED CT" }];
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    from: (...args: unknown[]) => fromMock(...args),
-    // recommendDefinitionType() (called internally, with no client param so
-    // it defaults to this mocked `supabase`) reaches for
-    // functions.invoke() for every UMLS/VSAC lookup it attempts. Omitting
-    // it here means those calls throw, which callUmlsProxy() in
-    // value-set-registry.ts already catches and degrades to null/extensional
-    // — exactly the "never blocks filing" behavior that module documents,
-    // and irrelevant to what these tests check (the occurrence_count
-    // bookkeeping, not the recommendation content).
-  },
-}));
-
-const { requestTerminologyUpdate } = await import("./value-set-registry");
-
-type SeedCode = { code: string; display?: string };
-type ExistingRow = { id: string; seed_codes: SeedCode[]; occurrence_count: number | null } | null;
-
-/**
- * Builds a fake `supabase.from()` covering exactly what requestTerminologyUpdate()
- * and the recommendDefinitionType() it calls internally touch:
- *  - custom_value_sets: only ever read (possible-existing-match check) —
- *    always empty here since that's not what's under test.
- *  - terminology_requests: insert() (conflicting or not, per `conflict`),
- *    the merge path's select().eq().eq().eq().maybeSingle() read (returning
- *    `existingRow`), and update().eq() (recorded into `updateCalls`).
- */
-function makeFromMock(opts: {
-  conflict: boolean;
-  existingRow: ExistingRow;
-  insertCalls: Array<Record<string, unknown>>;
-  updateCalls: Array<Record<string, unknown>>;
-}) {
-  return vi.fn((table: string) => {
-    if (table === "custom_value_sets") {
-      return {
-        select: vi.fn(() => ({
-          eq: vi.fn(() => Promise.resolve({ data: [], error: null })),
-        })),
-      };
-    }
-    if (table === "terminology_requests") {
-      return {
-        insert: vi.fn((payload: Record<string, unknown>) => {
-          opts.insertCalls.push(payload);
-          if (opts.conflict) {
-            return Promise.resolve({
-              error: { code: "23505", message: "duplicate key value" },
-            });
-          }
-          return Promise.resolve({ error: null });
-        }),
-        select: vi.fn(() => ({
-          eq: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              eq: vi.fn(() => ({
-                maybeSingle: vi.fn(() => Promise.resolve({ data: opts.existingRow })),
-              })),
-            })),
-          })),
-        })),
-        update: vi.fn((payload: Record<string, unknown>) => {
-          opts.updateCalls.push(payload);
-          return { eq: vi.fn(() => Promise.resolve({ error: null })) };
-        }),
-      };
-    }
-    throw new Error(`unexpected table in test: ${table}`);
-  });
+function newDb(): FakeDb {
+  const db = makeFakeDb({ custom_value_sets: [] });
+  // UMLS/VSAC lookups inside recommendDefinitionType degrade gracefully when
+  // the proxy errors — irrelevant to what is under test here.
+  db.functions.invoke.mockResolvedValue({ data: null, error: { message: "offline" } });
+  return db;
 }
 
-const baseReq = {
-  requesting_consumer: "Safety Alerts Engine",
-  requested_name: 'Drug-Allergy coverage for "Penicillin"',
-  justification: "test",
-};
+const requests = (db: FakeDb) => db.tables.terminology_requests ?? [];
+const evidence = (db: FakeDb) => db.tables.terminology_request_evidence ?? [];
 
-describe("requestTerminologyUpdate — occurrence_count", () => {
+describe("requestTerminologyUpdate — distinct-patient occurrence_count", () => {
+  let db: FakeDb;
   beforeEach(() => {
-    fromMock.mockReset();
+    db = newDb();
   });
 
-  it("files a fresh pending request with occurrence_count: 1", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const updateCalls: Array<Record<string, unknown>> = [];
-    fromMock.mockImplementation(
-      makeFromMock({ conflict: false, existingRow: null, insertCalls, updateCalls }),
-    );
+  it("files a fresh pending request with occurrence_count 1 and records the patient as evidence", async () => {
+    await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-1" }, db);
 
-    await requestTerminologyUpdate({
-      ...baseReq,
-      seed_codes: [{ code: "7980", display: "Penicillin" }],
-    });
-
-    expect(insertCalls).toHaveLength(1);
-    expect(insertCalls[0]).toMatchObject({ occurrence_count: 1 });
-    expect(updateCalls).toHaveLength(0); // no merge path on a fresh insert
-  });
-
-  it("increments occurrence_count on a duplicate-pending merge that adds a genuinely new seed code", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const updateCalls: Array<Record<string, unknown>> = [];
-    fromMock.mockImplementation(
-      makeFromMock({
-        conflict: true,
-        existingRow: {
-          id: "req-1",
-          seed_codes: [{ code: "7980", display: "Penicillin" }],
-          occurrence_count: 3,
-        },
-        insertCalls,
-        updateCalls,
-      }),
-    );
-
-    await requestTerminologyUpdate({
-      ...baseReq,
-      seed_codes: [{ code: "833536", display: "Amoxicillin" }], // new code
-    });
-
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0]).toMatchObject({ occurrence_count: 4 });
-    // merge still folds in the new code, same as before this change
-    expect(updateCalls[0].seed_codes).toEqual([
-      { code: "7980", display: "Penicillin" },
-      { code: "833536", display: "Amoxicillin" },
+    expect(requests(db)).toHaveLength(1);
+    expect(requests(db)[0]).toMatchObject({ status: "pending", occurrence_count: 1 });
+    expect(evidence(db)).toEqual([
+      expect.objectContaining({ mrn: "MRN-1", source: "Auto Terminologist · Proactive Sweep" }),
     ]);
   });
 
-  it("still increments occurrence_count on a duplicate-pending merge whose seed code was already present (no new codes)", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const updateCalls: Array<Record<string, unknown>> = [];
-    fromMock.mockImplementation(
-      makeFromMock({
-        conflict: true,
-        existingRow: {
-          id: "req-1",
-          seed_codes: [{ code: "7980", display: "Penicillin" }],
-          occurrence_count: 3,
-        },
-        insertCalls,
-        updateCalls,
-      }),
-    );
-
-    // Same code re-triggering the same gap (e.g. a different patient's MRN
-    // hitting the identical allergy code) — seed_codes.length doesn't grow,
-    // but this is still one more real-world occurrence of the gap.
-    await requestTerminologyUpdate({
-      ...baseReq,
-      seed_codes: [{ code: "7980", display: "Penicillin" }],
-    });
-
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0]).toMatchObject({ occurrence_count: 4 });
-    // no new code, so seed_codes is deliberately omitted from the update
-    expect(updateCalls[0].seed_codes).toBeUndefined();
+  it("does NOT inflate the count when the same patient is re-visited (sweep re-check)", async () => {
+    for (let i = 0; i < 25; i++) {
+      await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-1" }, db);
+    }
+    expect(requests(db)).toHaveLength(1);
+    expect(requests(db)[0].occurrence_count).toBe(1);
+    expect(evidence(db)).toHaveLength(1);
   });
 
-  it("treats a pre-migration null occurrence_count as 1 before incrementing (defensive, never NaN)", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const updateCalls: Array<Record<string, unknown>> = [];
-    fromMock.mockImplementation(
-      makeFromMock({
-        conflict: true,
-        existingRow: {
-          id: "req-1",
-          seed_codes: [{ code: "7980", display: "Penicillin" }],
-          occurrence_count: null,
-        },
-        insertCalls,
-        updateCalls,
-      }),
+  it("counts a second distinct patient and merges a genuinely new seed code, append-only", async () => {
+    await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-1" }, db);
+    const original = JSON.stringify(requests(db)[0].seed_codes);
+    await requestTerminologyUpdate(
+      {
+        ...base,
+        seed_codes: [
+          ...seed,
+          { code: "I10", display: "Essential hypertension", vocabulary: "ICD-10" },
+        ],
+        related_mrn: "MRN-2",
+      },
+      db,
     );
-
-    await requestTerminologyUpdate({
-      ...baseReq,
-      seed_codes: [{ code: "7980", display: "Penicillin" }],
-    });
-
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0]).toMatchObject({ occurrence_count: 2 });
+    expect(requests(db)).toHaveLength(1);
+    expect(requests(db)[0].occurrence_count).toBe(2);
+    // the existing seed is still there, untouched, with the new one appended
+    expect(JSON.stringify(requests(db)[0].seed_codes).startsWith(original.slice(0, -1))).toBe(true);
+    expect(requests(db)[0].seed_codes.map((c: { code: string }) => c.code)).toEqual([
+      "38341003",
+      "I10",
+    ]);
   });
 
-  it("does nothing when the duplicate-pending row was resolved/processed between the insert attempt and the re-read", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const updateCalls: Array<Record<string, unknown>> = [];
-    fromMock.mockImplementation(
-      makeFromMock({ conflict: true, existingRow: null, insertCalls, updateCalls }),
-    );
+  it("a hit with no related_mrn files/merges but cannot add a patient", async () => {
+    await requestTerminologyUpdate({ ...base, seed_codes: seed }, db);
+    await requestTerminologyUpdate({ ...base, seed_codes: seed }, db);
+    expect(requests(db)).toHaveLength(1);
+    expect(requests(db)[0].occurrence_count).toBe(1);
+    expect(evidence(db)).toHaveLength(0);
+  });
+});
 
-    await requestTerminologyUpdate({
-      ...baseReq,
-      seed_codes: [{ code: "7980", display: "Penicillin" }],
-    });
+describe("requestTerminologyUpdate — moving a row out of `pending` cannot cause a re-file", () => {
+  it.each(["awaiting_steward", "clarification_needed"])(
+    "merges into the existing %s request instead of inserting a duplicate",
+    async (status) => {
+      const db = newDb();
+      await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-1" }, db);
+      requests(db)[0].status = status; // what the demand pass does
+      db.functions.invoke.mockClear();
 
-    expect(updateCalls).toHaveLength(0);
+      await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-2" }, db);
+
+      expect(requests(db)).toHaveLength(1);
+      expect(requests(db)[0].occurrence_count).toBe(2);
+      // and the merge path no longer pays for UMLS/VSAC lookups it throws away
+      expect(db.functions.invoke).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still files a NEW request once the previous one has left the active states", async () => {
+    const db = newDb();
+    await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-1" }, db);
+    requests(db)[0].status = "sent_to_vsac"; // a human acted on it
+    await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-2" }, db);
+    expect(requests(db)).toHaveLength(2);
+  });
+
+  it("falls back to merging when a concurrent caller wins the insert race (23505)", async () => {
+    const db = newDb();
+    // A competing writer files the same gap after our existence check but
+    // before our insert lands.
+    let raced = false;
+    db.hooks.beforeInsert = (table) => {
+      if (table !== "terminology_requests" || raced) return;
+      raced = true;
+      requests(db).push({
+        id: "raced-1",
+        requesting_consumer: base.requesting_consumer,
+        requested_name: base.requested_name,
+        request_type: "create",
+        status: "pending",
+        seed_codes: seed,
+        occurrence_count: 1,
+      });
+    };
+
+    await requestTerminologyUpdate({ ...base, seed_codes: seed, related_mrn: "MRN-9" }, db);
+
+    expect(raced).toBe(true);
+    expect(requests(db)).toHaveLength(1);
+    expect(requests(db)[0].id).toBe("raced-1");
+    expect(requests(db)[0].occurrence_count).toBe(1);
+    expect(evidence(db).map((e) => e.mrn)).toEqual(["MRN-9"]);
   });
 });

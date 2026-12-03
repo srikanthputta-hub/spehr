@@ -122,20 +122,38 @@ type RequestRow = {
   linked_vsac_oid?: string | null;
   last_vsac_check_at?: string | null;
   vsac_expansion_preview?: VsacExpansionResult | null;
-  // How many times this exact (requesting_consumer, requested_name) gap
-  // has actually been hit — incremented by requestTerminologyUpdate()'s
-  // merge path (src/lib/value-set-registry.ts) every time a duplicate
-  // pending request comes in, distinct from seed_codes.length. Drives the
-  // "Needs Your Review" section's impact sort below. Null for rows read
-  // before the column existed; treated as 1 everywhere it's used.
+  // How many DISTINCT PATIENTS stand behind this gap — recomputed by a DB
+  // trigger from terminology_request_evidence (UNIQUE (request_id, mrn)), not
+  // a count of how often a sweep re-visited it. Drives the "Needs Your
+  // Review" section's impact sort below. Null for rows read before the column
+  // existed; treated as 1 everywhere it's used.
   occurrence_count?: number | null;
+  // UMLS concepts the demand pass found for the request's clinical keyword.
+  // SUGGESTIONS for the steward only — they are never merged into seed_codes
+  // (which stay the real, chart-derived codes). `hits` is empty when UMLS
+  // answered with nothing; the whole column is null until a search has run.
+  umls_candidates?: {
+    keyword?: string;
+    search_type?: string;
+    searched_at?: string;
+    hits?: Array<{ code?: string; display?: string; vocabulary?: string }>;
+  } | null;
 };
 
 // Statuses a suggestion brief can still be actioned from — anything the
-// human steward hasn't yet sent to VSAC or resolved. "umls-suggested" means
-// the background cycle found candidate UMLS concepts worth bringing to a
-// steward's attention; it is staged, not imported.
-const ACTIONABLE_STATUSES = new Set(["pending", "umls-suggested"]);
+// human steward hasn't yet sent to VSAC or resolved.
+//  - "awaiting_steward": the demand pass looked at the request, its seed codes
+//    passed the quality gate, and it is now waiting for a steward's decision.
+//  - "clarification_needed": the gate rejected it (typically no seed codes) so
+//    someone has to supply real codes or dismiss it.
+//  - "umls-suggested": legacy status from when UMLS hits overwrote seed codes;
+//    no new rows get it, but old ones may exist.
+const ACTIONABLE_STATUSES = new Set([
+  "pending",
+  "awaiting_steward",
+  "clarification_needed",
+  "umls-suggested",
+]);
 
 // FHIR ValueSet binding-strength badge colors, roughly by how strict the
 // recommendation is: required (strictest) through example (illustrative
@@ -196,6 +214,9 @@ function statusBadge(status: string | null): string {
   if (s === "published" || s === "resolved")
     return "text-emerald-700 bg-emerald-50 border-emerald-200";
   if (s === "rejected") return "text-red-700 bg-red-50 border-red-200";
+  if (s === "awaiting_steward") return "text-orange-700 bg-orange-50 border-orange-200";
+  if (s === "clarification_needed") return "text-rose-700 bg-rose-50 border-rose-200";
+  if (s === "superseded") return "text-slate-600 bg-slate-50 border-slate-200";
   return "text-amber-700 bg-amber-50 border-amber-200"; // pending
 }
 
@@ -210,7 +231,11 @@ const STALE_VALUE_SET_DAYS = 365;
 // Statuses a human can still paste a VSAC OID into via "Link VSAC OID" —
 // once a request is sent to VSAC for authoring but hasn't yet had its OID
 // linked for the background publication-detection pass (Gap 2).
-const LINKABLE_STATUSES = new Set(["pending", "sent_to_vsac"]);
+// Statuses that are no longer an open gap for the health summary. (`rejected`
+// is deliberately not here: it has always counted, as before.)
+const CLOSED_GAP_STATUSES = new Set(["resolved", "superseded"]);
+
+const LINKABLE_STATUSES = new Set(["pending", "awaiting_steward", "sent_to_vsac"]);
 
 /**
  * The four lifecycle sections the "Terminology Requests" list is grouped
@@ -240,7 +265,7 @@ type RequestSection = "ready" | "review" | "awaiting" | "resolved";
  */
 function sectionOf(r: RequestRow): RequestSection {
   const status = String(r.status ?? "pending");
-  if (status === "resolved" || status === "rejected") return "resolved";
+  if (status === "resolved" || status === "rejected" || status === "superseded") return "resolved";
   const isDeprecate = r.request_type === "deprecate";
   const hasKnownCandidates =
     !isDeprecate && Array.isArray(r.known_vsac_candidates) && r.known_vsac_candidates.length > 0;
@@ -810,7 +835,7 @@ export function AutoTerminologistActivity() {
     const byPriority: Record<string, number> = {};
     const now = Date.now();
     for (const r of openGapRows) {
-      if (String(r.status ?? "pending") === "resolved") continue;
+      if (CLOSED_GAP_STATUSES.has(String(r.status ?? "pending"))) continue;
       const ageMs = now - new Date(r.requested_at).getTime();
       if (ageMs < DAY_MS) buckets.under24h++;
       else if (ageMs <= 7 * DAY_MS) buckets.oneTo7Days++;
@@ -850,8 +875,12 @@ export function AutoTerminologistActivity() {
       const { data } = await supabase
         .from("terminology_requests" as any)
         .select(
-          "id, requesting_consumer, requested_name, justification, priority, status, quality_gate_notes, requested_at, resolved_at, seed_codes, vocabulary, clinical_application, request_type, target_value_set_id, value_set_id, recommended_type, reasoning, suggested_root_concept, recommended_binding_strength, possible_existing_match, clinical_focus, data_element_scope, inclusion_criteria, exclusion_criteria, known_vsac_candidates, linked_vsac_oid, last_vsac_check_at, vsac_expansion_preview, occurrence_count",
+          "id, requesting_consumer, requested_name, justification, priority, status, quality_gate_notes, requested_at, resolved_at, seed_codes, vocabulary, clinical_application, request_type, target_value_set_id, value_set_id, recommended_type, reasoning, suggested_root_concept, recommended_binding_strength, possible_existing_match, clinical_focus, data_element_scope, inclusion_criteria, exclusion_criteria, known_vsac_candidates, linked_vsac_oid, last_vsac_check_at, vsac_expansion_preview, occurrence_count, umls_candidates",
         )
+        // `superseded` rows were closed by the Phase 0 migration (the old
+        // sweep's mis-keyed requests); they would otherwise fill the
+        // 50-row window with closed noise.
+        .neq("status", "superseded")
         .order("requested_at", { ascending: false })
         .limit(50);
       if (!cancelled) setRequests(((data as any) ?? []) as RequestRow[]);
@@ -864,7 +893,7 @@ export function AutoTerminologistActivity() {
       const { data } = await supabase
         .from("terminology_requests")
         .select("id, status, requested_at, priority")
-        .neq("status", "resolved")
+        .not("status", "in", "(resolved,superseded)")
         .limit(1000);
       if (!cancelled) setOpenGapRows(data ?? []);
     };
@@ -900,7 +929,7 @@ export function AutoTerminologistActivity() {
           setRequests((r) => [row, ...r.filter((x) => x.id !== row.id)].slice(0, 50));
           // L18: keep the uncapped open-gap health counts (see openGapRows
           // above) live too, not just the 50-row display list.
-          if (String(row.status ?? "pending") !== "resolved") {
+          if (!CLOSED_GAP_STATUSES.has(String(row.status ?? "pending"))) {
             setOpenGapRows((r) => [
               ...r.filter((x) => x.id !== row.id),
               {
@@ -921,7 +950,7 @@ export function AutoTerminologistActivity() {
           setRequests((r) => r.map((x) => (x.id === row.id ? row : x)));
           setOpenGapRows((r) => {
             const withoutThis = r.filter((x) => x.id !== row.id);
-            if (String(row.status ?? "pending") === "resolved") return withoutThis;
+            if (CLOSED_GAP_STATUSES.has(String(row.status ?? "pending"))) return withoutThis;
             return [
               ...withoutThis,
               {
@@ -1790,9 +1819,9 @@ function ReviewRow({
             {!isDeprecate && Number(r.occurrence_count) > 1 && (
               <span
                 className="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700"
-                title="How many times this exact gap (same requesting consumer + requested name) has actually been hit — not just how many distinct seed codes were merged into it. This section is sorted by this, highest first."
+                title="How many distinct patients stand behind this gap (same requesting consumer + requested name). Repeat sweep visits for the same patient count once. This section is sorted by this, highest first."
               >
-                Hit {r.occurrence_count}×
+                {r.occurrence_count} patients
               </span>
             )}
           </div>
@@ -2019,6 +2048,37 @@ function ReviewRow({
               )}
             </div>
 
+            {r.umls_candidates && (
+              <div className="sm:col-span-2">
+                <span className="font-semibold text-slate-500">
+                  UMLS Suggestions
+                  {r.umls_candidates.keyword ? ` for "${r.umls_candidates.keyword}"` : ""}
+                </span>
+                {Array.isArray(r.umls_candidates.hits) && r.umls_candidates.hits.length > 0 ? (
+                  <>
+                    <ul className="mt-0.5 space-y-0.5">
+                      {r.umls_candidates.hits.slice(0, 8).map((c, i) => (
+                        <li key={i} className="font-mono text-[10px] text-slate-700">
+                          {c.code ?? "—"}{" "}
+                          <span className="font-sans text-slate-600">{c.display ?? ""}</span>
+                        </li>
+                      ))}
+                      {r.umls_candidates.hits.length > 8 && (
+                        <li className="text-slate-400">
+                          + {r.umls_candidates.hits.length - 8} more
+                        </li>
+                      )}
+                    </ul>
+                    <div className="mt-0.5 text-[10px] text-slate-400">
+                      Suggestions only — not part of the candidate codes above.
+                    </div>
+                  </>
+                ) : (
+                  <div className="mt-0.5 text-slate-400">UMLS returned no matching concepts</div>
+                )}
+              </div>
+            )}
+
             {r.recommended_type === "grouping" &&
               Array.isArray(r.suggested_root_concept?.componentValueSets) &&
               r.suggested_root_concept!.componentValueSets!.length > 0 && (
@@ -2136,6 +2196,7 @@ function ResolvedRow({
 }) {
   const isDeprecate = r.request_type === "deprecate";
   const isRejected = r.status === "rejected";
+  const isSuperseded = r.status === "superseded";
   const label = isDeprecate
     ? targetName
       ? `Target: ${targetName}`
@@ -2148,24 +2209,28 @@ function ResolvedRow({
   // Approves or Dismisses it, so it can't tell those two outcomes apart on
   // its own. approveDeprecation() below clears quality_gate_notes;
   // dismissDeprecation() sets it to a human-readable "dismissed" note.
-  const how = isRejected
-    ? r.quality_gate_notes || "rejected"
-    : isDeprecate
-      ? r.quality_gate_notes || "deprecated"
-      : r.value_set_id
-        ? "imported"
-        : "marked resolved";
+  const how = isSuperseded
+    ? r.quality_gate_notes || "superseded by Phase 0 clean-up"
+    : isRejected
+      ? r.quality_gate_notes || "rejected"
+      : isDeprecate
+        ? r.quality_gate_notes || "deprecated"
+        : r.value_set_id
+          ? "imported"
+          : "marked resolved";
   return (
     <div className="flex items-center gap-3 px-4 py-2 text-xs">
       <span
         className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-          isRejected
-            ? "border-red-200 bg-red-50 text-red-700"
-            : "border-emerald-200 bg-emerald-50 text-emerald-700"
+          isSuperseded
+            ? "border-slate-200 bg-slate-50 text-slate-600"
+            : isRejected
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-700"
         }`}
       >
         <CheckCircle2 className="h-3 w-3" />
-        {isRejected ? "rejected" : "resolved"}
+        {isSuperseded ? "superseded" : isRejected ? "rejected" : "resolved"}
       </span>
       <span className="flex-1 min-w-0 truncate text-slate-700">{label}</span>
       <span className="shrink-0 truncate max-w-[40%] text-slate-400" title={how}>

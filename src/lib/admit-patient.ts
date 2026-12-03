@@ -10,7 +10,11 @@ import type { CodeStatus } from "@/lib/patients";
 import { runSixStreamPipeline, upsertCondition } from "@/lib/coding-pipeline";
 import { crosswalkSnomedToIcd10 } from "@/lib/umls-client";
 import { lookupAllergenSnomed } from "@/lib/allergen-map";
-import { recommendDefinitionType, suggestedRootConceptForStorage } from "@/lib/value-set-registry";
+import {
+  ACTIVE_REQUEST_STATUSES,
+  recommendDefinitionType,
+  suggestedRootConceptForStorage,
+} from "@/lib/value-set-registry";
 import { matchAdmissionDiagnosisToPublishedValueSet } from "@/lib/diagnosis-value-set-map";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -597,7 +601,7 @@ async function requestHrrpValueSet(): Promise<void> {
     .from("terminology_requests")
     .select("id")
     .eq("requested_name", HRRP_REQUEST_NAME)
-    .in("status", ["pending", "drafted", "published"])
+    .in("status", [...ACTIVE_REQUEST_STATUSES, "drafted", "published"])
     .limit(1);
   if (existing && existing.length > 0) return;
   const seedCodes = [
