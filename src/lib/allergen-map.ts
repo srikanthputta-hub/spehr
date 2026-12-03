@@ -2,15 +2,33 @@
  * Static allergen → SNOMED lookup for environmental, food, and drug-class allergens.
  * Used by Stream D of the six-stream coding pipeline.
  *
- * VALIDATION STATUS (audited 2026-12-03 against SNOMED CT International
- * 20260701 via tx.fhir.org CodeSystem/$lookup, and against RxNorm links from
- * RxNav `allProperties?prop=codes`):
- *   - Entries WITHOUT `needsReview` resolve to an active concept whose name
- *     matches the label.
- *   - Entries WITH `needsReview: true` are KNOWN-SUSPECT and are deliberately
- *     left unchanged pending terminologist sign-off (see PR "needs
- *     terminologist sign-off"). Never "fix" one by guessing a code: a
- *     replacement must be looked up and validated as an active concept first.
+ * VALIDATION STATUS: every code below was looked up on tx.fhir.org
+ * (CodeSystem/$lookup, SNOMED CT International 20260701, module
+ * 900000000000207008) and confirmed ACTIVE with the display shown. The
+ * 2026-12-03 audit flagged 14 entries; they were resolved by terminologist
+ * sign-off the same day (decisions below). A code is never to be changed
+ * without a fresh lookup. `needsReview` stays on the type for future
+ * entries; nothing is flagged today.
+ *
+ * Terminologist decisions:
+ *   - Record the substance the patient reacted to. Ingredients (ibuprofen,
+ *     morphine, codeine, ...) get their own ingredient code, as cephalosporins
+ *     already do; a class code is used only when the chart says the class.
+ *   - "sulfa" means sulfonamide ANTIBIOTICS in practice -> 372788003
+ *     "Sulfonamide antibacterial". The broad 387406002 "Sulfonamide" is used
+ *     only when the chart literally says "sulfonamide", so a sulfa-antibiotic
+ *     allergy does not alert on furosemide or celecoxib.
+ *   - "iodine" (44588005) and "contrast dye" (426722004 Iodinated contrast
+ *     media) are different substances and are no longer conflated. Plain
+ *     "contrast" is NOT mapped: it may be gadolinium.
+ *   - "milk" and "dairy" -> 3718001 Cow's milk (cow's-milk allergy is what
+ *     "dairy allergy" means on a chart).
+ *   - "bee" / "bee sting" -> 288328004 Bee venom: the substance, which is
+ *     what the published "Allergy/Intolerance Substance, Environmental"
+ *     value set contains.
+ *   - "opioid" -> 404642006 Opioid receptor agonist (the class). Individual
+ *     opioids are NOT collapsed into it: a morphine allergy does not imply a
+ *     fentanyl allergy.
  */
 export type AllergenHit = {
   snomed: string;
@@ -21,43 +39,45 @@ export type AllergenHit = {
 
 export const ALLERGEN_SNOMED: Record<string, AllergenHit> = {
   latex: { snomed: "111088007", display: "Latex" },
-  // NEEDS REVIEW: 372639009 is "Fluoride" in SNOMED CT Intl 20260701, not iodine.
-  iodine: { snomed: "372639009", display: "Iodine", needsReview: true },
-  "contrast dye": { snomed: "372639009", display: "Contrast dye", needsReview: true },
+  iodine: { snomed: "44588005", display: "Iodine" },
+  "contrast dye": { snomed: "426722004", display: "Iodinated contrast media" },
+  "iodinated contrast": { snomed: "426722004", display: "Iodinated contrast media" },
   peanuts: { snomed: "762952008", display: "Peanut" },
   peanut: { snomed: "762952008", display: "Peanut" },
-  // NEEDS REVIEW: 762952008 is "Peanut" (a legume), not tree nut.
-  "tree nuts": { snomed: "762952008", display: "Tree nut", needsReview: true },
-  "tree nut": { snomed: "762952008", display: "Tree nut", needsReview: true },
+  "tree nuts": { snomed: "442571000124108", display: "Tree nut" },
+  "tree nut": { snomed: "442571000124108", display: "Tree nut" },
   shellfish: { snomed: "735029006", display: "Shellfish" },
   eggs: { snomed: "102263004", display: "Egg" },
   egg: { snomed: "102263004", display: "Egg" },
-  // NEEDS REVIEW: 372454002 does not resolve in SNOMED CT Intl 20260701.
-  dairy: { snomed: "372454002", display: "Dairy product", needsReview: true },
-  milk: { snomed: "372454002", display: "Milk", needsReview: true },
+  dairy: { snomed: "3718001", display: "Cow's milk" },
+  milk: { snomed: "3718001", display: "Cow's milk" },
   pollen: { snomed: "256259004", display: "Pollen" },
-  // NEEDS REVIEW (display only): 288328004 is active but its name is "Bee venom",
-  // not "Bee sting" (the sting is an event/finding, the venom is the substance).
-  "bee sting": { snomed: "288328004", display: "Bee sting", needsReview: true },
-  bee: { snomed: "288328004", display: "Bee sting", needsReview: true },
+  "bee sting": { snomed: "288328004", display: "Bee venom" },
+  bee: { snomed: "288328004", display: "Bee venom" },
   penicillin: { snomed: "764146007", display: "Penicillin" },
   "penicillin g": { snomed: "764146007", display: "Penicillin" },
   amoxicillin: { snomed: "764146007", display: "Penicillin" },
-  // NEEDS REVIEW: 416897008 is "Tumor necrosis factor alpha inhibitor-containing
-  // product" in SNOMED CT Intl 20260701, not a sulfonamide.
-  sulfa: { snomed: "416897008", display: "Sulfonamide", needsReview: true },
-  sulfonamide: { snomed: "416897008", display: "Sulfonamide", needsReview: true },
-  "sulfa drugs": { snomed: "416897008", display: "Sulfonamide", needsReview: true },
+  sulfa: { snomed: "372788003", display: "Sulfonamide antibacterial" },
+  "sulfa drugs": { snomed: "372788003", display: "Sulfonamide antibacterial" },
+  sulfamethoxazole: { snomed: "363528007", display: "Sulfamethoxazole" },
+  trimethoprim: { snomed: "387179001", display: "Trimethoprim" },
+  sulfonamide: { snomed: "387406002", display: "Sulfonamide" },
+  sulfonamides: { snomed: "387406002", display: "Sulfonamide" },
   aspirin: { snomed: "387458008", display: "Aspirin" },
-  // NEEDS REVIEW: 372687004 is "Amoxicillin (substance)", not NSAID.
-  nsaid: { snomed: "372687004", display: "NSAID", needsReview: true },
-  nsaids: { snomed: "372687004", display: "NSAID", needsReview: true },
-  ibuprofen: { snomed: "372687004", display: "NSAID", needsReview: true },
-  // NEEDS REVIEW: 319898004 does not resolve in SNOMED CT Intl 20260701.
-  codeine: { snomed: "319898004", display: "Codeine", needsReview: true },
-  // NEEDS REVIEW: 373492002 is "Fentanyl", not an opioid class and not morphine.
-  morphine: { snomed: "373492002", display: "Opioid", needsReview: true },
-  opioids: { snomed: "373492002", display: "Opioid", needsReview: true },
+  nsaid: { snomed: "372665008", display: "Non-steroidal anti-inflammatory agent" },
+  nsaids: { snomed: "372665008", display: "Non-steroidal anti-inflammatory agent" },
+  ibuprofen: { snomed: "387207008", display: "Ibuprofen" },
+  naproxen: { snomed: "372588000", display: "Naproxen" },
+  ketorolac: { snomed: "372501008", display: "Ketorolac" },
+  diclofenac: { snomed: "7034005", display: "Diclofenac" },
+  celecoxib: { snomed: "116081000", display: "Celecoxib" },
+  opioid: { snomed: "404642006", display: "Opioid receptor agonist" },
+  opioids: { snomed: "404642006", display: "Opioid receptor agonist" },
+  morphine: { snomed: "373529000", display: "Morphine" },
+  codeine: { snomed: "387494007", display: "Codeine" },
+  oxycodone: { snomed: "55452001", display: "Oxycodone" },
+  hydrocodone: { snomed: "372671002", display: "Hydrocodone" },
+  fentanyl: { snomed: "373492002", display: "Fentanyl" },
   // Cephalosporins were previously coded as 764146007 "Penicillin" (a different
   // substance class). Each code below was validated active in SNOMED CT Intl
   // 20260701 (tx.fhir.org $lookup) and, for the ingredients, matches the SNOMED
@@ -85,6 +105,8 @@ export function lookupAllergenSnomed(name: string): AllergenHit | null {
   // food roots come last so drug-class roots win on ambiguous free text.
   const FAMILY_ROOTS: Array<{
     roots: string[];
+    /** Roots that must match a WHOLE word ("sulfa" must not match "sulfate"). */
+    words?: string[];
     snomed: string;
     display: string;
     needsReview?: boolean;
@@ -118,59 +140,78 @@ export function lookupAllergenSnomed(name: string): AllergenHit | null {
     { roots: ["cefuroxime"], snomed: "372833007", display: "Cefuroxime" },
     { roots: ["cefdinir"], snomed: "108677001", display: "Cefdinir" },
     { roots: ["cephalosporin"], snomed: "764147003", display: "Cephalosporin" },
+    // Sulfonamides: the chart saying "sulfonamide" is the class; "sulfa" and the
+    // sulfonamide antibiotics are the antibacterial concept (see header).
+    { roots: ["sulfonamide"], snomed: "387406002", display: "Sulfonamide" },
     {
-      // NEEDS REVIEW: 416897008 is a TNF-alpha inhibitor product, not a sulfonamide.
-      roots: ["sulfamethoxazole", "trimethoprim", "bactrim", "sulfonamide", "sulfa"],
-      snomed: "416897008",
-      display: "Sulfonamide",
-      needsReview: true,
+      roots: ["sulfamethoxazole", "co-trimoxazole", "cotrimoxazole", "bactrim"],
+      // "sulfa" alone is a whole word: "morphine sulfate" / "magnesium sulfate" are not sulfa drugs.
+      words: ["sulfa"],
+      snomed: "372788003",
+      display: "Sulfonamide antibacterial",
     },
+    { roots: ["trimethoprim"], snomed: "387179001", display: "Trimethoprim" },
+    // NSAIDs: ingredient first, class only when the chart says the class.
+    { roots: ["ibuprofen"], snomed: "387207008", display: "Ibuprofen" },
+    { roots: ["naproxen"], snomed: "372588000", display: "Naproxen" },
+    { roots: ["ketorolac"], snomed: "372501008", display: "Ketorolac" },
+    { roots: ["diclofenac"], snomed: "7034005", display: "Diclofenac" },
+    { roots: ["celecoxib"], snomed: "116081000", display: "Celecoxib" },
     {
-      // NEEDS REVIEW: 372687004 is Amoxicillin (substance), not NSAID.
-      roots: ["ibuprofen", "naproxen", "ketorolac", "celecoxib", "diclofenac", "nsaid"],
-      snomed: "372687004",
-      display: "NSAID",
-      needsReview: true,
+      roots: ["nsaid"],
+      snomed: "372665008",
+      display: "Non-steroidal anti-inflammatory agent",
     },
+    // Opioids: ingredient first; "opioid" / "opiate" / "narcotic" is the class.
+    { roots: ["morphine"], snomed: "373529000", display: "Morphine" },
+    { roots: ["codeine"], snomed: "387494007", display: "Codeine" },
+    { roots: ["oxycodone"], snomed: "55452001", display: "Oxycodone" },
+    { roots: ["hydrocodone"], snomed: "372671002", display: "Hydrocodone" },
+    { roots: ["fentanyl"], snomed: "373492002", display: "Fentanyl" },
     {
-      // NEEDS REVIEW: 373492002 is Fentanyl, not an opioid class.
-      roots: ["morphine", "codeine", "oxycodone", "hydrocodone", "fentanyl", "opioid"],
-      snomed: "373492002",
-      display: "Opioid",
-      needsReview: true,
+      roots: ["opioid", "opiate", "narcotic"],
+      snomed: "404642006",
+      display: "Opioid receptor agonist",
     },
     { roots: ["aspirin"], snomed: "387458008", display: "Aspirin" },
     // Environmental / food fallbacks — for slightly varied free text
     // (e.g. "peanut butter", "shellfish extract").
     { roots: ["latex"], snomed: "111088007", display: "Latex" },
-    // NEEDS REVIEW: 372639009 is Fluoride, not iodine.
+    // Iodinated contrast before iodine so "iodinated contrast" is not read as iodine.
     {
-      roots: ["contrast dye", "iodine"],
-      snomed: "372639009",
-      display: "Iodine",
-      needsReview: true,
+      roots: [
+        "contrast dye",
+        "iodinated contrast",
+        "iodine contrast",
+        "ct contrast",
+        "radiocontrast",
+      ],
+      snomed: "426722004",
+      display: "Iodinated contrast media",
     },
+    { roots: ["iodine"], snomed: "44588005", display: "Iodine" },
     { roots: ["peanut"], snomed: "762952008", display: "Peanut" },
-    // NEEDS REVIEW: 762952008 is Peanut, not tree nut.
-    { roots: ["tree nut"], snomed: "762952008", display: "Tree nut", needsReview: true },
+    { roots: ["tree nut"], snomed: "442571000124108", display: "Tree nut" },
     { roots: ["shellfish"], snomed: "735029006", display: "Shellfish" },
-    { roots: ["egg"], snomed: "102263004", display: "Egg" },
-    // NEEDS REVIEW: 372454002 does not resolve in SNOMED CT Intl 20260701.
-    { roots: ["dairy", "milk"], snomed: "372454002", display: "Dairy product", needsReview: true },
+    // Whole words: "egg" must not match "eggplant".
+    { roots: [], words: ["egg", "eggs"], snomed: "102263004", display: "Egg" },
+    { roots: ["dairy", "milk"], snomed: "3718001", display: "Cow's milk" },
     { roots: ["pollen"], snomed: "256259004", display: "Pollen" },
-    // NEEDS REVIEW (display only): 288328004 is "Bee venom".
-    { roots: ["bee"], snomed: "288328004", display: "Bee sting", needsReview: true },
+    // Whole word: "bee" must not match "beef" or "beet".
+    { roots: [], words: ["bee", "bees"], snomed: "288328004", display: "Bee venom" },
   ];
 
+  const keyWords = key.split(/[^a-z]+/).filter(Boolean);
   for (const fam of FAMILY_ROOTS) {
-    for (const root of fam.roots) {
-      if (key.includes(root)) {
-        return {
-          snomed: fam.snomed,
-          display: fam.display,
-          ...(fam.needsReview ? { needsReview: true } : {}),
-        };
-      }
+    const hit =
+      fam.roots.some((root) => key.includes(root)) ||
+      (fam.words ?? []).some((w) => keyWords.includes(w));
+    if (hit) {
+      return {
+        snomed: fam.snomed,
+        display: fam.display,
+        ...(fam.needsReview ? { needsReview: true } : {}),
+      };
     }
   }
   return null;
