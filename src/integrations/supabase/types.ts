@@ -133,6 +133,36 @@ export type Database = {
           },
         ];
       };
+      audit_events: {
+        Row: {
+          actor: string;
+          at: string;
+          data_context: string;
+          detail: Json;
+          id: string;
+          notes: string | null;
+          operation: string;
+        };
+        Insert: {
+          actor: string;
+          at?: string;
+          data_context: string;
+          detail?: Json;
+          id?: string;
+          notes?: string | null;
+          operation: string;
+        };
+        Update: {
+          actor?: string;
+          at?: string;
+          data_context?: string;
+          detail?: Json;
+          id?: string;
+          notes?: string | null;
+          operation?: string;
+        };
+        Relationships: [];
+      };
       auto_api_events: {
         Row: {
           actor: string;
@@ -3052,6 +3082,42 @@ export type Database = {
         };
         Relationships: [];
       };
+      terminology_decisions: {
+        Row: {
+          decided_at: string;
+          decided_by: string;
+          decision: string;
+          id: string;
+          packet_id: string | null;
+          rationale: string;
+          reason_code: string | null;
+          request_id: string | null;
+          second_reviewer: string | null;
+        };
+        Insert: {
+          decided_at?: string;
+          decided_by: string;
+          decision: string;
+          id?: string;
+          packet_id?: string | null;
+          rationale: string;
+          reason_code?: string | null;
+          request_id?: string | null;
+          second_reviewer?: string | null;
+        };
+        Update: {
+          decided_at?: string;
+          decided_by?: string;
+          decision?: string;
+          id?: string;
+          packet_id?: string | null;
+          rationale?: string;
+          reason_code?: string | null;
+          request_id?: string | null;
+          second_reviewer?: string | null;
+        };
+        Relationships: [];
+      };
       terminology_requests: {
         Row: {
           author_id: string | null;
@@ -3353,6 +3419,126 @@ export type Database = {
         };
         Relationships: [];
       };
+      vsac_authoring_packets: {
+        Row: {
+          authored_by: string | null;
+          bound_dependency_ids: string[];
+          clinical_questions: Json;
+          code_system: string | null;
+          code_system_version: string | null;
+          codes: Json;
+          consumer: string | null;
+          consumer_ref: Json;
+          created_at: string;
+          custom_value_set_id: string | null;
+          definition_type: string;
+          entry_checklist: Json;
+          excluded_codes: Json;
+          grouping_oids: string[];
+          id: string;
+          notes: string | null;
+          patient_impact: number;
+          priority: string;
+          purpose: Json;
+          request_id: string | null;
+          reuse_candidates: Json;
+          review_due_at: string | null;
+          slug: string;
+          source: string;
+          status: string;
+          title: string;
+          unverified_codes: Json;
+          updated_at: string;
+          version: number;
+          vsac_oid: string | null;
+          vsac_steward: string | null;
+          vsac_version: string | null;
+        };
+        Insert: {
+          authored_by?: string | null;
+          bound_dependency_ids?: string[];
+          clinical_questions?: Json;
+          code_system?: string | null;
+          code_system_version?: string | null;
+          codes?: Json;
+          consumer?: string | null;
+          consumer_ref?: Json;
+          created_at?: string;
+          custom_value_set_id?: string | null;
+          definition_type?: string;
+          entry_checklist?: Json;
+          excluded_codes?: Json;
+          grouping_oids?: string[];
+          id?: string;
+          notes?: string | null;
+          patient_impact?: number;
+          priority?: string;
+          purpose?: Json;
+          request_id?: string | null;
+          reuse_candidates?: Json;
+          review_due_at?: string | null;
+          slug: string;
+          source?: string;
+          status?: string;
+          title: string;
+          unverified_codes?: Json;
+          updated_at?: string;
+          version?: number;
+          vsac_oid?: string | null;
+          vsac_steward?: string | null;
+          vsac_version?: string | null;
+        };
+        Update: {
+          authored_by?: string | null;
+          bound_dependency_ids?: string[];
+          clinical_questions?: Json;
+          code_system?: string | null;
+          code_system_version?: string | null;
+          codes?: Json;
+          consumer?: string | null;
+          consumer_ref?: Json;
+          created_at?: string;
+          custom_value_set_id?: string | null;
+          definition_type?: string;
+          entry_checklist?: Json;
+          excluded_codes?: Json;
+          grouping_oids?: string[];
+          id?: string;
+          notes?: string | null;
+          patient_impact?: number;
+          priority?: string;
+          purpose?: Json;
+          request_id?: string | null;
+          reuse_candidates?: Json;
+          review_due_at?: string | null;
+          slug?: string;
+          source?: string;
+          status?: string;
+          title?: string;
+          unverified_codes?: Json;
+          updated_at?: string;
+          version?: number;
+          vsac_oid?: string | null;
+          vsac_steward?: string | null;
+          vsac_version?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "vsac_authoring_packets_custom_value_set_id_fkey";
+            columns: ["custom_value_set_id"];
+            isOneToOne: false;
+            referencedRelation: "custom_value_sets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "vsac_authoring_packets_request_id_fkey";
+            columns: ["request_id"];
+            isOneToOne: true;
+            referencedRelation: "terminology_requests";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       fhir_export_view: {
@@ -3461,6 +3647,97 @@ export type Database = {
       };
       office_room_tick: { Args: never; Returns: undefined };
       office_room_tick_loop: { Args: never; Returns: undefined };
+      packet_link_binding: {
+        Args: {
+          p_actor: string;
+          p_dependency_ids: string[];
+          p_note?: string;
+          p_packet_id: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_link_import: {
+        Args: {
+          p_actor: string;
+          p_packet_id: string;
+          p_value_set_id: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_record_decision: {
+        Args: {
+          p_actor: string;
+          p_decision: string;
+          p_packet_id: string;
+          p_question_id: string;
+          p_rationale: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_record_vsac_result: {
+        Args: {
+          p_actor: string;
+          p_author: string;
+          p_oid: string;
+          p_packet_id: string;
+          p_steward: string;
+          p_version: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_transition: {
+        Args: {
+          p_actor: string;
+          p_note?: string;
+          p_packet_id: string;
+          p_to: string;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      packet_update_fields: {
+        Args: {
+          p_actor: string;
+          p_packet_id: string;
+          p_patch: Json;
+        };
+        Returns: Database["public"]["Tables"]["vsac_authoring_packets"]["Row"];
+        SetofOptions: {
+          from: "*";
+          to: "vsac_authoring_packets";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       persist_fhir_resource: {
         Args: {
           _author_id?: string;

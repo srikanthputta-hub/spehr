@@ -92,6 +92,7 @@ Deno.serve(async (req) => {
     const summary = await runAutoTerminologistCycle(admin, holder, {
       vsac,
       vsacStageMode: VSAC_AUTO_STAGE_MODE,
+      draftPackets: true, // service-role client: may write vsac_authoring_packets
     });
     return json({ ok: true, ...summary });
   } catch (e) {
