@@ -129,7 +129,12 @@ import { ValueSetBuilder } from "@/components/admin/ValueSetBuilder";
 import { ValueSetLibrary } from "@/components/admin/dictionary/ValueSetLibrary";
 import { CrossMapStudio } from "@/components/admin/dictionary/CrossMapStudio";
 import { TerminologyStatusStrip } from "@/components/admin/dictionary/TerminologyStatusStrip";
-import { AutoTerminologistActivity } from "@/components/admin/dictionary/AutoTerminologistActivity";
+import { VsacAuthoringWorkspace } from "@/components/admin/dictionary/VsacAuthoringWorkspace";
+import {
+  parseSystemAdminSearch,
+  type DictionarySubtabId,
+  type SystemAdminSearch,
+} from "@/lib/system-admin-search";
 import NlpAuditLogsPanel from "@/components/admin/dictionary/NlpAuditLogsPanel";
 // NOTE: `LiveTerminologyMatrixPanel` (src/components/admin/dictionary/
 // LiveTerminologyMatrixPanel.tsx) is a more complete "every coded row across
@@ -155,6 +160,10 @@ import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
 
 export const Route = createFileRoute("/system-admin")({
+  // Deep links: /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>.
+  // Absent or unrecognised params fall back to the normal defaults.
+  validateSearch: (search: Record<string, unknown>): SystemAdminSearch =>
+    parseSystemAdminSearch(search),
   component: SystemAdminPage,
 });
 
@@ -413,7 +422,21 @@ function SystemAdminPage() {
   // (see isAdmin below), but it replaces a permanently-fixed fabricated
   // name with whoever is actually set as the active Admin on this device.
   const admin = useActiveStaff("Admin");
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("feature_controls");
+  // The URL can carry the tab (/system-admin?tab=dictionary&subtab=autoterm&packet=<slug>).
+  // Local state stays the source of truth for clicks; the effect below only reacts to URL changes
+  // (deep links, the packet links in the Steward Inbox, back/forward).
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [tab, setTabState] = useState<(typeof TABS)[number]["id"]>(
+    search.tab ?? "feature_controls",
+  );
+  useEffect(() => {
+    setTabState(search.tab ?? "feature_controls");
+  }, [search.tab]);
+  const setTab = (next: (typeof TABS)[number]["id"]) => {
+    setTabState(next);
+    navigate({ search: next === "feature_controls" ? {} : { tab: next }, replace: true });
+  };
   const [perms, setPerms] = useState<Perm[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
@@ -1207,7 +1230,17 @@ function SystemAdminPage() {
       )}
       {tab === "dictionary" && (
         <div className="max-w-6xl mx-auto px-6 pb-8">
-          <MedicalDictionary />
+          <MedicalDictionary
+            urlSubtab={search.subtab}
+            packetSlug={search.packet}
+            onSubtabChange={(subtab) =>
+              navigate({
+                search:
+                  subtab === "library" ? { tab: "dictionary" } : { tab: "dictionary", subtab },
+                replace: true,
+              })
+            }
+          />
         </div>
       )}
       {tab === "fhir_interop" && (
@@ -5180,16 +5213,30 @@ function TaxonomyTree({
   );
 }
 
-function MedicalDictionary() {
-  const [subtab, setSubtab] = useState<
-    "library" | "crossmap" | "audits" | "matrix" | "safety" | "autoterm" | "taxonomy"
-  >("library");
+function MedicalDictionary({
+  urlSubtab,
+  packetSlug,
+  onSubtabChange,
+}: {
+  urlSubtab?: DictionarySubtabId;
+  packetSlug?: string;
+  onSubtabChange?: (subtab: DictionarySubtabId) => void;
+}) {
+  const [subtab, setSubtabState] = useState<DictionarySubtabId>(urlSubtab ?? "library");
+  // React to URL changes (deep links / packet links); clicks below set the state directly.
+  useEffect(() => {
+    setSubtabState(urlSubtab ?? "library");
+  }, [urlSubtab]);
+  const setSubtab = (next: DictionarySubtabId) => {
+    setSubtabState(next);
+    onSubtabChange?.(next);
+  };
 
   // Cross-tab navigation: Live Terminology Matrix pills can request a tab switch.
   useEffect(() => {
     const onSwitch = (e: Event) => {
       const d = (e as CustomEvent).detail ?? {};
-      if (d.tab) setSubtab(d.tab);
+      if (d.tab) setSubtabState(d.tab);
       // Re-dispatch the prefill event on the next tick so the freshly-mounted
       // target component receives it after its useEffect listener attaches.
       if (d.prefillEvent && d.prefillDetail) {
@@ -5206,7 +5253,7 @@ function MedicalDictionary() {
   useEffect(() => {
     const onSwitch = (e: Event) => {
       const d = (e as CustomEvent).detail ?? {};
-      if (d.tab) setSubtab(d.tab);
+      if (d.tab) setSubtabState(d.tab);
     };
     window.addEventListener("spehr:switch-tab", onSwitch as any);
     return () => window.removeEventListener("spehr:switch-tab", onSwitch as any);
@@ -5797,7 +5844,7 @@ function MedicalDictionary() {
       {subtab === "matrix" && <LiveTerminologyMatrix dict={rows} facility={facilityFilter} />}
       {subtab === "safety" && <SafetyQueue facility={facilityFilter} />}
       {subtab === "safety" && <CdsOverridesFeed />}
-      {subtab === "autoterm" && <AutoTerminologistActivity />}
+      {subtab === "autoterm" && <VsacAuthoringWorkspace packetSlug={packetSlug} />}
       {subtab === "taxonomy" &&
         (loading ? (
           // `rows` (medical_terminology) loads async; without this, the tree
