@@ -26,7 +26,12 @@ export type PacketChecklistInput = {
     note?: string;
   }> | null;
   clinical_questions?: Array<{ id?: string; decision?: string | null }> | null;
-  consumer_ref?: { dependency_names?: string[]; verification?: string } | null;
+  consumer_ref?: {
+    dependency_names?: string[];
+    verification?: string;
+    /** Set when this packet is a NEW VERSION of an existing value set, not a new one. */
+    revises?: { oid?: string; name?: string } | null;
+  } | null;
 };
 
 const PURPOSE_FIELDS: Array<[string, string]> = [
@@ -63,6 +68,24 @@ export function buildEntryChecklist(p: PacketChecklistInput): string[] {
   const depNames = (p.consumer_ref?.dependency_names ?? []).filter(Boolean);
 
   steps.push("Open the VSAC Authoring Tool and sign in with your VSAC author account.");
+
+  const revOid = String(p.consumer_ref?.revises?.oid ?? "").trim();
+  if (revOid) {
+    // A new version of a value set that already exists: never create a second one.
+    const revName = String(p.consumer_ref?.revises?.name ?? "").trim() || p.title;
+    const toAdd = codes.length > 0 ? codes : unverified;
+    return [
+      steps[0],
+      `This is a NEW VERSION of "${revName}" (OID ${revOid}). Do not create a new value set.`,
+      `In Authoring > My Value Set Definitions, open "${revName}" (OID ${revOid}) and create a new version, or edit its draft.`,
+      "Keep every code that is already in the value set.",
+      toAdd.length > 0
+        ? `Add exactly these ${toAdd.length} code(s)${codes.length > 0 ? "" : " (not validated yet: check each in VSAC first and add it only if VSAC shows it Active)"}: ${listed(toAdd, (c) => codeLabel(c))}.`
+        : "No code to add is listed in this packet yet. Do not change the value set until there is one.",
+      "Let VSAC validate the code list; anything it flags overrides this packet.",
+      "Save the new version as a draft. Do not submit or publish it until a person has reviewed it.",
+    ];
+  }
 
   steps.push(
     reuse.length > 0

@@ -11,13 +11,15 @@ import {
   getPacketBySlug,
   isQuestionDecided,
   packetMode,
+  revisionOf,
   type VsacPacket,
 } from "@/lib/vsac-packets";
-import { ENTRY_RULE_LINES } from "@/lib/vsac-chrome-guide";
+import { ENTRY_RULE_LINES, revisionRuleLines } from "@/lib/vsac-chrome-guide";
 import {
   AttentionLink,
   BoardLink,
   CopyButton,
+  PacketKindChip,
   SetupNotFinishedNotice,
   StatusChip,
   btnNeutral,
@@ -130,17 +132,21 @@ function Reveal({
 // To-author page: the entry spec, the numbered steps, Mark as authored. Nothing else.
 // ---------------------------------------------------------------------------
 
-function EntryPage({ p }: { p: VsacPacket }) {
+export function EntryPage({ p }: { p: VsacPacket }) {
   const [showMarkdown, setShowMarkdown] = useState(false);
   const steps = buildEntrySteps(p);
   const markdown = entrySpecToMarkdown(p);
   const grouping = p.definition_type === "grouping";
+  const rev = revisionOf(p);
+  const ruleLines = rev ? revisionRuleLines(rev) : ENTRY_RULE_LINES;
+  const codesHeading = rev ? "Codes to add" : "Codes";
 
   return (
     <article
       aria-labelledby="packet-title"
       data-testid="packet-view"
       data-mode="to_author"
+      data-kind={rev ? "revision" : "new"}
       data-slug={p.slug}
       data-status={p.status}
       className="space-y-4"
@@ -154,12 +160,13 @@ function EntryPage({ p }: { p: VsacPacket }) {
         data-testid="rule-box"
         className="rounded-lg border-2 border-sky-300 bg-sky-50 p-3 text-sm font-medium text-slate-900"
       >
-        {ENTRY_RULE_LINES.map((line) => (
+        {ruleLines.map((line) => (
           <p key={line}>{line}</p>
         ))}
       </div>
 
       <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+        <PacketKindChip p={p} />
         {p.title}
       </h2>
 
@@ -197,9 +204,20 @@ function EntryPage({ p }: { p: VsacPacket }) {
       )}
 
       <div className="space-y-3">
-        <FieldSection field="title" label="Value set name" copy={p.title}>
-          <p className="break-words text-sm font-medium text-slate-900">{p.title}</p>
+        <FieldSection
+          field="title"
+          label={rev ? "Existing value set to revise (do not create another)" : "Value set name"}
+          copy={rev ? rev.name : p.title}
+        >
+          <p className="break-words text-sm font-medium text-slate-900">
+            {rev ? rev.name : p.title}
+          </p>
         </FieldSection>
+        {rev && (
+          <FieldSection field="revises_oid" label="OID of the value set to revise" copy={rev.oid}>
+            <p className="break-all font-mono text-sm text-slate-900">{rev.oid}</p>
+          </FieldSection>
+        )}
         <FieldSection field="code_system" label="Code system" copy={p.code_system ?? ""}>
           <TextValue value={p.code_system} />
         </FieldSection>
@@ -210,52 +228,62 @@ function EntryPage({ p }: { p: VsacPacket }) {
         >
           <TextValue value={p.code_system_version} />
         </FieldSection>
-        <FieldSection
-          field="definition_type"
-          label="Definition type"
-          copy={
-            grouping && p.grouping_oids.length > 0
-              ? `${p.definition_type}: ${p.grouping_oids.join(", ")}`
-              : p.definition_type
-          }
-        >
-          <p className="text-sm font-medium text-slate-900">{p.definition_type}</p>
-          {grouping && (
-            <div data-field="grouping_oids" className="mt-1 text-sm text-slate-800">
-              <span className="font-semibold">Member value sets (OIDs): </span>
-              {p.grouping_oids.length > 0 ? (
-                <span className="break-all">{p.grouping_oids.join(", ")}</span>
-              ) : (
-                NOT_SET
+        {!rev && (
+          <>
+            <FieldSection
+              field="definition_type"
+              label="Definition type"
+              copy={
+                grouping && p.grouping_oids.length > 0
+                  ? `${p.definition_type}: ${p.grouping_oids.join(", ")}`
+                  : p.definition_type
+              }
+            >
+              <p className="text-sm font-medium text-slate-900">{p.definition_type}</p>
+              {grouping && (
+                <div data-field="grouping_oids" className="mt-1 text-sm text-slate-800">
+                  <span className="font-semibold">Member value sets (OIDs): </span>
+                  {p.grouping_oids.length > 0 ? (
+                    <span className="break-all">{p.grouping_oids.join(", ")}</span>
+                  ) : (
+                    NOT_SET
+                  )}
+                </div>
               )}
-            </div>
-          )}
-        </FieldSection>
-        {ENTRY_PURPOSE_FIELDS.map(([key, , label]) => (
-          <FieldSection
-            key={key}
-            field={`purpose.${key}`}
-            label={label}
-            copy={p.purpose[key] ?? ""}
-          >
-            <TextValue value={p.purpose[key]} />
-          </FieldSection>
-        ))}
+            </FieldSection>
+            {ENTRY_PURPOSE_FIELDS.map(([key, , label]) => (
+              <FieldSection
+                key={key}
+                field={`purpose.${key}`}
+                label={label}
+                copy={p.purpose[key] ?? ""}
+              >
+                <TextValue value={p.purpose[key]} />
+              </FieldSection>
+            ))}
+          </>
+        )}
 
         <FieldSection
           field="codes"
-          label={`Codes (${p.codes.length})`}
+          label={`${codesHeading} (${p.codes.length})`}
           copy={p.codes.map((c) => c.code).join("\n")}
           copyLabel="Copy all codes"
           copyWhat="codes, one per line"
         >
           {p.codes.length === 0 ? (
-            <p className="text-sm italic text-slate-500">No codes listed.</p>
+            <p className="text-sm italic text-slate-500">
+              {rev ? "No codes to add are listed." : "No codes listed."}
+            </p>
           ) : (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full table-auto border-collapse" data-testid="codes-table">
-                  <caption className="sr-only">Codes to enter into VSAC, exactly as listed</caption>
+                  <caption className="sr-only">
+                    {rev
+                      ? "Codes to add to the existing value set in VSAC, exactly as listed"
+                      : "Codes to enter into VSAC, exactly as listed"}
+                  </caption>
                   <thead>
                     <tr>
                       <th scope="col" className={th}>
@@ -594,6 +622,7 @@ function HumanPage({
 
       <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
         <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+          <PacketKindChip p={p} />
           {p.title}
         </h2>
         <div className="flex flex-wrap items-center gap-2">

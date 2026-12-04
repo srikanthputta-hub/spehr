@@ -466,9 +466,17 @@ describe("coverage: never draft a need that is already covered", () => {
       ],
     });
     const out = await runVsacPacketDraftPass(db);
-    expect(out).toMatchObject({ candidates: 1, covered: 1, drafted: 0, admitted: 0, deferred: 0 });
+    expect(out).toMatchObject({
+      candidates: 1,
+      covered: 1,
+      reused: 1,
+      drafted: 0,
+      admitted: 0,
+      deferred: 0,
+    });
     expect(packets(db)).toHaveLength(0);
-    expect(db.writes).toHaveLength(0);
+    // the only write is the one audit row that records the reuse decision
+    expect(db.writes.map((w) => w.table)).toEqual(["terminology_decisions"]);
   });
 
   it("an unpublished library set does not cover", async () => {
@@ -489,8 +497,8 @@ describe("coverage: never draft a need that is already covered", () => {
         vsac_authoring_packets: [authored(status)],
       });
       const out = await runVsacPacketDraftPass(db);
-      expect(out).toMatchObject({ covered: 1, drafted: 0, admitted: 0, deferred: 0 });
-      expect(db.writes).toHaveLength(0);
+      expect(out).toMatchObject({ covered: 1, reused: 1, drafted: 0, admitted: 0, deferred: 0 });
+      expect(db.writes.map((w) => w.table)).toEqual(["terminology_decisions"]);
       expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
     },
   );
@@ -607,14 +615,16 @@ describe("coverage: never draft a need that is already covered", () => {
       tokens: ["anticoagulant"],
       codes: [{ code: "2" }],
       requestId: "r9",
+      source: "packet",
     });
+    expect(cov.find((c) => c.name === "NSAIDs")).toMatchObject({ source: "library" });
     const failing = {
       from: () => ({ select: () => ({ eq: async () => ({ data: null, error: {} }) }) }),
     };
     expect(await loadCoverage(failing as never)).toBeNull();
   });
 
-  it("the cycle log line appends ', N already covered' only when N > 0", async () => {
+  it("the cycle log line appends ', N reused' only when N > 0", async () => {
     const mk = (covered: boolean) =>
       makeFakeDb({
         system_settings: [{ id: 1, automation_enabled: true }],
@@ -635,8 +645,8 @@ describe("coverage: never draft a need that is already covered", () => {
           .join("\n")
       );
     };
-    expect(await run(mk(true))).toMatch(/, 1 already covered/);
-    expect(await run(mk(false))).not.toMatch(/already covered/);
+    expect(await run(mk(true))).toMatch(/, 1 reused/);
+    expect(await run(mk(false))).not.toMatch(/reused|already covered/);
   });
 });
 
@@ -645,6 +655,8 @@ describe("isCovered (pure)", () => {
     name,
     tokens: tokens ?? coverageTokens(name),
     codes: codes.map((code) => ({ code })),
+    source: "library",
+    upgradable: false,
   });
   it("matches a token of the candidate name", () => {
     expect(isCovered("Penicillin", [], [entry("Penicillin Class Drugs")])).toBe(true);

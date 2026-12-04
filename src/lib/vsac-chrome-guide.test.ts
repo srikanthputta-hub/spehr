@@ -6,6 +6,7 @@ import {
   CHROME_STEPS,
   ENTRY_RULE_LINES,
   chromePrompt,
+  revisionRuleLines,
 } from "./vsac-chrome-guide";
 
 const doc = readFileSync(`${process.cwd()}/docs/vsac-authoring-with-claude-in-chrome.md`, "utf8");
@@ -55,5 +56,23 @@ describe("Claude in Chrome guidance (verified-only board)", () => {
     // the docs file carries the same prompt body (URL placeholder aside)
     const body = prompt.split("\n").slice(3).join("\n");
     expect(doc).toContain(body);
+  });
+
+  it('tells the agent what a "New version" item means, in the rules, the prompt and the docs', () => {
+    const rule = CHROME_RULES.find((r) => r.includes("New version"));
+    expect(rule).toBeDefined();
+    expect(rule).toContain("open the existing value set named on the page");
+    expect(rule).toContain("create a new version of it");
+    expect(rule).toContain("keep every existing code");
+    expect(rule).toContain("Never create a second value set with the same name");
+    const prompt = chromePrompt("https://example.test/board");
+    expect(prompt).toContain(rule!);
+    expect(doc).toContain(rule!);
+  });
+
+  it("the revision rule box is mirrored in the docs", () => {
+    for (const line of revisionRuleLines({ name: "<name>", oid: "<oid>" })) {
+      expect(doc).toContain(line);
+    }
   });
 });

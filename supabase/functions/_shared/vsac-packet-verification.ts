@@ -621,6 +621,11 @@ export type VerifyContext = {
   lookupDependencies: DependencyLookup;
   /** Published custom_value_sets (name, oid), loaded once per pass. */
   publishedValueSets: PublishedValueSetName[];
+  /**
+   * `vsac_oid` of every authoring packet, for the revision_target check (a revision may target a
+   * value set that exists only as a packet). Optional: only loaded when a packet revises something.
+   */
+  packetOids?: string[];
   nowIso: () => string;
 };
 
@@ -753,9 +758,16 @@ export async function verifyPacket(
   else okCheck("clinical_questions_decided", "Every clinical question has a recorded decision.");
 
   /* -- 6. name collision ------------------------------------------------------ */
+  // A revision (consumer_ref.revises) deliberately has the name of the value set it revises, so a
+  // published set with that very OID is not a collision.
+  const revises = isRec(packet.consumer_ref) ? packet.consumer_ref.revises : undefined;
+  const revisesPresent = revises !== undefined && revises !== null;
+  const revisesOid = isRec(revises) ? s(revises.oid) : "";
   const title = normName(packet.title);
   if (title && !s(packet.vsac_oid)) {
-    const clash = ctx.publishedValueSets.filter((v) => normName(v.name) === title);
+    const clash = ctx.publishedValueSets.filter(
+      (v) => normName(v.name) === title && !(revisesOid && s(v.oid) === revisesOid),
+    );
     if (clash.length) {
       error(
         "name_collision",
@@ -764,6 +776,29 @@ export async function verifyPacket(
     } else okCheck("name_collision", "No published value set has this name.");
   } else if (title) {
     okCheck("name_collision", "The packet already has a VSAC OID; name collision not applicable.");
+  }
+
+  /* -- 6b. revision target ---------------------------------------------------- */
+  if (revisesPresent) {
+    if (!revisesOid) {
+      error(
+        "revision_target",
+        "This packet is a new version of an existing value set, but consumer_ref.revises has no OID.",
+      );
+    } else if (
+      ctx.publishedValueSets.some((v) => s(v.oid) === revisesOid) ||
+      (ctx.packetOids ?? []).some((o) => s(o) === revisesOid)
+    ) {
+      okCheck(
+        "revision_target",
+        `The value set to revise (OID ${revisesOid}) exists in the library or in authoring.`,
+      );
+    } else {
+      error(
+        "revision_target",
+        `This packet is a new version of the value set with OID ${revisesOid}, but no published value set or authoring packet has that OID.`,
+      );
+    }
   }
 
   /* -- 4. consumer dependencies ---------------------------------------------- */

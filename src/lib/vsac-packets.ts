@@ -30,7 +30,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { isValidVsacOid } from "@/lib/value-set-registry";
-import { ENTRY_RULE_LINES } from "@/lib/vsac-chrome-guide";
+import { ENTRY_RULE_LINES, revisionRuleLines } from "@/lib/vsac-chrome-guide";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -104,7 +104,22 @@ export type PacketPurpose = {
   inclusion_criteria?: string | null;
   exclusion_criteria?: string | null;
 };
-export type ConsumerRef = { dependency_names?: string[]; files?: string[] };
+/**
+ * Set on a packet that is a NEW VERSION of an existing value set (the Auto Terminologist found the
+ * set in the library or in authoring but it lacks codes the chart uses). `add_codes` is what the
+ * engine proposed; the codes to enter are the packet's own `codes` once they are verified.
+ */
+export type PacketRevises = {
+  oid: string;
+  name: string;
+  source: "library" | "packet" | null;
+  add_codes: Array<{ code: string; display?: string }>;
+};
+export type ConsumerRef = {
+  dependency_names?: string[];
+  files?: string[];
+  revises?: PacketRevises;
+};
 
 export type VsacPacket = {
   id: string;
@@ -505,6 +520,44 @@ function normalizeVerification(raw: unknown): PacketVerification {
   };
 }
 
+function normalizeRevises(raw: unknown): { revises?: PacketRevises } {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  const oid = (str(r.oid) ?? "").trim();
+  if (!oid) return {};
+  return {
+    revises: {
+      oid,
+      name: String(r.name ?? ""),
+      source: r.source === "library" || r.source === "packet" ? r.source : null,
+      add_codes: objArr(r.add_codes)
+        .map((c) => {
+          const display = str(c.display);
+          return { code: String(c.code ?? ""), ...(display ? { display } : {}) };
+        })
+        .filter((c) => c.code),
+    },
+  };
+}
+
+/** A packet either orders a new value set or is a new version of one that already exists. */
+export type PacketKind = "new" | "revision";
+
+/** 'revision' when `consumer_ref.revises.oid` is a non-empty string, else 'new'. */
+export function packetKind(p: Pick<VsacPacket, "consumer_ref">): PacketKind {
+  return revisionOf(p) ? "revision" : "new";
+}
+
+/** The existing value set a revision packet changes (name falls back to the packet title), or null. */
+export function revisionOf(
+  p: Pick<VsacPacket, "consumer_ref"> & { title?: string },
+): PacketRevises | null {
+  const r = p.consumer_ref?.revises;
+  const oid = typeof r?.oid === "string" ? r.oid.trim() : "";
+  if (!r || !oid) return null;
+  return { ...r, oid, name: (r.name ?? "").trim() || (p.title ?? "") };
+}
+
 export function normalizePacket(raw: unknown): VsacPacket {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const purpose = (r.purpose && typeof r.purpose === "object" ? r.purpose : {}) as PacketPurpose;
@@ -525,7 +578,11 @@ export function normalizePacket(raw: unknown): VsacPacket {
     patient_impact: Number(r.patient_impact ?? 0) || 0,
     title: String(r.title ?? ""),
     consumer: str(r.consumer),
-    consumer_ref: { dependency_names: strArr(ref.dependency_names), files: strArr(ref.files) },
+    consumer_ref: {
+      dependency_names: strArr(ref.dependency_names),
+      files: strArr(ref.files),
+      ...normalizeRevises(ref.revises),
+    },
     purpose: {
       clinical_focus: str(purpose.clinical_focus),
       data_element_scope: str(purpose.data_element_scope),
@@ -628,11 +685,32 @@ export function buildEntrySteps(
     | "definition_type"
     | "grouping_oids"
     | "codes"
+    | "consumer_ref"
   >,
 ): string[] {
   const steps: string[] = [];
   const system = (p.code_system ?? "").trim();
   const version = (p.code_system_version ?? "").trim();
+
+  const rev = revisionOf(p);
+  if (rev) {
+    // A NEW VERSION of a value set that already exists: nothing is created, codes are only added.
+    steps.push(
+      `Open the VSAC Authoring Tool and open the EXISTING value set "${rev.name}" (OID ${rev.oid}): Authoring tab > My Value Set Definitions.`,
+    );
+    steps.push(
+      `Create a NEW VERSION of it, or edit its draft. Never create a second value set named "${rev.name}".`,
+    );
+    steps.push("Keep every code that is already in the value set. Do not remove or change any.");
+    steps.push(
+      p.codes.length > 0
+        ? `Add exactly the ${p.codes.length} code${p.codes.length === 1 ? "" : "s"} listed under Codes to add. Copy each code and display exactly as shown. Add no other code.`
+        : "No codes are listed under Codes to add. Do not change the value set.",
+    );
+    steps.push("Save the new version in VSAC as a draft. Do not submit it or publish it.");
+    steps.push('Click "Mark as authored" on this page.');
+    return steps;
+  }
 
   steps.push("Open the VSAC Authoring Tool and create a new value set.");
   steps.push(`Name it exactly "${p.title}".`);
@@ -714,6 +792,28 @@ export function codesToMarkdownTable(codes: PacketCode[]): string {
  */
 export function entrySpecToMarkdown(p: VsacPacket): string {
   const out: string[] = [];
+  const rev = revisionOf(p);
+  if (rev) {
+    out.push(`# VSAC value set to revise: ${rev.name}`);
+    out.push("");
+    for (const line of revisionRuleLines(rev)) out.push(`> ${line}`);
+    out.push("");
+    out.push("## 1. Existing value set (open it; do not create another)");
+    out.push(rev.name);
+    out.push(`- OID: ${rev.oid}`);
+    out.push("");
+    out.push("## 2. Code system and version");
+    out.push(`- Code system: ${orNone(p.code_system)}`);
+    out.push(`- Version: ${orNone(p.code_system_version)}`);
+    out.push("");
+    out.push(`## 3. Codes to add (${p.codes.length})`);
+    out.push(codesToMarkdownTable(p.codes));
+    out.push("");
+    out.push("## 4. Steps");
+    buildEntrySteps(p).forEach((s, i) => out.push(`${i + 1}. ${s}`));
+    out.push("");
+    return out.join("\n");
+  }
   out.push(`# VSAC value set to enter: ${p.title}`);
   out.push("");
   for (const line of ENTRY_RULE_LINES) out.push(`> ${line}`);

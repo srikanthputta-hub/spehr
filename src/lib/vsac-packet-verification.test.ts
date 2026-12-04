@@ -1051,3 +1051,143 @@ describe("cycle wiring", () => {
     expect(f2.calls).toEqual([]);
   });
 });
+
+/* ================== revisions (consumer_ref.revises) ================== */
+
+describe("verifyPacket: a packet that is a NEW VERSION of an existing value set", () => {
+  const TARGET = "2.16.840.1.113762.1.4.1021.9";
+  const revising = (revises: unknown, over: Row = {}) => {
+    const base = rxPacket();
+    return rxPacket({
+      consumer_ref: { ...(base.consumer_ref as Row), revises },
+      ...over,
+    });
+  };
+  const rev = { oid: TARGET, name: "Anticoagulants", source: "library", add_codes: [] };
+  const published = [{ name: "Anticoagulants", oid: TARGET }];
+
+  it("the name collision is not raised for the set it revises, and revision_target passes", async () => {
+    const out = await verifyPacket(
+      revising(rev),
+      ctx(mockFetch({ rx: RX_OK }), { publishedValueSets: published }),
+    );
+    expect(verdict(out)).toBe("passed");
+    expect(checkOf(out, "name_collision")).toMatchObject({ ok: true });
+    expect(checkOf(out, "revision_target")).toMatchObject({ ok: true, severity: "error" });
+    expect(checkOf(out, "revision_target")?.detail).toContain(TARGET);
+  });
+
+  it("a different published set with the same name is still a collision", async () => {
+    const out = await verifyPacket(
+      revising(rev),
+      ctx(mockFetch({ rx: RX_OK }), {
+        publishedValueSets: [
+          { name: "Anticoagulants", oid: TARGET },
+          { name: "Anticoagulants", oid: "9.9.9" },
+        ],
+      }),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/already exists \(OID 9\.9\.9\)/);
+    expect(failuresOf(out).join(" ")).not.toContain(TARGET);
+  });
+
+  it("without revises the same published set is still a collision and there is no revision_target check", async () => {
+    const out = await verifyPacket(
+      rxPacket(),
+      ctx(mockFetch({ rx: RX_OK }), { publishedValueSets: published }),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(checkOf(out, "revision_target")).toBeUndefined();
+  });
+
+  it("revision_target fails with a readable reason when the OID is nowhere", async () => {
+    const out = await verifyPacket(
+      revising(rev),
+      ctx(mockFetch({ rx: RX_OK }), { publishedValueSets: [{ name: "NSAIDs", oid: "1.2.3" }] }),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(checkOf(out, "revision_target")).toMatchObject({ ok: false, severity: "error" });
+    expect(failuresOf(out).join(" ")).toBe(
+      `This packet is a new version of the value set with OID ${TARGET}, but no published value set or authoring packet has that OID.`,
+    );
+  });
+
+  it("revision_target passes when the OID belongs to an authoring packet", async () => {
+    const out = await verifyPacket(
+      revising(rev),
+      ctx(mockFetch({ rx: RX_OK }), { publishedValueSets: [], packetOids: [TARGET] }),
+    );
+    expect(verdict(out)).toBe("passed");
+    expect(checkOf(out, "revision_target")).toMatchObject({ ok: true });
+  });
+
+  it("revision_target fails when revises has no OID", async () => {
+    const out = await verifyPacket(
+      revising({ name: "Anticoagulants" }),
+      ctx(mockFetch({ rx: RX_OK })),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/consumer_ref\.revises has no OID/);
+  });
+
+  it("everything else still applies to codes: an inactive code fails a revision", async () => {
+    const out = await verifyPacket(
+      revising(rev),
+      ctx(
+        mockFetch({ rx: { ...RX_OK, "1191": { status: "Obsolete", tty: "IN", name: "aspirin" } } }),
+        { publishedValueSets: published },
+      ),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/1191 not active/);
+    expect(checkOf(out, "revision_target")).toMatchObject({ ok: true });
+  });
+});
+
+describe("runPacketVerificationPass: revisions", () => {
+  const TARGET = "2.16.840.1.113762.1.4.1021.9";
+  const revRow = (over: Row = {}) => {
+    const base = packetRow();
+    return packetRow({
+      consumer_ref: {
+        ...(base.consumer_ref as Row),
+        revises: { oid: TARGET, name: "Anticoagulants", source: "library", add_codes: [] },
+      },
+      ...over,
+    });
+  };
+
+  it("passes a revision whose target is a published library set with the same name", async () => {
+    const db = passDb([revRow()], {
+      custom_value_sets: [{ name: "Anticoagulants", status: "published", oid: TARGET }],
+    });
+    const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 });
+    expect(out).toMatchObject({ attempted: 1, passed: 1, failed: 0 });
+  });
+
+  it("fails a revision whose target does not exist", async () => {
+    const db = passDb([revRow()]);
+    const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 });
+    expect(out).toMatchObject({ attempted: 1, passed: 0, failed: 1 });
+    expect(packetsOf(db)[0].verification.failures.join(" ")).toMatch(
+      /no published value set or authoring packet has that OID/,
+    );
+  });
+
+  it("finds a target that exists only as an authoring packet", async () => {
+    const db = passDb([
+      revRow(),
+      packetRow({
+        id: "p2",
+        slug: "other",
+        status: "published",
+        vsac_oid: TARGET,
+        verification_status: "passed",
+        title: "Other",
+      }),
+    ]);
+    const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 });
+    expect(out).toMatchObject({ passed: 1, failed: 0 });
+  });
+});
