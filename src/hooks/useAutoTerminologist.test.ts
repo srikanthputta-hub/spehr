@@ -8,8 +8,18 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-const { codeShapeMatches, claimLease, heartbeatLease, releaseLeaseBestEffort } =
+const { codeShapeMatches, claimLease, heartbeatLease, releaseLeaseBestEffort, tabEngineEnabled } =
   await import("./useAutoTerminologist");
+
+describe("tabEngineEnabled", () => {
+  it("is off unless explicitly enabled, so an open tab never takes the lease from the edge function", () => {
+    expect(tabEngineEnabled(undefined)).toBe(false);
+    expect(tabEngineEnabled({})).toBe(false);
+    expect(tabEngineEnabled({ VITE_AUTO_TERM_TAB_ENGINE: "0" })).toBe(false);
+    expect(tabEngineEnabled({ VITE_AUTO_TERM_TAB_ENGINE: "true" })).toBe(false);
+    expect(tabEngineEnabled({ VITE_AUTO_TERM_TAB_ENGINE: "1" })).toBe(true);
+  });
+});
 
 describe("codeShapeMatches", () => {
   it("accepts a valid SNOMED CT code (6-18 digits)", () => {
