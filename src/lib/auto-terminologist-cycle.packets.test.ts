@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDraftPacketFromRequest,
+  coverageTokens,
+  isCovered,
+  loadCoverage,
+  type CoverageEntry,
   normalizePacketTitle,
   PACKET_INTAKE,
   runAutoTerminologistCycle,
@@ -431,6 +435,259 @@ describe("packet intake policy (runVsacPacketDraftPass)", () => {
     await runVsacPacketDraftPass(db);
     expect(db.writes).toHaveLength(0);
     expect(logs(db)).toHaveLength(0);
+  });
+});
+
+describe("coverage: never draft a need that is already covered", () => {
+  const PEN_REQ = "11111111-2222-3333-4444-aaaaaaaaaaaa";
+  const penReq = (over: Row = {}) =>
+    request({
+      id: PEN_REQ,
+      requested_name: 'Allergen-class coverage for "Penicillin"',
+      seed_codes: [{ code: "764146007", display: "Penicillin", vocabulary: "SNOMED CT" }],
+      ...over,
+    });
+  const authored = (status: string, over: Row = {}): Row => ({
+    id: `pk-${status}`,
+    slug: `pk-${status}`,
+    title: "Penicillin Class Drugs",
+    source: "manual",
+    status,
+    codes: [],
+    request_id: null,
+    ...over,
+  });
+
+  it("is covered by a published library set name, and drafts nothing", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [penReq()],
+      custom_value_sets: [
+        { id: "v1", name: "Penicillin Allergy RXNORM", status: "published", codes: [] },
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 1, covered: 1, drafted: 0, admitted: 0, deferred: 0 });
+    expect(packets(db)).toHaveLength(0);
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("an unpublished library set does not cover", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [penReq()],
+      custom_value_sets: [{ id: "v1", name: "Penicillin Allergy", status: "draft", codes: [] }],
+    });
+    expect(await runVsacPacketDraftPass(db)).toMatchObject({ covered: 0, drafted: 1 });
+  });
+
+  it.each(["authoring_in_vsac", "submitted_for_steward", "published", "imported", "bound"])(
+    "is covered by an authored packet titled 'Penicillin Class Drugs' (%s)",
+    async (status) => {
+      const db = makeFakeDb({
+        terminology_requests: [
+          penReq({ requested_name: "Penicillin", seed_codes: [{ code: "1" }] }),
+        ],
+        vsac_authoring_packets: [authored(status)],
+      });
+      const out = await runVsacPacketDraftPass(db);
+      expect(out).toMatchObject({ covered: 1, drafted: 0, admitted: 0, deferred: 0 });
+      expect(db.writes).toHaveLength(0);
+      expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
+    },
+  );
+
+  it("is covered by seed-code membership in a coverage entry", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({
+          id: rid(1),
+          requested_name: "Something unrelated",
+          seed_codes: [
+            { code: "999", display: "x" },
+            { code: "42", display: "y" },
+          ],
+        }),
+      ],
+      vsac_authoring_packets: [
+        authored("imported", { title: "Zzz Zzzz", codes: [{ code: "42" }] }),
+      ],
+    });
+    expect(await runVsacPacketDraftPass(db)).toMatchObject({ covered: 1, drafted: 0 });
+  });
+
+  it.each(["draft", "needs_clinical_decision", "ready_to_author", "withdrawn", "rejected"])(
+    "a %s packet does not cover",
+    async (status) => {
+      const db = makeFakeDb({
+        terminology_requests: [penReq({ requested_name: "Penicillin" })],
+        vsac_authoring_packets: [authored(status, { codes: [{ code: "764146007" }] })],
+      });
+      const out = await runVsacPacketDraftPass(db);
+      expect(out.covered).toBe(0);
+      // draft / needs_clinical_decision / ready_to_author stay open duplicates by exact title only
+      expect(out.drafted).toBe(1);
+    },
+  );
+
+  it("does not count a packet drafted from the SAME request against it", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [penReq({ requested_name: "Penicillin" })],
+      // simulates a packet that has moved on to authoring but whose request is still awaiting_steward
+      vsac_authoring_packets: [authored("authoring_in_vsac", { request_id: PEN_REQ })],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    // hasPacket already excludes it (one packet per request): nothing to do, nothing covered
+    expect(out).toMatchObject({ candidates: 0, covered: 0, drafted: 0 });
+  });
+
+  it("only the covered candidates are removed; the rest are drafted", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        penReq({ requested_name: "Penicillin" }),
+        request({ id: rid(2), requested_name: "Chest pain", seed_codes: [{ code: "29857009" }] }),
+      ],
+      vsac_authoring_packets: [authored("published")],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 2, covered: 1, admitted: 1, drafted: 1 });
+    expect(
+      packets(db)
+        .filter((p) => p.request_id)
+        .map((p) => p.request_id),
+    ).toEqual([rid(2)]);
+  });
+
+  it("a request 'NSAID' is covered by a packet 'NSAIDs'; 'High blood pressure' is not covered by 'High Acuity ED Presentations'", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({ id: rid(1), requested_name: "NSAID", seed_codes: [{ code: "1" }] }),
+        request({ id: rid(2), requested_name: "High blood pressure", seed_codes: [{ code: "2" }] }),
+      ],
+      vsac_authoring_packets: [
+        authored("published", { id: "a", slug: "a", title: "NSAIDs" }),
+        authored("bound", { id: "b", slug: "b", title: "High Acuity ED Presentations" }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 2, covered: 1, drafted: 1 });
+    expect(
+      packets(db)
+        .filter((p) => p.request_id)
+        .map((p) => p.request_id),
+    ).toEqual([rid(2)]);
+  });
+
+  it("a coverage lookup failure skips the pass with no writes", async () => {
+    const db = makeFakeDb({ terminology_requests: [penReq()] });
+    const failing = {
+      ...db,
+      from: (t: string) =>
+        t === "custom_value_sets"
+          ? { select: () => ({ eq: async () => ({ data: null, error: { message: "boom" } }) }) }
+          : db.from(t),
+    };
+    const out = await runVsacPacketDraftPass(failing as never);
+    expect(out).toMatchObject({ skipped: "coverage-lookup-failed", drafted: 0 });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("loadCoverage reads published sets and authored packets only; null on failure", async () => {
+    const db = makeFakeDb({
+      custom_value_sets: [
+        { name: "NSAIDs", status: "published", codes: [{ code: "1" }] },
+        { name: "Hidden", status: "draft", codes: [] },
+      ],
+      vsac_authoring_packets: [
+        authored("bound", { title: "Anticoagulants", codes: [{ code: "2" }], request_id: "r9" }),
+        authored("draft", { title: "Not Yet" }),
+      ],
+    });
+    const cov = (await loadCoverage(db))!;
+    expect(cov.map((c) => c.name).sort()).toEqual(["Anticoagulants", "NSAIDs"]);
+    expect(cov.find((c) => c.name === "Anticoagulants")).toMatchObject({
+      tokens: ["anticoagulant"],
+      codes: [{ code: "2" }],
+      requestId: "r9",
+    });
+    const failing = {
+      from: () => ({ select: () => ({ eq: async () => ({ data: null, error: {} }) }) }),
+    };
+    expect(await loadCoverage(failing as never)).toBeNull();
+  });
+
+  it("the cycle log line appends ', N already covered' only when N > 0", async () => {
+    const mk = (covered: boolean) =>
+      makeFakeDb({
+        system_settings: [{ id: 1, automation_enabled: true }],
+        terminology_requests: [penReq({ status: "pending", requested_name: "Penicillin" })],
+        patients: [],
+        custom_value_sets: covered
+          ? [{ id: "v", name: "Penicillin Allergy", status: "published", codes: [] }]
+          : [],
+        value_set_dependencies: [],
+      });
+    const run = async (db: FakeDb) => {
+      db.functions.invoke.mockResolvedValue({ data: { result: { results: [] } }, error: null });
+      await runAutoTerminologistCycle(db as never, "holder", { draftPackets: true });
+      return (
+        logs(db, "heartbeat")[0]?.message ??
+        logs(db)
+          .map((l) => l.message)
+          .join("\n")
+      );
+    };
+    expect(await run(mk(true))).toMatch(/, 1 already covered/);
+    expect(await run(mk(false))).not.toMatch(/already covered/);
+  });
+});
+
+describe("isCovered (pure)", () => {
+  const entry = (name: string, codes: string[] = [], tokens?: string[]): CoverageEntry => ({
+    name,
+    tokens: tokens ?? coverageTokens(name),
+    codes: codes.map((code) => ({ code })),
+  });
+  it("matches a token of the candidate name", () => {
+    expect(isCovered("Penicillin", [], [entry("Penicillin Class Drugs")])).toBe(true);
+    expect(isCovered("Amoxicillin", [], [entry("Penicillin Class Drugs")])).toBe(false);
+  });
+  it("normalises plurals on both sides: NSAID vs NSAIDs, Anticoagulants for VTE vs Anticoagulants", () => {
+    expect(isCovered("NSAID", [], [entry("NSAIDs")])).toBe(true);
+    expect(isCovered("NSAIDs", [], [entry("NSAID")])).toBe(true);
+    expect(isCovered("Anticoagulants for VTE", [], [entry("Anticoagulants")])).toBe(true);
+    expect(
+      isCovered("High acuity ED presentation", [], [entry("High Acuity ED Presentations")]),
+    ).toBe(true);
+    expect(isCovered("Fluoroquinolone", [], [entry("Fluoroquinolones")])).toBe(true);
+    // equality of tokens, not substring: a longer word does not match
+    expect(isCovered("Penicillinase", [], [entry("Penicillin")])).toBe(false);
+  });
+  it("drops generic words from coverage tokens", () => {
+    expect(coverageTokens("High Acuity ED Presentations")).toEqual(["acuity"]);
+    expect(coverageTokens("Sulfonamide Drug Allergy Interaction Master Alert")).toEqual([
+      "sulfonamide",
+    ]);
+    expect(isCovered("High blood pressure", [], [entry("High Acuity ED Presentations")])).toBe(
+      false,
+    );
+    expect(isCovered("Type 2 diabetes", [], [entry("Type 2 Diabetes Mellitus")])).toBe(true); // via "diabetes", not "type"
+    expect(isCovered("Type 1 thing", [], [entry("Type 2 Diabetes Mellitus")])).toBe(false);
+    // also guarded when tokens are hand-built
+    expect(isCovered("Chronic pain", [], [entry("X", [], ["chronic"])])).toBe(false);
+  });
+  it("matches an extensional seed code", () => {
+    expect(isCovered("Other", [{ code: " 42 " }], [entry("X", ["42"], [])])).toBe(true);
+    expect(isCovered("Other", [{ code: "43" }], [entry("X", ["42"], [])])).toBe(false);
+  });
+  it("an entry with no tokens never covers by name, but still covers by code", () => {
+    expect(isCovered("Anything at all", [], [entry("The Class", [], [])])).toBe(false);
+    expect(isCovered("Chronic Disease", [], [entry("Chronic Disease Set")])).toBe(false);
+    expect(isCovered("", [{ code: "7" }], [entry("The Class", ["7"], [])])).toBe(true);
+  });
+  it("is false for empty coverage, empty names and blank/missing seeds", () => {
+    expect(isCovered("Penicillin", [{ code: "1" }], [])).toBe(false);
+    expect(isCovered("", [], [entry("Penicillin")])).toBe(false);
+    expect(isCovered("x", [{ code: "" }, {}], [entry("Y", [""], [])])).toBe(false);
+    expect(isCovered("x", null, [entry("Y")])).toBe(false);
   });
 });
 
