@@ -97,9 +97,12 @@ describe("triageNeed (pure)", () => {
     );
   });
 
-  it("matches by seed-code membership even when the names differ", () => {
+  it("seed-code membership alone is never coverage: a different name with a member code is 'new'", () => {
+    // was: "matches by seed-code membership even when the names differ" (old behaviour, retired)
     const t = triageNeed("Something else", [seed("1"), seed("77")], SNOMED, [gerd]);
-    expect(t).toMatchObject({ disposition: "upgrade", addCodes: [{ code: "77" }] });
+    expect(t.disposition).toBe("new");
+    expect(t.matched).toBeUndefined();
+    expect(t.addCodes).toEqual([]);
   });
 
   it("only seeds of the entry's vocabulary count as missing; the rest are ignored", () => {
@@ -374,7 +377,7 @@ describe("draft pass: reuse", () => {
         t === "terminology_decisions"
           ? {
               select: () => ({
-                eq: () => ({ in: async () => ({ data: null, error: { message: "boom" } }) }),
+                in: () => ({ in: async () => ({ data: null, error: { message: "boom" } }) }),
               }),
             }
           : db.from(t),
@@ -706,5 +709,253 @@ describe("cycle log line", () => {
     expect(up).not.toMatch(/reused/);
     const none = await run(base([]));
     expect(none).not.toMatch(/reused|upgrade\(s\) drafted|already covered/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Name is required for coverage; code membership only suggests        */
+/* ------------------------------------------------------------------ */
+
+const STROKE = "422504002";
+const edCohort = (over: Partial<CoverageEntry> = {}): CoverageEntry =>
+  entry({
+    name: "High-Acuity ED Presentations",
+    source: "packet",
+    status: "authoring_in_vsac",
+    oid: null,
+    upgradable: false,
+    codes: codes(STROKE, "1", "2"),
+    ...over,
+  });
+const NOTE = (c: string) =>
+  `Seed code(s) ${c} are members of this set, but the names do not match; a person should check whether it already covers the need.`;
+
+describe("triageNeed: a cohort that contains the code is not coverage", () => {
+  it("the live stroke case: new, with the ED packet as a reuse candidate and the exact note", () => {
+    const t = triageNeed("Ischemic stroke", [seed(STROKE)], SNOMED, [edCohort()]);
+    expect(t.disposition).toBe("new");
+    expect(t.matched).toBeUndefined();
+    expect(t.addCodes).toEqual([]);
+    expect(t.candidates).toEqual([
+      {
+        name: "High-Acuity ED Presentations",
+        oid: null,
+        source: "packet",
+        note: NOTE(STROKE),
+      },
+    ]);
+    expect(t.reason).not.toMatch(/^Covered by/);
+  });
+
+  it("a candidate keeps the OID of a published set, and lists only the codes it holds", () => {
+    const lib = entry({ name: "Zzz Cohort", codes: codes("1", "2") });
+    const t = triageNeed("Asthma", [seed("1"), seed("2"), seed("3")], SNOMED, [lib]);
+    expect(t.disposition).toBe("new");
+    expect(t.candidates).toEqual([
+      { name: "Zzz Cohort", oid: OID, source: "library", note: NOTE("1, 2") },
+    ]);
+  });
+
+  it("no code held anywhere: new with no candidates and the plain reason", () => {
+    const t = triageNeed("Asthma", [seed("99")], SNOMED, [edCohort()]);
+    expect(t).toMatchObject({
+      disposition: "new",
+      candidates: [],
+      reason: "No value set in the library or in authoring covers this need.",
+    });
+  });
+
+  it("at most 5 candidates, the ones holding the most seed codes first", () => {
+    const sets = Array.from({ length: 7 }, (_, i) =>
+      entry({
+        name: `Cohort ${String.fromCharCode(97 + i)}`,
+        codes: codes("1", ...(i === 6 ? ["2", "3"] : [])),
+      }),
+    );
+    const t = triageNeed("Asthma", [seed("1"), seed("2"), seed("3")], SNOMED, sets);
+    expect(t.candidates).toHaveLength(5);
+    expect(t.candidates[0].name).toBe("Cohort g");
+  });
+
+  it("a name-matched entry that also contains the code is still reuse", () => {
+    const named = entry({ name: "Ischemic Stroke", codes: codes(STROKE) });
+    const t = triageNeed("Ischemic stroke", [seed(STROKE)], SNOMED, [edCohort(), named]);
+    expect(t.disposition).toBe("reuse");
+    expect(t.matched).toBe(named);
+    expect(t.candidates).toEqual([]);
+  });
+
+  it("a name match beats a code-only holder; the holder is not even a candidate when the need is covered", () => {
+    const named = entry({ name: "Ischemic Stroke", codes: codes("5") });
+    const t = triageNeed("Ischemic stroke", [seed(STROKE)], SNOMED, [edCohort(), named]);
+    expect(t.matched).toBe(named);
+    // the name-matched, upgradable set lacks the code: upgrade (unchanged rule)
+    expect(t).toMatchObject({ disposition: "upgrade", addCodes: [{ code: STROKE }] });
+  });
+
+  it("'Penicillin' vs 'Penicillin Class Drugs' is still reuse, with or without the code", () => {
+    const pen = entry({
+      name: "Penicillin Class Drugs",
+      source: "packet",
+      status: "authoring_in_vsac",
+      oid: null,
+      upgradable: false,
+      codes: [],
+    });
+    const t = triageNeed("Penicillin", [seed("764146007")], SNOMED, [pen]);
+    expect(t.disposition).toBe("reuse");
+    expect(t.matched).toBe(pen);
+    const held = { ...pen, codes: codes("764146007") };
+    expect(triageNeed("Penicillin", [seed("764146007")], SNOMED, [held]).disposition).toBe("reuse");
+  });
+});
+
+describe("draft pass: code-only holder", () => {
+  const strokeReq = (over: Row = {}) =>
+    request({
+      id: rid(7),
+      requested_name: 'Condition coverage for "Ischemic stroke"',
+      seed_codes: [seed(STROKE, SNOMED, "Ischemic stroke")],
+      umls_candidates: null,
+      known_vsac_candidates: null,
+      ...over,
+    });
+  const edPacket = (over: Row = {}): Row => ({
+    id: "ed",
+    slug: "ed",
+    title: "High-Acuity ED Presentations",
+    status: "authoring_in_vsac",
+    source: "manual",
+    vsac_oid: null,
+    code_system: SNOMED,
+    codes: [{ code: STROKE }, { code: "1" }],
+    ...over,
+  });
+
+  it("drafts a NEW packet, writes no reuse decision, and lists the cohort as a reuse candidate", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [strokeReq()],
+      vsac_authoring_packets: [edPacket()],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 1, reused: 0, covered: 0, drafted: 1, newNeeds: 1 });
+    expect(decisions(db)).toHaveLength(0);
+    const row = packets(db).find((p) => p.request_id === rid(7))!;
+    expect(row.title).toBe("Ischemic stroke");
+    expect(row.consumer_ref.revises).toBeUndefined();
+    expect(row.codes).toEqual([]);
+    expect(row.reuse_candidates).toEqual([
+      {
+        oid: null,
+        name: "High-Acuity ED Presentations",
+        source: "packet",
+        fit: "check_in_vsac",
+        note: NOTE(STROKE),
+      },
+    ]);
+  });
+
+  it("the candidate sits alongside the other reuse candidates and never pushes past 10", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        strokeReq({
+          known_vsac_candidates: Array.from({ length: 12 }, (_, i) => ({
+            oid: `1.2.${i + 1}`,
+            name: `Known ${i}`,
+          })),
+        }),
+      ],
+      vsac_authoring_packets: [edPacket()],
+    });
+    await runVsacPacketDraftPass(db);
+    const rc = packets(db).find((p) => p.request_id === rid(7))!.reuse_candidates;
+    expect(rc).toHaveLength(10);
+    expect(rc[0].name).toBe("High-Acuity ED Presentations");
+  });
+
+  it("a name-matched set that also holds the code is still reused", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [strokeReq()],
+      custom_value_sets: [
+        gerdSet({ name: "Ischemic Stroke", codes: [{ code: STROKE }], oid: OID }),
+      ],
+    });
+    expect(await runVsacPacketDraftPass(db)).toMatchObject({ reused: 1, drafted: 0 });
+    expect(decisions(db)).toHaveLength(1);
+  });
+
+  it("buildDraftPacketFromRequest ignores code-only candidates for a revision", () => {
+    const { row } = buildDraftPacketFromRequest(
+      strokeReq(),
+      1,
+      { oid: OID, name: "Stroke", source: "library", add_codes: [{ code: STROKE }] },
+      [{ name: "X", oid: null, source: "packet", note: "n" }],
+    );
+    expect(row.reuse_candidates).toEqual([]);
+  });
+});
+
+describe("reuse audit rows: append-only, retractable", () => {
+  const reuseSetup = (rows: Row[]) =>
+    makeFakeDb({
+      terminology_requests: [request({ seed_codes: [seed("1")] })],
+      custom_value_sets: [gerdSet()],
+      terminology_decisions: rows,
+    });
+  const row = (decision: string, decidedAt: string): Row => ({
+    id: `d-${decision}-${decidedAt}`,
+    request_id: rid(1),
+    decision,
+    rationale: "x",
+    decided_by: "someone",
+    decided_at: decidedAt,
+  });
+
+  it("an existing reuse_existing row is enough: nothing is written", async () => {
+    const db = reuseSetup([row("reuse_existing", "2026-12-04T10:00:00Z")]);
+    await runVsacPacketDraftPass(db);
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("after a later reuse_retracted row, a genuine reuse gets a NEW reuse_existing row, once", async () => {
+    const db = reuseSetup([
+      row("reuse_existing", "2026-12-04T10:00:00Z"),
+      row("reuse_retracted", "2026-12-04T11:00:00Z"),
+    ]);
+    await runVsacPacketDraftPass(db);
+    const ours = decisions(db).filter((d) => d.decided_by === "auto-terminologist");
+    expect(ours).toHaveLength(1);
+    expect(ours[0]).toMatchObject({ decision: "reuse_existing", request_id: rid(1) });
+    expect(decisions(db)).toHaveLength(3); // append-only: the earlier rows are untouched
+    const writes = db.writes.length;
+    await runVsacPacketDraftPass(db);
+    expect(db.writes.length).toBe(writes);
+  });
+
+  it("a retraction that is OLDER than the latest reuse_existing does not matter", async () => {
+    const db = reuseSetup([
+      row("reuse_retracted", "2026-12-04T09:00:00Z"),
+      row("reuse_existing", "2026-12-04T10:00:00Z"),
+    ]);
+    await runVsacPacketDraftPass(db);
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("rows are judged per request, and other decision kinds are ignored", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({ seed_codes: [seed("1")] }),
+        request({ id: rid(2), requested_name: "GERD again", seed_codes: [seed("1")] }),
+      ],
+      custom_value_sets: [gerdSet()],
+      terminology_decisions: [
+        row("reuse_existing", "2026-12-04T10:00:00Z"),
+        { ...row("reuse_retracted", "2026-12-04T11:00:00Z"), request_id: rid(2) },
+        { ...row("published", "2026-12-04T12:00:00Z"), request_id: rid(1) },
+      ],
+    });
+    await runVsacPacketDraftPass(db);
+    const ours = decisions(db).filter((d) => d.decided_by === "auto-terminologist");
+    expect(ours.map((d) => d.request_id)).toEqual([rid(2)]);
   });
 });

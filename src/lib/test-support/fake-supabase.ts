@@ -169,6 +169,7 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
       const row: Row = { id: `${this.table}-${++seq}`, ...p };
       // column defaults the real tables have (run_at default now())
       if (this.table === "auto_terminologist_log") row.run_at ??= new Date().toISOString();
+      if (this.table === "terminology_decisions") row.decided_at ??= new Date().toISOString();
       if (this.table === "terminology_requests") {
         row.occurrence_count ??= 1;
         if (activeConflict(row)) return { error: { code: "23505", message: "duplicate key" } };

@@ -1171,7 +1171,7 @@ async function loadPublishedValueSetsForSweep(
 
 export type CoverageEntry = {
   name: string;
-  /** coverageTokens(name); an entry with none can only cover by code membership. */
+  /** coverageTokens(name); an entry with none never covers (membership of a code is not coverage). */
   tokens: string[];
   codes: Array<{ code: string; display?: string }>;
   /** Set for entries that come from an authoring packet: the request that packet was drafted from. */
@@ -1273,26 +1273,19 @@ function candidateTokenSet(name: string): Set<string> {
 }
 
 /**
- * Pure: is this need already covered? True when a (stemmed) token of the
- * candidate name EQUALS a (stemmed, non-generic) token of any coverage entry,
- * OR when any of its coded seed codes is an extensional member of any entry.
- * Pass an empty name to test code membership only.
+ * Pure: does a coverage entry cover this need BY NAME? True when a (stemmed) token of the candidate
+ * name EQUALS a (stemmed, non-generic) token of any coverage entry.
+ *
+ * Seed-code membership alone is deliberately NOT coverage: a cohort that happens to contain a code
+ * (the 17-code "High-Acuity ED Presentations" set contains the ischemic stroke code) is not a value
+ * set for that need, and a false "covered" silently drops a real need. Membership is used only to
+ * rank name-matched entries, to decide upgrade vs reuse, and to suggest a reuse candidate (see
+ * {@link triageNeed}).
  */
-export function isCovered(
-  candidateName: string,
-  seedCodes: Array<{ code?: unknown }> | null | undefined,
-  coverage: CoverageEntry[],
-): boolean {
-  const codes = (Array.isArray(seedCodes) ? seedCodes : [])
-    .map((c) => String(c?.code ?? "").trim())
-    .filter(Boolean);
+export function isCovered(candidateName: string, coverage: CoverageEntry[]): boolean {
   const words = candidateTokenSet(candidateName);
-  for (const entry of coverage) {
-    if (words.size > 0 && normaliseCoverageTokens(entry.tokens).some((t) => words.has(t)))
-      return true;
-    if (codes.some((code) => extensionalContains(entry, code))) return true;
-  }
-  return false;
+  if (words.size === 0) return false;
+  return coverage.some((entry) => normaliseCoverageTokens(entry.tokens).some((t) => words.has(t)));
 }
 
 /**
@@ -1395,23 +1388,39 @@ export type TriageResult = {
   addCodes: Array<{ code: string; display?: string }>;
   /** One plain sentence a person can read. */
   reason: string;
+  /**
+   * Only for 'new': existing sets that contain some of the seed codes although their NAMES do not
+   * match. Not coverage; a person checks whether one of them already serves the need.
+   */
+  candidates: TriageReuseCandidate[];
+};
+
+/** An existing value set that holds seed codes but is not named for the need. */
+export type TriageReuseCandidate = {
+  name: string;
+  oid: string | null;
+  source: "library" | "packet";
+  note: string;
 };
 
 const MAX_REASON_CODES = 10;
+const MAX_TRIAGE_CANDIDATES = 5;
 
 /**
  * Pure: what would a terminologist do with this need? Reuse the value set that already covers it,
  * upgrade (make a new version of) an existing set that lacks some of the chart's codes, or order a
  * new one when nothing covers it.
  *
- *  - no coverage entry matches (by the isCovered name rule or by seed-code membership) -> 'new'
+ *  - no coverage entry matches BY NAME (the isCovered rule) -> 'new'. Seed-code membership alone is
+ *    never coverage; entries that merely contain seed codes are returned as `candidates` (at most 5)
+ *    for a person to check.
  *  - the match cannot be revised (still being authored, or no OID yet) -> 'reuse'
  *  - the match can be revised: seed codes of the SAME vocabulary that are not extensional members
  *    are the missing ones -> 'upgrade' with those codes; none missing -> 'reuse'
  *  - the vocabulary of the entry or of the seeds is unknown, or they differ -> 'reuse': a code from
  *    another vocabulary can never be added to this set, so it is never a reason to upgrade it.
  *
- * With several matches the one that holds the most seed codes wins, then a library set over a
+ * With several name matches the one that holds the most seed codes wins, then a library set over a
  * packet, then one that can be revised.
  */
 export function triageNeed(
@@ -1437,7 +1446,7 @@ export function triageNeed(
   let best: CoverageEntry | undefined;
   let bestScore: [number, number, number] = [-1, -1, -1];
   for (const entry of coverage) {
-    if (!isCovered(name, seeds, [entry])) continue;
+    if (!isCovered(name, [entry])) continue;
     const members = seeds.filter((s) => extensionalContains(entry, s.code)).length;
     const score: [number, number, number] = [
       members,
@@ -1455,10 +1464,33 @@ export function triageNeed(
     }
   }
   if (!best) {
+    const candidates: TriageReuseCandidate[] = [];
+    const held = coverage
+      .map((entry) => ({
+        entry,
+        codes: seeds.filter((s) => extensionalContains(entry, s.code)).map((s) => s.code),
+      }))
+      .filter((h) => h.codes.length > 0)
+      .sort((a, b) => b.codes.length - a.codes.length);
+    for (const { entry, codes } of held.slice(0, MAX_TRIAGE_CANDIDATES)) {
+      const shown = codes.slice(0, MAX_REASON_CODES).join(", ");
+      const more =
+        codes.length > MAX_REASON_CODES ? `, and ${codes.length - MAX_REASON_CODES} more` : "";
+      candidates.push({
+        name: entry.name,
+        oid: entry.oid ?? null,
+        source: entry.source,
+        note: `Seed code(s) ${shown}${more} are members of this set, but the names do not match; a person should check whether it already covers the need.`,
+      });
+    }
     return {
       disposition: "new",
       addCodes: [],
-      reason: "No value set in the library or in authoring covers this need.",
+      reason:
+        candidates.length > 0
+          ? `No value set in the library or in authoring is named for this need; ${candidates.length} existing set(s) contain some of its codes (listed as reuse candidates to check).`
+          : "No value set in the library or in authoring covers this need.",
+      candidates,
     };
   }
 
@@ -1470,6 +1502,7 @@ export function triageNeed(
     disposition: "reuse",
     matched: best,
     addCodes: [],
+    candidates: [],
     reason: `Covered by ${what}; ${why}`,
   });
 
@@ -1511,6 +1544,7 @@ export function triageNeed(
     disposition: "upgrade",
     matched: best,
     addCodes: missing.map((m) => ({ code: m.code, ...(m.display ? { display: m.display } : {}) })),
+    candidates: [],
     reason: `${best.source === "library" ? "Library value set" : "Authoring packet"} '${best.name}'${best.oid ? ` (OID ${best.oid})` : ""} lacks ${missing.length} code(s) seen in the chart: ${shown}${more}.`,
   };
 }
@@ -1585,13 +1619,10 @@ export async function runProactiveSweepPass(
   // per-patient checkpoint), so the patients are simply revisited next cycle.
   const coverage = coverageIn ?? (await loadCoverage(client));
   if (!coverage) return { patientsChecked, gapsFiled, skipped: "coverage-lookup-failed" };
-  // Allergen-class gaps: published sets keep Rule 1's own matching; coverage
-  // entries contribute CODE membership here (name = "" has no tokens) and are
-  // name-matched below with the stemmed, generic-word-guarded rule.
-  const coveringSets: MatchableValueSet[] = [
-    ...publishedVs,
-    ...coverage.map((c) => ({ name: "", codes: c.codes })),
-  ];
+  // Allergen-class gaps: only PUBLISHED sets keep Rule 1's own matching (name and code membership).
+  // Library and packet coverage entries are name-matched below with the stemmed, generic-word-guarded
+  // rule; an authoring packet that merely contains an allergen's code does not cover the class.
+  const coveringSets: MatchableValueSet[] = [...publishedVs];
   // Per-cycle cache: condition code -> the request name to file under.
   const conditionNameByCode = new Map<string, string>();
   try {
@@ -1650,10 +1681,7 @@ export async function runProactiveSweepPass(
           coveringSets,
         );
         for (const gap of gaps) {
-          if (
-            isCovered(gap.label, [], coverage) ||
-            gap.substances.some((x) => isCovered(x, [], coverage))
-          )
+          if (isCovered(gap.label, coverage) || gap.substances.some((x) => isCovered(x, coverage)))
             continue;
           const hasRx = gap.seeds.some((s) => s.vocabulary === "RxNorm");
           await requestTerminologyUpdate(
@@ -1693,13 +1721,14 @@ export async function runProactiveSweepPass(
           const code = snomed || icd10;
           const vocabulary = snomed ? "SNOMED CT" : "ICD-10";
           const display = String((snomed ? c?.snomed_display : c?.icd10_display) ?? "").trim();
-          // Already in the library or in an authored packet? CODE membership
-          // only: a name match is too broad for conditions ("type" ...).
+          // Already being authored (or authored) under a packet NAMED for this condition? The
+          // published library is judged by code membership above. A packet that merely contains
+          // the code (an ED cohort) does not cover it, so only a name match suppresses here.
           if (
+            display &&
             isCovered(
-              "",
-              [{ code: snomed }, { code: icd10 }].filter((x) => x.code),
-              coverage,
+              display,
+              coverage.filter((e) => e.source === "packet"),
             )
           )
             continue;
@@ -2064,6 +2093,8 @@ export type PacketCandidate = {
   title: string;
   /** Set when the need is an upgrade of an existing value set rather than a new one. */
   revises?: PacketRevision;
+  /** Existing sets that contain seed codes but are not named for the need (see triageNeed). */
+  reuseCandidates?: TriageReuseCandidate[];
 };
 
 export function isProactiveSweepConsumer(consumer: unknown): boolean {
@@ -2176,6 +2207,7 @@ export function buildDraftPacketFromRequest(
   req: AnyRow,
   patientImpact: number,
   revision?: PacketRevision,
+  codeOnlyCandidates: TriageReuseCandidate[] = [],
 ): { row: AnyRow; seedCount: number; umlsCount: number; reuseCount: number } {
   const id = String(req.id);
   const requestedName = str(req.requested_name);
@@ -2225,6 +2257,18 @@ export function buildDraftPacketFromRequest(
     seenOid.add(oid);
     reuse.push({ oid, name: str(c.name) || oid, ...c.extra });
   };
+  // Sets that hold some seed codes without being named for the need: not coverage, but worth a look.
+  if (!revision) {
+    for (const c of codeOnlyCandidates.slice(0, MAX_TRIAGE_CANDIDATES)) {
+      reuse.push({
+        oid: c.oid,
+        name: c.name,
+        source: c.source,
+        fit: "check_in_vsac",
+        note: c.note,
+      });
+    }
+  }
   const preview = revision ? null : (req.vsac_expansion_preview as AnyRow | null | undefined);
   if (preview && typeof preview === "object") {
     addReuse({
@@ -2353,17 +2397,28 @@ async function recordReuseDecisions(
   reqs: AnyRow[],
   triage: Map<string, TriageResult>,
 ): Promise<{ errors: number; skipped?: string }> {
-  const recorded = new Set<string>();
+  // terminology_decisions is append-only, so a wrong reuse is corrected by a LATER
+  // 'reuse_retracted' row. A request counts as recorded only while its latest decision of the two
+  // kinds is 'reuse_existing'; after a retraction a genuine reuse gets a new row.
+  const latest = new Map<string, { at: string; decision: string }>();
   for (let i = 0; i < reqs.length; i += 100) {
     const chunk = reqs.slice(i, i + 100).map((r) => String(r.id));
     const { data, error } = await client
       .from("terminology_decisions")
-      .select("request_id")
-      .eq("decision", "reuse_existing")
+      .select("request_id, decision, decided_at")
+      .in("decision", ["reuse_existing", "reuse_retracted"])
       .in("request_id", chunk);
     if (error || !data) return { errors: 0, skipped: "decision-lookup-failed" };
-    for (const d of data as AnyRow[]) recorded.add(String(d.request_id));
+    for (const d of data as AnyRow[]) {
+      const id = String(d.request_id);
+      const at = String(d.decided_at ?? "");
+      const prev = latest.get(id);
+      // later wins; on a tie the later row in the result wins
+      if (!prev || at >= prev.at) latest.set(id, { at, decision: String(d.decision) });
+    }
   }
+  const recorded = new Set<string>();
+  for (const [id, l] of latest) if (l.decision === "reuse_existing") recorded.add(id);
   let errors = 0;
   for (const r of reqs) {
     const id = String(r.id);
@@ -2504,6 +2559,9 @@ export async function runVsacPacketDraftPass(
       impact: distinct > 0 ? distinct : req.related_mrn ? 1 : 0,
       title: revises ? revises.name : packetTitleForRequest(req),
       ...(revises ? { revises } : {}),
+      ...(t.disposition === "new" && t.candidates.length > 0
+        ? { reuseCandidates: t.candidates }
+        : {}),
     };
   });
 
@@ -2539,12 +2597,13 @@ export async function runVsacPacketDraftPass(
   result.duplicates = pick.duplicates;
   result.atCapacity = pick.atCapacity;
 
-  for (const { req, impact, revises } of pick.selected) {
+  for (const { req, impact, revises, reuseCandidates } of pick.selected) {
     try {
       const { row, seedCount, umlsCount, reuseCount } = buildDraftPacketFromRequest(
         req,
         impact,
         revises,
+        reuseCandidates,
       );
       const { data: inserted, error: insErr } = await client
         .from("vsac_authoring_packets")
