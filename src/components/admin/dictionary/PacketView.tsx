@@ -12,6 +12,7 @@ import {
   isQuestionDecided,
   packetMode,
   revisionOf,
+  ruleCodeSystem,
   ruleOf,
   ruleText,
   withVsacSafeText,
@@ -286,7 +287,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
             <dl className="space-y-1 text-sm text-slate-900" data-testid="rule-spec">
               <div>
                 <dt className="inline font-semibold">Code system: </dt>
-                <dd className="inline">SNOMEDCT</dd>
+                <dd className="inline">{ruleCodeSystem(p.code_system)}</dd>
               </div>
               <div>
                 <dt className="inline font-semibold">Rule: </dt>

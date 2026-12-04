@@ -18,10 +18,19 @@ import {
   runPacketVerificationPass,
   runVsacPacketDraftPass,
 } from "../../supabase/functions/_shared/auto-terminologist-cycle";
-import { DEMAND_JUSTIFIED_MIN_PATIENTS } from "../../supabase/functions/_shared/vsac-packet-verification";
+import {
+  DEMAND_JUSTIFIED_MIN_PATIENTS,
+  UMLS_DESCENDANT_MAX_PAGES,
+} from "../../supabase/functions/_shared/vsac-packet-verification";
 import { makeFakeDb, type FakeDb, type Row } from "./test-support/fake-supabase";
 import { installPacketRpc } from "./test-support/fake-packet-rpc";
 import { TX, VERSION_URI, mockFetch, type Expand } from "./test-support/terminology-mock";
+import {
+  mockUmls,
+  switchOnUmlsHierarchy,
+  UMLS_KEY,
+  type UmlsMockOpts,
+} from "./test-support/umls-mock";
 
 /* ---------------- rows, db, runners ---------------- */
 
@@ -941,6 +950,695 @@ describe("promotion: WIP cap and cycle wiring", () => {
   });
 });
 
+/* ================== UMLS code systems: ICD-10-CM, LOINC, MedDRA, HCPCS ================== */
+
+const UMLS_VERSION = "UMLS 2026AB (ICD10CM)";
+const ICD_SEEDS = {
+  "E11.9": { name: "Type 2 diabetes mellitus without complications" },
+  "E11.8": { name: "Type 2 diabetes mellitus with unspecified complications", obsolete: true },
+  "E11.7": { name: "Type 2 diabetes mellitus with multiple complications", suppressible: true },
+  "I50.9": { name: "Heart failure, unspecified" },
+};
+const umls = (opts: UmlsMockOpts = {}) => mockUmls(opts);
+const promoteU = (db: FakeDb, f: ReturnType<typeof umls>, clock: { t: number }, over: Row = {}) =>
+  promote(db, f as never, clock, { umlsApiKey: UMLS_KEY, ...over });
+const verifyU = (db: FakeDb, f: ReturnType<typeof umls>, clock: { t: number }) =>
+  runPacketVerificationPass(db as never, {
+    fetchImpl: f.fn,
+    sleep: async () => {},
+    rateGapMs: 0,
+    now: () => clock.t,
+    snomedFhirBase: TX,
+    umlsApiKey: UMLS_KEY,
+  });
+const noKeyAnywhere = (db: FakeDb, rpc: { calls: unknown[] }) => {
+  expect(JSON.stringify(db.tables)).not.toContain(UMLS_KEY);
+  expect(JSON.stringify(db.writes)).not.toContain(UMLS_KEY);
+  expect(JSON.stringify(rpc.calls)).not.toContain(UMLS_KEY);
+};
+
+function diabetes(over: Row = {}): Row {
+  return draft({
+    id: "d1",
+    slug: "diabetes-d1",
+    title: "Type 2 Diabetes",
+    patient_impact: 30,
+    code_system: "ICD-10",
+    unverified_codes: [
+      seed("E11.9", "Type 2 diabetes"),
+      seed("E11.8", "Type 2 diabetes with complications"),
+      seed("I50.9", "Heart failure"),
+    ],
+    ...over,
+  });
+}
+
+describe("promotion: extensional ICD-10-CM via UMLS", () => {
+  it("moves the relevant ACTIVE seeds into codes with the UMLS display and version; obsolete, suppressible and unrelated ones stay in unverified_codes", async () => {
+    const { db, rpc } = makeDb([
+      diabetes({
+        unverified_codes: [
+          seed("E11.9", "Type 2 diabetes"),
+          seed("E11.8", "Type 2 diabetes with complications"),
+          seed("E11.7", "Type 2 diabetes with multiple complications"),
+          seed("I50.9", "Heart failure"),
+        ],
+      }),
+    ]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS } });
+    const out = await promoteU(db, f, { t: T0 });
+    expect(out).toMatchObject({ attempted: 1, promoted: 1, blocked: 0, inconclusive: 0 });
+
+    expect(rpc.calls).toHaveLength(1);
+    expect(rpc.calls[0].fn).toBe("packet_update_fields");
+    expect(rpc.calls[0].args.p_actor).toBe("auto-terminologist");
+    expect(directPacketWrites(db)).toEqual([]);
+    const p = pk(db)[0];
+    expect(p.status).toBe("draft");
+    expect(p.codes).toEqual([
+      expect.objectContaining({
+        code: "E11.9",
+        display: "Type 2 diabetes mellitus without complications", // UMLS's display, not the chart's
+        validated: true,
+      }),
+    ]);
+    expect(p.codes[0].note).toMatch(/Confirmed active in ICD-10-CM \(UMLS 2026AB/);
+    expect(p.code_system_version).toBe(UMLS_VERSION);
+    expect(p.consumer_ref.promotion).toMatchObject({
+      status: "promoted",
+      versions: { umls: UMLS_VERSION },
+    });
+    const left = Object.fromEntries(p.unverified_codes.map((c: Row) => [c.code, c.note]));
+    expect(Object.keys(left).sort()).toEqual(["E11.7", "E11.8", "I50.9"]);
+    expect(left["E11.8"]).toMatch(/obsolete in ICD-10-CM \(UMLS obsolete = true\)/);
+    expect(left["E11.7"]).toMatch(/suppressible in ICD-10-CM/);
+    expect(left["I50.9"]).toMatch(/no word in common with the need "Type 2 Diabetes"/);
+    // calibration (the canary E11.9 is also a seed: asked twice) + one lookup per seed
+    expect(f.conceptCalls()).toHaveLength(5);
+    expect(f.conceptCalls()[0]).toContain("/source/ICD10CM/E11.9?");
+    expect(logs(db, "packet_promoted")).toHaveLength(1);
+    noKeyAnywhere(db, rpc);
+  });
+
+  it("takes an ICD-10 packet all the way: promoted -> verified -> advanced to Ready to author", async () => {
+    const { db, rpc } = makeDb([diabetes()]);
+    const clock = { t: T0 };
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS } });
+    await promoteU(db, f, clock);
+    clock.t = T0 + 2 * MIN;
+    expect(await verifyU(db, f, clock)).toMatchObject({ attempted: 1, passed: 1, failed: 0 });
+    expect(pk(db)[0].verification.versions.umls).toBe(UMLS_VERSION);
+    clock.t = T0 + 3 * MIN;
+    expect(await promoteU(db, f, clock)).toMatchObject({ advanced: 1 });
+    expect(pk(db)[0].status).toBe("ready_to_author");
+    noKeyAnywhere(db, rpc);
+  });
+
+  it("the HRRP-shaped draft (ICD-10 extensional, seeds whose names share words with the title) promotes and then verifies", async () => {
+    const title = "CMS Hospital Readmissions Reduction Program (HRRP) Conditions";
+    const { db, rpc } = makeDb(
+      [
+        draft({
+          id: "hrrp",
+          slug: "hrrp-conditions",
+          title,
+          patient_impact: 3,
+          code_system: "ICD-10",
+          unverified_codes: [
+            seed("I50.9", "Heart failure, unspecified"),
+            seed("J18.9", "Pneumonia, unspecified organism"),
+            seed("Y92.230", "Patient room in hospital"),
+            seed("Y92.238", "Other place in hospital"),
+          ],
+        }),
+      ],
+      { value_set_dependencies: [{ id: DEP1, value_set_name: title, value_set_id: null }] },
+    );
+    const f = umls({
+      concepts: {
+        ICD10CM: {
+          "I50.9": { name: "Heart failure, unspecified" },
+          "J18.9": { name: "Pneumonia, unspecified organism" },
+          "Y92.230": {
+            name: "Patient room in hospital as the place of occurrence of the external cause",
+          },
+          "Y92.238": {
+            name: "Other place in hospital as the place of occurrence of the external cause",
+          },
+        },
+      },
+    });
+    const clock = { t: T0 };
+    expect(await promoteU(db, f, clock)).toMatchObject({ promoted: 1, blocked: 0 });
+    const p = pk(db)[0];
+    expect(p.codes.map((c: Row) => c.code)).toEqual(["Y92.230", "Y92.238"]);
+    // the relevance guard is the same as for every other system: disease names that share no word
+    // with the title stay with the person
+    expect(p.unverified_codes.map((c: Row) => c.code)).toEqual(["I50.9", "J18.9"]);
+    expect(p.consumer_ref.dependency_ids).toEqual([DEP1]);
+    clock.t = T0 + MIN;
+    expect(await verifyU(db, f, clock)).toMatchObject({ passed: 1, failed: 0 });
+    clock.t = T0 + 2 * MIN;
+    expect(await promoteU(db, f, clock)).toMatchObject({ advanced: 1 });
+    noKeyAnywhere(db, rpc);
+  });
+
+  it("an HRRP draft whose seeds are only disease names is blocked as unrelated (the guard is unchanged)", async () => {
+    const { db } = makeDb([
+      draft({
+        id: "hrrp",
+        slug: "hrrp-conditions",
+        title: "CMS Hospital Readmissions Reduction Program (HRRP) Conditions",
+        code_system: "ICD-10",
+        unverified_codes: [seed("I50.9", "Heart failure"), seed("J18.9", "Pneumonia")],
+      }),
+    ]);
+    const f = umls({
+      concepts: {
+        ICD10CM: {
+          "I50.9": { name: "Heart failure, unspecified" },
+          "J18.9": { name: "Pneumonia, unspecified organism" },
+        },
+      },
+    });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(
+      /^Seed codes are unrelated to the need/,
+    );
+    expect(pk(db)[0].codes).toEqual([]);
+  });
+
+  it("when the only relevant seeds are obsolete the packet is blocked and the reason says which", async () => {
+    const { db } = makeDb([diabetes({ unverified_codes: [seed("E11.8", "Type 2 diabetes")] })]);
+    const out = await promoteU(db, umls({ concepts: { ICD10CM: ICD_SEEDS } }), { t: T0 });
+    expect(out).toMatchObject({ blocked: 1, promoted: 0 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(
+      /not active in ICD-10-CM \(Type 2 diabetes E11\.8: obsolete in ICD-10-CM/,
+    );
+  });
+
+  it("an unknown seed (404) is not promoted", async () => {
+    const { db } = makeDb([diabetes({ unverified_codes: [seed("E11.99", "Type 2 diabetes")] })]);
+    const out = await promoteU(db, umls({ concepts: { ICD10CM: ICD_SEEDS } }), { t: T0 });
+    expect(out.blocked).toBe(1);
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/E11\.99: not found in ICD-10-CM/);
+  });
+
+  it("a dotless seed (E119) is not an ICD-10-CM code as written: it is left for a person, not corrected", async () => {
+    const { db } = makeDb([
+      diabetes({
+        unverified_codes: [seed("E11.9", "Type 2 diabetes"), seed("E119", "Type 2 diabetes")],
+      }),
+    ]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS } });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+    const p = pk(db)[0];
+    expect(p.codes.map((c: Row) => c.code)).toEqual(["E11.9"]);
+    expect(p.unverified_codes[0]).toMatchObject({ code: "E119" });
+    expect(p.unverified_codes[0].note).toMatch(
+      /not a valid ICD-10-CM code \(uppercase, with the dot/,
+    );
+    expect(f.calls.some((u) => u.includes("E119"))).toBe(false);
+  });
+
+  it("keeps a code system version a person already entered", async () => {
+    const { db } = makeDb([diabetes({ code_system_version: "ICD-10-CM FY2027" })]);
+    await promoteU(db, umls({ concepts: { ICD10CM: ICD_SEEDS } }), { t: T0 });
+    expect(pk(db)[0].code_system_version).toBe("ICD-10-CM FY2027");
+    expect(pk(db)[0].consumer_ref.promotion.versions.umls).toBe(UMLS_VERSION);
+  });
+});
+
+describe("promotion: LOINC, HCPCS and MedDRA via UMLS", () => {
+  it("LOINC promotes the relevant active seed (extensional)", async () => {
+    const { db } = makeDb([
+      draft({
+        id: "l1",
+        slug: "glucose",
+        title: "Glucose",
+        code_system: "LOINC",
+        unverified_codes: [seed("2345-7", "Glucose"), seed("4548-4", "Hemoglobin A1c")],
+      }),
+    ]);
+    const f = umls({
+      concepts: { LNC: { "2345-7": { name: "Glucose [Mass/volume] in Serum or Plasma" } } },
+    });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+    const p = pk(db)[0];
+    expect(p.codes).toEqual([
+      expect.objectContaining({
+        code: "2345-7",
+        display: "Glucose [Mass/volume] in Serum or Plasma",
+      }),
+    ]);
+    expect(p.code_system_version).toBe("UMLS 2026AB (LNC)");
+    expect(p.unverified_codes.map((c: Row) => c.code)).toEqual(["4548-4"]);
+  });
+
+  it("HCPCS promotes the relevant active seed", async () => {
+    const { db } = makeDb([
+      draft({
+        id: "h1",
+        slug: "flu",
+        title: "Influenza vaccine administration",
+        code_system: "HCPCS",
+        unverified_codes: [seed("G0008", "Influenza vaccine administration")],
+      }),
+    ]);
+    expect(await promoteU(db, umls(), { t: T0 })).toMatchObject({ promoted: 1 });
+    expect(pk(db)[0].codes[0]).toMatchObject({
+      code: "G0008",
+      display: "Administration of influenza virus vaccine",
+    });
+  });
+
+  it.each([401, 403])(
+    "MedDRA with a key that is not licensed (HTTP %i): BLOCKED with the license reason; not promoted, not failed, no code written",
+    async (status) => {
+      const { db, rpc } = makeDb([
+        draft({
+          id: "m1",
+          slug: "nausea",
+          title: "Nausea",
+          code_system: "MedDRA",
+          unverified_codes: [seed("10028813", "Nausea")],
+        }),
+      ]);
+      const f = umls({ deny: { MDR: status } });
+      const out = await promoteU(db, f, { t: T0 });
+      expect(out).toMatchObject({ attempted: 1, blocked: 1, promoted: 0, inconclusive: 0 });
+      const p = pk(db)[0];
+      expect(p.consumer_ref.promotion).toMatchObject({ status: "blocked" });
+      expect(p.consumer_ref.promotion.reason).toMatch(
+        new RegExp(`^UMLS key is not licensed for MDR \\(HTTP ${status}\\)`),
+      );
+      expect(p.codes).toEqual([]);
+      expect(p.verification_status).toBe("pending");
+      expect(f.conceptCalls()).toHaveLength(1); // the calibration only
+      expect(logs(db, "packet_promotion_blocked")).toHaveLength(1);
+      noKeyAnywhere(db, rpc);
+    },
+  );
+
+  it("a refusal that appears only on a real seed (the canary answered) also blocks", async () => {
+    const { db } = makeDb([
+      draft({
+        id: "h1",
+        slug: "flu",
+        title: "Pneumococcal vaccine administration",
+        code_system: "HCPCS",
+        unverified_codes: [seed("G0009", "Pneumococcal vaccine administration")],
+      }),
+    ]);
+    const f = umls({
+      override: (u) =>
+        u.includes("/G0009?") ? { status: 403, json: async () => null } : undefined,
+    });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/UMLS key is not licensed for HCPCS/);
+  });
+
+  it("without a UMLS key these systems are blocked as before, with no request; other systems keep the old text", async () => {
+    const { db } = makeDb([
+      draft({ id: "a", slug: "a", code_system: "MedDRA" }),
+      draft({ id: "b", slug: "b", code_system: "CVX" }),
+      draft({ id: "c", slug: "c", code_system: "ICD-10-PCS" }),
+    ]);
+    const f = umls();
+    const out = await promote(db, f as never, { t: T0 }); // no umlsApiKey
+    expect(out).toMatchObject({ blocked: 3 });
+    const reason = (id: string) => pk(db).find((r) => r.id === id)?.consumer_ref.promotion.reason;
+    expect(reason("a")).toBe(
+      "No authoritative automatic check for MedDRA yet (no UMLS API key is configured): a person must complete this packet.",
+    );
+    expect(reason("b")).toBe(
+      "No authoritative automatic check for CVX yet: a person must complete this packet.",
+    );
+    expect(f.calls).toEqual([]);
+    // with a key, ICD-10-PCS and CVX are still not a UMLS source this engine checks, so their text
+    // (and the fact that they cost no request) is unchanged; MedDRA now goes to UMLS
+    const again = await promoteU(db, f, { t: T0 + 25 * H });
+    expect(again.blocked).toBe(1); // only MedDRA's reason changed
+    expect(reason("a")).not.toMatch(/no UMLS API key/);
+    expect(reason("b")).toBe(
+      "No authoritative automatic check for CVX yet: a person must complete this packet.",
+    );
+    expect(reason("c")).toBe(
+      "No authoritative automatic check for ICD-10-PCS yet: a person must complete this packet.",
+    );
+    // only MedDRA's calibration lookup went out (its RxNorm-shaped seed is not a MedDRA code)
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]).toContain("/source/MDR/10019211?");
+  });
+});
+
+describe("promotion: trouble is inconclusive and writes nothing", () => {
+  it.each([
+    ["HTTP 429", () => ({ status: 429, json: async () => null })],
+    ["HTTP 503", () => ({ status: 503, json: async () => null })],
+    ["a network error", () => new Error("fetch failed")],
+    ["an unexpected shape", () => ({ status: 200, json: async () => ({ nope: 1 }) })],
+  ])("%s on a seed -> inconclusive, no RPC, no log; the next cycle promotes", async (_l, make) => {
+    const { db, rpc } = makeDb([
+      diabetes({ unverified_codes: [seed("E11.9", "Type 2 diabetes")] }),
+    ]);
+    const clock = { t: T0 };
+    let on = true;
+    const f = umls({
+      concepts: { ICD10CM: ICD_SEEDS },
+      override: (u) =>
+        on && u.includes("/E11.9?") && f.conceptCalls().length > 1 ? (make() as never) : undefined,
+    });
+    const out = await promoteU(db, f, clock);
+    expect(out).toMatchObject({ attempted: 1, inconclusive: 1, promoted: 0, blocked: 0 });
+    expect(rpc.calls).toEqual([]);
+    expect(logs(db)).toEqual([]);
+    expect(pk(db)[0].consumer_ref.promotion).toBeUndefined();
+    on = false;
+    clock.t = T0 + 10 * MIN;
+    expect(await promoteU(db, f, clock)).toMatchObject({ promoted: 1, inconclusive: 0 });
+  });
+
+  it("a calibration that fails (canary obsolete / 404 / 503) is inconclusive for the whole system: nothing is judged", async () => {
+    for (const opts of [
+      { concepts: { ICD10CM: { ...ICD_SEEDS, "E11.9": { name: "x", obsolete: true } } } },
+      { noCanaries: true, concepts: { ICD10CM: { "E11.8": ICD_SEEDS["E11.8"] } } },
+      {
+        override: (u: string) =>
+          u.includes("/E11.9?") ? { status: 503, json: async () => null } : undefined,
+      },
+    ] as UmlsMockOpts[]) {
+      const { db, rpc } = makeDb([
+        diabetes({ unverified_codes: [seed("E11.8", "Type 2 diabetes")] }),
+      ]);
+      const f = umls(opts);
+      const out = await promoteU(db, f, { t: T0 });
+      expect(out).toMatchObject({ inconclusive: 1, promoted: 0, blocked: 0 });
+      expect(rpc.calls).toEqual([]);
+      expect(f.conceptCalls().some((u) => u.includes("/E11.8?"))).toBe(false);
+    }
+  });
+
+  it("a thrown fetch error that quotes the key leaves no trace of it anywhere", async () => {
+    const { db, rpc } = makeDb([diabetes()]);
+    const warned: unknown[] = [];
+    const orig = console.warn;
+    console.warn = (...a: unknown[]) => warned.push(a);
+    try {
+      const f = umls({
+        override: (u) => new Error(`request to ${u} failed; token ${UMLS_KEY}`),
+      });
+      const out = await promoteU(db, f, { t: T0 });
+      expect(out).toMatchObject({ inconclusive: 1, promoted: 0 });
+    } finally {
+      console.warn = orig;
+    }
+    expect(rpc.calls).toEqual([]);
+    expect(JSON.stringify(warned)).not.toContain(UMLS_KEY);
+    noKeyAnywhere(db, rpc);
+  });
+});
+
+describe("promotion: intensional descendant-or-self rules over ICD-10-CM via UMLS (hierarchy support switched on)", () => {
+  switchOnUmlsHierarchy();
+  const CRITERIA =
+    "Includes ICD-10-CM code E11 (Type 2 diabetes mellitus) and all of its hierarchical descendant codes.";
+  const rulePacket = (over: Row = {}) =>
+    draft({
+      id: "r1",
+      slug: "t2dm-rule",
+      title: "Type 2 Diabetes",
+      patient_impact: 40,
+      code_system: "ICD-10-CM",
+      definition_type: "intensional",
+      purpose: { ...PURPOSE, inclusion_criteria: CRITERIA },
+      unverified_codes: [seed("E11", "Type 2 diabetes mellitus")],
+      ...over,
+    });
+  const E11 = { ...ICD_SEEDS, E11: { name: "Type 2 diabetes mellitus" } };
+
+  it("records the rule with the live descendant count (self included), the root seed leaves unverified_codes, and verification then passes", async () => {
+    const { db, rpc } = makeDb([rulePacket()]);
+    const clock = { t: T0 };
+    const f = umls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 120 } });
+    expect(await promoteU(db, f, clock)).toMatchObject({ promoted: 1, blocked: 0 });
+    const p = pk(db)[0];
+    expect(p.consumer_ref.rule).toEqual({
+      type: "descendant-or-self",
+      code: "E11",
+      display: "Type 2 diabetes mellitus",
+      expansion_total: 121,
+    });
+    expect(p.codes).toEqual([]);
+    expect(p.unverified_codes).toEqual([]);
+    expect(p.code_system_version).toBe(UMLS_VERSION);
+    expect(p.consumer_ref.promotion.versions).toEqual({ umls: UMLS_VERSION });
+    // 120 descendants: pages of 50, 50 and 20; the short page ends it
+    expect(f.descendantCalls()).toHaveLength(3);
+    clock.t = T0 + MIN;
+    expect(await verifyU(db, f, clock)).toMatchObject({ passed: 1, failed: 0 });
+    expect(pk(db)[0].verification.checks.map((c: Row) => c.name)).toEqual(
+      expect.arrayContaining(["intensional_root_active", "intensional_expansion"]),
+    );
+    clock.t = T0 + 2 * MIN;
+    expect(await promoteU(db, f, clock)).toMatchObject({ advanced: 1 });
+    noKeyAnywhere(db, rpc);
+  });
+
+  it("the bound is inclusive: 4999 descendants (5000 with the root) promote", async () => {
+    const { db } = makeDb([rulePacket()]);
+    const f = umls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 4999 } });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+    expect(pk(db)[0].consumer_ref.rule.expansion_total).toBe(5000);
+  });
+
+  it("OVER 5000 concepts is blocked, with the number counted in the reason; nothing but the block is written", async () => {
+    const { db, rpc } = makeDb([rulePacket()]);
+    const f = umls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 5000 } });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+    const p = pk(db)[0];
+    expect(p.consumer_ref.promotion.reason).toMatch(
+      /expands to more than 5000 ICD-10-CM concepts \(5001 counted before stopping\)/,
+    );
+    expect(p.consumer_ref.rule).toBeUndefined();
+    expect(Object.keys(rpc.calls[0].args.p_patch)).toEqual(["consumer_ref"]);
+    // it stopped paging as soon as the cap was passed
+    expect(f.descendantCalls().length).toBeLessThanOrEqual(101);
+  });
+
+  it("a truncated pagination (the list never ends) is blocked with the page and concept counts", async () => {
+    const { db } = makeDb([rulePacket()]);
+    const f = umls({
+      concepts: { ICD10CM: E11 },
+      descendants: { "ICD10CM:E11": { endless: true } },
+    });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(
+      /could not be counted completely: UMLS was still returning descendants after 105 pages \(50 counted\)/,
+    );
+    expect(f.descendantCalls()).toHaveLength(UMLS_DESCENDANT_MAX_PAGES);
+  });
+
+  it("a descendants error (503, 429, a network error) is inconclusive: no write", async () => {
+    for (const make of [
+      () => ({ status: 503, json: async () => null }),
+      () => ({ status: 429, json: async () => null }),
+      () => new Error("fetch failed"),
+    ]) {
+      const { db, rpc } = makeDb([rulePacket()]);
+      const f = umls({
+        concepts: { ICD10CM: E11 },
+        override: (u) => (u.includes("/descendants") ? (make() as never) : undefined),
+      });
+      expect(await promoteU(db, f, { t: T0 })).toMatchObject({
+        inconclusive: 1,
+        promoted: 0,
+        blocked: 0,
+      });
+      expect(rpc.calls).toEqual([]);
+    }
+  });
+
+  it("a descendants refusal (403) is blocked with the license reason", async () => {
+    const { db } = makeDb([rulePacket()]);
+    const f = umls({
+      concepts: { ICD10CM: E11 },
+      override: (u) =>
+        u.includes("/descendants") ? { status: 403, json: async () => null } : undefined,
+    });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/UMLS key is not licensed for ICD10CM/);
+  });
+
+  it("an obsolete root, an unknown root and an unrelated root are blocked", async () => {
+    const obsolete = makeDb([rulePacket()]);
+    await promoteU(
+      obsolete.db,
+      umls({
+        concepts: {
+          ICD10CM: { ...ICD_SEEDS, E11: { name: "Type 2 diabetes mellitus", obsolete: true } },
+        },
+      }),
+      { t: T0 },
+    );
+    expect(pk(obsolete.db)[0].consumer_ref.promotion.reason).toMatch(
+      /root concept E11 is not active in ICD-10-CM: obsolete in ICD-10-CM/,
+    );
+    const unknown = makeDb([rulePacket()]);
+    await promoteU(unknown.db, umls({ concepts: { ICD10CM: ICD_SEEDS } }), { t: T0 });
+    expect(pk(unknown.db)[0].consumer_ref.promotion.reason).toMatch(
+      /root concept E11 is not active/,
+    );
+    const unrelated = makeDb([
+      rulePacket({ title: "Asthma", unverified_codes: [seed("I50.9", "x")] }),
+    ]);
+    await promoteU(unrelated.db, umls({ concepts: { ICD10CM: E11 } }), { t: T0 });
+    expect(pk(unrelated.db)[0].consumer_ref.promotion.reason).toMatch(
+      /root concept E11 \(Type 2 diabetes mellitus\) is unrelated to the need "Asthma"/,
+    );
+  });
+
+  it("a root that IS the chart seed code is relevant even when its name shares no word with the title", async () => {
+    const { db } = makeDb([rulePacket({ title: "Chronic hyperglycemia" })]);
+    const f = umls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 3 } });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+  });
+
+  it("a rule whose purpose does not name a single ICD-10-CM root is blocked without a lookup", async () => {
+    const { db } = makeDb([
+      rulePacket({
+        purpose: { ...PURPOSE, inclusion_criteria: "Includes diabetes and its descendants." },
+      }),
+    ]);
+    const f = umls();
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/do not name a root concept/);
+    expect(f.descendantCalls()).toEqual([]);
+  });
+});
+
+describe("promotion: intensional rules over UMLS systems are blocked with the shipped configuration (hierarchy off)", () => {
+  const CRITERIA =
+    "Includes ICD-10-CM code E11 (Type 2 diabetes mellitus) and all of its hierarchical descendant codes.";
+  it.each(["ICD-10-CM", "ICD-10", "MedDRA", "LOINC", "HCPCS", "CPT"])(
+    "an intensional %s draft is blocked for a person: no lookup, no write but the block",
+    async (system) => {
+      const { db, rpc } = makeDb([
+        draft({
+          id: "r1",
+          slug: "rule",
+          title: "Type 2 Diabetes",
+          code_system: system,
+          definition_type: "intensional",
+          purpose: { ...PURPOSE, inclusion_criteria: CRITERIA },
+          unverified_codes: [seed("E11", "Type 2 diabetes mellitus")],
+        }),
+      ]);
+      const f = umls({ concepts: { ICD10CM: { E11: { name: "Type 2 diabetes mellitus" } } } });
+      expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+      const p = pk(db)[0];
+      expect(p.consumer_ref.promotion.reason).toMatch(
+        /^Only extensional .* sets can be promoted automatically \(a .* hierarchy rule is neither checked nor authored automatically\); this .* rule needs a person\.$/,
+      );
+      expect(p.consumer_ref.rule).toBeUndefined();
+      expect(Object.keys(rpc.calls[0].args.p_patch)).toEqual(["consumer_ref"]);
+      expect(f.calls).toEqual([]);
+    },
+  );
+});
+
+describe("parseDescendantRoot for UMLS sources", () => {
+  it("parses one ICD-10-CM root, and keeps the strict rules", () => {
+    const inc = (s: string) => ({ inclusion_criteria: s, exclusion_criteria: "" });
+    expect(
+      parseDescendantRoot(inc("Includes ICD-10-CM code E11.6 and all descendant codes"), "ICD10CM"),
+    ).toEqual({ ok: true, code: "E11.6" });
+    expect(
+      parseDescendantRoot(inc("Includes concept E11 and all descendants."), "ICD10CM"),
+    ).toEqual({ ok: true, code: "E11" });
+    expect(
+      parseDescendantRoot(inc("Includes code E11 and code E10 and all descendants"), "ICD10CM"),
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/more than one concept/) });
+    expect(
+      parseDescendantRoot(inc("Includes code E11 and all descendants, excluding E11.9"), "ICD10CM"),
+    ).toMatchObject({ ok: false });
+    expect(parseDescendantRoot(inc("Includes code E11 and its children"), "ICD10CM")).toMatchObject(
+      { ok: false, reason: expect.stringMatching(/do not say "descendant"/) },
+    );
+    expect(
+      parseDescendantRoot(inc("Includes code e11 and all descendants"), "ICD10CM"),
+    ).toMatchObject({ ok: false });
+    expect(
+      parseDescendantRoot(
+        {
+          inclusion_criteria: "Includes code E11 and all descendants",
+          exclusion_criteria: "Excludes E11.9",
+        },
+        "ICD10CM",
+      ),
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/other numbers \(E11\.9\)/) });
+    expect(
+      parseDescendantRoot(inc("Includes term 10027599 and all descendant terms"), "MDR"),
+    ).toEqual({ ok: true, code: "10027599" });
+    expect(
+      parseDescendantRoot(inc("Includes code 4548-4 and all descendants"), "LNC"),
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/no hierarchy rule/) });
+    // the SNOMED form is untouched
+    expect(
+      parseDescendantRoot(
+        inc(
+          "Includes SNOMED CT concept 38341003 (Hypertension) and all of its hierarchical descendant concepts.",
+        ),
+      ),
+    ).toEqual({ ok: true, code: "38341003" });
+  });
+});
+
+describe("promotion: UMLS wiring in the cycle", () => {
+  it("the edge opt-in with a UMLS key promotes an ICD-10 draft and verifies it in one cycle; without the key it is blocked", async () => {
+    const dep = { id: DEP1, value_set_name: "Type 2 Diabetes", value_set_id: null };
+    const { db, rpc } = makeDb([diabetes({ patient_impact: 3 })], {
+      value_set_dependencies: [dep],
+    });
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS } });
+    const base = { fetchImpl: f.fn, sleep: async () => {}, rateGapMs: 0, snomedFhirBase: TX };
+    const out = await runAutoTerminologistCycle(db as never, "holder", {
+      promotePackets: { ...base, umlsApiKey: UMLS_KEY },
+      verifyPackets: { ...base, umlsApiKey: UMLS_KEY },
+    });
+    expect(out.packetPromotion).toMatchObject({ promoted: 1 });
+    expect(out.packetVerification).toMatchObject({ attempted: 1, passed: 1 });
+    noKeyAnywhere(db, rpc);
+
+    const off = makeDb([diabetes({ patient_impact: 3 })], { value_set_dependencies: [dep] });
+    const out2 = await runAutoTerminologistCycle(off.db as never, "holder", {
+      promotePackets: base,
+      verifyPackets: base,
+    });
+    expect(out2.packetPromotion).toMatchObject({ promoted: 0, blocked: 1 });
+    expect(pk(off.db)[0].consumer_ref.promotion.reason).toMatch(/no UMLS API key is configured/);
+  });
+});
+
+describe("promotion: the UMLS release label", () => {
+  it("falls back to the dated text when the response carries no release link", async () => {
+    const { db } = makeDb([diabetes()]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS }, release: null });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+    expect(pk(db)[0].code_system_version).toBe("UMLS current release (ICD10CM) checked 2026-12-04");
+    expect(pk(db)[0].consumer_ref.promotion.versions.umls).toBe(
+      "UMLS current release (ICD10CM) checked 2026-12-04",
+    );
+  });
+
+  it("uses the release id the calibration response names", async () => {
+    const { db } = makeDb([diabetes()]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS }, release: "2026AA" });
+    await promoteU(db, f, { t: T0 });
+    expect(pk(db)[0].code_system_version).toBe("UMLS 2026AA (ICD10CM)");
+  });
+});
+
 /* ================== purpose text is rewritten at promotion ================== */
 
 describe("promotion: the four purpose fields are publishable as written", () => {
@@ -1035,5 +1733,118 @@ describe("promotion: the four purpose fields are publishable as written", () => 
       .map((c) => `${c.name}:${c.ok}`);
     expect(names.sort()).toEqual(["purpose_publishable:true", "vsac_text_safe:true"]);
     expect(p.consumer_ref.promotion.content_hash).toBe(promotionContentHash(p));
+  });
+});
+
+describe("promotion: UMLS systems use the same purpose templates and text sanitiser", () => {
+  const STALE = {
+    clinical_focus:
+      'concepts for "Type 2 Diabetes" flagged by Auto Terminologist · Proactive Sweep.',
+    data_element_scope: "Diagnosis",
+    inclusion_criteria: "Includes the explicitly reviewed concept(s) (e.g., E11.9).",
+    exclusion_criteria: "Excludes inactive/retired concepts.",
+  };
+  const ASCII_ONLY = /^[\x20-\x7E]*$/;
+
+  it("the purpose and title are rewritten in the SAME single packet_update_fields call, ASCII-only, with the UMLS display; the content hash matches so the packet advances", async () => {
+    const { db, rpc } = makeDb([diabetes({ title: "Type 2 Diabetes · test", purpose: STALE })]);
+    const clock = { t: T0 };
+    const f = umls({
+      concepts: {
+        ICD10CM: {
+          ...ICD_SEEDS,
+          "E11.9": { name: "Type 2 diabetes mellitus without complications – “stable”" },
+        },
+      },
+    });
+    expect(await promoteU(db, f, clock)).toMatchObject({ promoted: 1 });
+    expect(rpc.calls).toHaveLength(1);
+    const patch = rpc.calls[0].args.p_patch;
+    expect(Object.keys(patch).sort()).toEqual([
+      "code_system_version",
+      "codes",
+      "consumer_ref",
+      "purpose",
+      "title",
+      "unverified_codes",
+    ]);
+    expect(patch.title).toBe("Type 2 Diabetes, test");
+    expect(patch.purpose.inclusion_criteria).toBe(
+      'Includes ICD-10 concept E11.9 (Type 2 diabetes mellitus without complications - "stable").',
+    );
+    expect(patch.purpose.clinical_focus).toMatch(
+      /^ICD-10 concept for type 2 diabetes, test, used in SPEHR/,
+    );
+    expect(patch.purpose.exclusion_criteria).toBe("Excludes inactive and retired concepts.");
+    for (const v of Object.values(patch.purpose as Record<string, string>)) {
+      expect(v).toMatch(ASCII_ONLY);
+      expect(v).not.toMatch(
+        /Auto Terminologist|Proactive Sweep|flagged by|\(e\.g\.,|Not validated/i,
+      );
+    }
+    clock.t = T0 + MIN;
+    expect(await verifyU(db, f, clock)).toMatchObject({ passed: 1, failed: 0 });
+    const p = pk(db)[0];
+    expect(
+      (p.verification.checks as Array<{ name: string; ok: boolean }>)
+        .filter((c) => c.name === "vsac_text_safe" || c.name === "purpose_publishable")
+        .map((c) => `${c.name}:${c.ok}`)
+        .sort(),
+    ).toEqual(["purpose_publishable:true", "vsac_text_safe:true"]);
+    expect(p.consumer_ref.promotion.content_hash).toBe(promotionContentHash(p));
+    clock.t = T0 + 2 * MIN;
+    expect(await promoteU(db, f, clock)).toMatchObject({ advanced: 1 });
+    expect(JSON.stringify(rpc.calls)).not.toContain(UMLS_KEY);
+  });
+
+  it("a blocked reason (the license refusal included) is sanitised text too", async () => {
+    const { db } = makeDb([
+      draft({
+        id: "m1",
+        slug: "nausea",
+        title: "Nausea",
+        code_system: "MedDRA",
+        unverified_codes: [seed("10028813", "Nausea")],
+      }),
+    ]);
+    await promoteU(db, umls({ deny: { MDR: 403 } }), { t: T0 });
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(ASCII_ONLY);
+    expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/^UMLS key is not licensed for MDR/);
+  });
+
+  it("a verification run over a UMLS packet whose purpose is placeholder text fails purpose_publishable, like any other system", async () => {
+    const db = makeFakeDb({
+      vsac_authoring_packets: [
+        {
+          id: "p9",
+          slug: "t2dm",
+          source: "auto",
+          status: "draft",
+          title: "Type 2 Diabetes",
+          patient_impact: 30,
+          consumer_ref: { dependency_names: [], files: [] },
+          purpose: { ...STALE, inclusion_criteria: "Includes E11.9." },
+          code_system: "ICD-10",
+          code_system_version: "UMLS 2026AB (ICD10CM)",
+          definition_type: "extensional",
+          grouping_oids: [],
+          codes: [{ code: "E11.9", display: "x", validated: true }],
+          excluded_codes: [],
+          unverified_codes: [],
+          clinical_questions: [],
+          verification_status: "pending",
+          verification: {},
+          verified_at: null,
+          updated_at: "2026-12-04T00:00:00.000000+00:00",
+        },
+      ],
+      value_set_dependencies: [],
+      custom_value_sets: [],
+    });
+    const out = await verifyU(db, umls({ concepts: { ICD10CM: ICD_SEEDS } }), { t: T0 });
+    expect(out).toMatchObject({ failed: 1, passed: 0 });
+    expect(JSON.stringify(db.tables.vsac_authoring_packets[0].verification.failures)).toMatch(
+      /placeholder text/,
+    );
   });
 });

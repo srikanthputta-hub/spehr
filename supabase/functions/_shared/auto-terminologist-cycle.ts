@@ -113,6 +113,7 @@ import { buildEntryChecklist } from "./vsac-packet-checklist.ts";
 import {
   classifyCodeSystem,
   createSnomedResolver,
+  createUmlsResolver,
   expandSnomedDescendantsTotal,
   INTENSIONAL_EXPANSION_MAX,
   INTENSIONAL_EXPANSION_MIN,
@@ -120,9 +121,12 @@ import {
   makeHttpEnv,
   MAX_DEPENDENCY_IDS,
   parseSnomedVersionUri,
+  redactSecrets,
   SCTID_RE,
   SNOMED_INTERNATIONAL_MODULE,
   snomedVersionLabel,
+  UMLS_SYSTEMS,
+  umlsSabForCodeSystem,
   verifyPacket,
   verifyRxNormCode,
   type CodeVerdict,
@@ -131,6 +135,10 @@ import {
   type PacketForVerification,
   type PublishedValueSetName,
   type SnomedResolver,
+  type UmlsCodeSource,
+  type UmlsResolver,
+  type UmlsSab,
+  type UmlsVerdict,
   type Verification,
 } from "./vsac-packet-verification.ts";
 import { allergenClassRequestName, findAllergenClassGaps } from "./allergen-class.ts";
@@ -2738,7 +2746,10 @@ export type PacketVerificationOptions = {
   limit?: number;
   /** FHIR terminology server for SNOMED CT (default https://tx.fhir.org/r4). */
   snomedFhirBase?: string | null;
-  /** UMLS key: enables the UMLS fallback for SNOMED CT. Never logged. */
+  /**
+   * UMLS key: enables the UMLS fallback for SNOMED CT and the checks of ICD-10-CM, LOINC, MedDRA,
+   * HCPCS and CPT. Never logged, never written.
+   */
   umlsApiKey?: string | null;
   timeoutMs?: number;
   maxRequestsPerPacket?: number;
@@ -2882,6 +2893,7 @@ export async function runPacketVerificationPass(
     fhirBase: opts.snomedFhirBase,
     umlsApiKey: opts.umlsApiKey,
   });
+  const umls = opts.umlsApiKey ? createUmlsResolver({ apiKey: opts.umlsApiKey }) : undefined;
   const lookupDependencies = async (ids: string[]) => {
     const { data: dep, error: depErr } = await client
       .from("value_set_dependencies")
@@ -2916,6 +2928,7 @@ export async function runPacketVerificationPass(
       const outcome = await verifyPacket(row as PacketForVerification, {
         env,
         snomed,
+        umls,
         lookupDependencies,
         publishedValueSets,
         packetOids,
@@ -2946,13 +2959,10 @@ export async function runPacketVerificationPass(
       // An unexpected error is inconclusive too: never a pass, never a fail.
       result.inconclusive += 1;
       result.errors += 1;
-      console.warn("[auto-term] packet verification threw", row.slug, e);
-      patch = inconclusivePatch(
-        row,
-        `unexpected error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300),
-        [],
-        now(),
-      );
+      // The UMLS key rides in request URLs, so nothing derived from an exception leaves here unscrubbed.
+      const why = redactSecrets(e instanceof Error ? e.message : String(e), [opts.umlsApiKey]);
+      console.warn("[auto-term] packet verification threw", row.slug, why);
+      patch = inconclusivePatch(row, `unexpected error: ${why}`.slice(0, 300), [], now());
       next = String(patch.verification_status ?? previous);
     }
 
@@ -3081,7 +3091,10 @@ export type PacketPromotionOptions = {
   limit?: number;
   /** FHIR terminology server for SNOMED CT (default https://tx.fhir.org/r4). */
   snomedFhirBase?: string | null;
-  /** UMLS key (SNOMED fallback for lookups; cannot expand a hierarchy). Never logged. */
+  /**
+   * UMLS key: the SNOMED fallback for lookups (it cannot expand a SNOMED hierarchy) and the checks of
+   * ICD-10-CM, LOINC, MedDRA, HCPCS and CPT. Never logged, never written.
+   */
   umlsApiKey?: string | null;
   rxnavBase?: string;
   timeoutMs?: number;
@@ -3183,18 +3196,27 @@ export type RootParse = { ok: true; code: string } | { ok: false; reason: string
  *  - no OTHER SNOMED-shaped number may appear in the inclusion or exclusion criteria;
  *  - the inclusion criteria must not carry an exception ("except", "excluding", "other than", ...).
  */
-export function parseDescendantRoot(purpose: unknown): RootParse {
+export function parseDescendantRoot(purpose: unknown, sab: UmlsSab | null = null): RootParse {
+  // For a UMLS source (ICD-10-CM, MedDRA) the root is "concept|code <code of that source>"; the rest of
+  // the rules are the same. `sab` null is the SNOMED CT form, unchanged.
+  const spec = sab ? UMLS_SYSTEMS[sab] : null;
+  if (spec && (!spec.rootNamed || !spec.rootOther))
+    return {
+      ok: false,
+      reason: `${spec.label} has no hierarchy rule that is checked automatically.`,
+    };
+  const noun = spec ? `${spec.label} code` : "SNOMED CT id";
   const p = purpose && typeof purpose === "object" ? (purpose as AnyRow) : {};
   const inclusion = str(p.inclusion_criteria);
   if (!inclusion)
     return { ok: false, reason: "The inclusion criteria are empty, so no root concept is named." };
   const named = new Set<string>();
-  for (const m of inclusion.matchAll(/\b(?:concept|sctid)\s*:?\s*(?:id\s*)?(\d{5,18})\b/gi))
-    named.add(m[1]);
+  const namedRe = spec?.rootNamed ?? /\b(?:concept|sctid)\s*:?\s*(?:id\s*)?(\d{5,18})\b/gi;
+  for (const m of inclusion.matchAll(namedRe)) named.add(m[1]);
   if (named.size === 0)
     return {
       ok: false,
-      reason: 'The inclusion criteria do not name a root concept ("concept <SNOMED CT id>").',
+      reason: `The inclusion criteria do not name a root concept ("concept <${noun}>").`,
     };
   if (named.size > 1)
     return {
@@ -3202,12 +3224,15 @@ export function parseDescendantRoot(purpose: unknown): RootParse {
       reason: `The inclusion criteria name more than one concept (${[...named].join(", ")}), so the rule is not a single root.`,
     };
   const code = [...named][0];
-  if (!SCTID_RE.test(code))
-    return { ok: false, reason: `"${code}" is not a valid SNOMED CT identifier.` };
+  if (spec ? !spec.codeRe.test(code) : !SCTID_RE.test(code))
+    return {
+      ok: false,
+      reason: `"${code}" is not a valid ${spec ? spec.label : "SNOMED CT"} ${spec ? "code" : "identifier"}.`,
+    };
   const others = new Set<string>();
+  const otherRe = spec?.rootOther ?? /(?<![\d.])\d{5,18}(?!\d|\.\d)/g;
   for (const text of [inclusion, str(p.exclusion_criteria)])
-    for (const m of text.matchAll(/(?<![\d.])\d{5,18}(?!\d|\.\d)/g))
-      if (m[0] !== code) others.add(m[0]);
+    for (const m of text.matchAll(otherRe)) if (m[0] !== code) others.add(m[0]);
   if (others.size > 0)
     return {
       ok: false,
@@ -3306,6 +3331,8 @@ type DependencyRows =
 type PromotionContext = {
   env: HttpEnv;
   snomed: SnomedResolver;
+  /** UMLS sources (ICD-10-CM, LOINC, MedDRA, HCPCS, CPT); absent when no UMLS key is configured. */
+  umls?: UmlsResolver;
   rxnavBase?: string;
   loadDependencies: () => Promise<DependencyRows>;
   nowIso: string;
@@ -3331,16 +3358,24 @@ async function decidePacketPromotion(
       "No code system is recorded, so there is no authority to check the seed codes against.",
     );
   const kind = classifyCodeSystem(system);
-  if (kind === "other")
+  // ICD-10-CM, LOINC, MedDRA, HCPCS and CPT are checked through UMLS, when a UMLS key is configured.
+  const sab: UmlsSab | null = kind === "other" && ctx.umls ? umlsSabForCodeSystem(system) : null;
+  if (kind === "other" && !sab)
     return blockedBy(
-      `No authoritative automatic check for ${system} yet: a person must complete this packet.`,
+      umlsSabForCodeSystem(system)
+        ? `No authoritative automatic check for ${system} yet (no UMLS API key is configured): a person must complete this packet.`
+        : `No authoritative automatic check for ${system} yet: a person must complete this packet.`,
     );
   const defType = str(row.definition_type) || "extensional";
   if (defType === "grouping")
     return blockedBy(
       "Grouping value sets are assembled by a person: there is no automatic check for member value sets.",
     );
-  if (defType === "intensional" && kind !== "snomed")
+  if (defType === "intensional" && sab && !UMLS_SYSTEMS[sab].hierarchy)
+    return blockedBy(
+      `Only extensional ${UMLS_SYSTEMS[sab].label} sets can be promoted automatically (a ${UMLS_SYSTEMS[sab].label} hierarchy rule is neither checked nor authored automatically); this ${system} rule needs a person.`,
+    );
+  if (defType === "intensional" && kind !== "snomed" && !sab)
     return blockedBy(
       `Only descendant-or-self rules over SNOMED CT can be checked automatically; this ${system} rule needs a person.`,
     );
@@ -3353,10 +3388,21 @@ async function decidePacketPromotion(
   if (defType !== "intensional" && seeds.length === 0)
     return blockedBy("There are no seed codes to check; a person must add the codes.");
 
-  // The SNOMED source (and its release) is needed by both SNOMED shapes; RxNorm needs the release.
+  // The SNOMED source (and its release) is needed by both SNOMED shapes; RxNorm needs the release; a
+  // UMLS source is calibrated (one canary lookup) before any of its answers is trusted.
   let versionLabel = "";
   let source: Awaited<ReturnType<SnomedResolver["resolve"]>> | null = null;
-  if (kind === "snomed") {
+  let umlsSource: UmlsCodeSource | null = null;
+  if (sab && ctx.umls) {
+    const resolved = await ctx.umls.resolve(sab, ctx.env);
+    if (!resolved.ok) {
+      return resolved.kind === "unavailable"
+        ? blockedBy(`${resolved.error}: a person must complete this packet.`)
+        : { kind: "inconclusive", error: resolved.error };
+    }
+    umlsSource = resolved.source;
+    versionLabel = resolved.source.version;
+  } else if (kind === "snomed") {
     source = await ctx.snomed.resolve(ctx.env);
     if (!source.ok) return { kind: "inconclusive", error: source.error };
     const parsed = parseSnomedVersionUri(source.source.version);
@@ -3383,7 +3429,8 @@ async function decidePacketPromotion(
       ? { ...(row.consumer_ref as AnyRow) }
       : {};
   const existingCodes: AnyRow[] = Array.isArray(row.codes) ? row.codes : [];
-  const versionKey = kind === "rxnorm" ? "rxnorm" : "snomed";
+  const versionKey = kind === "rxnorm" ? "rxnorm" : sab ? "umls" : "snomed";
+  const sourceName = kind === "rxnorm" ? "RxNorm" : sab ? UMLS_SYSTEMS[sab].label : "SNOMED CT";
   const stamp = ctx.nowIso;
   const day = stamp.slice(0, 10);
 
@@ -3392,7 +3439,49 @@ async function decidePacketPromotion(
   let rule: AnyRow | null = null;
   let summary: string;
 
-  if (defType === "intensional") {
+  if (defType === "intensional" && sab && umlsSource) {
+    /* ---- "descendants and self of ONE ICD-10-CM / MedDRA root", via UMLS /descendants ------- */
+    const parsed = parseDescendantRoot(row.purpose, sab);
+    if (!parsed.ok) return blockedBy(parsed.reason);
+    const root = await umlsSource.verify(parsed.code, ctx.env);
+    if (root.outcome === "inconclusive") return { kind: "inconclusive", error: root.error };
+    if (root.outcome === "unavailable")
+      return blockedBy(`${root.reason}: a person must complete this packet.`);
+    if (root.outcome === "invalid")
+      return blockedBy(
+        `The root concept ${parsed.code} is not active in ${sourceName}: ${root.reason}.`,
+      );
+    const isSeed = seeds.some((s) => s.code === parsed.code);
+    if (!isSeed && !sharesToken(titleTokens, root.display ?? ""))
+      return blockedBy(
+        `The root concept ${parsed.code} (${root.display ?? "no name"}) is unrelated to the need "${title}"; a person must review the request.`,
+      );
+    const desc = await umlsSource.descendants(parsed.code, ctx.env);
+    if (desc.outcome === "inconclusive") return { kind: "inconclusive", error: desc.error };
+    if (desc.outcome === "unavailable")
+      return blockedBy(`${desc.reason}: a person must complete this packet.`);
+    if (desc.outcome === "over-cap")
+      return blockedBy(
+        `The rule (descendants and self of ${parsed.code} ${root.display ?? ""}) expands to more than ${INTENSIONAL_EXPANSION_MAX} ${sourceName} concepts (${desc.atLeast} counted before stopping); only ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX} can be checked automatically, so a person must review it.`,
+      );
+    if (desc.outcome === "truncated")
+      return blockedBy(
+        `The rule (descendants and self of ${parsed.code} ${root.display ?? ""}) could not be counted completely: UMLS was still returning descendants after ${desc.pages} pages (${desc.counted} counted), so its size is unknown; a person must review it.`,
+      );
+    const total = desc.count + 1; // the root itself
+    rule = {
+      type: "descendant-or-self",
+      code: parsed.code,
+      display: root.display ?? "",
+      expansion_total: total,
+    };
+    unverified = [
+      ...(Array.isArray(row.unverified_codes) ? row.unverified_codes : []).filter(
+        (e: AnyRow) => !(e && typeof e === "object" && str(e.code) === parsed.code),
+      ),
+    ];
+    summary = `Rule recorded: descendants and self of ${parsed.code} ${root.display ?? ""} (${total} concept(s), ${versionLabel}).`;
+  } else if (defType === "intensional") {
     /* ---- "descendants and self of ONE SNOMED CT root" -------------------------------------- */
     if (!source || !source.ok) return { kind: "inconclusive", error: "no SNOMED CT source" };
     const parsed = parseDescendantRoot(row.purpose);
@@ -3432,17 +3521,22 @@ async function decidePacketPromotion(
     /* ---- extensional: resolve every seed --------------------------------------------------- */
     const verdicts: CodeVerdict[] = [];
     for (const s of seeds) {
-      const v =
-        kind === "rxnorm"
-          ? await verifyRxNormCode(s.code, ctx.env, ctx.rxnavBase)
-          : source && source.ok
-            ? await source.source.verify(s.code, ctx.env)
-            : ({
-                code: s.code,
-                outcome: "inconclusive",
-                error: "no SNOMED CT source",
-              } as CodeVerdict);
+      const v: UmlsVerdict =
+        sab && umlsSource
+          ? await umlsSource.verify(s.code, ctx.env)
+          : kind === "rxnorm"
+            ? await verifyRxNormCode(s.code, ctx.env, ctx.rxnavBase)
+            : source && source.ok
+              ? await source.source.verify(s.code, ctx.env)
+              : ({
+                  code: s.code,
+                  outcome: "inconclusive",
+                  error: "no SNOMED CT source",
+                } as CodeVerdict);
       if (v.outcome === "inconclusive") return { kind: "inconclusive", error: v.error };
+      // The key is not licensed for this source: a person's job, never a pass.
+      if (v.outcome === "unavailable")
+        return blockedBy(`${v.reason}: a person must complete this packet.`);
       verdicts.push(v);
     }
     const promote: Array<{ seed: Seed; display: string; tty?: string }> = [];
@@ -3466,7 +3560,6 @@ async function decidePacketPromotion(
         left.push({ seed, why: v.reason });
       }
     });
-    const sourceName = kind === "rxnorm" ? "RxNorm" : "SNOMED CT";
     if (promote.length === 0) {
       if (inactiveRelevant.length > 0)
         return blockedBy(
@@ -3490,7 +3583,7 @@ async function decidePacketPromotion(
           display: p.display,
           ...(kind === "rxnorm" && p.tty ? { tty: p.tty } : {}),
           validated: true,
-          note: `Confirmed active in ${versionLabel} on ${day} and matched to the need by name (Auto Terminologist).`,
+          note: `Confirmed active in ${sab ? `${sourceName} (${versionLabel})` : `${versionLabel} on ${day}`} and matched to the need by name (Auto Terminologist).`,
         })),
     ];
     const whyById = new Map(left.map((l) => [l.seed.code, l.why]));
@@ -3706,6 +3799,7 @@ export async function runPacketPromotionPass(
     fhirBase: opts.snomedFhirBase,
     umlsApiKey: opts.umlsApiKey,
   });
+  const umls = opts.umlsApiKey ? createUmlsResolver({ apiKey: opts.umlsApiKey }) : undefined;
   // Unbound consumer dependencies, loaded once per pass and only if a packet gets that far.
   let depsMemo: Promise<DependencyRows> | null = null;
   const loadDependencies = (): Promise<DependencyRows> => {
@@ -3746,16 +3840,16 @@ export async function runPacketPromotionPass(
       decision = await decidePacketPromotion(row, {
         env,
         snomed,
+        umls,
         rxnavBase: opts.rxnavBase,
         loadDependencies,
         nowIso: new Date(now()).toISOString(),
       });
     } catch (e) {
-      console.warn("[auto-term] packet promotion threw", row.slug, e);
-      decision = {
-        kind: "inconclusive",
-        error: `unexpected error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300),
-      };
+      // The UMLS key rides in request URLs, so nothing derived from an exception leaves here unscrubbed.
+      const why = redactSecrets(e instanceof Error ? e.message : String(e), [opts.umlsApiKey]);
+      console.warn("[auto-term] packet promotion threw", row.slug, why);
+      decision = { kind: "inconclusive", error: `unexpected error: ${why}`.slice(0, 300) };
     }
 
     if (decision.kind === "inconclusive") {

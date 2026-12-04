@@ -13,6 +13,10 @@
  *      SNOMED CT -> a public FHIR terminology server (CodeSystem/$lookup) or,
  *                   as a fallback when a UMLS key is configured, the UMLS UTS
  *                   search API (the same endpoint the `umls-proxy` function uses).
+ *      ICD-10-CM, LOINC, MedDRA, HCPCS, CPT
+ *                -> the UMLS UTS source-concept lookup (needs a UMLS key; see
+ *                   `umlsCodeSource`). A key that is not licensed for a source is
+ *                   neither a pass nor a fail: the packet stays pending.
  *  - `passed` ONLY when every check affirmatively succeeds. Network errors,
  *    timeouts, HTTP 429/5xx, unparseable bodies, an exhausted request budget and
  *    a terminology server that cannot be calibrated are INCONCLUSIVE: the caller
@@ -47,9 +51,9 @@ export type VerificationCheck = {
 };
 export type Verification = {
   checked_at: string;
-  versions: { rxnorm?: string; snomed?: string };
+  versions: { rxnorm?: string; snomed?: string; umls?: string };
   /** Which authoritative source answered, e.g. {rxnorm:"RxNav REST ...", snomed:"FHIR terminology server ..."}. */
-  sources: { rxnorm?: string; snomed?: string };
+  sources: { rxnorm?: string; snomed?: string; umls?: string };
   checks: VerificationCheck[];
   failures: string[];
   warnings: string[];
@@ -226,14 +230,35 @@ export type HttpResult =
   | { kind: "http"; status: number; body: unknown }
   | { kind: "transient"; error: string };
 
-function redact(text: string): string {
-  return text.replace(/apiKey=[^&\s)"']+/gi, "apiKey=***").slice(0, 300);
+/**
+ * Scrub a UMLS key from text that may leave this module (error messages, `last_error`, logs): the
+ * `apiKey=` query parameter, and the literal secret (raw and URL-encoded) wherever else it appears.
+ * Fetch implementations (Deno's among them) quote the request URL in their error messages, and the UTS
+ * API authenticates through that URL.
+ */
+export function redactSecrets(
+  text: string,
+  secrets: ReadonlyArray<string | null | undefined> = [],
+): string {
+  let out = text.replace(/apiKey=[^&\s)"']+/gi, "apiKey=***");
+  for (const secret of secrets) {
+    if (!secret) continue;
+    for (const form of new Set([secret, encodeURIComponent(secret)])) {
+      out = out.split(form).join("***");
+    }
+  }
+  return out;
+}
+
+function redact(text: string, secrets?: ReadonlyArray<string | null | undefined>): string {
+  return redactSecrets(text, secrets).slice(0, 300);
 }
 
 async function httpJsonOnce(
   url: string,
   env: HttpEnv,
   headers?: Record<string, string>,
+  secrets?: ReadonlyArray<string | null | undefined>,
 ): Promise<HttpResult> {
   if (env.budget) {
     if (env.budget.remaining <= 0) return { kind: "transient", error: "request budget exhausted" };
@@ -276,7 +301,7 @@ async function httpJsonOnce(
       error:
         name === "AbortError"
           ? `timed out after ${env.timeoutMs} ms`
-          : redact(`network error: ${e instanceof Error ? e.message : String(e)}`),
+          : redact(`network error: ${e instanceof Error ? e.message : String(e)}`, secrets),
     };
   } finally {
     clearTimeout(timer);
@@ -288,11 +313,13 @@ export async function httpJson(
   url: string,
   env: HttpEnv,
   headers?: Record<string, string>,
+  /** Secrets (a UMLS key) to scrub from any error text this call produces. */
+  secrets?: ReadonlyArray<string | null | undefined>,
 ): Promise<HttpResult> {
-  const first = await httpJsonOnce(url, env, headers);
+  const first = await httpJsonOnce(url, env, headers, secrets);
   if (first.kind !== "transient" || /budget/.test(first.error)) return first;
   await env.sleep(300);
-  return httpJsonOnce(url, env, headers);
+  return httpJsonOnce(url, env, headers, secrets);
 }
 
 /* ------------------------------------------------------------------ */
@@ -300,9 +327,24 @@ export async function httpJson(
 /* ------------------------------------------------------------------ */
 
 export type CodeVerdict =
-  | { code: string; outcome: "active"; display?: string; tty?: string; suppress?: string }
+  | {
+      code: string;
+      outcome: "active";
+      display?: string;
+      tty?: string;
+      suppress?: string;
+      /** UMLS only: the release id the response's links name ("2026AB"), when they name one. */
+      release?: string;
+    }
   | { code: string; outcome: "invalid"; reason: string }
   | { code: string; outcome: "inconclusive"; error: string };
+
+/**
+ * What a UMLS source says about a code: a CodeVerdict, or "unavailable": PERMANENT (until a person
+ * changes the key or the license), the source refused the key for this code system (HTTP 401/403).
+ * Never a pass and never a fail.
+ */
+export type UmlsVerdict = CodeVerdict | { code: string; outcome: "unavailable"; reason: string };
 
 /**
  * RxNorm via RxNav. Two calls per code, based on the live responses of
@@ -545,7 +587,7 @@ export function umlsSnomedSource(apiKey: string): SnomedSource {
           reason: `"${code.slice(0, 40)}" is not a valid SNOMED CT identifier`,
         };
       }
-      const r = await httpJson(url(code), env);
+      const r = await httpJson(url(code), env, undefined, [apiKey]);
       if (r.kind === "transient")
         return { code, outcome: "inconclusive", error: `UMLS lookup: ${r.error}` };
       if (r.kind === "http")
@@ -625,6 +667,368 @@ export function createSnomedResolver(opts: {
       // Do not memoise a transient failure past this pass: the resolver is per-pass anyway.
       memo ??= attempt(env);
       return memo;
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  UMLS code systems: ICD-10-CM, LOINC, MedDRA, HCPCS, CPT            */
+/* ------------------------------------------------------------------ */
+
+/** UMLS source abbreviations (SAB) this module can check. */
+export type UmlsSab = "ICD10CM" | "LNC" | "MDR" | "HCPCS" | "CPT";
+
+export type UmlsSystemSpec = {
+  sab: UmlsSab;
+  /** How a packet's code system is named to people ("ICD-10-CM"). */
+  label: string;
+  /** Shape of a code of this system; anything else is invalid without a request. */
+  codeRe: RegExp;
+  codeHint: string;
+  /**
+   * A code that is long-lived and certainly active, looked up before a source is trusted in a run
+   * (calibration, like SNOMED's 138875005).
+   */
+  canary: string;
+  /**
+   * Intensional "descendants and self of one root" rules are checked (UMLS /descendants) and promoted for
+   * this system. FALSE everywhere today: UMLS can list the descendants of ICD-10-CM and MedDRA concepts,
+   * but VSAC's own support for intensional definitions over them is not confirmed, so a rule packet could
+   * be promoted that nobody can author. Setting ICD10CM or MDR to true switches the (tested) rule path on.
+   */
+  hierarchy: boolean;
+  /** "(concept|code) <root>" in a purpose text, root in group 1; null where rules are not supported. */
+  rootNamed: RegExp | null;
+  /** Any code-shaped token (a second one makes a rule ambiguous); null where rules are not supported. */
+  rootOther: RegExp | null;
+};
+
+export const UMLS_SYSTEMS: Record<UmlsSab, UmlsSystemSpec> = {
+  ICD10CM: {
+    sab: "ICD10CM",
+    label: "ICD-10-CM",
+    // UMLS stores ICD-10-CM codes WITH the dot ("E11.9"); a dotless "E119" is not the same string.
+    codeRe: /^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$/,
+    codeHint: "uppercase, with the dot after the third character, e.g. E11.9",
+    canary: "E11.9",
+    hierarchy: false,
+    rootNamed:
+      /\b(?:[Cc]oncept|[Cc]ode)\s*:?\s*([A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?)(?![0-9A-Za-z]|\.[0-9A-Za-z])/g,
+    rootOther:
+      /(?<![0-9A-Za-z.])[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?(?![0-9A-Za-z]|\.[0-9A-Za-z])/g,
+  },
+  LNC: {
+    sab: "LNC",
+    label: "LOINC",
+    codeRe: /^[0-9]{1,7}-[0-9]$/,
+    codeHint: "digits, a hyphen and the check digit, e.g. 4548-4",
+    canary: "4548-4",
+    hierarchy: false,
+    rootNamed: null,
+    rootOther: null,
+  },
+  MDR: {
+    sab: "MDR",
+    label: "MedDRA",
+    codeRe: /^[0-9]{8}$/,
+    codeHint: "8 digits, e.g. 10019211",
+    // Headache (Preferred Term); a long-standing, never-retired PT.
+    canary: "10019211",
+    hierarchy: false,
+    rootNamed: /\b(?:[Cc]oncept|[Cc]ode|[Tt]erm)\s*:?\s*([0-9]{8})(?![0-9])/g,
+    rootOther: /(?<![0-9.])[0-9]{8}(?![0-9]|\.[0-9])/g,
+  },
+  HCPCS: {
+    sab: "HCPCS",
+    label: "HCPCS",
+    codeRe: /^[A-V][0-9]{4}$/,
+    codeHint: "a letter A-V and 4 digits, e.g. G0008",
+    // Administration of influenza virus vaccine: the Medicare flu-shot administration code since 2002.
+    canary: "G0008",
+    hierarchy: false,
+    rootNamed: null,
+    rootOther: null,
+  },
+  CPT: {
+    sab: "CPT",
+    label: "CPT",
+    codeRe: /^[0-9]{4}[0-9FTU]$/,
+    codeHint: "4 digits and a 5th digit or F/T/U, e.g. 99213",
+    // Office or other outpatient visit, established patient.
+    canary: "99213",
+    hierarchy: false,
+    rootNamed: null,
+    rootOther: null,
+  },
+};
+
+/**
+ * Packet `code_system` label -> UMLS source, or null. This app's "ICD-10" means ICD-10-CM (see the
+ * engine's vocabulary list), so both map to ICD10CM. Anything else (ICD-10-PCS, ICD-9, ...) is null.
+ */
+export function umlsSabForCodeSystem(label: unknown): UmlsSab | null {
+  const k = s(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (k === "icd10cm" || k === "icd10") return "ICD10CM";
+  if (k === "loinc") return "LNC";
+  if (k === "meddra") return "MDR";
+  if (k === "hcpcs") return "HCPCS";
+  if (k === "cpt") return "CPT";
+  return null;
+}
+
+/** The reason text for a source the key may not use; promotion and verification both show it. */
+export function umlsNotLicensed(sab: UmlsSab, status: number): string {
+  return `UMLS key is not licensed for ${sab} (HTTP ${status})`;
+}
+
+/**
+ * The UMLS release id ("2026AB") a UTS response names in its own links, e.g. the `atoms` URL
+ * "https://uts-ws.nlm.nih.gov/rest/content/2026AB/source/ICD10CM/E11.9/atoms". Looks at `atoms` first, then
+ * at any other string field of the record. Null when no link names a release (a "current" link does not).
+ */
+const UMLS_RELEASE_RE = /\/content\/(\d{4}A[AB])\b/;
+export function umlsReleaseOf(record: unknown): string | null {
+  if (!isRec(record)) return null;
+  const atoms = typeof record.atoms === "string" ? UMLS_RELEASE_RE.exec(record.atoms) : null;
+  if (atoms) return atoms[1];
+  for (const v of Object.values(record)) {
+    const m = typeof v === "string" ? UMLS_RELEASE_RE.exec(v) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** UTS page size for /descendants (the size `umls-proxy`'s fetchRelatedCodes uses). */
+export const UMLS_DESCENDANT_PAGE_SIZE = 50;
+/** 5000 concepts / 50 per page = 100 full pages, plus slack to see the (empty) page that ends the list. */
+export const UMLS_DESCENDANT_MAX_PAGES = 105;
+
+export type UmlsDescendants =
+  /** `count` live descendants, the root NOT included. */
+  | { outcome: "ok"; count: number }
+  /** More than INTENSIONAL_EXPANSION_MAX concepts including the root; `atLeast` is how many were counted. */
+  | { outcome: "over-cap"; atLeast: number }
+  /** The list was still going after UMLS_DESCENDANT_MAX_PAGES pages: the size is not known. */
+  | { outcome: "truncated"; counted: number; pages: number }
+  | { outcome: "unavailable"; reason: string }
+  | { outcome: "inconclusive"; error: string };
+
+export type UmlsCodeSource = {
+  sab: UmlsSab;
+  /** Human-readable, recorded in verification.sources.umls. */
+  label: string;
+  /**
+   * Recorded in verification.versions.umls: "UMLS 2026AB (<SAB>)" once calibration has read the release
+   * id from a real response (see `umlsReleaseOf`), else "UMLS current release (<SAB>) checked <YYYY-MM-DD>".
+   */
+  version: string;
+  hierarchy: boolean;
+  verify(code: string, env: HttpEnv): Promise<UmlsVerdict>;
+  /** Live descendants of a source concept (only where `hierarchy`). */
+  descendants(code: string, env: HttpEnv): Promise<UmlsDescendants>;
+};
+
+/**
+ * A code of one UMLS source, checked through the UTS source-concept endpoint (the endpoint family the
+ * `umls-proxy` function uses; needs UMLS_API_KEY):
+ *
+ *   GET {UTS}/content/current/source/{SAB}/{code}?apiKey=...
+ *   200 {"result": {"classType": "SourceAtomCluster", "ui": "E11.9", "name": "Type 2 diabetes mellitus
+ *        without complications", "rootSource": "ICD10CM", "obsolete": false, "suppressible": false, ...}}
+ *   404 for a code that is not in the source.  401/403 when the key may not use the source.
+ *
+ * Fields relied on. `umls-proxy` reads `result.name` of this same call; `obsolete`, `suppressible`, `ui`
+ * and `rootSource` are the SourceAtomCluster fields of the UTS REST API and are NOT read anywhere else in
+ * this repo (no recorded response exists), which is why every source is calibrated first, below:
+ *   result.ui           must equal the requested code
+ *   result.rootSource   when present, must equal the SAB
+ *   result.obsolete     must be the boolean false  (true -> inactive: retired by the source)
+ *   result.suppressible must be the boolean false  (true -> inactive: hidden by the source)
+ *   result.name         the display; must be non-empty
+ * A flag that is absent or not a boolean is NOT read as "false": that is INCONCLUSIVE, never active.
+ *
+ *   GET {UTS}/content/current/source/{SAB}/{code}/descendants?pageNumber=N&pageSize=50&apiKey=...
+ *   200 {"result": [{"ui": "E11.0", "name": ..., "obsolete": false, "suppressible": false, ...}, ...]}
+ *   (the layout `umls-proxy`'s fetchRelatedCodes reads: rows carry `ui` and `name`; a short page is the
+ *   last one; 404 means none.) Rows flagged obsolete or suppressible are not counted.
+ *
+ * HTTP 401/403 -> outcome "unavailable" (permanent, neither pass nor fail). 429, 408, 5xx, timeouts,
+ * network errors and unexpected shapes -> "inconclusive". The key never appears in an error text.
+ */
+export function umlsCodeSource(
+  sab: UmlsSab,
+  apiKey: string,
+  opts: { now?: () => number } = {},
+): UmlsCodeSource {
+  const spec = UMLS_SYSTEMS[sab];
+  const secrets = [apiKey];
+  const today = new Date((opts.now ?? (() => Date.now()))()).toISOString().slice(0, 10);
+  const base = (code: string) =>
+    `${UTS_BASE}/content/current/source/${sab}/${encodeURIComponent(code)}`;
+  const conceptUrl = (code: string) => `${base(code)}?apiKey=${encodeURIComponent(apiKey)}`;
+  const descendantsUrl = (code: string, page: number) =>
+    `${base(code)}/descendants?pageNumber=${page}&pageSize=${UMLS_DESCENDANT_PAGE_SIZE}&apiKey=${encodeURIComponent(apiKey)}`;
+  const shape = (what: string) => `UMLS lookup (${sab}): unexpected response shape (${what})`;
+
+  return {
+    sab,
+    label: `UMLS UTS source concept lookup (${sab}; obsolete and suppressible excluded)`,
+    version: `UMLS current release (${sab}) checked ${today}`,
+    hierarchy: spec.hierarchy,
+    async verify(code, env) {
+      if (!spec.codeRe.test(code)) {
+        return {
+          code,
+          outcome: "invalid",
+          reason: `"${code.slice(0, 40)}" is not a valid ${spec.label} code (${spec.codeHint})`,
+        };
+      }
+      const r = await httpJson(conceptUrl(code), env, undefined, secrets);
+      if (r.kind === "transient")
+        return { code, outcome: "inconclusive", error: `UMLS lookup (${sab}): ${r.error}` };
+      if (r.kind === "http") {
+        if (r.status === 401 || r.status === 403)
+          return { code, outcome: "unavailable", reason: umlsNotLicensed(sab, r.status) };
+        if (r.status === 404) {
+          return {
+            code,
+            outcome: "invalid",
+            reason: `not found in ${spec.label} (UMLS ${sab}: no such source concept)`,
+          };
+        }
+        return {
+          code,
+          outcome: "inconclusive",
+          error: `UMLS lookup (${sab}): unexpected HTTP ${r.status}`,
+        };
+      }
+      const res = isRec(r.body) ? r.body.result : null;
+      if (!isRec(res) || s(res.ui) !== code)
+        return { code, outcome: "inconclusive", error: shape("no result.ui equal to the code") };
+      if (s(res.rootSource) && s(res.rootSource) !== sab)
+        return {
+          code,
+          outcome: "inconclusive",
+          error: shape(`result.rootSource is ${s(res.rootSource)}, not ${sab}`),
+        };
+      const why: string[] = [];
+      if (res.obsolete === true) why.push("obsolete");
+      if (res.suppressible === true) why.push("suppressible");
+      if (why.length) {
+        return {
+          code,
+          outcome: "invalid",
+          reason: `${why.join(" and ")} in ${spec.label} (UMLS ${why.map((w) => `${w} = true`).join(", ")})`,
+        };
+      }
+      if (res.obsolete !== false || res.suppressible !== false) {
+        return {
+          code,
+          outcome: "inconclusive",
+          error: `UMLS lookup (${sab}): the response did not carry explicit obsolete and suppressible flags, so activity cannot be confirmed`,
+        };
+      }
+      const name = s(res.name);
+      if (!name) return { code, outcome: "inconclusive", error: shape("no result.name") };
+      const release = umlsReleaseOf(res);
+      return { code, outcome: "active", display: name, ...(release ? { release } : {}) };
+    },
+    async descendants(code, env) {
+      if (!spec.hierarchy) {
+        return {
+          outcome: "inconclusive",
+          error: `UMLS descendants (${sab}): ${spec.label} has no hierarchy that can be listed`,
+        };
+      }
+      const cap = INTENSIONAL_EXPANSION_MAX - 1; // the root itself is the other one
+      const seen = new Set<string>();
+      for (let page = 1; page <= UMLS_DESCENDANT_MAX_PAGES; page++) {
+        const r = await httpJson(descendantsUrl(code, page), env, undefined, secrets);
+        if (r.kind === "transient")
+          return { outcome: "inconclusive", error: `UMLS descendants (${sab}): ${r.error}` };
+        if (r.kind === "http") {
+          if (r.status === 401 || r.status === 403)
+            return { outcome: "unavailable", reason: umlsNotLicensed(sab, r.status) };
+          // 404: the concept has no descendants (callers look the root up successfully first).
+          if (r.status === 404) return { outcome: "ok", count: seen.size };
+          return {
+            outcome: "inconclusive",
+            error: `UMLS descendants (${sab}): unexpected HTTP ${r.status}`,
+          };
+        }
+        const rows = isRec(r.body) && Array.isArray(r.body.result) ? r.body.result : null;
+        if (!rows)
+          return {
+            outcome: "inconclusive",
+            error: `UMLS descendants (${sab}): unexpected response shape (no result array)`,
+          };
+        for (const row of rows) {
+          const ui = isRec(row) ? s(row.ui) : "";
+          if (!isRec(row) || !ui || ui === "NONE")
+            return {
+              outcome: "inconclusive",
+              error: `UMLS descendants (${sab}): unexpected response shape (a row without ui)`,
+            };
+          if (row.obsolete === true || row.suppressible === true) continue;
+          seen.add(ui);
+          if (seen.size > cap) return { outcome: "over-cap", atLeast: seen.size + 1 };
+        }
+        if (rows.length < UMLS_DESCENDANT_PAGE_SIZE) return { outcome: "ok", count: seen.size };
+      }
+      return { outcome: "truncated", counted: seen.size, pages: UMLS_DESCENDANT_MAX_PAGES };
+    },
+  };
+}
+
+export type UmlsResolution =
+  | { ok: true; source: UmlsCodeSource }
+  /** `unavailable`: the key is not licensed for this source (permanent). `inconclusive`: try again. */
+  | { ok: false; kind: "unavailable" | "inconclusive"; error: string };
+
+export type UmlsResolver = {
+  resolve(sab: UmlsSab, env: HttpEnv): Promise<UmlsResolution>;
+};
+
+/**
+ * Calibrates a UMLS source before it is trusted: one lookup of that source's canary (a long-lived,
+ * certainly active code). Without it a wrong response shape, or a source that never reports its flags,
+ * would turn every real code into a bogus "unknown" or "obsolete" failure.
+ *  - canary active   -> the source is usable for the rest of the pass (memoised per SAB)
+ *  - HTTP 401/403    -> unavailable (memoised): the key is not licensed for the source
+ *  - anything else   -> inconclusive, never a failure of a packet, and NOT memoised, so a transient
+ *                       outage does not poison the rest of the pass
+ */
+export function createUmlsResolver(opts: { apiKey: string }): UmlsResolver {
+  const memo = new Map<UmlsSab, UmlsResolution>();
+  return {
+    async resolve(sab, env) {
+      const cached = memo.get(sab);
+      if (cached) return cached;
+      const spec = UMLS_SYSTEMS[sab];
+      const source = umlsCodeSource(sab, opts.apiKey, { now: env.now });
+      const v = await source.verify(spec.canary, env);
+      if (v.outcome === "active") {
+        // A real response of this run names the release; use it, else keep the dated fallback.
+        if (v.release) source.version = `UMLS ${v.release} (${sab})`;
+        const ok: UmlsResolution = { ok: true, source };
+        memo.set(sab, ok);
+        return ok;
+      }
+      if (v.outcome === "unavailable") {
+        const no: UmlsResolution = { ok: false, kind: "unavailable", error: v.reason };
+        memo.set(sab, no);
+        return no;
+      }
+      return {
+        ok: false,
+        kind: "inconclusive",
+        error:
+          v.outcome === "inconclusive"
+            ? `UMLS calibration (${sab}): ${v.error}`
+            : `UMLS calibration (${sab}): the canary ${spec.canary} was reported as not active (${v.reason}), so ${spec.label} answers cannot be trusted this run`,
+      };
     },
   };
 }
@@ -732,12 +1136,18 @@ export type DescendantRule = {
   expansion_total: number | null;
 };
 
-/** The recognised rule on a packet's consumer_ref, or null (anything else is not verifiable). */
-export function readDescendantRule(consumerRef: unknown): DescendantRule | null {
+/**
+ * The recognised rule on a packet's consumer_ref, or null (anything else is not verifiable). The root
+ * must be a SNOMED CT id, or (with `sab`) a code of that UMLS source.
+ */
+export function readDescendantRule(
+  consumerRef: unknown,
+  sab: UmlsSab | null = null,
+): DescendantRule | null {
   const rule = isRec(consumerRef) ? consumerRef.rule : null;
   if (!isRec(rule) || rule.type !== "descendant-or-self") return null;
   const code = s(rule.code);
-  if (!SCTID_RE.test(code)) return null;
+  if (!(sab ? UMLS_SYSTEMS[sab].codeRe.test(code) : SCTID_RE.test(code))) return null;
   const total = rule.expansion_total;
   return {
     type: "descendant-or-self",
@@ -754,6 +1164,8 @@ export function readDescendantRule(consumerRef: unknown): DescendantRule | null 
 export type VerifyContext = {
   env: HttpEnv;
   snomed: SnomedResolver;
+  /** UMLS sources (ICD-10-CM, LOINC, MedDRA, HCPCS, CPT); absent when no UMLS key is configured. */
+  umls?: UmlsResolver;
   rxnavBase?: string;
   lookupDependencies: DependencyLookup;
   /** Published custom_value_sets (name, oid), loaded once per pass. */
@@ -848,14 +1260,25 @@ export async function verifyPacket(
   // An intensional SNOMED CT packet whose consumer_ref.rule is "descendants and self of ONE concept"
   // is verified deterministically (root active + expansion total within bounds). Any other
   // intensional or grouping definition has no authoritative check.
+  // The same holds for an intensional packet of a UMLS system that has `hierarchy` switched on (none today).
+  const sab = ctx.umls ? umlsSabForCodeSystem(packet.code_system) : null;
+  const umlsRuleSab = sab && UMLS_SYSTEMS[sab].hierarchy ? sab : null;
   const rule =
     definitionType === "intensional" && kind === "snomed"
       ? readDescendantRule(packet.consumer_ref)
-      : null;
+      : definitionType === "intensional" && umlsRuleSab
+        ? readDescendantRule(packet.consumer_ref, umlsRuleSab)
+        : null;
   if (definitionType && definitionType !== "extensional" && !rule) {
+    const ruleSystems = [
+      "SNOMED CT",
+      ...Object.values(UMLS_SYSTEMS)
+        .filter((x) => x.hierarchy)
+        .map((x) => x.label),
+    ].join(", ");
     error(
       "definition_type_verifiable",
-      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets. (An intensional SNOMED CT set is verified only when consumer_ref.rule records "descendants and self of one concept".)`,
+      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets. (An intensional ${ruleSystems} set is verified only when consumer_ref.rule records "descendants and self of one concept".)`,
     );
   }
   const extensional = definitionType === "extensional";
@@ -867,10 +1290,11 @@ export async function verifyPacket(
   }
 
   /* -- code system supported ------------------------------------------ */
-  if (s(packet.code_system) && kind === "other") {
+  if (s(packet.code_system) && kind === "other" && !sab) {
+    const needsKey = umlsSabForCodeSystem(packet.code_system) !== null;
     error(
       "code_system_verifiable",
-      `Code system "${s(packet.code_system)}" has no automatic verifier yet (supported: RxNorm, SNOMED CT).`,
+      `Code system "${s(packet.code_system)}" has no automatic verifier yet (supported: RxNorm, SNOMED CT${needsKey ? "; ICD-10-CM, LOINC, MedDRA, HCPCS and CPT need a UMLS API key, which is not configured" : ""}).`,
     );
   }
 
@@ -1028,6 +1452,65 @@ export async function verifyPacket(
     return finish("failed");
   }
 
+  /* -- 1b'. an intensional "descendants and self of one ICD-10-CM / MedDRA concept" rule ---- */
+  if (rule && umlsRuleSab && ctx.umls) {
+    const spec = UMLS_SYSTEMS[umlsRuleSab];
+    const resolved = await ctx.umls.resolve(umlsRuleSab, ctx.env);
+    if (!resolved.ok) return { kind: "inconclusive", error: resolved.error, checks };
+    sources.umls = resolved.source.label;
+    versions.umls = resolved.source.version;
+    const root = await resolved.source.verify(rule.code, ctx.env);
+    if (root.outcome === "inconclusive") return { kind: "inconclusive", error: root.error, checks };
+    if (root.outcome === "unavailable") return { kind: "inconclusive", error: root.reason, checks };
+    if (root.outcome === "invalid") {
+      error(
+        "intensional_root_active",
+        `The root concept ${rule.code} is not active in ${spec.label}: ${root.reason}.`,
+      );
+      checks.push({
+        name: "intensional_expansion",
+        ok: false,
+        severity: "error",
+        detail: "Not checked: the root concept is not active.",
+      });
+      return finish("failed");
+    }
+    okCheck(
+      "intensional_root_active",
+      `Root concept ${rule.code}${root.display ? ` (${root.display})` : ""} is active in ${spec.label} (${versions.umls}).`,
+    );
+    const desc = await resolved.source.descendants(rule.code, ctx.env);
+    if (desc.outcome === "inconclusive") return { kind: "inconclusive", error: desc.error, checks };
+    if (desc.outcome === "unavailable") return { kind: "inconclusive", error: desc.reason, checks };
+    if (desc.outcome === "truncated") {
+      // Not a proof that the rule is too big: the size is simply unknown. Retried next cycle.
+      return {
+        kind: "inconclusive",
+        error: `UMLS descendants (${umlsRuleSab}): the list was still going after ${desc.pages} pages (${desc.counted} counted), so the size of the rule is not known`,
+        checks,
+      };
+    }
+    if (desc.outcome === "over-cap") {
+      error(
+        "intensional_expansion",
+        `The rule (descendants and self of ${rule.code}) expands to more than ${INTENSIONAL_EXPANSION_MAX} concepts (${desc.atLeast} counted before stopping); only ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX} can be verified automatically.`,
+      );
+    } else {
+      const total = desc.count + 1; // the root itself
+      okCheck(
+        "intensional_expansion",
+        `The rule (descendants and self of ${rule.code}) expands to ${total} concept(s), within ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX}.`,
+      );
+      if (rule.expansion_total !== null && rule.expansion_total !== total) {
+        warn(
+          "intensional_expansion_drift",
+          `The recorded expansion total was ${rule.expansion_total} but the current release expands to ${total}.`,
+        );
+      }
+    }
+    return finish(failures.length ? "failed" : "passed");
+  }
+
   /* -- 1b. an intensional "descendants and self of one SNOMED concept" rule ----------- */
   if (rule) {
     const resolved = await ctx.snomed.resolve(ctx.env);
@@ -1097,6 +1580,17 @@ export async function verifyPacket(
         "Could not read the current RxNorm release from RxNav, so the claimed version was not compared.",
       );
     }
+  } else if (sab && ctx.umls) {
+    const resolved = await ctx.umls.resolve(sab, ctx.env);
+    if (!resolved.ok) return { kind: "inconclusive", error: resolved.error, checks };
+    sources.umls = resolved.source.label;
+    versions.umls = resolved.source.version;
+    const looked = await pool(codes, WORKERS, (c) => resolved.source.verify(c.code, ctx.env));
+    // A source the key may not use is neither a pass nor a fail: the packet stays pending.
+    const refused = looked.find((v) => v.outcome === "unavailable");
+    if (refused && refused.outcome === "unavailable")
+      return { kind: "inconclusive", error: refused.reason, checks };
+    verdicts = looked.filter((v): v is CodeVerdict => v.outcome !== "unavailable");
   } else {
     const resolved = await ctx.snomed.resolve(ctx.env);
     if (!resolved.ok) return { kind: "inconclusive", error: resolved.error, checks };
@@ -1115,7 +1609,7 @@ export async function verifyPacket(
   const active = verdicts.filter(
     (v): v is Extract<CodeVerdict, { outcome: "active" }> => v.outcome === "active",
   );
-  const sourceName = kind === "rxnorm" ? "RxNorm" : "SNOMED CT";
+  const sourceName = kind === "rxnorm" ? "RxNorm" : sab ? UMLS_SYSTEMS[sab].label : "SNOMED CT";
 
   if (invalid.length) {
     error(
@@ -1166,7 +1660,7 @@ export async function verifyPacket(
     // Affirmative for EVERY code, by construction: each verdict is `active`.
     okCheck(
       "codes_active",
-      `All ${codes.length} code(s) confirmed active in ${sourceName} (${versions.rxnorm ?? versions.snomed ?? "current release"}) via ${kind === "rxnorm" ? sources.rxnorm : sources.snomed}.`,
+      `All ${codes.length} code(s) confirmed active in ${sourceName} (${versions.rxnorm ?? versions.snomed ?? versions.umls ?? "current release"}) via ${kind === "rxnorm" ? sources.rxnorm : sab ? sources.umls : sources.snomed}.`,
     );
   }
 
