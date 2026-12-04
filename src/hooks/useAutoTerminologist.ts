@@ -38,6 +38,19 @@ import {
 const TICK_MS = 60_000;
 const TAB_ID = Math.random().toString(36).slice(2);
 
+/**
+ * The browser tab is NOT an engine any more (2026-12-04). The edge function is the
+ * only place that drafts packets, triages needs (reuse / upgrade / new), promotes
+ * drafts and runs background verification. A tab polls every 60s, so while the
+ * dashboard was open it won the shared lease before the 10-minute cron tick almost
+ * every time and the edge function answered "lease-held-elsewhere": none of those
+ * passes ran. Set VITE_AUTO_TERM_TAB_ENGINE=1 only for local development without
+ * the edge function.
+ */
+export function tabEngineEnabled(env: Record<string, unknown> | undefined): boolean {
+  return String(env?.VITE_AUTO_TERM_TAB_ENGINE ?? "") === "1";
+}
+
 export { codeShapeMatches };
 
 export async function claimLease(): Promise<boolean> {
@@ -55,6 +68,7 @@ export function releaseLeaseBestEffort(): void {
 export function useAutoTerminologist() {
   const ran = useRef(false);
   useEffect(() => {
+    if (!tabEngineEnabled(import.meta.env as Record<string, unknown>)) return;
     if (ran.current) return;
     ran.current = true;
     const tick = async () => {
