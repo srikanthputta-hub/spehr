@@ -279,18 +279,72 @@ describe("proactive sweep — allergen classes and condition codes", () => {
     expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(true);
   });
 
-  it("does not file a condition gap that an authored packet covers by name or by code", async () => {
-    for (const packet of [
-      { title: "Hypertension Indicators", codes: [] },
-      { title: "Zzz", codes: [{ code: "38341003" }] },
-    ]) {
-      const db = makeFakeDb({
-        ...chart("MRN-1"),
-        vsac_authoring_packets: [{ id: "p", slug: "p", status: "bound", ...packet }],
-      });
-      await runProactiveSweepPass(db, vs);
-      expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(false);
-    }
+  it("does not file a condition gap that an authored packet covers by code membership", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1"),
+      vsac_authoring_packets: [
+        { id: "p", slug: "p", title: "Zzz", status: "bound", codes: [{ code: "38341003" }] },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(false);
+  });
+
+  it("does NOT suppress a condition gap by name, even when a coverage name shares a word", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1", {
+        conditions: [
+          {
+            mrn: "MRN-1",
+            clinical_status: "active",
+            snomed_code: "44054006",
+            snomed_display: "Type 2 diabetes mellitus",
+            icd10_code: null,
+            icd10_display: null,
+          },
+          {
+            mrn: "MRN-1",
+            clinical_status: "active",
+            snomed_code: "38341003",
+            snomed_display: "Hypertension",
+            icd10_code: null,
+            icd10_display: null,
+          },
+        ],
+      }),
+      custom_value_sets: [
+        { id: "v", name: "Type 2 Diabetes Mellitus", status: "published", codes: [{ code: "1" }] },
+      ],
+      vsac_authoring_packets: [
+        { id: "p", slug: "p", title: "Hypertension Indicators", status: "bound", codes: [] },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    const names = reqs(db)
+      .map((x) => x.requested_name)
+      .filter((n) => n.startsWith("Condition coverage"));
+    expect(names).toHaveLength(2);
+  });
+
+  it("an allergen class is covered by a packet title that differs only by plural/generic words", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1", {
+        allergies: [
+          {
+            mrn: "MRN-1",
+            status: "active",
+            substance: "NSAID",
+            substance_snomed: null,
+            substance_rxcui: "5640",
+          },
+        ],
+      }),
+      vsac_authoring_packets: [
+        { id: "p", slug: "p", title: "NSAIDs", status: "published", codes: [] },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(false);
   });
 
   it("a draft packet does not suppress a gap", async () => {

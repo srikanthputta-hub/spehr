@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDraftPacketFromRequest,
+  coverageTokens,
   isCovered,
   loadCoverage,
   type CoverageEntry,
@@ -207,9 +208,7 @@ describe("runVsacPacketDraftPass", () => {
     const rows = Array.from({ length: 12 }, (_, i) =>
       request({
         id: `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`,
-        // letters only and distinct: a bound packet's title tokens now count as coverage,
-        // so the names must not share a class token
-        requested_name: `Zq${"abcdefghijkl"[i]}x`,
+        requested_name: `Request ${i}`,
         priority: i === 11 ? "high" : "normal",
         requested_at: `2026-11-${String(10 + i).padStart(2, "0")}T00:00:00Z`,
       }),
@@ -557,6 +556,26 @@ describe("coverage: never draft a need that is already covered", () => {
     ).toEqual([rid(2)]);
   });
 
+  it("a request 'NSAID' is covered by a packet 'NSAIDs'; 'High blood pressure' is not covered by 'High Acuity ED Presentations'", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({ id: rid(1), requested_name: "NSAID", seed_codes: [{ code: "1" }] }),
+        request({ id: rid(2), requested_name: "High blood pressure", seed_codes: [{ code: "2" }] }),
+      ],
+      vsac_authoring_packets: [
+        authored("published", { id: "a", slug: "a", title: "NSAIDs" }),
+        authored("bound", { id: "b", slug: "b", title: "High Acuity ED Presentations" }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 2, covered: 1, drafted: 1 });
+    expect(
+      packets(db)
+        .filter((p) => p.request_id)
+        .map((p) => p.request_id),
+    ).toEqual([rid(2)]);
+  });
+
   it("a coverage lookup failure skips the pass with no writes", async () => {
     const db = makeFakeDb({ terminology_requests: [penReq()] });
     const failing = {
@@ -585,7 +604,7 @@ describe("coverage: never draft a need that is already covered", () => {
     const cov = (await loadCoverage(db))!;
     expect(cov.map((c) => c.name).sort()).toEqual(["Anticoagulants", "NSAIDs"]);
     expect(cov.find((c) => c.name === "Anticoagulants")).toMatchObject({
-      tokens: ["anticoagulants"],
+      tokens: ["anticoagulant"],
       codes: [{ code: "2" }],
       requestId: "r9",
     });
@@ -624,19 +643,45 @@ describe("coverage: never draft a need that is already covered", () => {
 describe("isCovered (pure)", () => {
   const entry = (name: string, codes: string[] = [], tokens?: string[]): CoverageEntry => ({
     name,
-    tokens: tokens ?? ["penicillin"],
+    tokens: tokens ?? coverageTokens(name),
     codes: codes.map((code) => ({ code })),
   });
-  it("matches a token inside the candidate name", () => {
+  it("matches a token of the candidate name", () => {
     expect(isCovered("Penicillin", [], [entry("Penicillin Class Drugs")])).toBe(true);
     expect(isCovered("Amoxicillin", [], [entry("Penicillin Class Drugs")])).toBe(false);
+  });
+  it("normalises plurals on both sides: NSAID vs NSAIDs, Anticoagulants for VTE vs Anticoagulants", () => {
+    expect(isCovered("NSAID", [], [entry("NSAIDs")])).toBe(true);
+    expect(isCovered("NSAIDs", [], [entry("NSAID")])).toBe(true);
+    expect(isCovered("Anticoagulants for VTE", [], [entry("Anticoagulants")])).toBe(true);
+    expect(
+      isCovered("High acuity ED presentation", [], [entry("High Acuity ED Presentations")]),
+    ).toBe(true);
+    expect(isCovered("Fluoroquinolone", [], [entry("Fluoroquinolones")])).toBe(true);
+    // equality of tokens, not substring: a longer word does not match
+    expect(isCovered("Penicillinase", [], [entry("Penicillin")])).toBe(false);
+  });
+  it("drops generic words from coverage tokens", () => {
+    expect(coverageTokens("High Acuity ED Presentations")).toEqual(["acuity"]);
+    expect(coverageTokens("Sulfonamide Drug Allergy Interaction Master Alert")).toEqual([
+      "sulfonamide",
+    ]);
+    expect(isCovered("High blood pressure", [], [entry("High Acuity ED Presentations")])).toBe(
+      false,
+    );
+    expect(isCovered("Type 2 diabetes", [], [entry("Type 2 Diabetes Mellitus")])).toBe(true); // via "diabetes", not "type"
+    expect(isCovered("Type 1 thing", [], [entry("Type 2 Diabetes Mellitus")])).toBe(false);
+    // also guarded when tokens are hand-built
+    expect(isCovered("Chronic pain", [], [entry("X", [], ["chronic"])])).toBe(false);
   });
   it("matches an extensional seed code", () => {
     expect(isCovered("Other", [{ code: " 42 " }], [entry("X", ["42"], [])])).toBe(true);
     expect(isCovered("Other", [{ code: "43" }], [entry("X", ["42"], [])])).toBe(false);
   });
-  it("an entry with no tokens never covers by name", () => {
+  it("an entry with no tokens never covers by name, but still covers by code", () => {
     expect(isCovered("Anything at all", [], [entry("The Class", [], [])])).toBe(false);
+    expect(isCovered("Chronic Disease", [], [entry("Chronic Disease Set")])).toBe(false);
+    expect(isCovered("", [{ code: "7" }], [entry("The Class", ["7"], [])])).toBe(true);
   });
   it("is false for empty coverage, empty names and blank/missing seeds", () => {
     expect(isCovered("Penicillin", [{ code: "1" }], [])).toBe(false);

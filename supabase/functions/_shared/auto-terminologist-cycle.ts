@@ -1153,7 +1153,7 @@ async function loadPublishedValueSetsForSweep(
 
 export type CoverageEntry = {
   name: string;
-  /** classTokens(name); an entry with none can only cover by code membership. */
+  /** coverageTokens(name); an entry with none can only cover by code membership. */
   tokens: string[];
   codes: Array<{ code: string; display?: string }>;
   /** Set for entries that come from an authoring packet: the request that packet was drafted from. */
@@ -1170,9 +1170,81 @@ export const COVERAGE_PACKET_STATUSES = [
 ];
 
 /**
- * Pure: is this need already covered? True when the candidate's name contains
- * a class token of any coverage entry that has tokens, OR when any of its
- * coded seed codes is an extensional member of any coverage entry.
+ * Generic words that must never make a coverage entry match by name: they
+ * describe the container or the severity, not the clinical subject ("High
+ * Acuity ED Presentations" keeps only "acuity"). Applies to COVERAGE tokens
+ * only; the shared VS_NAME_STOPWORDS used by Safety Alerts Rule 1 is untouched.
+ */
+const COVERAGE_GENERIC_WORDS = new Set([
+  "type",
+  "high",
+  "low",
+  "master",
+  "alert",
+  "interaction",
+  "maintenance",
+  "comprehensive",
+  "clinical",
+  "findings",
+  "finding",
+  "diagnoses",
+  "diagnosis",
+  "presentation",
+  "acute",
+  "chronic",
+  "disease",
+  "disorder",
+  "syndrome",
+  "condition",
+  "conditions",
+  "request",
+  "set",
+  "list",
+  "group",
+  "panel",
+]);
+
+/** Light plural stemming for tokens of length >= 5: "nsaids" -> "nsaid", "boxes" -> "box". */
+function stemToken(t: string): string {
+  if (t.length < 5 || !t.endsWith("s") || t.endsWith("ss")) return t;
+  if (/(?:ses|xes|zes|ches|shes)$/.test(t)) return t.slice(0, -2);
+  return t.slice(0, -1);
+}
+
+/** Normalised, de-genericised, stemmed tokens of a coverage entry's name. */
+function normaliseCoverageTokens(tokens: string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of tokens) {
+    const t = String(raw ?? "").toLowerCase();
+    if (!t || COVERAGE_GENERIC_WORDS.has(t)) continue;
+    const stem = stemToken(t);
+    if (COVERAGE_GENERIC_WORDS.has(stem)) continue;
+    out.add(stem);
+  }
+  return [...out];
+}
+
+/** The tokens a coverage entry matches on: classTokens(name) minus generic words, stemmed. */
+export function coverageTokens(name: string): string[] {
+  return normaliseCoverageTokens(classTokens(name));
+}
+
+/** Lowercased, stemmed word set of a candidate name. */
+function candidateTokenSet(name: string): Set<string> {
+  return new Set(
+    String(name ?? "")
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean)
+      .map(stemToken),
+  );
+}
+
+/**
+ * Pure: is this need already covered? True when a (stemmed) token of the
+ * candidate name EQUALS a (stemmed, non-generic) token of any coverage entry,
+ * OR when any of its coded seed codes is an extensional member of any entry.
+ * Pass an empty name to test code membership only.
  */
 export function isCovered(
   candidateName: string,
@@ -1182,8 +1254,9 @@ export function isCovered(
   const codes = (Array.isArray(seedCodes) ? seedCodes : [])
     .map((c) => String(c?.code ?? "").trim())
     .filter(Boolean);
+  const words = candidateTokenSet(candidateName);
   for (const entry of coverage) {
-    if (entry.tokens.length > 0 && substanceMatchesClass(String(candidateName ?? ""), entry.tokens))
+    if (words.size > 0 && normaliseCoverageTokens(entry.tokens).some((t) => words.has(t)))
       return true;
     if (codes.some((code) => extensionalContains(entry, code))) return true;
   }
@@ -1210,7 +1283,11 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
     for (const v of vsRes.data as any[]) {
       const name = String(v?.name ?? "").trim();
       if (!name) continue;
-      out.push({ name, tokens: classTokens(name), codes: Array.isArray(v.codes) ? v.codes : [] });
+      out.push({
+        name,
+        tokens: coverageTokens(name),
+        codes: Array.isArray(v.codes) ? v.codes : [],
+      });
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const p of pkRes.data as any[]) {
@@ -1219,7 +1296,7 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
       if (!name) continue;
       out.push({
         name,
-        tokens: classTokens(name),
+        tokens: coverageTokens(name),
         codes: Array.isArray(p.codes) ? p.codes : [],
         requestId: p.request_id ? String(p.request_id) : null,
       });
@@ -1301,7 +1378,13 @@ export async function runProactiveSweepPass(
   // per-patient checkpoint), so the patients are simply revisited next cycle.
   const coverage = coverageIn ?? (await loadCoverage(client));
   if (!coverage) return { patientsChecked, gapsFiled, skipped: "coverage-lookup-failed" };
-  const coveringSets: MatchableValueSet[] = [...publishedVs, ...coverage];
+  // Allergen-class gaps: published sets keep Rule 1's own matching; coverage
+  // entries contribute CODE membership here (name = "" has no tokens) and are
+  // name-matched below with the stemmed, generic-word-guarded rule.
+  const coveringSets: MatchableValueSet[] = [
+    ...publishedVs,
+    ...coverage.map((c) => ({ name: "", codes: c.codes })),
+  ];
   // Per-cycle cache: condition code -> the request name to file under.
   const conditionNameByCode = new Map<string, string>();
   try {
@@ -1360,6 +1443,11 @@ export async function runProactiveSweepPass(
           coveringSets,
         );
         for (const gap of gaps) {
+          if (
+            isCovered(gap.label, [], coverage) ||
+            gap.substances.some((x) => isCovered(x, [], coverage))
+          )
+            continue;
           const hasRx = gap.seeds.some((s) => s.vocabulary === "RxNorm");
           await requestTerminologyUpdate(
             {
@@ -1398,10 +1486,11 @@ export async function runProactiveSweepPass(
           const code = snomed || icd10;
           const vocabulary = snomed ? "SNOMED CT" : "ICD-10";
           const display = String((snomed ? c?.snomed_display : c?.icd10_display) ?? "").trim();
-          // Already authored / in flight / in the library (by name or by code)?
+          // Already in the library or in an authored packet? CODE membership
+          // only: a name match is too broad for conditions ("type" ...).
           if (
             isCovered(
-              display,
+              "",
               [{ code: snomed }, { code: icd10 }].filter((x) => x.code),
               coverage,
             )
