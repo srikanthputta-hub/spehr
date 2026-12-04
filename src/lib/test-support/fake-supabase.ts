@@ -41,7 +41,9 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
   let seq = 0;
   // Test hook: runs just before each insert's uniqueness check, to simulate a
   // concurrent writer winning a race.
-  const hooks: { beforeInsert?: (table: string, payload: Row) => void } = {};
+  // `cloneReads`: hand out COPIES of rows from select (as a real database does) instead of the stored
+  // objects, so a test can tell "the row I read" from "the row now". Off by default (older tests alias).
+  const hooks: { beforeInsert?: (table: string, payload: Row) => void; cloneReads?: boolean } = {};
 
   const activeConflict = (row: Row): boolean =>
     (row.request_type ?? "create") === "create" &&
@@ -156,8 +158,9 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
     }
 
     private shape(rows: Row[]): { data: unknown; error: null } {
-      if (this.single_ || this.maybe_) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      const out = hooks.cloneReads ? (JSON.parse(JSON.stringify(rows)) as Row[]) : rows;
+      if (this.single_ || this.maybe_) return { data: out[0] ?? null, error: null };
+      return { data: out, error: null };
     }
 
     private insertOne(p: Row): { row?: Row; error?: { code: string; message: string } } {

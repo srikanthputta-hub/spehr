@@ -132,3 +132,58 @@ describe("item page", () => {
     }
   });
 });
+
+describe("item page for a packet defined by a rule", () => {
+  const rulePacket = () =>
+    newOne({
+      title: "Hypertension",
+      code_system: "SNOMED CT",
+      code_system_version: "SNOMED CT International 20260701",
+      definition_type: "intensional",
+      codes: [],
+      consumer_ref: {
+        dependency_names: [],
+        files: [],
+        rule: {
+          type: "descendant-or-self",
+          code: "38341003",
+          display: "Hypertension",
+          expansion_total: 2105,
+        },
+      },
+    });
+
+  it("shows a four-line rule box, a Rule block and Intensional definition instead of a code table", () => {
+    const out = html(<EntryPage p={rulePacket()} />);
+    const box = out.slice(
+      out.indexOf('data-testid="rule-box"'),
+      out.indexOf("</div>", out.indexOf('data-testid="rule-box"')),
+    );
+    expect(box).toContain("Enter exactly what is listed.");
+    expect(box).toContain(
+      "Use the Intensional definition and the rule shown. Do not add individual codes.",
+    );
+    expect(box).toContain("Save the value set in VSAC as a draft. Do not submit or publish.");
+    expect(box).toContain("Then click Mark as authored.");
+    expect((box.match(/<p>/g) ?? []).length).toBe(4);
+    expect(box).not.toContain("Do not add, remove or change any code.");
+    expect(out).toContain('data-field="rule"');
+    expect(out).toContain("descendants (including self) of 38341003 Hypertension");
+    expect(out).toContain("SNOMEDCT");
+    expect(out).toContain("Concepts in the rule: ");
+    expect(out).toContain("Intensional definition");
+    expect(out).not.toContain('data-field="codes"');
+    expect(out).not.toContain('data-testid="codes-table"');
+    expect(out).toContain("Add this rule: descendants (including self) of 38341003 Hypertension.");
+    expect(out).toContain('data-field="purpose.clinical_focus"');
+  });
+
+  it("an intensional packet WITHOUT a rule keeps the code table page", () => {
+    const out = html(
+      <EntryPage p={newOne({ definition_type: "intensional", consumer_ref: { files: [] } })} />,
+    );
+    expect(out).toContain('data-field="codes"');
+    expect(out).not.toContain('data-field="rule"');
+    expect(out).toContain("Do not add, remove or change any code.");
+  });
+});

@@ -66,6 +66,8 @@ export type PacketForVerification = {
   excluded_codes?: unknown;
   clinical_questions?: unknown;
   vsac_oid?: unknown;
+  /** Distinct patients behind the request; >= DEMAND_JUSTIFIED_MIN_PATIENTS justifies a packet with no consumer. */
+  patient_impact?: unknown;
 };
 
 export type VerifyOutcome =
@@ -113,6 +115,17 @@ const SNOMED_CANARY = "138875005";
 
 export const MAX_CODES = 400;
 export const MAX_DEPENDENCY_IDS = 100;
+/**
+ * A packet with no registered consumer dependency is still justified when at least this many distinct
+ * patients need it. Deliberately a COPY of `PACKET_INTAKE.sweepMinPatients` in auto-terminologist-cycle.ts
+ * (that file imports this one, so it cannot be imported here); a test pins the two together.
+ */
+export const DEMAND_JUSTIFIED_MIN_PATIENTS = 10;
+/** An intensional SNOMED rule is verifiable when its expansion has 1..5000 concepts. */
+export const INTENSIONAL_EXPANSION_MIN = 1;
+export const INTENSIONAL_EXPANSION_MAX = 5000;
+/** The International edition's module id: the only edition whose label we write as "International". */
+export const SNOMED_INTERNATIONAL_MODULE = "900000000000207008";
 const WORKERS = 4;
 const MAX_LISTED = 25;
 const PURPOSE_FIELDS = [
@@ -164,7 +177,7 @@ function normName(text: unknown): string {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RXCUI_RE = /^[0-9]{1,12}$/;
-const SCTID_RE = /^[1-9][0-9]{4,17}$/;
+export const SCTID_RE = /^[1-9][0-9]{4,17}$/;
 
 function listed(items: string[]): string {
   const head = items.slice(0, MAX_LISTED).join("; ");
@@ -194,7 +207,7 @@ const MONTHS: Record<string, string> = {
   dec: "12",
 };
 /** RxNav `version` is e.g. "02-Nov-2026". */
-function rxnavVersionToIso(v: string): string | null {
+export function rxnavVersionToIso(v: string): string | null {
   const m = v.match(/^(\d{1,2})-([A-Za-z]{3})[A-Za-z]*-(\d{4})$/);
   if (!m) return null;
   const mm = MONTHS[m[2].toLowerCase()];
@@ -205,7 +218,7 @@ function rxnavVersionToIso(v: string): string | null {
 /*  HTTP with timeout, budget, spacing, one retry                      */
 /* ------------------------------------------------------------------ */
 
-type HttpResult =
+export type HttpResult =
   | { kind: "ok"; status: number; body: unknown }
   | { kind: "http"; status: number; body: unknown }
   | { kind: "transient"; error: string };
@@ -268,7 +281,7 @@ async function httpJsonOnce(
 }
 
 /** One retry for a transient failure; a 4xx or a 2xx is final. */
-async function httpJson(
+export async function httpJson(
   url: string,
   env: HttpEnv,
   headers?: Record<string, string>,
@@ -378,6 +391,8 @@ export type SnomedSource = {
   label: string;
   /** Release/version string the source reported, recorded in verification.versions.snomed. */
   version: string;
+  /** FHIR terminology server base URL (set only by the FHIR source; the UMLS fallback cannot expand). */
+  base?: string;
   verify(code: string, env: HttpEnv): Promise<CodeVerdict>;
 };
 
@@ -440,6 +455,7 @@ export function fhirSnomedSource(base: string, version: string): SnomedSource {
   return {
     label: `FHIR terminology server ${root} (CodeSystem/$lookup)`,
     version,
+    base: root,
     async verify(code, env) {
       if (!SCTID_RE.test(code)) {
         return {
@@ -611,6 +627,124 @@ export function createSnomedResolver(opts: {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Terminology facts shared with the promotion pass                   */
+/*  (the engine's packet promotion reuses these lookups; it does not   */
+/*  talk to RxNav or the FHIR server any other way)                    */
+/* ------------------------------------------------------------------ */
+
+/** "http://snomed.info/sct/900000000000207008/version/20260701" -> {module, date}. */
+export function parseSnomedVersionUri(uri: string): { module: string; date: string } | null {
+  const m = s(uri).match(/^http:\/\/snomed\.info\/sct\/(\d+)\/version\/(\d{8})$/);
+  return m ? { module: m[1], date: m[2] } : null;
+}
+
+/**
+ * The label a packet's code_system_version carries for a SNOMED release:
+ * "SNOMED CT International 20260701". Null unless the version URI names the International edition.
+ */
+export function snomedVersionLabel(uri: string): string | null {
+  const v = parseSnomedVersionUri(uri);
+  return v && v.module === SNOMED_INTERNATIONAL_MODULE ? `SNOMED CT International ${v.date}` : null;
+}
+
+export type ReleaseLookup =
+  { kind: "ok"; label: string; iso: string } | { kind: "inconclusive"; error: string };
+
+/** The current RxNorm release, e.g. {label: "RxNorm 2026-11-02"}, from RxNav's version.json. */
+export async function lookupRxNormRelease(env: HttpEnv, base = RXNAV_BASE): Promise<ReleaseLookup> {
+  const r = await httpJson(`${base}/version.json`, env);
+  if (r.kind === "transient")
+    return { kind: "inconclusive", error: `RxNav release lookup: ${r.error}` };
+  if (r.kind === "http")
+    return { kind: "inconclusive", error: `RxNav release lookup: unexpected HTTP ${r.status}` };
+  const raw = isRec(r.body) ? s(r.body.version) : "";
+  const iso = raw ? rxnavVersionToIso(raw) : null;
+  if (!iso)
+    return {
+      kind: "inconclusive",
+      error: "RxNav release lookup: unexpected response shape (no readable version)",
+    };
+  return { kind: "ok", iso, label: `RxNorm ${iso}` };
+}
+
+export type ExpansionVerdict =
+  { outcome: "total"; total: number } | { outcome: "inconclusive"; error: string };
+
+/**
+ * How many concepts does "descendants and self of <root>" have in the SNOMED release the source reports?
+ *   GET {fhir}/ValueSet/$expand?url=<{versionUri}?fhir_vs=isa/{root}>&count=0   -> expansion.total
+ * Asks for the total only (count=0); a server that rejects or ignores count=0 is asked again with count=1.
+ * Anything that is not a clear integer total (transient trouble, an unreadable body, a server that is
+ * not a FHIR server, a version that is not the International edition) is INCONCLUSIVE: this function
+ * never invents a number.
+ */
+export async function expandSnomedDescendantsTotal(
+  source: SnomedSource,
+  root: string,
+  env: HttpEnv,
+): Promise<ExpansionVerdict> {
+  if (!source.base)
+    return {
+      outcome: "inconclusive",
+      error:
+        "SNOMED expansion: the available SNOMED CT source cannot expand a hierarchy (no FHIR terminology server)",
+    };
+  const v = parseSnomedVersionUri(source.version);
+  if (!v)
+    return {
+      outcome: "inconclusive",
+      error: "SNOMED expansion: the terminology server did not report a SNOMED CT version URI",
+    };
+  if (!SCTID_RE.test(root))
+    return { outcome: "inconclusive", error: `SNOMED expansion: "${root}" is not a SNOMED CT id` };
+  const vs = `http://snomed.info/sct/${v.module}/version/${v.date}?fhir_vs=isa/${root}`;
+  const url = (count: number) =>
+    `${source.base}/ValueSet/$expand?url=${encodeURIComponent(vs)}&count=${count}`;
+  let last = "no total reported";
+  for (const count of [0, 1]) {
+    const r = await httpJson(url(count), env, { Accept: "application/fhir+json" });
+    if (r.kind === "transient")
+      return { outcome: "inconclusive", error: `SNOMED expansion: ${r.error}` };
+    if (r.kind === "http") {
+      last = `unexpected HTTP ${r.status}`;
+      continue;
+    }
+    const expansion =
+      isRec(r.body) && r.body.resourceType === "ValueSet" && isRec(r.body.expansion)
+        ? r.body.expansion
+        : null;
+    const total = expansion ? expansion.total : undefined;
+    if (typeof total === "number" && Number.isInteger(total) && total >= 0)
+      return { outcome: "total", total };
+    last = "the response had no expansion.total";
+  }
+  return { outcome: "inconclusive", error: `SNOMED expansion: ${last}` };
+}
+
+/** `consumer_ref.rule` of a packet that is "descendants and self of ONE SNOMED CT concept". */
+export type DescendantRule = {
+  type: "descendant-or-self";
+  code: string;
+  display: string;
+  expansion_total: number | null;
+};
+
+/** The recognised rule on a packet's consumer_ref, or null (anything else is not verifiable). */
+export function readDescendantRule(consumerRef: unknown): DescendantRule | null {
+  const rule = isRec(consumerRef) ? consumerRef.rule : null;
+  if (!isRec(rule) || rule.type !== "descendant-or-self") return null;
+  const code = s(rule.code);
+  if (!SCTID_RE.test(code)) return null;
+  const total = rule.expansion_total;
+  return {
+    type: "descendant-or-self",
+    code,
+    display: s(rule.display),
+    expansion_total: typeof total === "number" && Number.isInteger(total) ? total : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Packet verification                                                */
 /* ------------------------------------------------------------------ */
 
@@ -700,13 +834,26 @@ export async function verifyPacket(
     );
 
   /* -- definition type ------------------------------------------------- */
-  if (definitionType && definitionType !== "extensional") {
+  // An intensional SNOMED CT packet whose consumer_ref.rule is "descendants and self of ONE concept"
+  // is verified deterministically (root active + expansion total within bounds). Any other
+  // intensional or grouping definition has no authoritative check.
+  const rule =
+    definitionType === "intensional" && kind === "snomed"
+      ? readDescendantRule(packet.consumer_ref)
+      : null;
+  if (definitionType && definitionType !== "extensional" && !rule) {
     error(
       "definition_type_verifiable",
-      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets.`,
+      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets. (An intensional SNOMED CT set is verified only when consumer_ref.rule records "descendants and self of one concept".)`,
     );
   }
   const extensional = definitionType === "extensional";
+  if (rule && codes.length > 0) {
+    error(
+      "intensional_no_codes",
+      "An intensional value set defined by a rule must not also list individual codes.",
+    );
+  }
 
   /* -- code system supported ------------------------------------------ */
   if (s(packet.code_system) && kind === "other") {
@@ -802,45 +949,57 @@ export async function verifyPacket(
   }
 
   /* -- 4. consumer dependencies ---------------------------------------------- */
+  // Passes when a registered consumer dependency exists OR the need is demand-justified
+  // (>= DEMAND_JUSTIFIED_MIN_PATIENTS distinct patients). The detail says which.
   {
     const raw = isRec(packet.consumer_ref) ? packet.consumer_ref.dependency_ids : undefined;
     const ids = Array.isArray(raw) ? raw.map((x) => s(x)) : [];
+    const impact = Number(packet.patient_impact);
+    const demandJustified = Number.isFinite(impact) && impact >= DEMAND_JUSTIFIED_MIN_PATIENTS;
+    let problem: string | null = null;
+    let found = false;
     if (ids.length === 0) {
-      error(
-        "consumer_dependencies",
-        "No consumer dependency is recorded (consumer_ref.dependency_ids is empty), so nothing is known to wait on this value set.",
-      );
+      problem =
+        "No consumer dependency is recorded (consumer_ref.dependency_ids is empty), so nothing is known to wait on this value set.";
     } else if (ids.length > MAX_DEPENDENCY_IDS) {
-      error(
-        "consumer_dependencies",
-        `Too many consumer dependency ids (${ids.length}; limit ${MAX_DEPENDENCY_IDS}).`,
-      );
+      problem = `Too many consumer dependency ids (${ids.length}; limit ${MAX_DEPENDENCY_IDS}).`;
     } else if (ids.some((i) => !UUID_RE.test(i))) {
-      error(
-        "consumer_dependencies",
-        "consumer_ref.dependency_ids contains an entry that is not a valid id.",
-      );
+      problem = "consumer_ref.dependency_ids contains an entry that is not a valid id.";
     } else {
       const unique = [...new Set(ids.map((i) => i.toLowerCase()))];
       const r = await ctx.lookupDependencies(unique);
-      if (!r.ok)
-        return {
-          kind: "inconclusive",
-          error: `consumer dependency lookup failed: ${r.error}`,
-          checks,
-        };
-      const found = new Set(r.found.map((i) => i.toLowerCase()));
-      const missingIds = unique.filter((i) => !found.has(i));
-      if (missingIds.length)
-        error(
-          "consumer_dependencies",
-          `Consumer dependency id(s) not found in value_set_dependencies: ${listed(missingIds)}.`,
-        );
-      else
+      if (!r.ok) {
+        if (!demandJustified)
+          return {
+            kind: "inconclusive",
+            error: `consumer dependency lookup failed: ${r.error}`,
+            checks,
+          };
+        problem = `The consumer dependency lookup failed (${r.error}), so the recorded dependency ids were not confirmed.`;
+      } else {
+        const have = new Set(r.found.map((i) => i.toLowerCase()));
+        const missingIds = unique.filter((i) => !have.has(i));
+        if (missingIds.length)
+          problem = `Consumer dependency id(s) not found in value_set_dependencies: ${listed(missingIds)}.`;
+        else {
+          found = true;
+          okCheck(
+            "consumer_dependencies",
+            `${unique.length} consumer dependenc${unique.length === 1 ? "y exists" : "ies exist"} in value_set_dependencies.`,
+          );
+        }
+      }
+    }
+    if (!found) {
+      if (demandJustified) {
         okCheck(
           "consumer_dependencies",
-          `${unique.length} consumer dependenc${unique.length === 1 ? "y exists" : "ies exist"} in value_set_dependencies.`,
+          `Demand-justified: ${impact} patient(s) need this value set (threshold ${DEMAND_JUSTIFIED_MIN_PATIENTS}), so no consumer dependency is required.`,
         );
+        if (ids.length > 0 && problem) warn("consumer_dependency_ids", problem);
+      } else if (problem) {
+        error("consumer_dependencies", problem);
+      }
     }
   }
 
@@ -856,6 +1015,61 @@ export async function verifyPacket(
       detail: "Not checked against the terminology source yet: fix the errors above first.",
     });
     return finish("failed");
+  }
+
+  /* -- 1b. an intensional "descendants and self of one SNOMED concept" rule ----------- */
+  if (rule) {
+    const resolved = await ctx.snomed.resolve(ctx.env);
+    if (!resolved.ok) return { kind: "inconclusive", error: resolved.error, checks };
+    sources.snomed = resolved.source.label;
+    versions.snomed = resolved.source.version;
+    const root = await resolved.source.verify(rule.code, ctx.env);
+    if (root.outcome === "inconclusive") return { kind: "inconclusive", error: root.error, checks };
+    if (root.outcome === "invalid") {
+      error(
+        "intensional_root_active",
+        `The root concept ${rule.code} is not active in SNOMED CT: ${root.reason}.`,
+      );
+      checks.push({
+        name: "intensional_expansion",
+        ok: false,
+        severity: "error",
+        detail: "Not checked: the root concept is not active.",
+      });
+      return finish("failed");
+    }
+    okCheck(
+      "intensional_root_active",
+      `Root concept ${rule.code}${root.display ? ` (${root.display})` : ""} is active in SNOMED CT (${versions.snomed}).`,
+    );
+    const ex = await expandSnomedDescendantsTotal(resolved.source, rule.code, ctx.env);
+    if (ex.outcome === "inconclusive") return { kind: "inconclusive", error: ex.error, checks };
+    if (ex.total < INTENSIONAL_EXPANSION_MIN || ex.total > INTENSIONAL_EXPANSION_MAX) {
+      error(
+        "intensional_expansion",
+        `The rule (descendants and self of ${rule.code}) expands to ${ex.total} concept(s); only ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX} can be verified automatically.`,
+      );
+    } else {
+      okCheck(
+        "intensional_expansion",
+        `The rule (descendants and self of ${rule.code}) expands to ${ex.total} concept(s), within ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX}.`,
+      );
+    }
+    if (rule.expansion_total !== null && rule.expansion_total !== ex.total) {
+      warn(
+        "intensional_expansion_drift",
+        `The recorded expansion total was ${rule.expansion_total} but the current release expands to ${ex.total}.`,
+      );
+    }
+    const claimedRule = versionDate(s(packet.code_system_version));
+    const actualRule = versionDate(versions.snomed);
+    if (claimedRule && actualRule && claimedRule !== actualRule) {
+      warn(
+        "version_matches",
+        `Claimed version ${s(packet.code_system_version)} but the terminology source is at ${versions.snomed}; the rule was checked against the source's current release.`,
+      );
+    }
+    return finish(failures.length ? "failed" : "passed");
   }
 
   let verdicts: CodeVerdict[];
@@ -982,9 +1196,12 @@ export async function verifyPacket(
     // every code was individually confirmed active.
     if (kindOut === "passed") {
       const allOk = checks.every((c) => c.ok || c.severity === "warning");
-      const confirmed = checks.some((c) => c.name === "codes_active" && c.ok);
-      if (!allOk || !confirmed || failures.length > 0 || codes.length === 0)
-        return { kind: "failed", verification };
+      const confirmed = rule
+        ? ["intensional_root_active", "intensional_expansion"].every((n) =>
+            checks.some((c) => c.name === n && c.ok),
+          )
+        : checks.some((c) => c.name === "codes_active" && c.ok) && codes.length > 0;
+      if (!allOk || !confirmed || failures.length > 0) return { kind: "failed", verification };
     }
     return { kind: kindOut, verification };
   }
