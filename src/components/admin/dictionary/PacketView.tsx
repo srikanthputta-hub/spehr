@@ -12,9 +12,11 @@ import {
   isQuestionDecided,
   packetMode,
   revisionOf,
+  ruleOf,
+  ruleText,
   type VsacPacket,
 } from "@/lib/vsac-packets";
-import { ENTRY_RULE_LINES, revisionRuleLines } from "@/lib/vsac-chrome-guide";
+import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib/vsac-chrome-guide";
 import {
   AttentionLink,
   BoardLink,
@@ -138,7 +140,9 @@ export function EntryPage({ p }: { p: VsacPacket }) {
   const markdown = entrySpecToMarkdown(p);
   const grouping = p.definition_type === "grouping";
   const rev = revisionOf(p);
-  const ruleLines = rev ? revisionRuleLines(rev) : ENTRY_RULE_LINES;
+  // An intensional packet whose rule the engine recorded is entered as a RULE, not as a code table.
+  const rule = rev ? null : ruleOf(p);
+  const ruleLines = rev ? revisionRuleLines(rev) : rule ? intensionalRuleLines() : ENTRY_RULE_LINES;
   const codesHeading = rev ? "Codes to add" : "Codes";
 
   return (
@@ -236,10 +240,14 @@ export function EntryPage({ p }: { p: VsacPacket }) {
               copy={
                 grouping && p.grouping_oids.length > 0
                   ? `${p.definition_type}: ${p.grouping_oids.join(", ")}`
-                  : p.definition_type
+                  : rule
+                    ? "Intensional definition"
+                    : p.definition_type
               }
             >
-              <p className="text-sm font-medium text-slate-900">{p.definition_type}</p>
+              <p className="text-sm font-medium text-slate-900">
+                {rule ? "Intensional definition" : p.definition_type}
+              </p>
               {grouping && (
                 <div data-field="grouping_oids" className="mt-1 text-sm text-slate-800">
                   <span className="font-semibold">Member value sets (OIDs): </span>
@@ -264,59 +272,88 @@ export function EntryPage({ p }: { p: VsacPacket }) {
           </>
         )}
 
-        <FieldSection
-          field="codes"
-          label={`${codesHeading} (${p.codes.length})`}
-          copy={p.codes.map((c) => c.code).join("\n")}
-          copyLabel="Copy all codes"
-          copyWhat="codes, one per line"
-        >
-          {p.codes.length === 0 ? (
-            <p className="text-sm italic text-slate-500">
-              {rev ? "No codes to add are listed." : "No codes listed."}
-            </p>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full table-auto border-collapse" data-testid="codes-table">
-                  <caption className="sr-only">
-                    {rev
-                      ? "Codes to add to the existing value set in VSAC, exactly as listed"
-                      : "Codes to enter into VSAC, exactly as listed"}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" className={th}>
-                        Code
-                      </th>
-                      <th scope="col" className={th}>
-                        Display
-                      </th>
-                      <th scope="col" className={th}>
-                        Type / note
-                      </th>
-                      <th scope="col" className={th}>
-                        <span className="sr-only">Copy</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.codes.map((c, i) => (
-                      <tr key={`${c.code}-${i}`} data-code={c.code}>
-                        <td className={`${td} font-mono`}>{c.code}</td>
-                        <td className={td}>{c.display}</td>
-                        <td className={td}>{codeNote(c)}</td>
-                        <td className={td}>
-                          <CopyButton text={c.code} what={`code ${c.code}`} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        {rule ? (
+          <FieldSection
+            field="rule"
+            label="Rule"
+            copy={`${ruleText(rule)}`}
+            copyLabel="Copy rule"
+            copyWhat="the rule"
+          >
+            <dl className="space-y-1 text-sm text-slate-900" data-testid="rule-spec">
+              <div>
+                <dt className="inline font-semibold">Code system: </dt>
+                <dd className="inline">SNOMEDCT</dd>
               </div>
-            </>
-          )}
-        </FieldSection>
+              <div>
+                <dt className="inline font-semibold">Rule: </dt>
+                <dd className="inline break-words" data-testid="rule-text">
+                  {ruleText(rule)}
+                </dd>
+              </div>
+              {rule.expansion_total !== null && (
+                <div>
+                  <dt className="inline font-semibold">Concepts in the rule: </dt>
+                  <dd className="inline">{rule.expansion_total}</dd>
+                </div>
+              )}
+            </dl>
+          </FieldSection>
+        ) : (
+          <FieldSection
+            field="codes"
+            label={`${codesHeading} (${p.codes.length})`}
+            copy={p.codes.map((c) => c.code).join("\n")}
+            copyLabel="Copy all codes"
+            copyWhat="codes, one per line"
+          >
+            {p.codes.length === 0 ? (
+              <p className="text-sm italic text-slate-500">
+                {rev ? "No codes to add are listed." : "No codes listed."}
+              </p>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full table-auto border-collapse" data-testid="codes-table">
+                    <caption className="sr-only">
+                      {rev
+                        ? "Codes to add to the existing value set in VSAC, exactly as listed"
+                        : "Codes to enter into VSAC, exactly as listed"}
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className={th}>
+                          Code
+                        </th>
+                        <th scope="col" className={th}>
+                          Display
+                        </th>
+                        <th scope="col" className={th}>
+                          Type / note
+                        </th>
+                        <th scope="col" className={th}>
+                          <span className="sr-only">Copy</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {p.codes.map((c, i) => (
+                        <tr key={`${c.code}-${i}`} data-code={c.code}>
+                          <td className={`${td} font-mono`}>{c.code}</td>
+                          <td className={td}>{c.display}</td>
+                          <td className={td}>{codeNote(c)}</td>
+                          <td className={td}>
+                            <CopyButton text={c.code} what={`code ${c.code}`} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </FieldSection>
+        )}
 
         <section
           aria-labelledby="entry-steps-heading"
@@ -551,6 +588,12 @@ function SpecReadOnly({ p }: { p: VsacPacket }) {
           </div>
         ))}
       </dl>
+      {ruleOf(p) && (
+        <p className="mt-3 text-sm text-slate-800" data-testid="readonly-rule">
+          <span className="font-semibold">Rule: </span>
+          {ruleText(ruleOf(p)!)}
+        </p>
+      )}
       <h4 className="mt-3 text-sm font-semibold text-slate-900">Codes ({p.codes.length})</h4>
       {p.codes.length === 0 ? (
         <p className="text-sm italic text-slate-500">None listed.</p>

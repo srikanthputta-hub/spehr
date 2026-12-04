@@ -20,6 +20,8 @@ import {
   needsAttention,
   normalizePacket,
   packetMode,
+  ruleOf,
+  ruleText,
   sanitizePatch,
   toAuthor,
   transitionBlockers,
@@ -28,6 +30,7 @@ import {
   type VsacPacket,
 } from "./vsac-packets";
 import { diffCodeSets } from "./vsac-import";
+import { ENTRY_RULE_LINES, intensionalRuleLines } from "./vsac-chrome-guide";
 import { parseSystemAdminSearch } from "./system-admin-search";
 
 const rpcMock = vi.fn();
@@ -774,5 +777,116 @@ describe("parseSystemAdminSearch", () => {
       tab: "dictionary",
       subtab: "matrix",
     });
+  });
+});
+
+describe("promotion fields on a packet (consumer_ref.promotion / rule / dependency_ids)", () => {
+  const RULE = {
+    type: "descendant-or-self",
+    code: "38341003",
+    display: "Hypertension",
+    expansion_total: 2105,
+  };
+  const ruleBase = {
+    status: "ready_to_author",
+    verification_status: "passed",
+    title: "Hypertension",
+    code_system: "SNOMED CT",
+    code_system_version: "SNOMED CT International 20260701",
+    definition_type: "intensional",
+    codes: [],
+    consumer_ref: { dependency_names: [], dependency_ids: ["d1"], files: [], rule: RULE },
+  };
+  const rulePacket = (over: Record<string, unknown> = {}) =>
+    normalizePacket({ ...makePacket(), ...ruleBase, ...over });
+
+  it("normalizePacket keeps the rule, the promotion and the dependency ids, and drops junk", () => {
+    const p = normalizePacket({
+      ...makePacket(),
+      consumer_ref: {
+        dependency_ids: ["d1", 5],
+        rule: RULE,
+        promotion: { status: "blocked", reason: "why", checked_at: "2026-12-04T00:00:00Z", x: 1 },
+      },
+    });
+    expect(p.consumer_ref.dependency_ids).toEqual(["d1"]);
+    expect(p.consumer_ref.rule).toEqual(RULE);
+    expect(p.consumer_ref.promotion).toEqual({
+      status: "blocked",
+      reason: "why",
+      checked_at: "2026-12-04T00:00:00Z",
+      notes: null,
+    });
+    const junk = normalizePacket({
+      ...makePacket(),
+      consumer_ref: { rule: { type: "child-of", code: "1" }, promotion: { status: "weird" } },
+    });
+    expect(junk.consumer_ref.rule).toBeUndefined();
+    expect(junk.consumer_ref.promotion).toBeUndefined();
+  });
+
+  it("needs attention shows the blocked reason as 'Waiting for a person: <reason>'", () => {
+    const p = normalizePacket({
+      ...makePacket(),
+      status: "draft",
+      clinical_questions: [],
+      consumer_ref: {
+        promotion: {
+          status: "blocked",
+          reason:
+            "Seed codes are unrelated to the need (azithromycin (2193)); a person must review the request.",
+          checked_at: "2026-12-04T00:00:00Z",
+        },
+      },
+    });
+    expect(attentionReason(p)).toEqual({
+      headline:
+        "Waiting for a person: Seed codes are unrelated to the need (azithromycin (2193)); a person must review the request.",
+      details: [],
+    });
+    expect(needsAttention([p])).toEqual([p]);
+    // a promoted (not blocked) draft keeps the ordinary wording
+    const promoted = normalizePacket({
+      ...makePacket(),
+      status: "draft",
+      clinical_questions: [],
+      consumer_ref: { promotion: { status: "promoted", checked_at: "2026-12-04T00:00:00Z" } },
+    });
+    expect(attentionReason(promoted).headline).toBe("Draft: not yet moved to Ready to author.");
+  });
+
+  it("ruleOf only applies to an intensional packet", () => {
+    expect(ruleOf(rulePacket())).toEqual(RULE);
+    expect(ruleOf(rulePacket({ definition_type: "extensional" }))).toBeNull();
+    expect(ruleText(RULE)).toBe("descendants (including self) of 38341003 Hypertension");
+  });
+
+  it("buildEntrySteps presents an intensional rule: Intensional definition, SNOMEDCT, the rule; no code table", () => {
+    const steps = buildEntrySteps(rulePacket());
+    const text = steps.join("\n");
+    expect(text).toContain("Set the code system to SNOMEDCT (SNOMED CT International 20260701).");
+    expect(text).toContain("Set the definition type to Intensional definition.");
+    expect(text).toContain(
+      "Add this rule: descendants (including self) of 38341003 Hypertension. Enter the rule only. Do not add individual codes.",
+    );
+    expect(text).not.toMatch(/No codes are listed|Add the \d+ code/);
+    expect(steps[0]).toBe("Open the VSAC Authoring Tool and create a new value set.");
+    expect(steps.at(-2)).toContain("Save the value set in VSAC as a draft");
+    expect(steps.at(-1)).toBe('Click "Mark as authored" on this page.');
+    // an extensional packet is unchanged
+    expect(buildEntrySteps(eligible()).join("\n")).not.toContain("Intensional definition");
+  });
+
+  it("entrySpecToMarkdown shows a Rule section and the four-line rule-box wording, no code table", () => {
+    const md = entrySpecToMarkdown(rulePacket());
+    for (const line of intensionalRuleLines()) expect(md).toContain(`> ${line}`);
+    for (const line of ENTRY_RULE_LINES)
+      if (!intensionalRuleLines().includes(line)) expect(md).not.toContain(`> ${line}`);
+    expect(md).toContain("- Intensional definition");
+    expect(md).toContain("## 5. Rule");
+    expect(md).toContain("- Code system: SNOMEDCT");
+    expect(md).toContain("- Rule: descendants (including self) of 38341003 Hypertension");
+    expect(md).toContain("- Concepts in the rule: 2105");
+    expect(md).not.toContain("| Code | Display | Note |");
   });
 });

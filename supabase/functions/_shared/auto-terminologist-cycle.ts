@@ -72,6 +72,10 @@
  *      "deprecation-suggested" once filed, and only a human steward's
  *      explicit Approve (AutoTerminologistActivity.tsx) ever retires it.
  *
+ *   7. NEW — Packet promotion (edge function only; Phase 1c): turns an auto-drafted
+ *      authoring packet into one that can pass background verification, and
+ *      moves it to Ready to author once it has. See `runPacketPromotionPass`.
+ *
  * THE PUBLISH GATE (changed 2026-11-27 — read before editing anything here):
  * the engine NEVER submits a value set for review and NEVER publishes. The
  * one `custom_value_sets` row it may now CREATE is the VSAC discovery pass's
@@ -107,12 +111,26 @@ import {
 import type { VsacGateway } from "./vsac-client.ts";
 import { buildEntryChecklist } from "./vsac-packet-checklist.ts";
 import {
+  classifyCodeSystem,
   createSnomedResolver,
+  expandSnomedDescendantsTotal,
+  INTENSIONAL_EXPANSION_MAX,
+  INTENSIONAL_EXPANSION_MIN,
+  lookupRxNormRelease,
   makeHttpEnv,
+  MAX_DEPENDENCY_IDS,
+  parseSnomedVersionUri,
+  SCTID_RE,
+  SNOMED_INTERNATIONAL_MODULE,
+  snomedVersionLabel,
   verifyPacket,
+  verifyRxNormCode,
+  type CodeVerdict,
   type FetchLike,
+  type HttpEnv,
   type PacketForVerification,
   type PublishedValueSetName,
+  type SnomedResolver,
   type Verification,
 } from "./vsac-packet-verification.ts";
 import { allergenClassRequestName, findAllergenClassGaps } from "./allergen-class.ts";
@@ -1970,6 +1988,8 @@ const PACKET_SCAN_LIMIT = 500;
  *    Alerts Engine, Auto Admin, ...) are always admitted.
  *  - wipCap: at most this many open auto packets (status draft or
  *    needs_clinical_decision) at once; new drafts only fill free slots.
+ *    A packet the promotion pass has BLOCKED (consumer_ref.promotion.status
+ *    'blocked': it waits for a person) does not count.
  * Requests that are not admitted stay awaiting_steward with no packet and are
  * reconsidered every cycle.
  */
@@ -2495,8 +2515,13 @@ export async function runVsacPacketDraftPass(
     .not("status", "in", `(${PACKET_TERMINAL_STATUSES.join(",")})`);
   if (openErr || !openRows) return { ...result, skipped: "packet-lookup-failed" };
   const open = (openRows as AnyRow[]).filter((p) => !PACKET_TERMINAL_STATUSES.includes(p.status));
+  // An auto packet the promotion pass BLOCKED is waiting for a person, not occupying a terminologist
+  // slot: it does not count toward the cap (it still counts as an open title for the duplicate check).
   const openCount = open.filter(
-    (p) => p.source === "auto" && PACKET_WIP_STATUSES.includes(p.status),
+    (p) =>
+      p.source === "auto" &&
+      PACKET_WIP_STATUSES.includes(p.status) &&
+      !isPromotionBlocked(p.consumer_ref),
   ).length;
 
   const openRevisionOids = open
@@ -2697,7 +2722,7 @@ export async function runPacketVerificationPass(
   const { data, error } = await client
     .from("vsac_authoring_packets")
     .select(
-      "id, slug, status, title, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, clinical_questions, vsac_oid, verification_status, verification, verified_at, updated_at",
+      "id, slug, status, title, patient_impact, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, clinical_questions, vsac_oid, verification_status, verification, verified_at, updated_at",
     )
     .in("status", VERIFIABLE_STATUSES)
     .limit(PACKET_SCAN_LIMIT);
@@ -2767,6 +2792,8 @@ export async function runPacketVerificationPass(
 
     result.attempted += 1;
     const previous = String(row.verification_status ?? "pending");
+    // read before the write: what this packet's last verification said was wrong with it
+    const priorFailures: unknown = verificationOf(row).failures;
     let patch: AnyRow;
     let next: string;
     try {
@@ -2845,7 +2872,16 @@ export async function runPacketVerificationPass(
     }
     if (!Array.isArray(written) || written.length === 0) continue; // edited meanwhile: next cycle
 
-    if (next !== previous) {
+    // A packet the promotion pass re-stamped (its content edit reset the pass to pending) that fails for
+    // exactly the same reasons as before is not a change anyone needs to read about again.
+    const sameFailure =
+      previous === "pending" &&
+      next === "failed" &&
+      Array.isArray(priorFailures) &&
+      priorFailures.length > 0 &&
+      JSON.stringify(priorFailures) ===
+        JSON.stringify(((patch.verification ?? {}) as Partial<Verification>).failures ?? []);
+    if (next !== previous && !sameFailure) {
       const v = (patch.verification ?? {}) as Partial<Verification>;
       const why =
         next === "failed"
@@ -2899,6 +2935,772 @@ function inconclusivePatch(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Phase 1c: promote auto drafts into verifiable packets              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * An auto draft starts life as the chart's seed codes in `unverified_codes`, no code system version, no
+ * consumer, an intensional rule only described in prose. The verification pass can therefore never pass it,
+ * so nothing the engine drafts could ever reach "To author". This pass does what a terminologist does with
+ * such a draft, deterministically (no LLM):
+ *   - resolves each seed against the authority (RxNorm via RxNav, SNOMED CT via the FHIR terminology
+ *     server; any other code system is left to a person),
+ *   - refuses seeds that have nothing to do with the need (a draft titled "Latex" seeded with antibiotics),
+ *   - moves the relevant, ACTIVE seeds into `codes` (or, for "descendants and self of ONE SNOMED root",
+ *     records the rule and its expansion size), sets the code system version, matches the consumer,
+ *   - and, once background verification has passed the edited packet, moves it to Ready to author.
+ * Every write goes through packet_update_fields / packet_transition as actor 'auto-terminologist'.
+ * Never writes `status` directly. Anything it cannot conclude is left alone (inconclusive: retried next
+ * cycle) or BLOCKED for a person, with the reason on the packet (consumer_ref.promotion).
+ */
+
+/** Packets examined (network work) per cycle. */
+export const PACKET_PROMOTE_LIMIT = 5;
+const PACKET_PROMOTE_DEADLINE_MS = 60_000;
+const PACKET_PROMOTE_MAX_REQUESTS = 600; // per packet (<= MAX_SEEDS x 2 lookups + extras)
+const PACKET_PROMOTE_RECHECK_MS = 24 * 60 * 60_000;
+const PACKET_PROMOTE_MAX_SEEDS = 100;
+// Advancing is database-only (no terminology request), so it has its own, larger bound.
+const PACKET_ADVANCE_LIMIT = 25;
+const PROMOTE_DEPENDENCY_SCAN_LIMIT = 1_000;
+const PROMOTE_REASON_MAX = 500;
+
+export type PacketPromotionOptions = {
+  /** Injected for tests; defaults to the global fetch. */
+  fetchImpl?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** Packets examined per cycle (default PACKET_PROMOTE_LIMIT). */
+  limit?: number;
+  /** FHIR terminology server for SNOMED CT (default https://tx.fhir.org/r4). */
+  snomedFhirBase?: string | null;
+  /** UMLS key (SNOMED fallback for lookups; cannot expand a hierarchy). Never logged. */
+  umlsApiKey?: string | null;
+  rxnavBase?: string;
+  timeoutMs?: number;
+  maxRequestsPerPacket?: number;
+  rateGapMs?: number;
+  deadlineMs?: number;
+};
+
+export type PacketPromotionResult = {
+  /** Auto drafts that could be worked on (not revisions). */
+  candidates: number;
+  /** Packets examined against the terminology sources this cycle. */
+  attempted: number;
+  /** Packets whose codes/rule, version and consumer were written. */
+  promoted: number;
+  /** Packets moved Draft -> Ready to author after passing verification. */
+  advanced: number;
+  /** Packets newly blocked (or blocked for a new reason): they wait for a person. */
+  blocked: number;
+  /** Packets a lookup could not conclude (transient): nothing written, retried next cycle. */
+  inconclusive: number;
+  errors: number;
+  skipped?: string;
+};
+
+const EMPTY_PROMOTION_RESULT: PacketPromotionResult = {
+  candidates: 0,
+  attempted: 0,
+  promoted: 0,
+  advanced: 0,
+  blocked: 0,
+  inconclusive: 0,
+  errors: 0,
+};
+
+/** `consumer_ref.promotion` of a packet row, or null. */
+export function promotionOf(consumerRef: unknown): AnyRow | null {
+  const p =
+    consumerRef && typeof consumerRef === "object" && !Array.isArray(consumerRef)
+      ? (consumerRef as AnyRow).promotion
+      : null;
+  return p && typeof p === "object" && !Array.isArray(p) ? (p as AnyRow) : null;
+}
+
+/** True when the promotion pass left this packet waiting for a person. */
+export function isPromotionBlocked(consumerRef: unknown): boolean {
+  return promotionOf(consumerRef)?.status === "blocked";
+}
+
+/** JSON with sorted object keys: equal for equal content however Postgres orders jsonb keys. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as AnyRow;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * Fingerprint of everything verification (and a person authoring) reads, EXCLUDING consumer_ref.promotion.
+ * Recorded when the pass promotes a packet and compared before it advances it: if anyone edited the packet
+ * after the promotion, it is no longer what the pass checked, so it is left for that person.
+ */
+export function promotionContentHash(row: AnyRow): string {
+  const ref =
+    row.consumer_ref && typeof row.consumer_ref === "object" && !Array.isArray(row.consumer_ref)
+      ? { ...(row.consumer_ref as AnyRow) }
+      : {};
+  delete ref.promotion;
+  const text = canonicalJson({
+    title: str(row.title),
+    purpose: row.purpose ?? {},
+    code_system: str(row.code_system),
+    code_system_version: str(row.code_system_version),
+    definition_type: str(row.definition_type),
+    grouping_oids: Array.isArray(row.grouping_oids) ? row.grouping_oids : [],
+    codes: Array.isArray(row.codes) ? row.codes : [],
+    excluded_codes: Array.isArray(row.excluded_codes) ? row.excluded_codes : [],
+    unverified_codes: Array.isArray(row.unverified_codes) ? row.unverified_codes : [],
+    consumer_ref: ref,
+  });
+  // two independent 32-bit FNV runs (the second over the reversed text): 64 bits, plenty for "was it edited"
+  return `${stateHash(text)}${stateHash([...text].reverse().join(""))}`;
+}
+
+export type RootParse = { ok: true; code: string } | { ok: false; reason: string };
+
+/**
+ * Parse the ONE root concept of a "descendant-or-self of one root" packet from its purpose text.
+ * Deliberately strict; anything that is not the simple form is not parsed:
+ *  - inclusion_criteria must name exactly one concept, as "concept <SCTID>" (or "SCTID <id>"), and say
+ *    "descendant" (the engine writes: "Includes SNOMED CT concept 38341003 (Hypertension) and all of its
+ *    hierarchical descendant concepts.");
+ *  - no OTHER SNOMED-shaped number may appear in the inclusion or exclusion criteria;
+ *  - the inclusion criteria must not carry an exception ("except", "excluding", "other than", ...).
+ */
+export function parseDescendantRoot(purpose: unknown): RootParse {
+  const p = purpose && typeof purpose === "object" ? (purpose as AnyRow) : {};
+  const inclusion = str(p.inclusion_criteria);
+  if (!inclusion)
+    return { ok: false, reason: "The inclusion criteria are empty, so no root concept is named." };
+  const named = new Set<string>();
+  for (const m of inclusion.matchAll(/\b(?:concept|sctid)\s*:?\s*(?:id\s*)?(\d{5,18})\b/gi))
+    named.add(m[1]);
+  if (named.size === 0)
+    return {
+      ok: false,
+      reason: 'The inclusion criteria do not name a root concept ("concept <SNOMED CT id>").',
+    };
+  if (named.size > 1)
+    return {
+      ok: false,
+      reason: `The inclusion criteria name more than one concept (${[...named].join(", ")}), so the rule is not a single root.`,
+    };
+  const code = [...named][0];
+  if (!SCTID_RE.test(code))
+    return { ok: false, reason: `"${code}" is not a valid SNOMED CT identifier.` };
+  const others = new Set<string>();
+  for (const text of [inclusion, str(p.exclusion_criteria)])
+    for (const m of text.matchAll(/(?<![\d.])\d{5,18}(?!\d|\.\d)/g))
+      if (m[0] !== code) others.add(m[0]);
+  if (others.size > 0)
+    return {
+      ok: false,
+      reason: `The criteria mention other numbers (${[...others].slice(0, 3).join(", ")}) besides the root ${code}, so the rule is ambiguous.`,
+    };
+  if (!/descendant/i.test(inclusion))
+    return {
+      ok: false,
+      reason: `The inclusion criteria name concept ${code} but do not say "descendant", so it is not a descendant-or-self rule.`,
+    };
+  if (
+    /\b(?:exclud\w*|except\w*|other than|not including|apart from|but not|without)\b/i.test(
+      inclusion,
+    )
+  )
+    return {
+      ok: false,
+      reason: `The inclusion criteria for ${code} carry an exception that a descendant-or-self rule cannot express.`,
+    };
+  return { ok: true, code };
+}
+
+/** Lowercase, drop parentheticals such as "(optum)", collapse punctuation to single spaces. */
+export function normalizeDependencyName(name: unknown): string {
+  return String(name ?? "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function tokenSetKey(name: string): string {
+  return [...new Set(coverageTokens(name))].sort().join(" ");
+}
+
+/**
+ * Unbound consumer dependencies (value_set_id IS NULL) that wait for this packet's value set: exact
+ * equality of the normalised names first; only when there is none, equality of the coverage token sets.
+ */
+export function matchDependencies(
+  title: string,
+  deps: Array<{ id: string; value_set_name: string }>,
+): Array<{ id: string; value_set_name: string }> {
+  const t = normalizeDependencyName(title);
+  if (!t) return [];
+  const exact = deps.filter((d) => normalizeDependencyName(d.value_set_name) === t);
+  if (exact.length > 0) return exact;
+  const key = tokenSetKey(title);
+  if (!key) return [];
+  return deps.filter((d) => tokenSetKey(String(d.value_set_name ?? "")) === key);
+}
+
+type Seed = { code: string; display: string; note: string };
+
+function readSeeds(raw: unknown): { seeds: Seed[]; withoutCode: AnyRow[] } {
+  const seeds: Seed[] = [];
+  const withoutCode: AnyRow[] = [];
+  const seen = new Set<string>();
+  for (const e of Array.isArray(raw) ? raw : []) {
+    if (!e || typeof e !== "object") continue;
+    const code = str((e as AnyRow).code);
+    if (!code) {
+      withoutCode.push(e as AnyRow);
+      continue;
+    }
+    if (seen.has(code)) continue;
+    seen.add(code);
+    seeds.push({
+      code,
+      display: str((e as AnyRow).display) || code,
+      note: str((e as AnyRow).note),
+    });
+  }
+  return { seeds, withoutCode };
+}
+
+function namesOf(items: Array<{ display: string; code: string }>, max = 5): string {
+  const head = items.slice(0, max).map((i) => `${i.display} (${i.code})`);
+  return items.length > max
+    ? `${head.join(", ")}, and ${items.length - max} more`
+    : head.join(", ");
+}
+
+function sharesToken(titleTokens: Set<string>, display: string): boolean {
+  return coverageTokens(display).some((t) => titleTokens.has(t));
+}
+
+type PromotionDecision =
+  | { kind: "inconclusive"; error: string }
+  | { kind: "blocked"; reason: string }
+  | { kind: "promoted"; patch: AnyRow; summary: string };
+
+type DependencyRows =
+  { ok: true; rows: Array<{ id: string; value_set_name: string }> } | { ok: false; error: string };
+
+type PromotionContext = {
+  env: HttpEnv;
+  snomed: SnomedResolver;
+  rxnavBase?: string;
+  loadDependencies: () => Promise<DependencyRows>;
+  nowIso: string;
+};
+
+const blockedBy = (reason: string): PromotionDecision => ({
+  kind: "blocked",
+  reason: reason.slice(0, PROMOTE_REASON_MAX),
+});
+
+/**
+ * Decide what to do with ONE auto draft. Pure of Supabase except for the injected dependency loader; all
+ * terminology facts come from the verification module's lookups. Never throws for network trouble.
+ */
+async function decidePacketPromotion(
+  row: AnyRow,
+  ctx: PromotionContext,
+): Promise<PromotionDecision> {
+  const title = str(row.title);
+  const system = str(row.code_system);
+  if (!system)
+    return blockedBy(
+      "No code system is recorded, so there is no authority to check the seed codes against.",
+    );
+  const kind = classifyCodeSystem(system);
+  if (kind === "other")
+    return blockedBy(
+      `No authoritative automatic check for ${system} yet: a person must complete this packet.`,
+    );
+  const defType = str(row.definition_type) || "extensional";
+  if (defType === "grouping")
+    return blockedBy(
+      "Grouping value sets are assembled by a person: there is no automatic check for member value sets.",
+    );
+  if (defType === "intensional" && kind !== "snomed")
+    return blockedBy(
+      `Only descendant-or-self rules over SNOMED CT can be checked automatically; this ${system} rule needs a person.`,
+    );
+
+  const { seeds, withoutCode } = readSeeds(row.unverified_codes);
+  if (seeds.length > PACKET_PROMOTE_MAX_SEEDS)
+    return blockedBy(
+      `Too many seed codes to check automatically (${seeds.length}; limit ${PACKET_PROMOTE_MAX_SEEDS}).`,
+    );
+  if (defType !== "intensional" && seeds.length === 0)
+    return blockedBy("There are no seed codes to check; a person must add the codes.");
+
+  // The SNOMED source (and its release) is needed by both SNOMED shapes; RxNorm needs the release.
+  let versionLabel = "";
+  let source: Awaited<ReturnType<SnomedResolver["resolve"]>> | null = null;
+  if (kind === "snomed") {
+    source = await ctx.snomed.resolve(ctx.env);
+    if (!source.ok) return { kind: "inconclusive", error: source.error };
+    const parsed = parseSnomedVersionUri(source.source.version);
+    if (!parsed)
+      return {
+        kind: "inconclusive",
+        error: `the SNOMED CT terminology source did not report a release (${source.source.version})`,
+      };
+    const label = snomedVersionLabel(source.source.version);
+    if (!label)
+      return blockedBy(
+        `The SNOMED CT terminology source is edition ${parsed.module}, not the International edition (${SNOMED_INTERNATIONAL_MODULE}); a person must choose the edition.`,
+      );
+    versionLabel = label;
+  } else {
+    const rel = await lookupRxNormRelease(ctx.env, ctx.rxnavBase);
+    if (rel.kind === "inconclusive") return { kind: "inconclusive", error: rel.error };
+    versionLabel = rel.label;
+  }
+
+  const titleTokens = new Set(coverageTokens(title));
+  const cref: AnyRow =
+    row.consumer_ref && typeof row.consumer_ref === "object" && !Array.isArray(row.consumer_ref)
+      ? { ...(row.consumer_ref as AnyRow) }
+      : {};
+  const existingCodes: AnyRow[] = Array.isArray(row.codes) ? row.codes : [];
+  const versionKey = kind === "rxnorm" ? "rxnorm" : "snomed";
+  const stamp = ctx.nowIso;
+  const day = stamp.slice(0, 10);
+
+  let codes = existingCodes;
+  let unverified: AnyRow[];
+  let rule: AnyRow | null = null;
+  let summary: string;
+
+  if (defType === "intensional") {
+    /* ---- "descendants and self of ONE SNOMED CT root" -------------------------------------- */
+    if (!source || !source.ok) return { kind: "inconclusive", error: "no SNOMED CT source" };
+    const parsed = parseDescendantRoot(row.purpose);
+    if (!parsed.ok) return blockedBy(parsed.reason);
+    const root = await source.source.verify(parsed.code, ctx.env);
+    if (root.outcome === "inconclusive") return { kind: "inconclusive", error: root.error };
+    if (root.outcome === "invalid")
+      return blockedBy(
+        `The root concept ${parsed.code} is not active in SNOMED CT: ${root.reason}.`,
+      );
+    // Relevance: the root's own name shares a word with the need, or it IS the chart's seed code.
+    const isSeed = seeds.some((s) => s.code === parsed.code);
+    if (!isSeed && !sharesToken(titleTokens, root.display ?? ""))
+      return blockedBy(
+        `The root concept ${parsed.code} (${root.display ?? "no name"}) is unrelated to the need "${title}"; a person must review the request.`,
+      );
+    const ex = await expandSnomedDescendantsTotal(source.source, parsed.code, ctx.env);
+    if (ex.outcome === "inconclusive") return { kind: "inconclusive", error: ex.error };
+    if (ex.total < INTENSIONAL_EXPANSION_MIN || ex.total > INTENSIONAL_EXPANSION_MAX)
+      return blockedBy(
+        `The rule (descendants and self of ${parsed.code} ${root.display ?? ""}) expands to ${ex.total} concept(s); only ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX} can be checked automatically, so a person must review it.`,
+      );
+    rule = {
+      type: "descendant-or-self",
+      code: parsed.code,
+      display: root.display ?? "",
+      expansion_total: ex.total,
+    };
+    // The root seed is now represented by the rule; any other seed stays as a suggestion, untouched.
+    unverified = [
+      ...(Array.isArray(row.unverified_codes) ? row.unverified_codes : []).filter(
+        (e: AnyRow) => !(e && typeof e === "object" && str(e.code) === parsed.code),
+      ),
+    ];
+    summary = `Rule recorded: descendants and self of ${parsed.code} ${root.display ?? ""} (${ex.total} concept(s) in ${versionLabel}).`;
+  } else {
+    /* ---- extensional: resolve every seed --------------------------------------------------- */
+    const verdicts: CodeVerdict[] = [];
+    for (const s of seeds) {
+      const v =
+        kind === "rxnorm"
+          ? await verifyRxNormCode(s.code, ctx.env, ctx.rxnavBase)
+          : source && source.ok
+            ? await source.source.verify(s.code, ctx.env)
+            : ({
+                code: s.code,
+                outcome: "inconclusive",
+                error: "no SNOMED CT source",
+              } as CodeVerdict);
+      if (v.outcome === "inconclusive") return { kind: "inconclusive", error: v.error };
+      verdicts.push(v);
+    }
+    const promote: Array<{ seed: Seed; display: string; tty?: string }> = [];
+    const left: Array<{ seed: Seed; why: string }> = [];
+    const unrelated: Array<{ display: string; code: string }> = [];
+    const inactiveRelevant: Array<{ display: string; code: string; why: string }> = [];
+    seeds.forEach((seed, i) => {
+      const v = verdicts[i];
+      if (v.outcome === "active") {
+        const display = v.display || seed.display;
+        if (sharesToken(titleTokens, display)) {
+          promote.push({ seed, display, tty: v.tty });
+        } else {
+          unrelated.push({ display, code: seed.code });
+          left.push({ seed, why: `"${display}" has no word in common with the need "${title}"` });
+        }
+      } else if (v.outcome === "invalid") {
+        if (sharesToken(titleTokens, seed.display))
+          inactiveRelevant.push({ display: seed.display, code: seed.code, why: v.reason });
+        else unrelated.push({ display: seed.display, code: seed.code });
+        left.push({ seed, why: v.reason });
+      }
+    });
+    const sourceName = kind === "rxnorm" ? "RxNorm" : "SNOMED CT";
+    if (promote.length === 0) {
+      if (inactiveRelevant.length > 0)
+        return blockedBy(
+          `The seed codes that match the need are not active in ${sourceName} (${inactiveRelevant
+            .slice(0, 4)
+            .map((i) => `${i.display} ${i.code}: ${i.why}`)
+            .join("; ")}); a person must choose current codes.`,
+        );
+      return blockedBy(
+        `Seed codes are unrelated to the need (${namesOf(unrelated)}); a person must review the request.`,
+      );
+    }
+    const promotedCodes = new Set(promote.map((p) => p.seed.code));
+    const have = new Set(existingCodes.map((c) => str(c?.code)));
+    codes = [
+      ...existingCodes,
+      ...promote
+        .filter((p) => !have.has(p.seed.code))
+        .map((p) => ({
+          code: p.seed.code,
+          display: p.display,
+          ...(kind === "rxnorm" && p.tty ? { tty: p.tty } : {}),
+          validated: true,
+          note: `Confirmed active in ${versionLabel} on ${day} and matched to the need by name (Auto Terminologist).`,
+        })),
+    ];
+    const whyById = new Map(left.map((l) => [l.seed.code, l.why]));
+    unverified = [
+      ...withoutCode,
+      ...seeds
+        .filter((s) => !promotedCodes.has(s.code))
+        .map((s) => ({
+          code: s.code,
+          display: s.display,
+          note: `Not promoted by the Auto Terminologist on ${day}: ${whyById.get(s.code) ?? "not checked"}. ${s.note}`
+            .trim()
+            .slice(0, 600),
+        })),
+    ];
+    summary = `${promote.length} code(s) confirmed active in ${versionLabel} and moved to codes; ${left.length} seed(s) left in unverified_codes.`;
+  }
+
+  /* ---- consumer: unbound dependencies that wait for a value set of this name ------------------ */
+  const deps = await ctx.loadDependencies();
+  if (!deps.ok) return { kind: "inconclusive", error: `dependency lookup: ${deps.error}` };
+  const matched = matchDependencies(title, deps.rows);
+  const ids = [
+    ...new Set([
+      ...(Array.isArray(cref.dependency_ids) ? cref.dependency_ids.map(String) : []),
+      ...matched.map((m) => m.id),
+    ]),
+  ].slice(0, MAX_DEPENDENCY_IDS);
+  const names = [
+    ...new Set([
+      ...(Array.isArray(cref.dependency_names) ? cref.dependency_names.map(String) : []),
+      ...matched.map((m) => m.value_set_name),
+    ]),
+  ];
+
+  const nextRef: AnyRow = { ...cref, dependency_ids: ids, dependency_names: names };
+  if (rule) nextRef.rule = rule;
+  const patch: AnyRow = {
+    codes,
+    unverified_codes: unverified,
+    code_system_version: str(row.code_system_version) || versionLabel,
+    consumer_ref: nextRef,
+  };
+  const after = { ...row, ...patch };
+  patch.consumer_ref = {
+    ...nextRef,
+    promotion: {
+      status: "promoted",
+      checked_at: stamp,
+      versions: { [versionKey]: versionLabel },
+      notes: `${summary}${matched.length > 0 ? ` ${matched.length} consumer dependenc${matched.length === 1 ? "y" : "ies"} matched by name.` : " No consumer dependency matched by name."}`,
+      content_hash: promotionContentHash(after),
+    },
+  };
+  return { kind: "promoted", patch, summary };
+}
+
+type PromotionRpcOutcome = { ok: true } | { ok: false; code: string; message: string };
+
+async function callPacketRpc(
+  client: MinimalUmlsClient,
+  fn: "packet_update_fields" | "packet_transition",
+  args: Record<string, unknown>,
+): Promise<PromotionRpcOutcome> {
+  try {
+    const res = await client.rpc!(fn, args);
+    if (res?.error)
+      return {
+        ok: false,
+        code: String(res.error.code ?? ""),
+        message: String(res.error.message ?? res.error),
+      };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, code: "", message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** PostgREST / Postgres codes for "this function or column is not there" or "not allowed". */
+function rpcSetupProblem(code: string): "migration-not-applied" | "no-write-access" | null {
+  if (code === "42883" || code === "PGRST202" || code === "42703" || code === "PGRST204")
+    return "migration-not-applied";
+  if (code === "42501") return "no-write-access";
+  return null;
+}
+
+function undecidedCount(questions: unknown): number {
+  return (Array.isArray(questions) ? questions : []).filter(
+    (q) => !q || typeof q !== "object" || !str((q as AnyRow).decision),
+  ).length;
+}
+
+/**
+ * The promotion pass (see the section comment). Needs a SERVICE-ROLE client: the RPCs it calls are
+ * granted to the browser roles too, but the pass must run only server-side (the edge function opts in with
+ * `promotePackets`; the browser hook never does).
+ *
+ * Bounded (PACKET_PROMOTE_LIMIT packets examined per cycle, a request budget per packet, a wall-clock
+ * deadline), respects the kill switch (re-checked before every packet; the caller holds the lease), and
+ * logs only when a packet's promotion state CHANGES. Before every write it re-reads the packet and writes
+ * nothing if it was edited meanwhile.
+ */
+export async function runPacketPromotionPass(
+  client: MinimalUmlsClient,
+  opts: PacketPromotionOptions = {},
+): Promise<PacketPromotionResult> {
+  const result: PacketPromotionResult = { ...EMPTY_PROMOTION_RESULT };
+  if (typeof client.rpc !== "function") return { ...result, skipped: "no-rpc" };
+  const now = opts.now ?? (() => Date.now());
+  const deadlineAt = now() + (opts.deadlineMs ?? PACKET_PROMOTE_DEADLINE_MS);
+
+  const { data, error } = await client
+    .from("vsac_authoring_packets")
+    .select(
+      "id, slug, source, status, title, patient_impact, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, unverified_codes, clinical_questions, verification_status, verified_at, updated_at",
+    )
+    .eq("source", "auto")
+    .eq("status", "draft")
+    .limit(PACKET_SCAN_LIMIT);
+  if (error || !Array.isArray(data)) {
+    const missing = error?.code === "42703" || error?.code === "PGRST204";
+    return { ...result, skipped: missing ? "migration-not-applied" : "packet-query-failed" };
+  }
+  // Revisions (a new version of an existing value set) are completed by a person: not this pass's job.
+  const rows = (data as AnyRow[]).filter(
+    (r) => r.source === "auto" && r.status === "draft" && !revisesOf(r.consumer_ref),
+  );
+  result.candidates = rows.length;
+  if (rows.length === 0) return result;
+
+  const stillOn = () => isAutomationEnabled(client);
+  const stop = (skipped: string): PacketPromotionResult => ({ ...result, skipped });
+  const time = () => new Date(now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  /** Re-read the packet right before a write: edited meanwhile -> write nothing, retry next cycle. */
+  const unchangedSince = async (row: AnyRow): Promise<boolean> => {
+    const { data: cur, error: curErr } = await client
+      .from("vsac_authoring_packets")
+      .select("id, status, updated_at")
+      .eq("id", row.id)
+      .maybeSingle();
+    return !curErr && !!cur && cur.status === "draft" && cur.updated_at === row.updated_at;
+  };
+
+  /* ---- 1. advance: promoted + verified (after the promotion) + nothing edited since ---------- */
+  for (const row of rows) {
+    if (result.advanced >= PACKET_ADVANCE_LIMIT) break;
+    const promo = promotionOf(row.consumer_ref);
+    if (promo?.status !== "promoted" || row.verification_status !== "passed") continue;
+    const verifiedAt = ms(row.verified_at);
+    const promotedAt = ms(promo.checked_at);
+    // A pass older than the promotion cannot exist (the edit reset it); >= tolerates one clock tick.
+    if (verifiedAt === null || promotedAt === null || verifiedAt < promotedAt) continue;
+    if (undecidedCount(row.clinical_questions) > 0) continue;
+    if (!promo.content_hash || promo.content_hash !== promotionContentHash(row)) continue;
+    if (!(await stillOn())) return stop("automation-off");
+    const moved = await callPacketRpc(client, "packet_transition", {
+      p_packet_id: row.id,
+      p_to: "ready_to_author",
+      p_actor: PACKET_ACTOR,
+      p_note: "Passed promotion and background verification",
+    });
+    if (!moved.ok) {
+      result.errors += 1;
+      console.warn("[auto-term] packet advance failed", row.slug, moved.message);
+      const setup = rpcSetupProblem(moved.code);
+      if (setup) return stop(setup);
+      continue;
+    }
+    result.advanced += 1;
+    await logActivity(client, {
+      action: "packet_advanced",
+      message: `${time()} — VSAC authoring packet "${str(row.title)}" passed promotion and verification: moved to Ready to author.`,
+      theme: str(row.title) || null,
+      codes_count: Array.isArray(row.codes) ? row.codes.length : null,
+    });
+  }
+
+  /* ---- 2. promote: never-examined drafts first, then blocked ones due a re-check -------------- */
+  const nowMs = now();
+  const due = rows
+    .map((r) => ({ r, promo: promotionOf(r.consumer_ref) }))
+    .filter(({ r, promo }) => {
+      if (!promo) return !(Array.isArray(r.codes) && r.codes.length > 0); // codes already entered by a person
+      if (promo.status !== "blocked") return false;
+      const at = ms(promo.checked_at);
+      return at === null || nowMs - at >= PACKET_PROMOTE_RECHECK_MS;
+    })
+    .sort((a, b) => {
+      const ra = a.promo ? 1 : 0;
+      const rb = b.promo ? 1 : 0;
+      if (ra !== rb) return ra - rb;
+      if (!a.promo || !b.promo)
+        return Number(b.r.patient_impact ?? 0) - Number(a.r.patient_impact ?? 0);
+      return (ms(a.promo.checked_at) ?? 0) - (ms(b.promo.checked_at) ?? 0);
+    });
+  if (due.length === 0) return result;
+
+  const snomed = createSnomedResolver({
+    fhirBase: opts.snomedFhirBase,
+    umlsApiKey: opts.umlsApiKey,
+  });
+  // Unbound consumer dependencies, loaded once per pass and only if a packet gets that far.
+  let depsMemo: Promise<DependencyRows> | null = null;
+  const loadDependencies = (): Promise<DependencyRows> => {
+    depsMemo ??= (async (): Promise<DependencyRows> => {
+      const { data: dep, error: depErr } = await client
+        .from("value_set_dependencies")
+        .select("id, value_set_name")
+        .is("value_set_id", null)
+        .limit(PROMOTE_DEPENDENCY_SCAN_LIMIT);
+      if (depErr || !Array.isArray(dep))
+        return { ok: false, error: depErr?.message ?? "query failed" };
+      return {
+        ok: true,
+        rows: (dep as AnyRow[])
+          .filter((d) => d?.id && str(d.value_set_name))
+          .map((d) => ({ id: String(d.id), value_set_name: str(d.value_set_name) })),
+      };
+    })();
+    return depsMemo;
+  };
+
+  for (const { r: row, promo } of due.slice(0, opts.limit ?? PACKET_PROMOTE_LIMIT)) {
+    if (now() >= deadlineAt - 15_000) break; // not enough time left for another packet
+    if (!(await stillOn())) return stop("automation-off");
+    result.attempted += 1;
+
+    let decision: PromotionDecision;
+    try {
+      const env = makeHttpEnv({
+        fetchImpl: opts.fetchImpl,
+        sleep: opts.sleep,
+        now,
+        timeoutMs: opts.timeoutMs,
+        maxRequests: opts.maxRequestsPerPacket ?? PACKET_PROMOTE_MAX_REQUESTS,
+        rateGapMs: opts.rateGapMs,
+        deadlineAt,
+      });
+      decision = await decidePacketPromotion(row, {
+        env,
+        snomed,
+        rxnavBase: opts.rxnavBase,
+        loadDependencies,
+        nowIso: new Date(now()).toISOString(),
+      });
+    } catch (e) {
+      console.warn("[auto-term] packet promotion threw", row.slug, e);
+      decision = {
+        kind: "inconclusive",
+        error: `unexpected error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300),
+      };
+    }
+
+    if (decision.kind === "inconclusive") {
+      result.inconclusive += 1; // nothing written; the next cycle tries again
+      continue;
+    }
+
+    const cref: AnyRow =
+      row.consumer_ref && typeof row.consumer_ref === "object" ? (row.consumer_ref as AnyRow) : {};
+    let patch: AnyRow;
+    let changed = true; // is this a state change worth a log line (and a count)?
+    if (decision.kind === "blocked") {
+      changed = !(promo?.status === "blocked" && str(promo.reason) === decision.reason);
+      patch = {
+        consumer_ref: {
+          ...cref,
+          promotion: {
+            status: "blocked",
+            reason: decision.reason,
+            checked_at: new Date(now()).toISOString(),
+          },
+        },
+      };
+    } else {
+      patch = decision.patch;
+    }
+
+    if (!(await unchangedSince(row))) {
+      result.inconclusive += 1; // edited meanwhile: its content is no longer what was checked
+      continue;
+    }
+    const wrote = await callPacketRpc(client, "packet_update_fields", {
+      p_packet_id: row.id,
+      p_patch: patch,
+      p_actor: PACKET_ACTOR,
+    });
+    if (!wrote.ok) {
+      result.errors += 1;
+      console.warn("[auto-term] packet promotion write failed", row.slug, wrote.message);
+      const setup = rpcSetupProblem(wrote.code);
+      if (setup) return stop(setup);
+      continue;
+    }
+    if (decision.kind === "promoted") {
+      result.promoted += 1;
+      await logActivity(client, {
+        action: "packet_promoted",
+        message: `${time()} — VSAC authoring packet "${str(row.title)}" promoted by the Auto Terminologist: ${decision.summary} It is verified in the background next, then moved to Ready to author if it passes.`,
+        theme: str(row.title) || null,
+        codes_count: Array.isArray(patch.codes) ? patch.codes.length : null,
+      });
+    } else if (changed) {
+      result.blocked += 1;
+      await logActivity(client, {
+        action: "packet_promotion_blocked",
+        message: `${time()} — VSAC authoring packet "${str(row.title)}" is waiting for a person: ${decision.reason}`,
+        theme: str(row.title) || null,
+        codes_count: null,
+      });
+    }
+  }
+  return result;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Cycle orchestration                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -2913,6 +3715,7 @@ export type CycleSummary = {
   staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
   packets?: PacketDraftResult;
+  packetPromotion?: PacketPromotionResult;
   packetVerification?: PacketVerificationResult;
 };
 
@@ -2953,6 +3756,9 @@ export type CycleDeps = {
    * edge function (service role). `true` uses defaults; an object tunes the
    * terminology sources. The browser hook passes nothing: it never verifies. */
   verifyPackets?: boolean | PacketVerificationOptions;
+  /** Promote auto drafts into verifiable packets and move verified ones to Ready to author (Phase 1c).
+   * Set ONLY by the edge function (service role). Runs just before the verification pass. */
+  promotePackets?: boolean | PacketPromotionOptions;
 };
 
 export async function runAutoTerminologistCycle(
@@ -3084,6 +3890,23 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] dormancy pass failed", e);
     }
 
+    // Promotion before verification: a packet promoted now is verified in this same cycle, and a packet
+    // that passed verification last cycle is advanced here. Both are slow-lookup passes, so both come last.
+    let packetPromotion: PacketPromotionResult = {
+      ...EMPTY_PROMOTION_RESULT,
+      skipped: "not-enabled",
+    };
+    if (deps.promotePackets) {
+      try {
+        packetPromotion = await runPacketPromotionPass(
+          client,
+          deps.promotePackets === true ? {} : deps.promotePackets,
+        );
+      } catch (e) {
+        console.warn("[auto-term] packet promotion pass failed", e);
+      }
+    }
+
     // Last, so a slow terminology lookup can never delay the passes above.
     let packetVerification: PacketVerificationResult = {
       candidates: 0,
@@ -3114,6 +3937,9 @@ export async function runAutoTerminologistCycle(
       demand.deprecationSuggested +
       demand.rejected +
       packets.drafted +
+      packetPromotion.promoted +
+      packetPromotion.advanced +
+      packetPromotion.blocked +
       vsacDiscovery.staged +
       vsacDiscovery.previewed +
       vsacDiscovery.reconciledResolved +
@@ -3127,10 +3953,16 @@ export async function runAutoTerminologistCycle(
         ? `VSAC discovery: skipped (${vsacDiscovery.skipped}).`
         : `VSAC discovery: ${vsacDiscovery.attempted} request(s) worked — ${vsacDiscovery.staged} staged as draft, ${vsacDiscovery.previewed} previewed, ${vsacDiscovery.noMatch} no match${vsacDiscovery.stopped ? `, paused (${vsacDiscovery.stopped})` : ""} (${vsacDiscovery.apiRequests} API call(s)).`) +
       reconcileNote;
+    const promotionParts = [
+      packetPromotion.promoted > 0 ? `promoted ${packetPromotion.promoted}` : "",
+      packetPromotion.advanced > 0 ? `advanced ${packetPromotion.advanced} to To author` : "",
+      packetPromotion.blocked > 0 ? `${packetPromotion.blocked} blocked` : "",
+    ].filter(Boolean);
+    const promotionNote = promotionParts.length > 0 ? `; ${promotionParts.join(", ")}` : "";
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.reused > 0 ? `, ${packets.reused} reused` : ""}${packets.upgrades > 0 ? `, ${packets.upgrades} upgrade(s) drafted` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.reused > 0 ? `, ${packets.reused} reused` : ""}${packets.upgrades > 0 ? `, ${packets.upgrades} upgrade(s) drafted` : ""}${packets.atCapacity ? ", at capacity" : ""}${promotionNote}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
@@ -3145,6 +3977,10 @@ export async function runAutoTerminologistCycle(
       vsac_discovery: vsacDiscovery,
       vsac_packets_drafted: packets.drafted,
       vsac_packet_candidates: packets.candidates,
+      vsac_packets_promoted: packetPromotion.promoted,
+      vsac_packets_advanced: packetPromotion.advanced,
+      vsac_packets_promotion_blocked: packetPromotion.blocked,
+      vsac_packets_promotion_inconclusive: packetPromotion.inconclusive,
       vsac_packets_verified: packetVerification.attempted,
       vsac_packets_passed: packetVerification.passed,
       vsac_packets_failed: packetVerification.failed,
@@ -3180,6 +4016,7 @@ export async function runAutoTerminologistCycle(
       staleness,
       dormancy,
       packets,
+      packetPromotion,
       packetVerification,
     };
   } finally {

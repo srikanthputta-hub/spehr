@@ -101,6 +101,13 @@ Deno.serve(async (req) => {
       // Phase 1b: deterministic background verification (no LLM); only a packet
       // that passes it can be authored. Writes the verification_* columns.
       verifyPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },
+      // Phase 1c: deterministic promotion of auto drafts (seed codes resolved against RxNav / the FHIR
+      // terminology server, relevance-checked, consumer matched) and the move to Ready to author once a
+      // promoted packet has passed verification. Runs just before the verification pass. No LLM.
+      promotePackets: {
+        snomedFhirBase: SNOMED_FHIR_BASE || null,
+        umlsApiKey: UMLS_API_KEY || null,
+      },
     });
     return json({ ok: true, ...summary });
   } catch (e) {

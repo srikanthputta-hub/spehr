@@ -30,7 +30,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { isValidVsacOid } from "@/lib/value-set-registry";
-import { ENTRY_RULE_LINES, revisionRuleLines } from "@/lib/vsac-chrome-guide";
+import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib/vsac-chrome-guide";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -115,10 +115,33 @@ export type PacketRevises = {
   source: "library" | "packet" | null;
   add_codes: Array<{ code: string; display?: string }>;
 };
+/**
+ * Written by the Auto Terminologist's promotion pass: "descendants and self of ONE SNOMED CT concept".
+ * `expansion_total` is how many concepts that rule expanded to when it was checked.
+ */
+export type PacketRule = {
+  type: "descendant-or-self";
+  code: string;
+  display: string;
+  expansion_total: number | null;
+};
+/**
+ * Where the promotion pass left a draft: 'promoted' (codes or rule checked against the authority, now
+ * waiting for verification) or 'blocked' (a person must act; `reason` says why).
+ */
+export type PacketPromotion = {
+  status: "promoted" | "blocked";
+  reason: string | null;
+  checked_at: string | null;
+  notes: string | null;
+};
 export type ConsumerRef = {
   dependency_names?: string[];
+  dependency_ids?: string[];
   files?: string[];
   revises?: PacketRevises;
+  rule?: PacketRule;
+  promotion?: PacketPromotion;
 };
 
 export type VsacPacket = {
@@ -416,6 +439,14 @@ export type AttentionReason = { headline: string; details: string[] };
 /** Why a packet is in the "needs attention" view, in plain language. */
 export function attentionReason(p: VsacPacket): AttentionReason {
   const open = undecidedQuestions(p);
+  const promotion = p.consumer_ref?.promotion;
+  if (promotion?.status === "blocked") {
+    // The Auto Terminologist could not prepare this draft and says why; nothing else can move it.
+    return {
+      headline: `Waiting for a person: ${promotion.reason?.trim() || "no reason recorded."}`,
+      details: open.map((q) => q.question),
+    };
+  }
   if (open.length > 0) {
     return {
       headline: `${open.length} clinical question${open.length === 1 ? " is" : "s are"} undecided.`,
@@ -540,6 +571,51 @@ function normalizeRevises(raw: unknown): { revises?: PacketRevises } {
   };
 }
 
+function normalizeRule(raw: unknown): { rule?: PacketRule } {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  const code = (str(r.code) ?? "").trim();
+  if (r.type !== "descendant-or-self" || !code) return {};
+  return {
+    rule: {
+      type: "descendant-or-self",
+      code,
+      display: (str(r.display) ?? "").trim(),
+      expansion_total:
+        typeof r.expansion_total === "number" && Number.isFinite(r.expansion_total)
+          ? r.expansion_total
+          : null,
+    },
+  };
+}
+
+function normalizePromotion(raw: unknown): { promotion?: PacketPromotion } {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  if (r.status !== "promoted" && r.status !== "blocked") return {};
+  return {
+    promotion: {
+      status: r.status,
+      reason: str(r.reason),
+      checked_at: str(r.checked_at),
+      notes: str(r.notes),
+    },
+  };
+}
+
+/**
+ * The "descendants and self of one concept" rule of an INTENSIONAL packet, or null. A rule on a packet
+ * of any other definition type is not shown as one: the page then falls back to the code table.
+ */
+export function ruleOf(p: Pick<VsacPacket, "consumer_ref" | "definition_type">): PacketRule | null {
+  return p.definition_type === "intensional" ? (p.consumer_ref?.rule ?? null) : null;
+}
+
+/** "descendants (including self) of 38341003 Hypertension" */
+export function ruleText(rule: Pick<PacketRule, "code" | "display">): string {
+  return `descendants (including self) of ${rule.code}${rule.display ? ` ${rule.display}` : ""}`;
+}
+
 /** A packet either orders a new value set or is a new version of one that already exists. */
 export type PacketKind = "new" | "revision";
 
@@ -581,7 +657,12 @@ export function normalizePacket(raw: unknown): VsacPacket {
     consumer_ref: {
       dependency_names: strArr(ref.dependency_names),
       files: strArr(ref.files),
+      ...(strArr(ref.dependency_ids).length > 0
+        ? { dependency_ids: strArr(ref.dependency_ids) }
+        : {}),
       ...normalizeRevises(ref.revises),
+      ...normalizeRule(ref.rule),
+      ...normalizePromotion(ref.promotion),
     },
     purpose: {
       clinical_focus: str(purpose.clinical_focus),
@@ -691,6 +772,7 @@ export function buildEntrySteps(
   const steps: string[] = [];
   const system = (p.code_system ?? "").trim();
   const version = (p.code_system_version ?? "").trim();
+  const rule = ruleOf(p);
 
   const rev = revisionOf(p);
   if (rev) {
@@ -721,6 +803,17 @@ export function buildEntrySteps(
         ? `Enter the ${label} purpose field exactly as shown under "${block}".`
         : `The ${label} purpose field is empty on this page. Leave it blank.`,
     );
+  }
+  if (rule && !rev) {
+    // "descendants and self of one SNOMED CT concept": the VSAC tool's own name for the code system.
+    steps.push(`Set the code system to SNOMEDCT${version ? ` (${version})` : ""}.`);
+    steps.push("Set the definition type to Intensional definition.");
+    steps.push(
+      `Add this rule: ${ruleText(rule)}. Enter the rule only. Do not add individual codes.`,
+    );
+    steps.push("Save the value set in VSAC as a draft. Do not submit it or publish it.");
+    steps.push('Click "Mark as authored" on this page.');
+    return steps;
   }
   steps.push(
     system
@@ -814,9 +907,10 @@ export function entrySpecToMarkdown(p: VsacPacket): string {
     out.push("");
     return out.join("\n");
   }
+  const rule = ruleOf(p);
   out.push(`# VSAC value set to enter: ${p.title}`);
   out.push("");
-  for (const line of ENTRY_RULE_LINES) out.push(`> ${line}`);
+  for (const line of rule ? intensionalRuleLines() : ENTRY_RULE_LINES) out.push(`> ${line}`);
   out.push("");
   out.push("## 1. Value set name");
   out.push(p.title);
@@ -826,7 +920,7 @@ export function entrySpecToMarkdown(p: VsacPacket): string {
   out.push(`- Version: ${orNone(p.code_system_version)}`);
   out.push("");
   out.push("## 3. Definition type");
-  out.push(`- ${p.definition_type}`);
+  out.push(`- ${rule ? "Intensional definition" : p.definition_type}`);
   if (p.definition_type === "grouping") {
     out.push(
       `- Member value sets (OIDs): ${p.grouping_oids.length > 0 ? p.grouping_oids.join(", ") : "_(none listed)_"}`,
@@ -843,8 +937,15 @@ export function entrySpecToMarkdown(p: VsacPacket): string {
   out.push("### Exclusion criteria");
   out.push(orNone(p.purpose.exclusion_criteria));
   out.push("");
-  out.push(`## 5. Codes (${p.codes.length})`);
-  out.push(codesToMarkdownTable(p.codes));
+  if (rule) {
+    out.push("## 5. Rule");
+    out.push(`- Code system: SNOMEDCT`);
+    out.push(`- Rule: ${ruleText(rule)}`);
+    if (rule.expansion_total !== null) out.push(`- Concepts in the rule: ${rule.expansion_total}`);
+  } else {
+    out.push(`## 5. Codes (${p.codes.length})`);
+    out.push(codesToMarkdownTable(p.codes));
+  }
   out.push("");
   out.push("## 6. Steps");
   buildEntrySteps(p).forEach((s, i) => out.push(`${i + 1}. ${s}`));

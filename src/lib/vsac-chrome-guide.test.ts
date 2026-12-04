@@ -6,6 +6,7 @@ import {
   CHROME_STEPS,
   ENTRY_RULE_LINES,
   chromePrompt,
+  intensionalRuleLines,
   revisionRuleLines,
 } from "./vsac-chrome-guide";
 
@@ -74,5 +75,18 @@ describe("Claude in Chrome guidance (verified-only board)", () => {
     for (const line of revisionRuleLines({ name: "<name>", oid: "<oid>" })) {
       expect(doc).toContain(line);
     }
+  });
+
+  it("the rule-based (intensional) rule box is four lines, mirrored in the docs, and never mentions verifying", () => {
+    const lines = intensionalRuleLines();
+    expect(lines).toHaveLength(4);
+    for (const line of lines) expect(doc).toContain(line);
+    expect(lines.join("\n").toLowerCase()).not.toContain("verif");
+    const rule = CHROME_RULES.find((r) => r.includes('"Rule"'));
+    expect(rule).toBeDefined();
+    expect(rule).toContain("Intensional definition");
+    expect(rule).toContain("Do not add individual codes");
+    expect(chromePrompt("https://example.test/board")).toContain(rule!);
+    expect(doc).toContain(rule!);
   });
 });

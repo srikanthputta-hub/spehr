@@ -77,6 +77,8 @@ function mockFetch(opts: {
   txCanary?: "ok" | "404" | "503" | "no-flag";
   umls?: Record<string, string>;
   umlsCanary?: boolean;
+  /** $expand totals by root concept (isa/<root>), or a failure mode. */
+  expand?: Record<string, number | "503" | "no-total">;
   /** Return a response for every request instead (e.g. 503). */
   override?: (url: string) => { status: number; json(): Promise<unknown> } | Error | undefined;
 }) {
@@ -121,6 +123,14 @@ function mockFetch(opts: {
           ],
         });
       return json(200, lookup(code, e.display, e.inactive ?? false));
+    }
+    if (url.startsWith("https://tx.example.org/r4/ValueSet/$expand?")) {
+      const root = new URL(url).searchParams.get("url")?.match(/fhir_vs=isa\/(\d+)$/)?.[1] ?? "";
+      const e = opts.expand?.[root];
+      if (e === undefined) return json(404, { resourceType: "OperationOutcome", issue: [] });
+      if (e === "503") return json(503, null);
+      if (e === "no-total") return json(200, { resourceType: "ValueSet", expansion: {} });
+      return json(200, { resourceType: "ValueSet", expansion: { total: e } });
     }
     if (url.startsWith("https://uts-ws.nlm.nih.gov/rest/search/current?")) {
       const u = new URL(url);
@@ -1189,5 +1199,238 @@ describe("runPacketVerificationPass: revisions", () => {
     ]);
     const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 });
     expect(out).toMatchObject({ passed: 1, failed: 0 });
+  });
+});
+
+/* ================== intensional rule: descendants and self of ONE SNOMED concept ================== */
+
+describe("verifyPacket: an intensional packet with consumer_ref.rule", () => {
+  const RULE = {
+    type: "descendant-or-self",
+    code: "38341003",
+    display: "Hypertension",
+    expansion_total: 2105,
+  };
+  const ruleRef = (rule: unknown = RULE) => ({
+    dependency_names: [],
+    dependency_ids: [DEP],
+    ...(rule === null ? {} : { rule }),
+  });
+  const rulePacket = (over: Row = {}) =>
+    snomedPacket({
+      title: "Hypertension",
+      definition_type: "intensional",
+      codes: [],
+      excluded_codes: [],
+      consumer_ref: ruleRef(),
+      ...over,
+    });
+  const TXH = { ...TX, "38341003": { display: "Hypertension" } };
+
+  it("passes deterministically: root active + expansion total within 1..5000; records both checks", async () => {
+    const f = mockFetch({ tx: TXH, expand: { "38341003": 2105 } });
+    const out = await verifyPacket(rulePacket(), ctx(f));
+    expect(verdict(out)).toBe("passed");
+    if (out.kind !== "passed") return;
+    expect(checkOf(out, "intensional_root_active")).toMatchObject({ ok: true, severity: "error" });
+    expect(checkOf(out, "intensional_expansion")).toMatchObject({ ok: true, severity: "error" });
+    expect(checkOf(out, "intensional_expansion")?.detail).toMatch(/expands to 2105 concept/);
+    expect(checkOf(out, "definition_type_verifiable")).toBeUndefined();
+    expect(out.verification.versions.snomed).toBe(
+      "http://snomed.info/sct/900000000000207008/version/20260701",
+    );
+    expect(out.verification.warnings).toEqual([]);
+    // calibration + root lookup + one total-only expansion
+    expect(f.calls).toHaveLength(3);
+  });
+
+  it.each([
+    [0, /expands to 0 concept\(s\); only 1 to 5000/],
+    [5001, /expands to 5001 concept\(s\); only 1 to 5000/],
+  ])("an expansion of %i is outside the bounds -> failed", async (total, re) => {
+    const out = await verifyPacket(
+      rulePacket(),
+      ctx(mockFetch({ tx: TXH, expand: { "38341003": total } })),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(re);
+    expect(checkOf(out, "intensional_expansion")).toMatchObject({ ok: false, severity: "error" });
+    expect(checkOf(out, "intensional_root_active")).toMatchObject({ ok: true });
+  });
+
+  it("the bounds are inclusive: 1 and 5000 pass", async () => {
+    for (const total of [1, 5000]) {
+      const out = await verifyPacket(
+        rulePacket(),
+        ctx(mockFetch({ tx: TXH, expand: { "38341003": total } })),
+      );
+      expect(verdict(out)).toBe("passed");
+    }
+  });
+
+  it("an inactive or unknown root -> failed, and the expansion is not even requested", async () => {
+    const f = mockFetch({
+      tx: { "38341003": { display: "Hypertension", inactive: true } },
+      expand: { "38341003": 10 },
+    });
+    const out = await verifyPacket(rulePacket(), ctx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/root concept 38341003 is not active in SNOMED CT/);
+    expect(checkOf(out, "intensional_root_active")).toMatchObject({ ok: false });
+    expect(checkOf(out, "intensional_expansion")).toMatchObject({ ok: false });
+    expect(f.calls.some((u) => u.includes("$expand"))).toBe(false);
+
+    const unknown = await verifyPacket(
+      rulePacket({ consumer_ref: ruleRef({ ...RULE, code: "999999999" }) }),
+      ctx(mockFetch({ tx: TXH })),
+    );
+    expect(verdict(unknown)).toBe("failed");
+    expect(failuresOf(unknown).join(" ")).toMatch(/not found in SNOMED CT/);
+  });
+
+  it.each([
+    ["a 503 on the expansion", { "38341003": "503" as const }],
+    ["an expansion with no total", { "38341003": "no-total" as const }],
+  ])("%s is INCONCLUSIVE, never passed or failed", async (_l, expand) => {
+    const out = await verifyPacket(rulePacket(), ctx(mockFetch({ tx: TXH, expand })));
+    expect(verdict(out)).toBe("inconclusive");
+  });
+
+  it("a SNOMED source that cannot expand a hierarchy (UMLS fallback) is inconclusive", async () => {
+    const f = mockFetch({
+      txCanary: "503",
+      umlsCanary: true,
+      umls: { "38341003": "Hypertension (disorder)" },
+    });
+    const out = await verifyPacket(rulePacket(), ctx(f, { umlsKey: "k" }));
+    expect(verdict(out)).toBe("inconclusive");
+  });
+
+  it("records a warning (not a failure) when the expansion total drifted from the recorded one", async () => {
+    const out = await verifyPacket(
+      rulePacket(),
+      ctx(mockFetch({ tx: TXH, expand: { "38341003": 2200 } })),
+    );
+    expect(verdict(out)).toBe("passed");
+    if (out.kind === "passed")
+      expect(out.verification.warnings.join(" ")).toMatch(/recorded expansion total was 2105/);
+  });
+
+  it("an intensional packet WITHOUT a recognised rule still fails as before, with no terminology request", async () => {
+    const bad: Array<[string, unknown]> = [
+      ["no rule", null],
+      ["an unknown rule type", { ...RULE, type: "child-of" }],
+      ["a rule with no code", { ...RULE, code: "" }],
+      ["a rule with a malformed code", { ...RULE, code: "abc" }],
+    ];
+    for (const [, rule] of bad) {
+      const f = mockFetch({ tx: TXH, expand: { "38341003": 10 } });
+      const out = await verifyPacket(rulePacket({ consumer_ref: ruleRef(rule) }), ctx(f));
+      expect(verdict(out)).toBe("failed");
+      expect(failuresOf(out).join(" ")).toMatch(/Only extensional value sets can be verified/);
+      expect(checkOf(out, "definition_type_verifiable")).toMatchObject({ ok: false });
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  it("a rule is only recognised on an INTENSIONAL SNOMED CT packet", async () => {
+    const rx = await verifyPacket(
+      rxPacket({ definition_type: "intensional", codes: [], consumer_ref: ruleRef() }),
+      ctx(mockFetch({ rx: RX_OK })),
+    );
+    expect(verdict(rx)).toBe("failed");
+    expect(failuresOf(rx).join(" ")).toMatch(/Only extensional value sets can be verified/);
+    const ext = await verifyPacket(
+      snomedPacket({ consumer_ref: ruleRef() }), // extensional with a stray rule: verified as extensional
+      ctx(mockFetch({ tx: TXH })),
+    );
+    expect(verdict(ext)).toBe("passed");
+    expect(checkOf(ext, "intensional_root_active")).toBeUndefined();
+  });
+
+  it("a rule packet that also lists individual codes fails locally", async () => {
+    const f = mockFetch({ tx: TXH, expand: { "38341003": 10 } });
+    const out = await verifyPacket(
+      rulePacket({ codes: [{ code: "91302008", display: "Sepsis", validated: true }] }),
+      ctx(f),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/must not also list individual codes/);
+    expect(f.calls).toEqual([]);
+  });
+});
+
+/* ================== consumer check: a dependency OR demand ================== */
+
+describe("verifyPacket: consumer_dependencies passes on a dependency OR demand", () => {
+  const noDeps = (over: Row = {}) =>
+    rxPacket({ consumer_ref: { dependency_names: [], files: [] }, ...over });
+
+  it("demand-justified: patient_impact >= 10 with no dependency passes and says why", async () => {
+    const out = await verifyPacket(noDeps({ patient_impact: 10 }), ctx(mockFetch({ rx: RX_OK })));
+    expect(verdict(out)).toBe("passed");
+    const c = checkOf(out, "consumer_dependencies");
+    expect(c).toMatchObject({ ok: true, severity: "error" });
+    expect(c?.detail).toMatch(/Demand-justified: 10 patient\(s\)/);
+  });
+
+  it("9 patients and no dependency still fails as before", async () => {
+    const out = await verifyPacket(noDeps({ patient_impact: 9 }), ctx(mockFetch({ rx: RX_OK })));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/No consumer dependency is recorded/);
+  });
+
+  it("neither a dependency nor any patient count fails", async () => {
+    for (const impact of [undefined, 0, "x"]) {
+      const out = await verifyPacket(
+        noDeps({ patient_impact: impact }),
+        ctx(mockFetch({ rx: RX_OK })),
+      );
+      expect(verdict(out)).toBe("failed");
+    }
+  });
+
+  it("a valid dependency passes without any demand, and the detail names the dependency", async () => {
+    const out = await verifyPacket(rxPacket({ patient_impact: 0 }), ctx(mockFetch({ rx: RX_OK })));
+    expect(verdict(out)).toBe("passed");
+    expect(checkOf(out, "consumer_dependencies")?.detail).toMatch(
+      /1 consumer dependency exists in value_set_dependencies/,
+    );
+  });
+
+  it("a dangling dependency id is rescued by demand, with a warning; without demand it fails", async () => {
+    const dangling = {
+      consumer_ref: { dependency_ids: ["11111111-1111-4111-8111-111111111111"] },
+    };
+    const rescued = await verifyPacket(
+      rxPacket({ ...dangling, patient_impact: 25 }),
+      ctx(mockFetch({ rx: RX_OK })),
+    );
+    expect(verdict(rescued)).toBe("passed");
+    if (rescued.kind === "passed")
+      expect(rescued.verification.warnings.join(" ")).toMatch(
+        /not found in value_set_dependencies/,
+      );
+    const failed = await verifyPacket(
+      rxPacket({ ...dangling, patient_impact: 3 }),
+      ctx(mockFetch({ rx: RX_OK })),
+    );
+    expect(verdict(failed)).toBe("failed");
+  });
+
+  it("a failing dependency lookup is inconclusive without demand, and not needed with it", async () => {
+    const broken: Partial<VerifyContext> = {
+      lookupDependencies: async () => ({ ok: false, error: "db down" }),
+    };
+    const a = await verifyPacket(
+      rxPacket({ patient_impact: 0 }),
+      ctx(mockFetch({ rx: RX_OK }), broken),
+    );
+    expect(verdict(a)).toBe("inconclusive");
+    const b = await verifyPacket(
+      rxPacket({ patient_impact: 12 }),
+      ctx(mockFetch({ rx: RX_OK }), broken),
+    );
+    expect(verdict(b)).toBe("passed");
   });
 });
