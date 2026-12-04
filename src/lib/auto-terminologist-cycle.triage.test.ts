@@ -156,6 +156,24 @@ describe("triageNeed (pure)", () => {
     },
   );
 
+  it("a ready_to_author packet covers a name match and cannot be revised -> reuse, with a readable reason", () => {
+    // Live case: a draft 'Essential hypertension' was ordered while 'Hypertension' waited in To author.
+    const p = entry({
+      name: "Hypertension",
+      source: "packet",
+      status: "ready_to_author",
+      oid: null,
+      codes: [],
+      upgradable: false,
+    });
+    const t = triageNeed("Essential hypertension", [seed("59621000")], SNOMED, [p]);
+    expect(t.disposition).toBe("reuse");
+    expect(t.matched).toBe(p);
+    expect(t.reason).toBe(
+      "Covered by authoring packet 'Hypertension'; it is ready to be authored in VSAC (To author) and cannot be revised yet.",
+    );
+  });
+
   it("a library set with no OID cannot be revised -> reuse", () => {
     const t = triageNeed("GERD", [seed("40")], SNOMED, [
       entry({ name: "GERD", oid: null, upgradable: false }),
@@ -490,7 +508,11 @@ describe("draft pass: upgrade", () => {
     const db = makeFakeDb({
       terminology_requests: [
         request(),
-        request({ id: rid(2), requested_name: "GERD flare", seed_codes: [seed("1"), seed("77")] }),
+        request({
+          id: rid(2),
+          requested_name: "GERD flare",
+          seed_codes: [seed("1"), seed("77", SNOMED, "GERD flare")],
+        }),
       ],
       custom_value_sets: [gerdSet()],
     });
@@ -505,7 +527,7 @@ describe("draft pass: upgrade", () => {
         request({
           id: rid(2),
           requested_name: "Asthma",
-          seed_codes: [seed("500")],
+          seed_codes: [seed("500", SNOMED, "Asthma")],
         }),
       ],
       custom_value_sets: [
@@ -572,7 +594,7 @@ describe("draft pass: upgrade", () => {
         request({
           id: rid(2),
           requested_name: "Asthma",
-          seed_codes: [seed("500")],
+          seed_codes: [seed("500", SNOMED, "Asthma")],
         }),
       ],
       custom_value_sets: [
@@ -612,8 +634,16 @@ describe("draft pass: upgrade", () => {
     const db = makeFakeDb({
       terminology_requests: [
         request({ id: rid(1), seed_codes: [seed("1")] }), // reuse
-        request({ id: rid(2), requested_name: "Asthma", seed_codes: [seed("500")] }), // upgrade
-        request({ id: rid(3), requested_name: "Sepsis", seed_codes: [seed("600")] }), // new
+        request({
+          id: rid(2),
+          requested_name: "Asthma",
+          seed_codes: [seed("500", SNOMED, "Asthma")],
+        }), // upgrade
+        request({
+          id: rid(3),
+          requested_name: "Sepsis",
+          seed_codes: [seed("600", SNOMED, "Sepsis")],
+        }), // new
       ],
       custom_value_sets: [
         gerdSet(),
@@ -687,7 +717,9 @@ describe("cycle log line", () => {
       .map((l) => l.message)
       .join("\n");
   };
-  const base = (sets: Row[], seeds = [seed("235595009")]) =>
+  // seeds are named like the need, as the draft-time relevance gate requires
+  const gerdSeed = (code: string) => seed(code, SNOMED, "GERD");
+  const base = (sets: Row[], seeds = [gerdSeed("235595009")]) =>
     makeFakeDb({
       system_settings: [{ id: 1, automation_enabled: true }],
       terminology_requests: [
@@ -703,7 +735,10 @@ describe("cycle log line", () => {
     expect(reused).toMatch(/drafted: 0, 1 reused[,.]/);
     expect(reused).not.toMatch(/upgrade\(s\) drafted/);
     const up = await run(
-      base([gerdSet({ codes: [{ code: "235595009" }] })], [seed("235595009"), seed("698065002")]),
+      base(
+        [gerdSet({ codes: [{ code: "235595009" }] })],
+        [gerdSeed("235595009"), gerdSeed("698065002")],
+      ),
     );
     expect(up).toMatch(/drafted: 1, 1 upgrade\(s\) drafted/);
     expect(up).not.toMatch(/reused/);
