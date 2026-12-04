@@ -119,8 +119,9 @@ describe("recommendDefinitionType — capability 2: RxNorm ingredient normalizat
     ]);
     expect(rec.reasoning).toContain("Normalized from product-level RxNorm 861007");
     expect(rec.reasoning).toContain("ingredient-level RxNorm 723 (Amoxicillin)");
-    expect(rec.inclusionCriteria).toContain("ingredient (TTY=IN) level");
-    expect(rec.exclusionCriteria).toContain("product-/dose-form-level RxNorm codes");
+    // The purpose text is typed into VSAC as written, so it carries no traceability commentary.
+    expect(rec.inclusionCriteria).toBe("Includes RxNorm concept 723 (Amoxicillin).");
+    expect(rec.exclusionCriteria).toBe("Excludes inactive and retired concepts.");
   });
 
   it("leaves an already-ingredient-level RxNorm candidate untouched (no normalization note)", async () => {

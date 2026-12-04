@@ -163,6 +163,7 @@ describe("promotion: extensional RxNorm", () => {
       "code_system_version",
       "codes",
       "consumer_ref",
+      "purpose", // the four purpose fields are rewritten from the templates at promotion
       "unverified_codes",
     ]);
     expect(directPacketWrites(db)).toEqual([]); // never a direct write, never `status`
@@ -798,16 +799,18 @@ describe("promotion: transient trouble, races and bounds", () => {
     expect(rpc.calls).toEqual([]);
   });
 
-  it("examines at most PACKET_PROMOTE_LIMIT (5) packets per cycle, highest patient impact first, and the rest next cycle", async () => {
-    expect(PACKET_PROMOTE_LIMIT).toBe(5);
-    const rows = Array.from({ length: 7 }, (_, i) =>
-      draft({ id: `p${i}`, slug: `p${i}`, patient_impact: 10 - i }),
+  it("examines at most PACKET_PROMOTE_LIMIT (15) packets per cycle, highest patient impact first, and the rest next cycle", async () => {
+    expect(PACKET_PROMOTE_LIMIT).toBe(15);
+    const rows = Array.from({ length: 17 }, (_, i) =>
+      draft({ id: `p${i}`, slug: `p${i}`, patient_impact: 30 - i }),
     );
     const { db, rpc } = makeDb(rows);
     const clock = { t: T0 };
     const first = await promote(db, mockFetch(), clock);
-    expect(first).toMatchObject({ candidates: 7, attempted: 5, promoted: 5 });
-    expect(rpc.calls.map((c) => c.args.p_packet_id)).toEqual(["p0", "p1", "p2", "p3", "p4"]);
+    expect(first).toMatchObject({ candidates: 17, attempted: 15, promoted: 15 });
+    expect(rpc.calls.map((c) => c.args.p_packet_id)).toEqual(
+      Array.from({ length: 15 }, (_, i) => `p${i}`),
+    );
     clock.t = T0 + 10 * MIN;
     expect(await promote(db, mockFetch(), clock)).toMatchObject({ attempted: 2, promoted: 2 });
   });
@@ -935,5 +938,102 @@ describe("promotion: WIP cap and cycle wiring", () => {
       .at(-1);
     expect(last?.message).toMatch(/; advanced 1 to To author/);
     expect(last?.message).not.toMatch(/promoted 0|blocked/);
+  });
+});
+
+/* ================== purpose text is rewritten at promotion ================== */
+
+describe("promotion: the four purpose fields are publishable as written", () => {
+  const PLACEHOLDER = {
+    clinical_focus:
+      'The purpose of this value set is to represent RxNorm concepts for "Allergen-class coverage for "Apixaban"" for CDS use flagged by Auto Terminologist · Proactive Sweep. A human steward should refine this description.',
+    data_element_scope: "Medication, Administered or Medication, Order",
+    inclusion_criteria: "Includes the explicitly reviewed RxNorm concept(s) (e.g., apixaban).",
+    exclusion_criteria: "Excludes inactive/retired concepts.",
+  };
+  const noPlaceholder = (purpose: Row) => {
+    for (const v of Object.values(purpose as Record<string, string>)) {
+      expect(v).not.toMatch(/[^\x20-\x7E]/);
+      expect(v).not.toMatch(
+        /Condition coverage for|Allergen-class coverage for|Drug-Allergy coverage for|Auto Terminologist|Proactive Sweep|flagged by|A human steward should refine|\(e\.g\.,|Not validated/i,
+      );
+    }
+  };
+
+  it("extensional: written with the confirmed codes, in the SAME single packet_update_fields call", async () => {
+    const { db, rpc } = makeDb([draft({ title: "Apixaban · test", purpose: PLACEHOLDER })]);
+    const out = await promote(db, mockFetch(), { t: T0 });
+    expect(out).toMatchObject({ promoted: 1 });
+    expect(rpc.calls).toHaveLength(1);
+    const patch = rpc.calls[0].args.p_patch;
+    expect(patch.purpose).toEqual({
+      clinical_focus:
+        "Medications and substances in the Apixaban, test class (RxNorm), used in SPEHR to detect drug-allergy conflicts in clinical decision support.",
+      data_element_scope: "Medication, Administered or Medication, Order",
+      inclusion_criteria: "Includes RxNorm concept 1364430 (apixaban).",
+      exclusion_criteria: "Excludes inactive and retired concepts.",
+    });
+    // the old placeholder was an allergen-class request, so the allergen template applies
+    expect(patch.title).toBe("Apixaban, test"); // a title VSAC rejects is repaired in the same call
+    noPlaceholder(pk(db)[0].purpose);
+    expect(pk(db)[0].purpose).toEqual(patch.purpose);
+  });
+
+  it("extensional condition: 'concept for {title lowercased}' and a Diagnosis, Active scope", async () => {
+    const { db } = makeDb([
+      draft({
+        purpose: {
+          ...PLACEHOLDER,
+          clinical_focus: 'concepts for "Condition coverage for "Apixaban"" flagged by X',
+          data_element_scope: "Diagnosis, Active",
+        },
+      }),
+    ]);
+    await promote(db, mockFetch(), { t: T0 });
+    const p = pk(db)[0].purpose;
+    expect(p.clinical_focus).toBe(
+      "RxNorm concept for apixaban, used in SPEHR for clinical decision support, diagnosis coding and population reporting.",
+    );
+    expect(p.data_element_scope).toBe("Diagnosis, Active");
+    noPlaceholder(p);
+  });
+
+  it("intensional rule: names the root as the authoritative terminology reports it", async () => {
+    const { db } = makeDb([
+      hypertension({
+        purpose: {
+          ...PLACEHOLDER,
+          clinical_focus:
+            'The purpose of this value set is to represent SNOMED CT concepts for "Condition coverage for "Hypertension"" for CDS use flagged by Auto Terminologist \u00B7 Proactive Sweep.',
+          data_element_scope: "Diagnosis, Active",
+          inclusion_criteria: HYPERTENSION_CRITERIA,
+        },
+      }),
+    ]);
+    const out = await promote(db, mockFetch({ expand: { "38341003": 2105 } }), { t: T0 });
+    expect(out).toMatchObject({ promoted: 1 });
+    const p = pk(db)[0].purpose;
+    expect(p).toEqual({
+      clinical_focus:
+        "SNOMED CT diagnosis concepts for Hypertension, used in SPEHR for clinical decision support, diagnosis coding and population reporting. Defined as the concept Hypertension and all of its descendants.",
+      data_element_scope: "Diagnosis, Active",
+      inclusion_criteria: HYPERTENSION_CRITERIA,
+      exclusion_criteria: "Excludes inactive and retired concepts.",
+    });
+    noPlaceholder(p);
+  });
+
+  it("a promoted packet passes verification's text checks, and the content hash still matches (so it advances)", async () => {
+    const { db } = makeDb([draft({ purpose: PLACEHOLDER })]);
+    const clock = { t: T0 };
+    await promote(db, mockFetch(), clock);
+    clock.t = T0 + MIN;
+    await verify(db, mockFetch(), clock);
+    const p = pk(db)[0];
+    const names = (p.verification.checks as Array<{ name: string; ok: boolean }>)
+      .filter((c) => c.name === "vsac_text_safe" || c.name === "purpose_publishable")
+      .map((c) => `${c.name}:${c.ok}`);
+    expect(names.sort()).toEqual(["purpose_publishable:true", "vsac_text_safe:true"]);
+    expect(p.consumer_ref.promotion.content_hash).toBe(promotionContentHash(p));
   });
 });

@@ -178,6 +178,7 @@ describe("promotion against the real packet RPCs", () => {
       "code_system_version",
       "codes",
       "consumer_ref",
+      "purpose",
       "unverified_codes",
     ]);
   });

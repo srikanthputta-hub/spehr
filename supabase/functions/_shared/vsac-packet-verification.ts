@@ -31,6 +31,9 @@
  * mocked `fetch` and runs unchanged in Deno (edge function) and Node (vitest).
  */
 
+import { describeUnpublishablePurpose } from "./vsac-purpose-text.ts";
+import { describeVsacUnsafeText } from "./vsac-safe-text.ts";
+
 /* ------------------------------------------------------------------ */
 /*  Public types                                                       */
 /* ------------------------------------------------------------------ */
@@ -832,6 +835,14 @@ export async function verifyPacket(
       "required_fields",
       "Title, code system, version, definition type and all four purpose fields are present.",
     );
+
+  /* -- text VSAC accepts: the title and purpose fields are typed into VSAC, which rejects non-English characters -- */
+  const unsafeText = describeVsacUnsafeText(packet);
+  if (unsafeText.length) error("vsac_text_safe", unsafeText.join(" "));
+  else okCheck("vsac_text_safe", "Title and purpose fields contain only characters VSAC accepts.");
+  const placeholders = describeUnpublishablePurpose(packet);
+  if (placeholders.length) error("purpose_publishable", placeholders.join(" "));
+  else okCheck("purpose_publishable", "Title and purpose fields contain no placeholder text.");
 
   /* -- definition type ------------------------------------------------- */
   // An intensional SNOMED CT packet whose consumer_ref.rule is "descendants and self of ONE concept"
