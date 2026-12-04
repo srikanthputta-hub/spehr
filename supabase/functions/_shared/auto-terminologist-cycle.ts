@@ -1158,6 +1158,20 @@ export type CoverageEntry = {
   codes: Array<{ code: string; display?: string }>;
   /** Set for entries that come from an authoring packet: the request that packet was drafted from. */
   requestId?: string | null;
+  /** The value set's VSAC OID (library `oid`, packet `vsac_oid`), when it has one. */
+  oid?: string | null;
+  /** Where the entry comes from: a published library value set or an authoring packet. */
+  source: "library" | "packet";
+  /** Library `vocabulary` (falling back to `system`) or packet `code_system`. */
+  vocabulary?: string | null;
+  /** Packet status; absent for library entries. Only used to explain a triage decision. */
+  status?: string | null;
+  /**
+   * True only when a NEW VERSION can be made of it: a published library set that has an OID, or a
+   * packet that is published/imported/bound AND has a vsac_oid. A packet still in
+   * authoring_in_vsac / submitted_for_steward is being created in VSAC and cannot be revised yet.
+   */
+  upgradable: boolean;
 };
 
 /** Packet statuses that mean the value set is authored, in flight in VSAC, or done. */
@@ -1271,22 +1285,34 @@ export function isCovered(
 export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageEntry[] | null> {
   try {
     const [vsRes, pkRes] = await Promise.all([
-      client.from("custom_value_sets").select("name, codes").eq("status", "published"),
+      client
+        .from("custom_value_sets")
+        .select("id, name, codes, oid, vocabulary, system")
+        .eq("status", "published"),
       client
         .from("vsac_authoring_packets")
-        .select("title, codes, request_id, status")
+        .select(
+          "title, codes, request_id, status, code_system, vsac_oid, custom_value_set_id, consumer_ref",
+        )
         .in("status", COVERAGE_PACKET_STATUSES),
     ]);
     if (vsRes.error || !vsRes.data || pkRes.error || !pkRes.data) return null;
     const out: CoverageEntry[] = [];
+    const libraryIds = new Set<string>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const v of vsRes.data as any[]) {
       const name = String(v?.name ?? "").trim();
       if (!name) continue;
+      if (v.id) libraryIds.add(String(v.id));
+      const oid = str(v.oid);
       out.push({
         name,
         tokens: coverageTokens(name),
         codes: Array.isArray(v.codes) ? v.codes : [],
+        oid: oid || null,
+        source: "library",
+        vocabulary: str(v.vocabulary) || str(v.system) || null,
+        upgradable: !!oid,
       });
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1294,11 +1320,22 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
       if (p?.status && !COVERAGE_PACKET_STATUSES.includes(p.status)) continue;
       const name = String(p?.title ?? "").trim();
       if (!name) continue;
+      // The same value set, already in the library: keep only the library entry.
+      if (p.custom_value_set_id && libraryIds.has(String(p.custom_value_set_id))) continue;
+      // A revision packet carries only the codes to ADD, never the whole set; the set it
+      // revises is already an entry of its own, so the revision adds nothing to coverage.
+      if (revisesOf(p.consumer_ref)) continue;
+      const oid = str(p.vsac_oid);
       out.push({
         name,
         tokens: coverageTokens(name),
         codes: Array.isArray(p.codes) ? p.codes : [],
         requestId: p.request_id ? String(p.request_id) : null,
+        oid: oid || null,
+        source: "packet",
+        vocabulary: str(p.code_system) || null,
+        status: p.status ? String(p.status) : null,
+        upgradable: PACKET_UPGRADABLE_STATUSES.includes(String(p.status)) && !!oid,
       });
     }
     return out;
@@ -1306,6 +1343,158 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
     console.warn("[auto-term] loadCoverage failed", e);
     return null;
   }
+}
+
+/** Packet statuses whose value set exists in VSAC with an OID, so a new version can be made. */
+const PACKET_UPGRADABLE_STATUSES = ["published", "imported", "bound"];
+
+/** consumer_ref.revises when it names an OID, else null. */
+function revisesOf(consumerRef: unknown): AnyRow | null {
+  const r = (consumerRef as AnyRow | null | undefined)?.revises;
+  return r && typeof r === "object" && str(r.oid) ? (r as AnyRow) : null;
+}
+
+/** Canonical vocabulary key so "SNOMED CT", "SNOMEDCT_US" and the FHIR URL compare equal. */
+export function normalizeVocabulary(v: unknown): string {
+  const k = String(v ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+  if (!k) return "";
+  if (k.includes("snomed")) return "snomedct";
+  if (k.includes("rxnorm")) return "rxnorm";
+  if (k.includes("loinc")) return "loinc";
+  if (k.includes("icd10pcs")) return "icd10pcs";
+  if (k.includes("icd10")) return "icd10cm"; // "ICD-10" in this app's vocabulary list means ICD-10-CM
+  if (k.includes("icd9")) return "icd9cm";
+  return k;
+}
+
+export type TriageDisposition = "reuse" | "upgrade" | "new";
+export type TriageResult = {
+  disposition: TriageDisposition;
+  matched?: CoverageEntry;
+  /** Only for 'upgrade': the seed codes the existing set lacks (same vocabulary only). */
+  addCodes: Array<{ code: string; display?: string }>;
+  /** One plain sentence a person can read. */
+  reason: string;
+};
+
+const MAX_REASON_CODES = 10;
+
+/**
+ * Pure: what would a terminologist do with this need? Reuse the value set that already covers it,
+ * upgrade (make a new version of) an existing set that lacks some of the chart's codes, or order a
+ * new one when nothing covers it.
+ *
+ *  - no coverage entry matches (by the isCovered name rule or by seed-code membership) -> 'new'
+ *  - the match cannot be revised (still being authored, or no OID yet) -> 'reuse'
+ *  - the match can be revised: seed codes of the SAME vocabulary that are not extensional members
+ *    are the missing ones -> 'upgrade' with those codes; none missing -> 'reuse'
+ *  - the vocabulary of the entry or of the seeds is unknown, or they differ -> 'reuse': a code from
+ *    another vocabulary can never be added to this set, so it is never a reason to upgrade it.
+ *
+ * With several matches the one that holds the most seed codes wins, then a library set over a
+ * packet, then one that can be revised.
+ */
+export function triageNeed(
+  name: string,
+  seedCodes: Array<{ code?: unknown; display?: unknown; vocabulary?: unknown }> | null | undefined,
+  requestVocabulary: string | null | undefined,
+  coverage: CoverageEntry[],
+): TriageResult {
+  const seeds: Array<{ code: string; display?: string; vocab: string }> = [];
+  const seenCode = new Set<string>();
+  for (const c of Array.isArray(seedCodes) ? seedCodes : []) {
+    const code = String(c?.code ?? "").trim();
+    if (!code || seenCode.has(code)) continue;
+    seenCode.add(code);
+    const display = String(c?.display ?? "").trim();
+    seeds.push({
+      code,
+      ...(display ? { display } : {}),
+      vocab: normalizeVocabulary(c?.vocabulary) || normalizeVocabulary(requestVocabulary),
+    });
+  }
+
+  let best: CoverageEntry | undefined;
+  let bestScore: [number, number, number] = [-1, -1, -1];
+  for (const entry of coverage) {
+    if (!isCovered(name, seeds, [entry])) continue;
+    const members = seeds.filter((s) => extensionalContains(entry, s.code)).length;
+    const score: [number, number, number] = [
+      members,
+      entry.source === "library" ? 1 : 0,
+      entry.upgradable ? 1 : 0,
+    ];
+    if (
+      !best ||
+      score[0] > bestScore[0] ||
+      (score[0] === bestScore[0] && score[1] > bestScore[1]) ||
+      (score[0] === bestScore[0] && score[1] === bestScore[1] && score[2] > bestScore[2])
+    ) {
+      best = entry;
+      bestScore = score;
+    }
+  }
+  if (!best) {
+    return {
+      disposition: "new",
+      addCodes: [],
+      reason: "No value set in the library or in authoring covers this need.",
+    };
+  }
+
+  const what =
+    best.source === "library"
+      ? `library value set '${best.name}'${best.oid ? ` (OID ${best.oid})` : ""}`
+      : `authoring packet '${best.name}'${best.oid ? ` (OID ${best.oid})` : ""}`;
+  const reuse = (why: string): TriageResult => ({
+    disposition: "reuse",
+    matched: best,
+    addCodes: [],
+    reason: `Covered by ${what}; ${why}`,
+  });
+
+  if (!best.upgradable) {
+    if (best.source === "packet" && !PACKET_UPGRADABLE_STATUSES.includes(String(best.status))) {
+      return reuse(
+        `it is still being authored in VSAC${best.status ? ` (${best.status.replace(/_/g, " ")})` : ""} and cannot be revised yet.`,
+      );
+    }
+    return reuse("it has no VSAC OID recorded, so a new version cannot be made of it.");
+  }
+
+  const entryVocab = normalizeVocabulary(best.vocabulary);
+  if (!entryVocab) {
+    return reuse("its vocabulary is not recorded, so it is reused as it is.");
+  }
+  const comparable = seeds.filter((s) => s.vocab === entryVocab);
+  if (seeds.length > 0 && comparable.length === 0) {
+    const known = seeds.some((s) => s.vocab);
+    return reuse(
+      known
+        ? `its seed codes are in a different vocabulary than ${best.vocabulary}, so it is reused as it is.`
+        : "the vocabulary of the seed codes is not known, so it is reused as it is.",
+    );
+  }
+  const missing = comparable.filter((s) => !extensionalContains(best, s.code));
+  if (missing.length === 0) {
+    return reuse(
+      seeds.length === 0 ? "there are no seed codes to compare." : "all seed codes are members.",
+    );
+  }
+  const shown = missing
+    .slice(0, MAX_REASON_CODES)
+    .map((m) => m.code)
+    .join(", ");
+  const more =
+    missing.length > MAX_REASON_CODES ? `, and ${missing.length - MAX_REASON_CODES} more` : "";
+  return {
+    disposition: "upgrade",
+    matched: best,
+    addCodes: missing.map((m) => ({ code: m.code, ...(m.display ? { display: m.display } : {}) })),
+    reason: `${best.source === "library" ? "Library value set" : "Authoring packet"} '${best.name}'${best.oid ? ` (OID ${best.oid})` : ""} lacks ${missing.length} code(s) seen in the chart: ${shown}${more}.`,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1804,6 +1993,12 @@ export type PacketDraftResult = {
   deferred: number;
   /** Candidates whose need is already covered by a library set or an authored packet: not drafted. */
   covered: number;
+  /** Alias of `covered` for the triage wording: needs answered by an existing value set as it is. */
+  reused: number;
+  /** Packets drafted this cycle that are a NEW VERSION of an existing value set. */
+  upgrades: number;
+  /** Packets drafted this cycle that order a brand-new value set. */
+  newNeeds: number;
   /** Admitted candidates skipped because an open packet or another candidate has the same title. */
   duplicates: number;
   /** True when the WIP cap, not the per-cycle limit, kept admitted candidates from being drafted. */
@@ -1818,6 +2013,9 @@ const EMPTY_PACKET_RESULT: PacketDraftResult = {
   admitted: 0,
   deferred: 0,
   covered: 0,
+  reused: 0,
+  upgrades: 0,
+  newNeeds: 0,
   duplicates: 0,
   atCapacity: false,
 };
@@ -1830,11 +2028,22 @@ export function normalizePacketTitle(title: unknown): string {
     .trim();
 }
 
+/** What a revision packet revises: the existing value set and the codes to add to it. */
+export type PacketRevision = {
+  oid: string;
+  name: string;
+  source: "library" | "packet";
+  add_codes: Array<{ code: string; display?: string }>;
+};
+
 export type PacketCandidate = {
   req: AnyRow;
   /** Distinct patients behind the request. */
   impact: number;
+  /** A new value set's name, or (for a revision) the name of the set it revises. */
   title: string;
+  /** Set when the need is an upgrade of an existing value set rather than a new one. */
+  revises?: PacketRevision;
 };
 
 export function isProactiveSweepConsumer(consumer: unknown): boolean {
@@ -1855,6 +2064,8 @@ export function selectPacketsToDraft(
   existingOpenTitles: Iterable<string>,
   openCount: number,
   policy: PacketIntakePolicy = PACKET_INTAKE,
+  /** OIDs that an open (non-terminal) revision packet already revises. */
+  openRevisionOids: Iterable<string> = [],
 ): {
   selected: PacketCandidate[];
   admitted: number;
@@ -1883,11 +2094,14 @@ export function selectPacketsToDraft(
     });
   const seen = new Set<string>();
   for (const t of existingOpenTitles) seen.add(normalizePacketTitle(t));
+  for (const oid of openRevisionOids) seen.add(`revises:${oid}`);
   const selected: PacketCandidate[] = [];
   let duplicates = 0;
   let leftover = 0; // eligible but not drafted this cycle
   for (const c of admittedList) {
-    const key = normalizePacketTitle(c.title);
+    // A revision has, by design, the very name of the set it revises, so its title is never
+    // compared with other titles; only one open revision per OID is allowed.
+    const key = c.revises ? `revises:${c.revises.oid}` : normalizePacketTitle(c.title);
     if (seen.has(key)) {
       duplicates += 1;
       continue;
@@ -1941,10 +2155,11 @@ export function packetTitleForRequest(req: AnyRow): string {
 export function buildDraftPacketFromRequest(
   req: AnyRow,
   patientImpact: number,
+  revision?: PacketRevision,
 ): { row: AnyRow; seedCount: number; umlsCount: number; reuseCount: number } {
   const id = String(req.id);
   const requestedName = str(req.requested_name);
-  const title = packetTitleForRequest(req);
+  const title = revision ? revision.name.slice(0, 300) : packetTitleForRequest(req);
   const seeds: SeedCode[] = (Array.isArray(req.seed_codes) ? req.seed_codes : []).filter(
     (c: AnyRow) => c && str(c.code),
   );
@@ -1952,9 +2167,12 @@ export function buildDraftPacketFromRequest(
 
   const seen = new Set<string>();
   const unverified: AnyRow[] = [];
+  // A revision lists ONLY the codes the existing set lacks; everything else is already in it.
+  const addSet = revision ? new Set(revision.add_codes.map((c) => c.code)) : null;
   for (const c of seeds.slice(0, 200)) {
     const code = str(c.code);
     if (seen.has(code)) continue;
+    if (addSet && !addSet.has(code)) continue;
     seen.add(code);
     unverified.push({
       code,
@@ -1963,7 +2181,7 @@ export function buildDraftPacketFromRequest(
     });
   }
   const seedCount = unverified.length;
-  const umls = req.umls_candidates as AnyRow | null | undefined;
+  const umls = revision ? null : (req.umls_candidates as AnyRow | null | undefined);
   let umlsCount = 0;
   if (umls && Array.isArray(umls.hits)) {
     for (const h of umls.hits.slice(0, 15)) {
@@ -1987,7 +2205,7 @@ export function buildDraftPacketFromRequest(
     seenOid.add(oid);
     reuse.push({ oid, name: str(c.name) || oid, ...c.extra });
   };
-  const preview = req.vsac_expansion_preview as AnyRow | null | undefined;
+  const preview = revision ? null : (req.vsac_expansion_preview as AnyRow | null | undefined);
   if (preview && typeof preview === "object") {
     addReuse({
       oid: preview.oid,
@@ -2003,7 +2221,9 @@ export function buildDraftPacketFromRequest(
       },
     });
   }
-  const considered = (req.vsac_discovery_result as AnyRow | null | undefined)?.considered;
+  const considered = revision
+    ? null
+    : (req.vsac_discovery_result as AnyRow | null | undefined)?.considered;
   if (Array.isArray(considered)) {
     for (const c of considered) {
       addReuse({
@@ -2024,7 +2244,7 @@ export function buildDraftPacketFromRequest(
       });
     }
   }
-  if (Array.isArray(req.known_vsac_candidates)) {
+  if (!revision && Array.isArray(req.known_vsac_candidates)) {
     for (const c of req.known_vsac_candidates) {
       addReuse({
         oid: c?.oid,
@@ -2045,10 +2265,21 @@ export function buildDraftPacketFromRequest(
     inclusion_criteria: str(req.inclusion_criteria),
     exclusion_criteria: str(req.exclusion_criteria),
   };
-  const consumer_ref = { dependency_names: [] as string[], files: [] as string[] };
-  const definition_type = PACKET_DEFINITION_TYPES.has(str(req.recommended_type))
-    ? str(req.recommended_type)
-    : "extensional";
+  const consumer_ref: AnyRow = { dependency_names: [] as string[], files: [] as string[] };
+  if (revision) {
+    consumer_ref.revises = {
+      oid: revision.oid,
+      name: revision.name,
+      source: revision.source,
+      add_codes: revision.add_codes,
+    };
+  }
+  // A revision adds codes to an extensional set (that is what the triage compared against).
+  const definition_type = revision
+    ? "extensional"
+    : PACKET_DEFINITION_TYPES.has(str(req.recommended_type))
+      ? str(req.recommended_type)
+      : "extensional";
 
   const row = {
     slug: `${slugify(title) || "request"}-${id.replace(/-/g, "").slice(0, 8)}`,
@@ -2071,7 +2302,9 @@ export function buildDraftPacketFromRequest(
     reuse_candidates: reuse,
     clinical_questions: [] as AnyRow[],
     entry_checklist: [] as string[],
-    notes: `Auto-drafted by the Auto Terminologist from terminology request ${id} ("${requestedName}"). The request's seed codes are UNVALIDATED chart codes: they are listed under unverified_codes, never in codes. A person must validate them in VSAC and settle any clinical questions before authoring.`,
+    notes: revision
+      ? `NEW VERSION of ${revision.name} (${revision.oid}): do not create a new value set. Auto-drafted by the Auto Terminologist from terminology request ${id} ("${requestedName}"). The ${seedCount} code(s) to add are UNVALIDATED chart codes that the existing set lacks: they are listed under unverified_codes, never in codes. A person must validate them in VSAC and settle any clinical questions before authoring.`
+      : `Auto-drafted by the Auto Terminologist from terminology request ${id} ("${requestedName}"). The request's seed codes are UNVALIDATED chart codes: they are listed under unverified_codes, never in codes. A person must validate them in VSAC and settle any clinical questions before authoring.`,
   };
   row.entry_checklist = buildEntryChecklist({
     title,
@@ -2090,11 +2323,59 @@ export function buildDraftPacketFromRequest(
 }
 
 /**
+ * Audit trail for a need that an existing value set already answers: ONE
+ * terminology_decisions row per request ('reuse_existing', reason 'covered').
+ * Reads first, so a request that is re-triaged every cycle is recorded once and
+ * the quiet cycles write nothing. Never touches the request row.
+ */
+async function recordReuseDecisions(
+  client: MinimalUmlsClient,
+  reqs: AnyRow[],
+  triage: Map<string, TriageResult>,
+): Promise<{ errors: number; skipped?: string }> {
+  const recorded = new Set<string>();
+  for (let i = 0; i < reqs.length; i += 100) {
+    const chunk = reqs.slice(i, i + 100).map((r) => String(r.id));
+    const { data, error } = await client
+      .from("terminology_decisions")
+      .select("request_id")
+      .eq("decision", "reuse_existing")
+      .in("request_id", chunk);
+    if (error || !data) return { errors: 0, skipped: "decision-lookup-failed" };
+    for (const d of data as AnyRow[]) recorded.add(String(d.request_id));
+  }
+  let errors = 0;
+  for (const r of reqs) {
+    const id = String(r.id);
+    if (recorded.has(id)) continue;
+    const { error } = await client.from("terminology_decisions").insert({
+      request_id: id,
+      packet_id: null,
+      decision: "reuse_existing",
+      reason_code: "covered",
+      rationale: triage.get(id)!.reason,
+      decided_by: PACKET_ACTOR,
+    });
+    if (error) {
+      if (error.code === "42501") return { errors, skipped: "no-write-access" };
+      errors += 1;
+      console.warn("[auto-term] reuse decision insert failed", id, error.message ?? error);
+    }
+  }
+  return { errors };
+}
+
+/**
  * For each `awaiting_steward` request that has coded seed codes and no
  * packet yet, insert one DRAFT authoring packet (source 'auto') plus its
  * 'created' audit row. Needs a SERVICE-ROLE client: anon has no write grant on
  * the packet tables, so the browser copy of the cycle never calls this
  * (the edge function opts in with `draftPackets`).
+ *
+ * Every request is triaged first (see {@link triageNeed}): a need an existing
+ * value set already answers gets ONE 'reuse_existing' row in terminology_decisions
+ * and no packet; an existing set that lacks codes the chart uses gets a packet
+ * that is a NEW VERSION of it (consumer_ref.revises); only the rest are new.
  *
  * Idempotent and bounded: the partial unique index on
  * vsac_authoring_packets.request_id makes a second insert for a request fail
@@ -2140,20 +2421,33 @@ export async function runVsacPacketDraftPass(
   result.candidates = todoReqs.length;
   if (todoReqs.length === 0) return result;
 
-  // Coverage: a need already in the library or already being authored in VSAC
-  // is never drafted again. A failed lookup does nothing (no writes at all).
+  // Triage, as a terminologist would: reuse what the library or authoring already has, upgrade an
+  // existing value set that lacks codes the chart uses, and order a NEW one only when nothing
+  // covers the need. A failed coverage lookup does nothing (no writes at all).
   const coverage = await loadCoverage(client);
   if (!coverage) return { ...result, skipped: "coverage-lookup-failed" };
-  const uncovered = todoReqs.filter(
-    (r) =>
-      !isCovered(
+  const triage = new Map<string, TriageResult>();
+  for (const r of todoReqs) {
+    triage.set(
+      String(r.id),
+      triageNeed(
         packetTitleForRequest(r),
         r.seed_codes,
+        str(r.vocabulary) || null,
         // never let a request's own packet count against it
         coverage.filter((c) => c.requestId !== String(r.id)),
       ),
-  );
-  result.covered = todoReqs.length - uncovered.length;
+    );
+  }
+  const reusedReqs = todoReqs.filter((r) => triage.get(String(r.id))!.disposition === "reuse");
+  result.reused = reusedReqs.length;
+  result.covered = result.reused;
+  if (reusedReqs.length > 0) {
+    const w = await recordReuseDecisions(client, reusedReqs, triage);
+    result.errors += w.errors;
+    if (w.skipped) return { ...result, skipped: w.skipped };
+  }
+  const uncovered = todoReqs.filter((r) => triage.get(String(r.id))!.disposition !== "reuse");
   if (uncovered.length === 0) return result;
 
   // Patient impact for ALL candidates, one batched query per 100 request ids
@@ -2175,10 +2469,21 @@ export async function runVsacPacketDraftPass(
   }
   const candidates: PacketCandidate[] = uncovered.map((req) => {
     const distinct = mrnsByRequest.get(String(req.id))?.size ?? 0;
+    const t = triage.get(String(req.id))!;
+    const revises: PacketRevision | undefined =
+      t.disposition === "upgrade" && t.matched?.oid
+        ? {
+            oid: t.matched.oid,
+            name: t.matched.name,
+            source: t.matched.source,
+            add_codes: t.addCodes,
+          }
+        : undefined;
     return {
       req,
       impact: distinct > 0 ? distinct : req.related_mrn ? 1 : 0,
-      title: packetTitleForRequest(req),
+      title: revises ? revises.name : packetTitleForRequest(req),
+      ...(revises ? { revises } : {}),
     };
   });
 
@@ -2186,7 +2491,7 @@ export async function runVsacPacketDraftPass(
   // duplicate check looks at every non-terminal packet.
   const { data: openRows, error: openErr } = await client
     .from("vsac_authoring_packets")
-    .select("id, title, source, status")
+    .select("id, title, source, status, consumer_ref")
     .not("status", "in", `(${PACKET_TERMINAL_STATUSES.join(",")})`);
   if (openErr || !openRows) return { ...result, skipped: "packet-lookup-failed" };
   const open = (openRows as AnyRow[]).filter((p) => !PACKET_TERMINAL_STATUSES.includes(p.status));
@@ -2194,20 +2499,28 @@ export async function runVsacPacketDraftPass(
     (p) => p.source === "auto" && PACKET_WIP_STATUSES.includes(p.status),
   ).length;
 
+  const openRevisionOids = open
+    .map((p) => str(revisesOf(p.consumer_ref)?.oid))
+    .filter((oid) => oid !== "");
   const pick = selectPacketsToDraft(
     candidates,
     open.map((p) => String(p.title ?? "")),
     openCount,
     PACKET_INTAKE,
+    openRevisionOids,
   );
   result.admitted = pick.admitted;
   result.deferred = pick.deferred;
   result.duplicates = pick.duplicates;
   result.atCapacity = pick.atCapacity;
 
-  for (const { req, impact } of pick.selected) {
+  for (const { req, impact, revises } of pick.selected) {
     try {
-      const { row, seedCount, umlsCount, reuseCount } = buildDraftPacketFromRequest(req, impact);
+      const { row, seedCount, umlsCount, reuseCount } = buildDraftPacketFromRequest(
+        req,
+        impact,
+        revises,
+      );
       const { data: inserted, error: insErr } = await client
         .from("vsac_authoring_packets")
         .insert(row)
@@ -2224,12 +2537,17 @@ export async function runVsacPacketDraftPass(
         continue;
       }
       result.drafted += 1;
+      if (revises) result.upgrades += 1;
+      else result.newNeeds += 1;
       const { error: auditErr } = await client.from("audit_events").insert({
         data_context: `vsac_packet:${inserted.slug}`,
         operation: "created",
         actor: PACKET_ACTOR,
-        notes: `Drafted from terminology request ${req.id}.`,
+        notes: revises
+          ? `Drafted from terminology request ${req.id} as a new version of '${revises.name}' (${revises.oid}).`
+          : `Drafted from terminology request ${req.id}.`,
         detail: {
+          ...(revises ? { kind: "revision", revises_oid: revises.oid } : {}),
           packet_id: inserted.id,
           source: "auto",
           status: "draft",
@@ -2244,7 +2562,9 @@ export async function runVsacPacketDraftPass(
         console.warn("[auto-term] packet audit insert failed", inserted.slug, auditErr.message);
       await logActivity(client, {
         action: "packet_drafted",
-        message: `${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — Drafted VSAC authoring packet "${row.title}" from request '${str(req.requested_name)}': ${seedCount} seed code(s) listed as unverified, ${reuseCount} reuse candidate(s). Nothing is validated; a person reviews it in the Steward Inbox.`,
+        message: revises
+          ? `${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — Drafted a NEW VERSION packet for '${revises.name}' (${revises.oid}) from request '${str(req.requested_name)}': ${seedCount} code(s) to add, listed as unverified. No new value set is created. Nothing is validated; a person reviews it in the Steward Inbox.`
+          : `${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — Drafted VSAC authoring packet "${row.title}" from request '${str(req.requested_name)}': ${seedCount} seed code(s) listed as unverified, ${reuseCount} reuse candidate(s). Nothing is validated; a person reviews it in the Steward Inbox.`,
         theme: str(req.requested_name) || null,
         codes_count: 0,
       });
@@ -2411,6 +2731,21 @@ export async function runPacketVerificationPass(
     oid: v.oid ? String(v.oid) : null,
   }));
 
+  // Authoring-packet OIDs, only when a packet in this batch revises something: a revision may
+  // target a value set that exists only as a packet (revision_target check).
+  let packetOids: string[] | undefined;
+  const batch = due.slice(0, opts.limit ?? PACKET_VERIFY_LIMIT);
+  if (batch.some((x) => revisesOf((x.r as AnyRow).consumer_ref))) {
+    const { data: oidRows, error: oidErr } = await client
+      .from("vsac_authoring_packets")
+      .select("vsac_oid, status")
+      .not("vsac_oid", "is", null);
+    if (oidErr || !Array.isArray(oidRows)) return { ...result, skipped: "value-set-lookup-failed" };
+    packetOids = (oidRows as AnyRow[])
+      .filter((r) => r.vsac_oid && !["rejected", "withdrawn"].includes(String(r.status)))
+      .map((r) => String(r.vsac_oid));
+  }
+
   const snomed = createSnomedResolver({
     fhirBase: opts.snomedFhirBase,
     umlsApiKey: opts.umlsApiKey,
@@ -2425,7 +2760,7 @@ export async function runPacketVerificationPass(
     return { ok: true as const, found: (dep as AnyRow[]).map((d) => String(d.id)) };
   };
 
-  for (const { r: row } of due.slice(0, opts.limit ?? PACKET_VERIFY_LIMIT)) {
+  for (const { r: row } of batch) {
     if (now() >= deadlineAt - 15_000) break; // not enough time left for another packet
     // The kill switch can be thrown mid-pass.
     if (!(await isAutomationEnabled(client))) return { ...result, skipped: "automation-off" };
@@ -2449,6 +2784,7 @@ export async function runPacketVerificationPass(
         snomed,
         lookupDependencies,
         publishedValueSets,
+        packetOids,
         nowIso: () => new Date(now()).toISOString(),
       });
       if (outcome.kind === "passed") {
@@ -2794,7 +3130,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.covered > 0 ? `, ${packets.covered} already covered` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.reused > 0 ? `, ${packets.reused} reused` : ""}${packets.upgrades > 0 ? `, ${packets.upgrades} upgrade(s) drafted` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 

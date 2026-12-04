@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
-import { STATUS_LABELS, type PacketStatus } from "@/lib/vsac-packets";
+import {
+  STATUS_LABELS,
+  packetKind,
+  revisionOf,
+  type PacketStatus,
+  type VsacPacket,
+} from "@/lib/vsac-packets";
 
 /** Clipboard write with a textarea fallback (insecure origins, older browsers). */
 export async function copyText(text: string): Promise<boolean> {
@@ -117,6 +123,35 @@ export function StatusChip({ status }: { status: PacketStatus }) {
     >
       {STATUS_LABELS[status]}
     </span>
+  );
+}
+
+/** "New" or "New version" next to a packet title, so nobody creates a second copy of an existing set. */
+export function PacketKindChip({ p }: { p: Pick<VsacPacket, "consumer_ref"> }) {
+  const kind = packetKind(p);
+  return (
+    <span
+      data-testid="kind-chip"
+      data-kind={kind}
+      className={`mr-2 inline-flex items-center rounded-full border px-2 py-0.5 align-middle text-[11px] font-semibold ${
+        kind === "revision"
+          ? "border-amber-400 bg-amber-50 text-amber-900"
+          : "border-slate-300 bg-slate-50 text-slate-700"
+      }`}
+    >
+      {kind === "revision" ? "New version" : "New"}
+    </span>
+  );
+}
+
+/** "Revises OID 1.2.3" on a board row of a New-version item; nothing for a new value set. */
+export function RevisesLine({ p }: { p: Pick<VsacPacket, "consumer_ref" | "title"> }) {
+  const rev = revisionOf(p);
+  if (!rev) return null;
+  return (
+    <div className="text-xs text-slate-600" data-testid="revises-oid" data-oid={rev.oid}>
+      Revises OID <span className="font-mono break-all">{rev.oid}</span>
+    </div>
   );
 }
 

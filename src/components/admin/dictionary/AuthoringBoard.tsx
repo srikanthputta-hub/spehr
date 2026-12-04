@@ -8,7 +8,9 @@ import {
 } from "@/lib/vsac-packets";
 import {
   AttentionLink,
+  PacketKindChip,
   PacketLink,
+  RevisesLine,
   SetupNotFinishedNotice,
   btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
@@ -67,7 +69,7 @@ export function AuthoringBoard() {
   );
 }
 
-function BoardLists({ packets }: { packets: VsacPacket[] }) {
+export function BoardLists({ packets }: { packets: VsacPacket[] }) {
   const todo = toAuthor(packets);
   const done = authored(packets);
   const verifying = beingVerified(packets).length;
@@ -97,7 +99,11 @@ function BoardLists({ packets }: { packets: VsacPacket[] }) {
                 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
               >
                 <div className="min-w-[12rem] flex-1">
-                  <div className="break-words font-semibold text-slate-900">{p.title}</div>
+                  <div className="break-words font-semibold text-slate-900">
+                    <PacketKindChip p={p} />
+                    {p.title}
+                  </div>
+                  <RevisesLine p={p} />
                   <div className="text-xs text-slate-600">
                     {p.code_system ?? "code system not set"} · {sizeLabel(p)}
                   </div>
@@ -131,7 +137,11 @@ function BoardLists({ packets }: { packets: VsacPacket[] }) {
                 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
               >
                 <div className="min-w-[12rem] flex-1">
-                  <div className="break-words font-semibold text-slate-900">{p.title}</div>
+                  <div className="break-words font-semibold text-slate-900">
+                    <PacketKindChip p={p} />
+                    {p.title}
+                  </div>
+                  <RevisesLine p={p} />
                   <div className="text-xs text-slate-600">
                     {p.authored_by ?? "author not recorded"} · {formatDay(p.authored_at)}
                   </div>
