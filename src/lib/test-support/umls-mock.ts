@@ -6,9 +6,11 @@
  * suppressible). They are hand-written, NOT recorded from a live call (the build sandbox cannot reach
  * UMLS and no key exists there): see the PR. That is why the engine calibrates every source first.
  */
-import type {
-  FetchLike,
-  UmlsSab,
+import { afterEach, beforeEach } from "vitest";
+import {
+  UMLS_SYSTEMS,
+  type FetchLike,
+  type UmlsSab,
 } from "../../../supabase/functions/_shared/vsac-packet-verification";
 
 export const UMLS_KEY = "9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
@@ -39,7 +41,28 @@ export const CANARIES: Record<UmlsSab, Record<string, UmlsConcept>> = {
  */
 export type DescendantsSpec = number | { live: number; obsolete?: number } | { endless: true };
 
+/**
+ * Hierarchy rules are OFF for every UMLS system (VSAC's intensional support for ICD-10-CM and MedDRA is
+ * not confirmed). The rule path is still built and tested: call this inside a describe to switch it on
+ * for ICD-10-CM and MedDRA for the duration of each test there.
+ */
+export function switchOnUmlsHierarchy() {
+  beforeEach(() => {
+    UMLS_SYSTEMS.ICD10CM.hierarchy = true;
+    UMLS_SYSTEMS.MDR.hierarchy = true;
+  });
+  afterEach(() => {
+    UMLS_SYSTEMS.ICD10CM.hierarchy = false;
+    UMLS_SYSTEMS.MDR.hierarchy = false;
+  });
+}
+
 export type UmlsMockOpts = {
+  /**
+   * The release id the concept's `atoms` link names (the live API puts it there: ".../content/2026AB/source/...").
+   * Default "2026AB". null: the response carries no such link.
+   */
+  release?: string | null;
   /** Concepts per SAB, ADDED to the canaries. */
   concepts?: Partial<Record<UmlsSab, Record<string, UmlsConcept>>>;
   /** Do not serve the canaries (to make calibration fail with a 404). */
@@ -103,6 +126,12 @@ export function mockUmls(opts: UmlsMockOpts = {}) {
           ...(c.suppressible === "omit" ? {} : { suppressible: c.suppressible ?? false }),
           ...(c.obsolete === "omit" ? {} : { obsolete: c.obsolete ?? false }),
           rootSource: c.rootSource ?? sab,
+          atomCount: 1,
+          ...(opts.release === null
+            ? {}
+            : {
+                atoms: `https://uts-ws.nlm.nih.gov/rest/content/${opts.release ?? "2026AB"}/source/${sab}/${code}/atoms`,
+              }),
           name: c.name,
         },
       });

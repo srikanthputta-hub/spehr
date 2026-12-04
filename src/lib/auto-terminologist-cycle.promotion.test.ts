@@ -25,7 +25,12 @@ import {
 import { makeFakeDb, type FakeDb, type Row } from "./test-support/fake-supabase";
 import { installPacketRpc } from "./test-support/fake-packet-rpc";
 import { TX, VERSION_URI, mockFetch, type Expand } from "./test-support/terminology-mock";
-import { mockUmls, UMLS_KEY, type UmlsMockOpts } from "./test-support/umls-mock";
+import {
+  mockUmls,
+  switchOnUmlsHierarchy,
+  UMLS_KEY,
+  type UmlsMockOpts,
+} from "./test-support/umls-mock";
 
 /* ---------------- rows, db, runners ---------------- */
 
@@ -944,7 +949,7 @@ describe("promotion: WIP cap and cycle wiring", () => {
 
 /* ================== UMLS code systems: ICD-10-CM, LOINC, MedDRA, HCPCS ================== */
 
-const UMLS_VERSION = "UMLS current release (ICD10CM) checked 2026-12-04";
+const UMLS_VERSION = "UMLS 2026AB (ICD10CM)";
 const ICD_SEEDS = {
   "E11.9": { name: "Type 2 diabetes mellitus without complications" },
   "E11.8": { name: "Type 2 diabetes mellitus with unspecified complications", obsolete: true },
@@ -1014,7 +1019,7 @@ describe("promotion: extensional ICD-10-CM via UMLS", () => {
         validated: true,
       }),
     ]);
-    expect(p.codes[0].note).toMatch(/Confirmed active in ICD-10-CM \(UMLS current release/);
+    expect(p.codes[0].note).toMatch(/Confirmed active in ICD-10-CM \(UMLS 2026AB/);
     expect(p.code_system_version).toBe(UMLS_VERSION);
     expect(p.consumer_ref.promotion).toMatchObject({
       status: "promoted",
@@ -1183,7 +1188,7 @@ describe("promotion: LOINC, HCPCS and MedDRA via UMLS", () => {
         display: "Glucose [Mass/volume] in Serum or Plasma",
       }),
     ]);
-    expect(p.code_system_version).toBe("UMLS current release (LNC) checked 2026-12-04");
+    expect(p.code_system_version).toBe("UMLS 2026AB (LNC)");
     expect(p.unverified_codes.map((c: Row) => c.code)).toEqual(["4548-4"]);
   });
 
@@ -1351,7 +1356,8 @@ describe("promotion: trouble is inconclusive and writes nothing", () => {
   });
 });
 
-describe("promotion: intensional descendant-or-self rules over ICD-10-CM via UMLS", () => {
+describe("promotion: intensional descendant-or-self rules over ICD-10-CM via UMLS (hierarchy support switched on)", () => {
+  switchOnUmlsHierarchy();
   const CRITERIA =
     "Includes ICD-10-CM code E11 (Type 2 diabetes mellitus) and all of its hierarchical descendant codes.";
   const rulePacket = (over: Row = {}) =>
@@ -1495,20 +1501,6 @@ describe("promotion: intensional descendant-or-self rules over ICD-10-CM via UML
     expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
   });
 
-  it("LOINC, HCPCS and CPT have no hierarchy: an intensional draft is blocked for a person, no request", async () => {
-    for (const system of ["LOINC", "HCPCS", "CPT"]) {
-      const { db } = makeDb([rulePacket({ code_system: system })]);
-      const f = umls();
-      expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1 });
-      expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(
-        new RegExp(
-          `has no hierarchy that can be checked automatically.*${system} rule needs a person`,
-        ),
-      );
-      expect(f.calls).toEqual([]);
-    }
-  });
-
   it("a rule whose purpose does not name a single ICD-10-CM root is blocked without a lookup", async () => {
     const { db } = makeDb([
       rulePacket({
@@ -1520,6 +1512,36 @@ describe("promotion: intensional descendant-or-self rules over ICD-10-CM via UML
     expect(pk(db)[0].consumer_ref.promotion.reason).toMatch(/do not name a root concept/);
     expect(f.descendantCalls()).toEqual([]);
   });
+});
+
+describe("promotion: intensional rules over UMLS systems are blocked with the shipped configuration (hierarchy off)", () => {
+  const CRITERIA =
+    "Includes ICD-10-CM code E11 (Type 2 diabetes mellitus) and all of its hierarchical descendant codes.";
+  it.each(["ICD-10-CM", "ICD-10", "MedDRA", "LOINC", "HCPCS", "CPT"])(
+    "an intensional %s draft is blocked for a person: no lookup, no write but the block",
+    async (system) => {
+      const { db, rpc } = makeDb([
+        draft({
+          id: "r1",
+          slug: "rule",
+          title: "Type 2 Diabetes",
+          code_system: system,
+          definition_type: "intensional",
+          purpose: { ...PURPOSE, inclusion_criteria: CRITERIA },
+          unverified_codes: [seed("E11", "Type 2 diabetes mellitus")],
+        }),
+      ]);
+      const f = umls({ concepts: { ICD10CM: { E11: { name: "Type 2 diabetes mellitus" } } } });
+      expect(await promoteU(db, f, { t: T0 })).toMatchObject({ blocked: 1, promoted: 0 });
+      const p = pk(db)[0];
+      expect(p.consumer_ref.promotion.reason).toMatch(
+        /^Only extensional .* sets can be promoted automatically \(a .* hierarchy rule is neither checked nor authored automatically\); this .* rule needs a person\.$/,
+      );
+      expect(p.consumer_ref.rule).toBeUndefined();
+      expect(Object.keys(rpc.calls[0].args.p_patch)).toEqual(["consumer_ref"]);
+      expect(f.calls).toEqual([]);
+    },
+  );
 });
 
 describe("parseDescendantRoot for UMLS sources", () => {
@@ -1592,5 +1614,24 @@ describe("promotion: UMLS wiring in the cycle", () => {
     });
     expect(out2.packetPromotion).toMatchObject({ promoted: 0, blocked: 1 });
     expect(pk(off.db)[0].consumer_ref.promotion.reason).toMatch(/no UMLS API key is configured/);
+  });
+});
+
+describe("promotion: the UMLS release label", () => {
+  it("falls back to the dated text when the response carries no release link", async () => {
+    const { db } = makeDb([diabetes()]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS }, release: null });
+    expect(await promoteU(db, f, { t: T0 })).toMatchObject({ promoted: 1 });
+    expect(pk(db)[0].code_system_version).toBe("UMLS current release (ICD10CM) checked 2026-12-04");
+    expect(pk(db)[0].consumer_ref.promotion.versions.umls).toBe(
+      "UMLS current release (ICD10CM) checked 2026-12-04",
+    );
+  });
+
+  it("uses the release id the calibration response names", async () => {
+    const { db } = makeDb([diabetes()]);
+    const f = umls({ concepts: { ICD10CM: ICD_SEEDS }, release: "2026AA" });
+    await promoteU(db, f, { t: T0 });
+    expect(pk(db)[0].code_system_version).toBe("UMLS 2026AA (ICD10CM)");
   });
 });

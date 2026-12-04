@@ -3153,7 +3153,10 @@ export function parseDescendantRoot(purpose: unknown, sab: UmlsSab | null = null
   // the rules are the same. `sab` null is the SNOMED CT form, unchanged.
   const spec = sab ? UMLS_SYSTEMS[sab] : null;
   if (spec && (!spec.rootNamed || !spec.rootOther))
-    return { ok: false, reason: `${spec.label} has no hierarchy rule that can be checked.` };
+    return {
+      ok: false,
+      reason: `${spec.label} has no hierarchy rule that is checked automatically.`,
+    };
   const noun = spec ? `${spec.label} code` : "SNOMED CT id";
   const p = purpose && typeof purpose === "object" ? (purpose as AnyRow) : {};
   const inclusion = str(p.inclusion_criteria);
@@ -3322,7 +3325,7 @@ async function decidePacketPromotion(
     );
   if (defType === "intensional" && sab && !UMLS_SYSTEMS[sab].hierarchy)
     return blockedBy(
-      `${UMLS_SYSTEMS[sab].label} has no hierarchy that can be checked automatically, so only an extensional ${UMLS_SYSTEMS[sab].label} set can be promoted; this ${system} rule needs a person.`,
+      `Only extensional ${UMLS_SYSTEMS[sab].label} sets can be promoted automatically (a ${UMLS_SYSTEMS[sab].label} hierarchy rule is neither checked nor authored automatically); this ${system} rule needs a person.`,
     );
   if (defType === "intensional" && kind !== "snomed" && !sab)
     return blockedBy(

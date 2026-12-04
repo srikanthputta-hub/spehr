@@ -324,7 +324,15 @@ export async function httpJson(
 /* ------------------------------------------------------------------ */
 
 export type CodeVerdict =
-  | { code: string; outcome: "active"; display?: string; tty?: string; suppress?: string }
+  | {
+      code: string;
+      outcome: "active";
+      display?: string;
+      tty?: string;
+      suppress?: string;
+      /** UMLS only: the release id the response's links name ("2026AB"), when they name one. */
+      release?: string;
+    }
   | { code: string; outcome: "invalid"; reason: string }
   | { code: string; outcome: "inconclusive"; error: string };
 
@@ -679,7 +687,12 @@ export type UmlsSystemSpec = {
    * (calibration, like SNOMED's 138875005).
    */
   canary: string;
-  /** UMLS holds a source-asserted hierarchy that /descendants can list. LOINC, HCPCS and CPT: extensional only. */
+  /**
+   * Intensional "descendants and self of one root" rules are checked (UMLS /descendants) and promoted for
+   * this system. FALSE everywhere today: UMLS can list the descendants of ICD-10-CM and MedDRA concepts,
+   * but VSAC's own support for intensional definitions over them is not confirmed, so a rule packet could
+   * be promoted that nobody can author. Setting ICD10CM or MDR to true switches the (tested) rule path on.
+   */
   hierarchy: boolean;
   /** "(concept|code) <root>" in a purpose text, root in group 1; null where rules are not supported. */
   rootNamed: RegExp | null;
@@ -695,7 +708,7 @@ export const UMLS_SYSTEMS: Record<UmlsSab, UmlsSystemSpec> = {
     codeRe: /^[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?$/,
     codeHint: "uppercase, with the dot after the third character, e.g. E11.9",
     canary: "E11.9",
-    hierarchy: true,
+    hierarchy: false,
     rootNamed:
       /\b(?:[Cc]oncept|[Cc]ode)\s*:?\s*([A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?)(?![0-9A-Za-z]|\.[0-9A-Za-z])/g,
     rootOther:
@@ -718,7 +731,7 @@ export const UMLS_SYSTEMS: Record<UmlsSab, UmlsSystemSpec> = {
     codeHint: "8 digits, e.g. 10019211",
     // Headache (Preferred Term); a long-standing, never-retired PT.
     canary: "10019211",
-    hierarchy: true,
+    hierarchy: false,
     rootNamed: /\b(?:[Cc]oncept|[Cc]ode|[Tt]erm)\s*:?\s*([0-9]{8})(?![0-9])/g,
     rootOther: /(?<![0-9.])[0-9]{8}(?![0-9]|\.[0-9])/g,
   },
@@ -767,6 +780,23 @@ export function umlsNotLicensed(sab: UmlsSab, status: number): string {
   return `UMLS key is not licensed for ${sab} (HTTP ${status})`;
 }
 
+/**
+ * The UMLS release id ("2026AB") a UTS response names in its own links, e.g. the `atoms` URL
+ * "https://uts-ws.nlm.nih.gov/rest/content/2026AB/source/ICD10CM/E11.9/atoms". Looks at `atoms` first, then
+ * at any other string field of the record. Null when no link names a release (a "current" link does not).
+ */
+const UMLS_RELEASE_RE = /\/content\/(\d{4}A[AB])\b/;
+export function umlsReleaseOf(record: unknown): string | null {
+  if (!isRec(record)) return null;
+  const atoms = typeof record.atoms === "string" ? UMLS_RELEASE_RE.exec(record.atoms) : null;
+  if (atoms) return atoms[1];
+  for (const v of Object.values(record)) {
+    const m = typeof v === "string" ? UMLS_RELEASE_RE.exec(v) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
+
 /** UTS page size for /descendants (the size `umls-proxy`'s fetchRelatedCodes uses). */
 export const UMLS_DESCENDANT_PAGE_SIZE = 50;
 /** 5000 concepts / 50 per page = 100 full pages, plus slack to see the (empty) page that ends the list. */
@@ -786,7 +816,10 @@ export type UmlsCodeSource = {
   sab: UmlsSab;
   /** Human-readable, recorded in verification.sources.umls. */
   label: string;
-  /** "UMLS current release (<SAB>) checked <YYYY-MM-DD>", recorded in verification.versions.umls. */
+  /**
+   * Recorded in verification.versions.umls: "UMLS 2026AB (<SAB>)" once calibration has read the release
+   * id from a real response (see `umlsReleaseOf`), else "UMLS current release (<SAB>) checked <YYYY-MM-DD>".
+   */
   version: string;
   hierarchy: boolean;
   verify(code: string, env: HttpEnv): Promise<UmlsVerdict>;
@@ -896,7 +929,8 @@ export function umlsCodeSource(
       }
       const name = s(res.name);
       if (!name) return { code, outcome: "inconclusive", error: shape("no result.name") };
-      return { code, outcome: "active", display: name };
+      const release = umlsReleaseOf(res);
+      return { code, outcome: "active", display: name, ...(release ? { release } : {}) };
     },
     async descendants(code, env) {
       if (!spec.hierarchy) {
@@ -973,6 +1007,8 @@ export function createUmlsResolver(opts: { apiKey: string }): UmlsResolver {
       const source = umlsCodeSource(sab, opts.apiKey, { now: env.now });
       const v = await source.verify(spec.canary, env);
       if (v.outcome === "active") {
+        // A real response of this run names the release; use it, else keep the dated fallback.
+        if (v.release) source.version = `UMLS ${v.release} (${sab})`;
         const ok: UmlsResolution = { ok: true, source };
         memo.set(sab, ok);
         return ok;
@@ -1213,7 +1249,7 @@ export async function verifyPacket(
   // An intensional SNOMED CT packet whose consumer_ref.rule is "descendants and self of ONE concept"
   // is verified deterministically (root active + expansion total within bounds). Any other
   // intensional or grouping definition has no authoritative check.
-  // The same holds for an intensional ICD-10-CM or MedDRA packet (UMLS lists the descendants).
+  // The same holds for an intensional packet of a UMLS system that has `hierarchy` switched on (none today).
   const sab = ctx.umls ? umlsSabForCodeSystem(packet.code_system) : null;
   const umlsRuleSab = sab && UMLS_SYSTEMS[sab].hierarchy ? sab : null;
   const rule =
@@ -1223,9 +1259,15 @@ export async function verifyPacket(
         ? readDescendantRule(packet.consumer_ref, umlsRuleSab)
         : null;
   if (definitionType && definitionType !== "extensional" && !rule) {
+    const ruleSystems = [
+      "SNOMED CT",
+      ...Object.values(UMLS_SYSTEMS)
+        .filter((x) => x.hierarchy)
+        .map((x) => x.label),
+    ].join(", ");
     error(
       "definition_type_verifiable",
-      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets. (An intensional SNOMED CT, ICD-10-CM or MedDRA set is verified only when consumer_ref.rule records "descendants and self of one concept".)`,
+      `Only extensional value sets can be verified automatically (this one is ${definitionType}); there is no authoritative check for its rule or its member value sets. (An intensional ${ruleSystems} set is verified only when consumer_ref.rule records "descendants and self of one concept".)`,
     );
   }
   const extensional = definitionType === "extensional";

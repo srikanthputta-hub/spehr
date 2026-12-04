@@ -885,7 +885,7 @@ describe("promotion fields on a packet (consumer_ref.promotion / rule / dependen
     const icd = rulePacket({
       title: "Type 2 diabetes",
       code_system: "ICD-10-CM",
-      code_system_version: "UMLS current release (ICD10CM) checked 2026-12-04",
+      code_system_version: "UMLS 2026AB (ICD10CM)",
       consumer_ref: {
         dependency_names: [],
         dependency_ids: ["d1"],
@@ -894,9 +894,7 @@ describe("promotion fields on a packet (consumer_ref.promotion / rule / dependen
       },
     });
     const text = buildEntrySteps(icd).join("\n");
-    expect(text).toContain(
-      "Set the code system to ICD-10-CM (UMLS current release (ICD10CM) checked 2026-12-04).",
-    );
+    expect(text).toContain("Set the code system to ICD-10-CM (UMLS 2026AB (ICD10CM)).");
     expect(text).not.toContain("SNOMEDCT");
     const md = entrySpecToMarkdown(icd);
     expect(md).toContain("- Code system: ICD-10-CM");

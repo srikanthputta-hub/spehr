@@ -63,8 +63,7 @@ Some items are not a list of codes but a **rule**: "descendants (including self)
 example `38341003 Hypertension`). The engine checks the root concept and the size of the rule in the
 background, so the page shows a **Rule** block instead of a code table. In the VSAC Authoring Tool choose
 **Intensional definition**, set the code system to SNOMEDCT, and enter that one rule. Do not add individual
-codes. Save as a draft and never submit or publish, then click Mark as authored. (A rule over another code
-system, such as ICD-10-CM, shows that system's name on the page instead of SNOMEDCT: use the name shown.)
+codes. Save as a draft and never submit or publish, then click Mark as authored.
 
 The rule box at the top of such a page says the same in four lines:
 
