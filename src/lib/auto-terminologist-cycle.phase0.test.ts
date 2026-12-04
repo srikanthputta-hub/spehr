@@ -260,6 +260,23 @@ describe("proactive sweep — allergen classes and condition codes", () => {
     expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(false);
   });
 
+  it("still files an allergen class when an authoring packet merely CONTAINS its codes (names differ)", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1"),
+      vsac_authoring_packets: [
+        {
+          id: "p",
+          slug: "p",
+          title: "Zzz Cohort",
+          status: "authoring_in_vsac",
+          codes: [{ code: "723" }, { code: "764146007" }],
+        },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(true);
+  });
+
   it("does not file an allergen class that an authored packet covers", async () => {
     const db = makeFakeDb({
       ...chart("MRN-1"),
@@ -279,7 +296,8 @@ describe("proactive sweep — allergen classes and condition codes", () => {
     expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(true);
   });
 
-  it("does not file a condition gap that an authored packet covers by code membership", async () => {
+  it("files a condition gap even when an authored packet merely CONTAINS the code (an ED cohort is not a set for the condition)", async () => {
+    // was: "does not file a condition gap that an authored packet covers by code membership"
     const db = makeFakeDb({
       ...chart("MRN-1"),
       vsac_authoring_packets: [
@@ -287,10 +305,30 @@ describe("proactive sweep — allergen classes and condition codes", () => {
       ],
     });
     await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(true);
+  });
+
+  it("does not file a condition gap that an authored packet NAMED for the condition covers", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1"),
+      vsac_authoring_packets: [
+        { id: "p", slug: "p", title: "Hypertension", status: "authoring_in_vsac", codes: [] },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
     expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(false);
   });
 
-  it("does NOT suppress a condition gap by name, even when a coverage name shares a word", async () => {
+  it("still suppresses a condition gap by a PUBLISHED library set's code membership, with unrelated names", async () => {
+    const set = { id: "v", name: "Zzz Cohort", status: "published", codes: [{ code: "38341003" }] };
+    const db = makeFakeDb({ ...chart("MRN-1"), custom_value_sets: [set] });
+    await runProactiveSweepPass(db, [set] as never);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(false);
+  });
+
+  it("does NOT suppress a condition gap by a published library set's NAME; an authored packet's name does", async () => {
+    // (the earlier test, extended: "Hypertension Indicators" now suppresses by name; the library
+    // set "Type 2 Diabetes Mellitus" with unrelated codes still does not)
     const db = makeFakeDb({
       ...chart("MRN-1", {
         conditions: [
@@ -323,7 +361,8 @@ describe("proactive sweep — allergen classes and condition codes", () => {
     const names = reqs(db)
       .map((x) => x.requested_name)
       .filter((n) => n.startsWith("Condition coverage"));
-    expect(names).toHaveLength(2);
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/diabetes/i);
   });
 
   it("an allergen class is covered by a packet title that differs only by plural/generic words", async () => {
