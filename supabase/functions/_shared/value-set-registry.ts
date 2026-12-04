@@ -18,6 +18,8 @@
  */
 
 import type { VsacProvenance } from "./vsac-client.ts";
+import { composePurpose, purposeKindForRequest, requestTopic } from "./vsac-purpose-text.ts";
+import { vsacSafeText } from "./vsac-safe-text.ts";
 
 /**
  * Minimal surface of a Supabase client this module needs — deliberately
@@ -801,71 +803,70 @@ function recommendDataElementScope(args: {
 
 /**
  * VSAC's "Clinical Focus" field: one or two sentences on what clinical
- * concept this value set identifies and why. This is a best-effort,
- * intentionally generic starting draft — the system doesn't know the
- * specific clinical protocol behind a request, so it names the concept and
- * who's asking rather than fabricating clinical specifics it doesn't have;
- * a human steward fills in the rest before publishing.
+ * concept this value set identifies and why. It is typed into VSAC as
+ * written, so it is a finished sentence built from the clinical topic, the
+ * code system and (for a rule) the root concept: never the internal request
+ * name, the requesting consumer or "a steward should refine this". The
+ * templates live in `vsac-purpose-text.ts`.
  */
 function buildClinicalFocus(args: {
   requestedName: string;
   vocabulary: string;
-  context?: { clinicalApplication?: string; requestingConsumer?: string };
+  dataElementScope: string;
+  effective: Array<{ code: string; display: string }>;
   core: CoreRecommendation;
 }): string {
-  const appPhrase = args.context?.clinicalApplication
-    ? ` for ${args.context.clinicalApplication} use`
-    : "";
+  const topic = requestTopic(args.requestedName);
   if (args.core.recommendedType === "grouping") {
-    return `The purpose of this grouping value set is to provide a comprehensive view of "${args.requestedName}" by composing the existing value sets listed below${appPhrase}.`;
+    return vsacSafeText(
+      `This grouping value set provides a comprehensive view of ${topic} by composing the existing value sets listed below.`,
+    );
   }
-  const consumerPhrase = args.context?.requestingConsumer
-    ? ` flagged by ${args.context.requestingConsumer}`
-    : "";
-  return `The purpose of this value set is to represent ${args.vocabulary} concepts for "${args.requestedName}"${appPhrase}${consumerPhrase}. A human steward should refine this description with the specific clinical protocol or use case before publishing in VSAC.`;
+  return purposeFor(args).clinical_focus;
+}
+
+/** The four purpose fields for a non-grouping set, from the request's topic, code system and codes. */
+function purposeFor(args: {
+  requestedName: string;
+  vocabulary: string;
+  dataElementScope: string;
+  effective: Array<{ code: string; display: string }>;
+  core: CoreRecommendation;
+}) {
+  return composePurpose({
+    kind: purposeKindForRequest(args.requestedName),
+    title: requestTopic(args.requestedName),
+    codeSystem: args.vocabulary,
+    rule: args.core.recommendedType === "intensional" ? args.core.suggestedRootConcept : null,
+    codes: args.effective,
+    dataElementScope: args.dataElementScope,
+  });
 }
 
 /** VSAC's "Inclusion Criteria" field: prose (not bullets). Empty for
  * `grouping` — see the `SharedRecommendationFields` doc comment above. */
 function buildInclusionCriteria(args: {
-  core: CoreRecommendation;
-  effective: Array<{ code: string; display: string }>;
+  requestedName: string;
   vocabulary: string;
-  rxnormNormalizationHappened: boolean;
+  dataElementScope: string;
+  effective: Array<{ code: string; display: string }>;
+  core: CoreRecommendation;
 }): string {
   if (args.core.recommendedType === "grouping") return "";
-
-  let base: string;
-  if (args.core.recommendedType === "intensional") {
-    const root = args.core.suggestedRootConcept;
-    base = `Includes ${args.vocabulary} concept ${root.code} (${root.display}) and all of its hierarchical descendant concepts.`;
-  } else {
-    const names = args.effective
-      .slice(0, 5)
-      .map((c) => c.display)
-      .filter(Boolean);
-    const examples = names.length > 0 ? ` (e.g., ${names.join(", ")})` : "";
-    base = `Includes the explicitly reviewed ${args.vocabulary} concept(s) for this request${examples}.`;
-  }
-  return args.rxnormNormalizationHappened
-    ? `${base} Matches at the ingredient (TTY=IN) level rather than the specific branded/dose-form product(s) that triggered this request.`
-    : base;
+  return purposeFor(args).inclusion_criteria;
 }
 
 /** VSAC's "Exclusion Criteria" field: prose (not bullets). Empty for
  * `grouping` — see the `SharedRecommendationFields` doc comment above. */
 function buildExclusionCriteria(args: {
+  requestedName: string;
+  vocabulary: string;
+  dataElementScope: string;
+  effective: Array<{ code: string; display: string }>;
   core: CoreRecommendation;
-  rxnormNormalizationHappened: boolean;
 }): string {
   if (args.core.recommendedType === "grouping") return "";
-  const parts: string[] = ["Excludes inactive/retired concepts."];
-  if (args.rxnormNormalizationHappened) {
-    parts.push(
-      "Excludes product-/dose-form-level RxNorm codes from the definition itself; they are kept only as traceability context for how this request was triggered.",
-    );
-  }
-  return parts.join(" ");
+  return purposeFor(args).exclusion_criteria;
 }
 
 /**
@@ -1058,28 +1059,30 @@ export async function recommendDefinitionType(
     );
   }
   const reasoning = reasoningParts.join(" ");
-  const clinicalFocus = buildClinicalFocus({
+  const purposeArgs = {
     requestedName: requestedName ?? "this request",
     vocabulary,
-    context,
-    core,
-  });
-  const inclusionCriteria = buildInclusionCriteria({
-    core,
+    dataElementScope,
     effective,
-    vocabulary,
-    rxnormNormalizationHappened,
-  });
-  const exclusionCriteria = buildExclusionCriteria({ core, rxnormNormalizationHappened });
+    core,
+  };
+  const clinicalFocus = buildClinicalFocus(purposeArgs);
+  const inclusionCriteria = buildInclusionCriteria(purposeArgs);
+  const exclusionCriteria = buildExclusionCriteria(purposeArgs);
 
   const shared = {
     reasoning,
     seedCodes,
     possibleExistingMatch,
-    clinicalFocus,
-    dataElementScope,
-    inclusionCriteria,
-    exclusionCriteria,
+    // These four are typed into VSAC's Purpose fields: English-only, and finished text.
+    clinicalFocus: vsacSafeText(clinicalFocus),
+    dataElementScope: vsacSafeText(
+      core.recommendedType === "grouping"
+        ? dataElementScope
+        : purposeFor(purposeArgs).data_element_scope,
+    ),
+    inclusionCriteria: vsacSafeText(inclusionCriteria),
+    exclusionCriteria: vsacSafeText(exclusionCriteria),
     recommendedBindingStrength,
     knownVsacCandidates,
   };

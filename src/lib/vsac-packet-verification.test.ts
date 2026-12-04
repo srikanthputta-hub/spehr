@@ -898,13 +898,13 @@ describe("runPacketVerificationPass", () => {
     expect(logs(db)[0].message).toMatch(/pending -> failed\. 1 problem\(s\): 1 clinical question/);
   });
 
-  it("is bounded: at most 5 packets per cycle (configurable), pending first, then the oldest check", async () => {
-    const rows = Array.from({ length: 7 }, (_, i) =>
+  it("is bounded: at most 15 packets per cycle (configurable), pending first, then the oldest check", async () => {
+    const rows = Array.from({ length: 17 }, (_, i) =>
       packetRow({
         id: `p${i}`,
         slug: `s${i}`,
         title: `Set ${i}`,
-        updated_at: `2026-12-03T10:00:0${i}.000000+00:00`,
+        updated_at: `2026-12-03T10:00:${String(i).padStart(2, "0")}.000000+00:00`,
       }),
     );
     const db = passDb([
@@ -918,11 +918,13 @@ describe("runPacketVerificationPass", () => {
       }),
     ]);
     const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 });
-    expect(out).toMatchObject({ candidates: 8, due: 8, attempted: 5 });
+    expect(out).toMatchObject({ candidates: 18, due: 18, attempted: 15 });
     const done = packetsOf(db).filter(
       (p) => p.verification_status === "passed" && p.verified_at === new Date(T0).toISOString(),
     );
-    expect(done.map((p) => p.id).sort()).toEqual(["p0", "p1", "p2", "p3", "p4"]); // pending first; the stale pass waits
+    expect(done.map((p) => p.id).sort()).toEqual(
+      Array.from({ length: 15 }, (_, i) => `p${i}`).sort(),
+    ); // pending first (oldest first); the stale pass waits
     expect(packetsOf(db).find((p) => p.id === "old")!.verified_at).toBe(
       new Date(T0 - 30 * H).toISOString(),
     );

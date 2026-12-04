@@ -148,6 +148,13 @@ import {
   substanceMatchesClass,
   type MatchableValueSet,
 } from "./safety-alerts-matching.ts";
+import {
+  composePurpose,
+  findForbiddenPurposePhrase,
+  purposeKindForRequest,
+  purposeKindOf,
+} from "./vsac-purpose-text.ts";
+import { vsacSafeText, vsacSafeTextPatch } from "./vsac-safe-text.ts";
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -2204,6 +2211,52 @@ export function packetTitleForRequest(req: AnyRow): string {
 }
 
 /**
+ * The four purpose fields of a draft packet. They are typed into VSAC as written, so each is the
+ * request's own text when that is already publishable (English-only, no placeholder phrases), and
+ * the shared template otherwise (requests filed before the templates carry placeholder text).
+ * The promotion pass rewrites them again once it knows the confirmed codes and rule.
+ */
+function draftPurposeForRequest(
+  req: AnyRow,
+  title: string,
+  vocab: string | null,
+  seeds: AnyRow[],
+): Record<string, string> {
+  const stored = {
+    clinical_focus: str(req.clinical_focus),
+    data_element_scope: str(req.data_element_scope),
+    inclusion_criteria: str(req.inclusion_criteria),
+    exclusion_criteria: str(req.exclusion_criteria),
+  };
+  const kind = purposeKindForRequest(str(req.requested_name));
+  const parsedRoot =
+    str(req.recommended_type) === "intensional" ? parseDescendantRoot(stored) : null;
+  const rule =
+    parsedRoot && parsedRoot.ok
+      ? {
+          code: parsedRoot.code,
+          display: /\(([^)]+)\)/.exec(stored.inclusion_criteria)?.[1] ?? parsedRoot.code,
+        }
+      : null;
+  const composed = composePurpose({
+    kind: kind === "other" ? purposeKindOf(stored) : kind,
+    title: packetTitleForRequest(req) || title,
+    codeSystem: vocab ?? "",
+    rule,
+    codes: seeds.map((s) => ({ code: str(s.code), display: str(s.display) })),
+    dataElementScope: stored.data_element_scope,
+  });
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(stored) as Array<keyof typeof stored>) {
+    const own = vsacSafeText(stored[key]);
+    out[key] = own && !findForbiddenPurposePhrase(own) ? own : composed[key];
+  }
+  // The scope of a condition is always "Diagnosis, Active" (the generator's own rule for it).
+  if (kind === "condition") out.data_element_scope = composed.data_element_scope;
+  return out;
+}
+
+/**
  * Turn one `awaiting_steward` request into a DRAFT packet row.
  *
  * Nothing is validated at this point, so the request's seed codes go into
@@ -2219,7 +2272,8 @@ export function buildDraftPacketFromRequest(
 ): { row: AnyRow; seedCount: number; umlsCount: number; reuseCount: number } {
   const id = String(req.id);
   const requestedName = str(req.requested_name);
-  const title = revision ? revision.name.slice(0, 300) : packetTitleForRequest(req);
+  // Typed into VSAC by a person or agent, so it must be text VSAC accepts.
+  const title = vsacSafeText(revision ? revision.name.slice(0, 300) : packetTitleForRequest(req));
   const seeds: SeedCode[] = (Array.isArray(req.seed_codes) ? req.seed_codes : []).filter(
     (c: AnyRow) => c && str(c.code),
   );
@@ -2330,13 +2384,7 @@ export function buildDraftPacketFromRequest(
     }
   }
 
-  const purpose = {
-    clinical_focus:
-      str(req.clinical_focus) || str(req.clinical_application) || str(req.justification),
-    data_element_scope: str(req.data_element_scope),
-    inclusion_criteria: str(req.inclusion_criteria),
-    exclusion_criteria: str(req.exclusion_criteria),
-  };
+  const purpose = draftPurposeForRequest(req, title, vocab, unverified.slice(0, seedCount));
   const consumer_ref: AnyRow = { dependency_names: [] as string[], files: [] as string[] };
   if (revision) {
     consumer_ref.revises = {
@@ -2675,7 +2723,7 @@ export async function runVsacPacketDraftPass(
 // At most this many packets are verified per cycle (a 40-code RxNorm packet is
 // ~80 RxNav requests), and the whole pass stops starting new work after the
 // deadline so it can never eat the lease or the function's wall-clock limit.
-const PACKET_VERIFY_LIMIT = 5;
+const PACKET_VERIFY_LIMIT = 15;
 const PACKET_VERIFY_DEADLINE_MS = 90_000;
 const PACKET_VERIFY_MAX_REQUESTS = 1_000; // per packet (MAX_CODES x 2 lookups + extras)
 // Terminology moves: re-verify a PASSED packet at most this often.
@@ -3024,7 +3072,7 @@ function inconclusivePatch(
  */
 
 /** Packets examined (network work) per cycle. */
-export const PACKET_PROMOTE_LIMIT = 5;
+export const PACKET_PROMOTE_LIMIT = 15;
 const PACKET_PROMOTE_DEADLINE_MS = 60_000;
 const PACKET_PROMOTE_MAX_REQUESTS = 600; // per packet (<= MAX_SEEDS x 2 lookups + extras)
 const PACKET_PROMOTE_RECHECK_MS = 24 * 60 * 60_000;
@@ -3292,7 +3340,7 @@ type PromotionContext = {
 
 const blockedBy = (reason: string): PromotionDecision => ({
   kind: "blocked",
-  reason: reason.slice(0, PROMOTE_REASON_MAX),
+  reason: vsacSafeText(reason).slice(0, PROMOTE_REASON_MAX),
 });
 
 /**
@@ -3578,6 +3626,17 @@ async function decidePacketPromotion(
     unverified_codes: unverified,
     code_system_version: str(row.code_system_version) || versionLabel,
     consumer_ref: nextRef,
+    // Typed into VSAC as written: a title VSAC rejects is repaired, and the four purpose fields
+    // are (re)written from the templates now that the rule / confirmed codes are known.
+    ...vsacSafeTextPatch({ title: row.title }),
+    purpose: composePurpose({
+      kind: purposeKindOf(row.purpose),
+      title: vsacSafeText(str(row.title)),
+      codeSystem: system,
+      rule: rule ? { code: str(rule.code), display: str(rule.display) } : null,
+      codes: rule ? [] : codes.map((c) => ({ code: str(c?.code), display: str(c?.display) })),
+      dataElementScope: str((row.purpose as AnyRow | null)?.data_element_scope),
+    }),
   };
   const after = { ...row, ...patch };
   patch.consumer_ref = {
@@ -3586,7 +3645,9 @@ async function decidePacketPromotion(
       status: "promoted",
       checked_at: stamp,
       versions: { [versionKey]: versionLabel },
-      notes: `${summary}${matched.length > 0 ? ` ${matched.length} consumer dependenc${matched.length === 1 ? "y" : "ies"} matched by name.` : " No consumer dependency matched by name."}`,
+      notes: vsacSafeText(
+        `${summary}${matched.length > 0 ? ` ${matched.length} consumer dependenc${matched.length === 1 ? "y" : "ies"} matched by name.` : " No consumer dependency matched by name."}`,
+      ),
       content_hash: promotionContentHash(after),
     },
   };
