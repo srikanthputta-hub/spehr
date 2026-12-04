@@ -260,6 +260,68 @@ describe("proactive sweep — allergen classes and condition codes", () => {
     expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(false);
   });
 
+  it("does not file an allergen class that an authored packet covers", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1"),
+      vsac_authoring_packets: [
+        {
+          id: "p",
+          slug: "p",
+          title: "Penicillin Class Drugs",
+          status: "authoring_in_vsac",
+          codes: [],
+        },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(false);
+    // the (unrelated) condition gap is still filed
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(true);
+  });
+
+  it("does not file a condition gap that an authored packet covers by name or by code", async () => {
+    for (const packet of [
+      { title: "Hypertension Indicators", codes: [] },
+      { title: "Zzz", codes: [{ code: "38341003" }] },
+    ]) {
+      const db = makeFakeDb({
+        ...chart("MRN-1"),
+        vsac_authoring_packets: [{ id: "p", slug: "p", status: "bound", ...packet }],
+      });
+      await runProactiveSweepPass(db, vs);
+      expect(reqs(db).some((x) => x.requested_name.startsWith("Condition coverage"))).toBe(false);
+    }
+  });
+
+  it("a draft packet does not suppress a gap", async () => {
+    const db = makeFakeDb({
+      ...chart("MRN-1"),
+      vsac_authoring_packets: [
+        { id: "p", slug: "p", title: "Penicillin Class Drugs", status: "draft", codes: [] },
+      ],
+    });
+    await runProactiveSweepPass(db, vs);
+    expect(reqs(db).some((x) => x.requested_name.startsWith("Allergen-class"))).toBe(true);
+  });
+
+  it("a coverage lookup failure skips the sweep with no writes", async () => {
+    const db = makeFakeDb(chart("MRN-1"));
+    const failing = {
+      ...db,
+      from: (t: string) =>
+        t === "vsac_authoring_packets"
+          ? { select: () => ({ in: async () => ({ data: null, error: { message: "boom" } }) }) }
+          : db.from(t),
+    };
+    const out = await runProactiveSweepPass(failing as never, vs);
+    expect(out).toMatchObject({
+      skipped: "coverage-lookup-failed",
+      patientsChecked: 0,
+      gapsFiled: 0,
+    });
+    expect(db.writes).toHaveLength(0);
+  });
+
   it("repeated sweep visits do not multiply requests or occurrence_count; a second patient counts once", async () => {
     const db = makeFakeDb(chart("MRN-1"));
     for (let i = 0; i < 10; i++) await runProactiveSweepPass(db, vs);

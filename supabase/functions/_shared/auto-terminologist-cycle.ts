@@ -1144,6 +1144,94 @@ async function loadPublishedValueSetsForSweep(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Coverage — "never author a value set that already exists"           */
+/*  A published library set OR a packet someone has already taken into   */
+/*  VSAC (authoring / submitted / published / imported / bound) covers   */
+/*  its need. The draft pass and the proactive sweep both consult it so   */
+/*  the engine never drafts or files a second request for that need.    */
+/* ------------------------------------------------------------------ */
+
+export type CoverageEntry = {
+  name: string;
+  /** classTokens(name); an entry with none can only cover by code membership. */
+  tokens: string[];
+  codes: Array<{ code: string; display?: string }>;
+  /** Set for entries that come from an authoring packet: the request that packet was drafted from. */
+  requestId?: string | null;
+};
+
+/** Packet statuses that mean the value set is authored, in flight in VSAC, or done. */
+export const COVERAGE_PACKET_STATUSES = [
+  "authoring_in_vsac",
+  "submitted_for_steward",
+  "published",
+  "imported",
+  "bound",
+];
+
+/**
+ * Pure: is this need already covered? True when the candidate's name contains
+ * a class token of any coverage entry that has tokens, OR when any of its
+ * coded seed codes is an extensional member of any coverage entry.
+ */
+export function isCovered(
+  candidateName: string,
+  seedCodes: Array<{ code?: unknown }> | null | undefined,
+  coverage: CoverageEntry[],
+): boolean {
+  const codes = (Array.isArray(seedCodes) ? seedCodes : [])
+    .map((c) => String(c?.code ?? "").trim())
+    .filter(Boolean);
+  for (const entry of coverage) {
+    if (entry.tokens.length > 0 && substanceMatchesClass(String(candidateName ?? ""), entry.tokens))
+      return true;
+    if (codes.some((code) => extensionalContains(entry, code))) return true;
+  }
+  return false;
+}
+
+/**
+ * Everything that already covers a need: published library value sets plus
+ * authoring packets in a status of {@link COVERAGE_PACKET_STATUSES}. Returns
+ * null when either lookup fails, so the caller can skip with no writes.
+ */
+export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageEntry[] | null> {
+  try {
+    const [vsRes, pkRes] = await Promise.all([
+      client.from("custom_value_sets").select("name, codes").eq("status", "published"),
+      client
+        .from("vsac_authoring_packets")
+        .select("title, codes, request_id, status")
+        .in("status", COVERAGE_PACKET_STATUSES),
+    ]);
+    if (vsRes.error || !vsRes.data || pkRes.error || !pkRes.data) return null;
+    const out: CoverageEntry[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const v of vsRes.data as any[]) {
+      const name = String(v?.name ?? "").trim();
+      if (!name) continue;
+      out.push({ name, tokens: classTokens(name), codes: Array.isArray(v.codes) ? v.codes : [] });
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const p of pkRes.data as any[]) {
+      if (p?.status && !COVERAGE_PACKET_STATUSES.includes(p.status)) continue;
+      const name = String(p?.title ?? "").trim();
+      if (!name) continue;
+      out.push({
+        name,
+        tokens: classTokens(name),
+        codes: Array.isArray(p.codes) ? p.codes : [],
+        requestId: p.request_id ? String(p.request_id) : null,
+      });
+    }
+    return out;
+  } catch (e) {
+    console.warn("[auto-term] loadCoverage failed", e);
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /*  NEW — Proactive sweep                                              */
 /*  Gap-detection is otherwise purely event-driven (Safety Alerts       */
 /*  Engine's Rule 1 reacts to new medication orders; Auto Doc/Auto      */
@@ -1204,9 +1292,16 @@ async function findLiveConditionRequestName(
 export async function runProactiveSweepPass(
   client: MinimalUmlsClient,
   publishedVs: SweepValueSetRow[],
-): Promise<{ patientsChecked: number; gapsFiled: number }> {
+  /** Published sets AND in-flight/authored packets; loaded here when omitted. */
+  coverageIn?: CoverageEntry[],
+): Promise<{ patientsChecked: number; gapsFiled: number; skipped?: string }> {
   let patientsChecked = 0;
   let gapsFiled = 0;
+  // A lookup failure skips the whole pass before any write (including the
+  // per-patient checkpoint), so the patients are simply revisited next cycle.
+  const coverage = coverageIn ?? (await loadCoverage(client));
+  if (!coverage) return { patientsChecked, gapsFiled, skipped: "coverage-lookup-failed" };
+  const coveringSets: MatchableValueSet[] = [...publishedVs, ...coverage];
   // Per-cycle cache: condition code -> the request name to file under.
   const conditionNameByCode = new Map<string, string>();
   try {
@@ -1262,7 +1357,7 @@ export async function runProactiveSweepPass(
             drug_name: string | null;
             medication_name: string | null;
           }>,
-          publishedVs,
+          coveringSets,
         );
         for (const gap of gaps) {
           const hasRx = gap.seeds.some((s) => s.vocabulary === "RxNorm");
@@ -1303,6 +1398,15 @@ export async function runProactiveSweepPass(
           const code = snomed || icd10;
           const vocabulary = snomed ? "SNOMED CT" : "ICD-10";
           const display = String((snomed ? c?.snomed_display : c?.icd10_display) ?? "").trim();
+          // Already authored / in flight / in the library (by name or by code)?
+          if (
+            isCovered(
+              display,
+              [{ code: snomed }, { code: icd10 }].filter((x) => x.code),
+              coverage,
+            )
+          )
+            continue;
           // No coded display, no clean clinical name: skip rather than fall
           // back to the free-text chief complaint.
           if (!display) continue;
@@ -1609,6 +1713,8 @@ export type PacketDraftResult = {
   admitted: number;
   /** Candidates that do not (yet): left as awaiting_steward requests with no packet. */
   deferred: number;
+  /** Candidates whose need is already covered by a library set or an authored packet: not drafted. */
+  covered: number;
   /** Admitted candidates skipped because an open packet or another candidate has the same title. */
   duplicates: number;
   /** True when the WIP cap, not the per-cycle limit, kept admitted candidates from being drafted. */
@@ -1622,6 +1728,7 @@ const EMPTY_PACKET_RESULT: PacketDraftResult = {
   errors: 0,
   admitted: 0,
   deferred: 0,
+  covered: 0,
   duplicates: 0,
   atCapacity: false,
 };
@@ -1944,12 +2051,28 @@ export async function runVsacPacketDraftPass(
   result.candidates = todoReqs.length;
   if (todoReqs.length === 0) return result;
 
+  // Coverage: a need already in the library or already being authored in VSAC
+  // is never drafted again. A failed lookup does nothing (no writes at all).
+  const coverage = await loadCoverage(client);
+  if (!coverage) return { ...result, skipped: "coverage-lookup-failed" };
+  const uncovered = todoReqs.filter(
+    (r) =>
+      !isCovered(
+        packetTitleForRequest(r),
+        r.seed_codes,
+        // never let a request's own packet count against it
+        coverage.filter((c) => c.requestId !== String(r.id)),
+      ),
+  );
+  result.covered = todoReqs.length - uncovered.length;
+  if (uncovered.length === 0) return result;
+
   // Patient impact for ALL candidates, one batched query per 100 request ids
   // (the evidence table is UNIQUE per request+mrn). A request filed before
   // evidence existed falls back to its related patient, if any.
   const mrnsByRequest = new Map<string, Set<string>>();
-  for (let i = 0; i < todoReqs.length; i += 100) {
-    const chunk = todoReqs.slice(i, i + 100).map((r) => String(r.id));
+  for (let i = 0; i < uncovered.length; i += 100) {
+    const chunk = uncovered.slice(i, i + 100).map((r) => String(r.id));
     const { data: ev, error: evErr } = await client
       .from("terminology_request_evidence")
       .select("request_id, mrn")
@@ -1961,7 +2084,7 @@ export async function runVsacPacketDraftPass(
       mrnsByRequest.get(k)!.add(String(e.mrn));
     }
   }
-  const candidates: PacketCandidate[] = todoReqs.map((req) => {
+  const candidates: PacketCandidate[] = uncovered.map((req) => {
     const distinct = mrnsByRequest.get(String(req.id))?.size ?? 0;
     return {
       req,
@@ -2361,7 +2484,7 @@ export type CycleSummary = {
   pairsLinked?: number;
   vsacDiscovery?: VsacDiscoverySummary;
   vsacPoll?: { checked: number; readyToImport: number };
-  proactiveSweep?: { patientsChecked: number; gapsFiled: number };
+  proactiveSweep?: { patientsChecked: number; gapsFiled: number; skipped?: string };
   staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
   packets?: PacketDraftResult;
@@ -2508,7 +2631,10 @@ export async function runAutoTerminologistCycle(
 
     const publishedVs = await loadPublishedValueSetsForSweep(client);
 
-    let proactiveSweep = { patientsChecked: 0, gapsFiled: 0 };
+    let proactiveSweep: { patientsChecked: number; gapsFiled: number; skipped?: string } = {
+      patientsChecked: 0,
+      gapsFiled: 0,
+    };
     try {
       proactiveSweep = await runProactiveSweepPass(client, publishedVs);
     } catch (e) {
@@ -2579,7 +2705,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.covered > 0 ? `, ${packets.covered} already covered` : ""}${packets.atCapacity ? ", at capacity" : ""}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 
