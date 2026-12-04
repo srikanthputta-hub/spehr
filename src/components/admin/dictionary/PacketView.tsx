@@ -14,6 +14,7 @@ import {
   revisionOf,
   ruleOf,
   ruleText,
+  withVsacSafeText,
   type VsacPacket,
 } from "@/lib/vsac-packets";
 import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib/vsac-chrome-guide";
@@ -134,7 +135,9 @@ function Reveal({
 // To-author page: the entry spec, the numbered steps, Mark as authored. Nothing else.
 // ---------------------------------------------------------------------------
 
-export function EntryPage({ p }: { p: VsacPacket }) {
+export function EntryPage({ p: stored }: { p: VsacPacket }) {
+  // What is shown and copied is what gets typed into VSAC: always VSAC-safe, even if the stored text is not.
+  const p = withVsacSafeText(stored);
   const [showMarkdown, setShowMarkdown] = useState(false);
   const steps = buildEntrySteps(p);
   const markdown = entrySpecToMarkdown(p);

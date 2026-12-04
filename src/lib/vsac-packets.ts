@@ -31,6 +31,9 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isValidVsacOid } from "@/lib/value-set-registry";
 import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib/vsac-chrome-guide";
+// One shared implementation (same pattern as safety-alerts-matching.ts): the engine writes VSAC-safe
+// text, and the page re-applies the same function so stray stored text still reads safe to the agent.
+import { vsacSafeName, vsacSafeText } from "../../supabase/functions/_shared/vsac-safe-text";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -752,6 +755,29 @@ export const ENTRY_PURPOSE_FIELDS: ReadonlyArray<readonly [keyof PacketPurpose, 
 ];
 
 /**
+ * The packet with the text a person or agent will TYPE into VSAC made VSAC-safe: the title and the
+ * four purpose fields. A new value set's name is stricter than a purpose field (VSAC refused a
+ * hyphen in one), so it also loses hyphens; the name of an existing value set that a revision
+ * opens is a lookup, not something typed, so it only loses characters VSAC rejects.
+ */
+export function withVsacSafeText<T extends Pick<VsacPacket, "title" | "purpose" | "consumer_ref">>(
+  p: T,
+): T {
+  const safe = (v: string | null | undefined) => (typeof v === "string" ? vsacSafeText(v) : v);
+  return {
+    ...p,
+    title: revisionOf(p) ? vsacSafeText(p.title) : vsacSafeName(p.title),
+    purpose: {
+      ...p.purpose,
+      clinical_focus: safe(p.purpose?.clinical_focus),
+      data_element_scope: safe(p.purpose?.data_element_scope),
+      inclusion_criteria: safe(p.purpose?.inclusion_criteria),
+      exclusion_criteria: safe(p.purpose?.exclusion_criteria),
+    },
+  };
+}
+
+/**
  * Numbered steps for entering this value set in the VSAC Authoring Tool. Pure.
  * Deliberately limited to what is needed to ENTER the set: no reuse check, no
  * excluded or unverified codes, no steward or import steps.
@@ -769,6 +795,7 @@ export function buildEntrySteps(
     | "consumer_ref"
   >,
 ): string[] {
+  p = withVsacSafeText(p);
   const steps: string[] = [];
   const system = (p.code_system ?? "").trim();
   const version = (p.code_system_version ?? "").trim();
@@ -884,6 +911,7 @@ export function codesToMarkdownTable(codes: PacketCode[]): string {
  * unverified codes, reuse candidates, questions, notes or metadata.
  */
 export function entrySpecToMarkdown(p: VsacPacket): string {
+  p = withVsacSafeText(p);
   const out: string[] = [];
   const rev = revisionOf(p);
   if (rev) {
