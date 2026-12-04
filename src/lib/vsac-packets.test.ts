@@ -20,6 +20,7 @@ import {
   needsAttention,
   normalizePacket,
   packetMode,
+  ruleCodeSystem,
   ruleOf,
   ruleText,
   sanitizePatch,
@@ -875,6 +876,31 @@ describe("promotion fields on a packet (consumer_ref.promotion / rule / dependen
     expect(steps.at(-1)).toBe('Click "Mark as authored" on this page.');
     // an extensional packet is unchanged
     expect(buildEntrySteps(eligible()).join("\n")).not.toContain("Intensional definition");
+  });
+
+  it("a rule over another code system is entered under THAT system, never as SNOMEDCT", () => {
+    for (const s of ["SNOMED CT", "SNOMEDCT", "SNOMED CT International", "", null])
+      expect(ruleCodeSystem(s)).toBe("SNOMEDCT");
+    expect(ruleCodeSystem("ICD-10-CM")).toBe("ICD-10-CM");
+    const icd = rulePacket({
+      title: "Type 2 diabetes",
+      code_system: "ICD-10-CM",
+      code_system_version: "UMLS current release (ICD10CM) checked 2026-12-04",
+      consumer_ref: {
+        dependency_names: [],
+        dependency_ids: ["d1"],
+        files: [],
+        rule: { ...RULE, code: "E11", display: "Type 2 diabetes mellitus", expansion_total: 121 },
+      },
+    });
+    const text = buildEntrySteps(icd).join("\n");
+    expect(text).toContain(
+      "Set the code system to ICD-10-CM (UMLS current release (ICD10CM) checked 2026-12-04).",
+    );
+    expect(text).not.toContain("SNOMEDCT");
+    const md = entrySpecToMarkdown(icd);
+    expect(md).toContain("- Code system: ICD-10-CM");
+    expect(md).not.toContain("SNOMEDCT");
   });
 
   it("entrySpecToMarkdown shows a Rule section and the four-line rule-box wording, no code table", () => {

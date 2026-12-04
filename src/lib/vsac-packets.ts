@@ -611,6 +611,16 @@ export function ruleOf(p: Pick<VsacPacket, "consumer_ref" | "definition_type">):
   return p.definition_type === "intensional" ? (p.consumer_ref?.rule ?? null) : null;
 }
 
+/**
+ * The code system a rule packet is entered under. A SNOMED CT rule (the only kind that existed) keeps the
+ * VSAC tool's own name for it, "SNOMEDCT"; a rule over another system (ICD-10-CM, MedDRA) names that
+ * system, so the page never tells a person to enter an ICD-10-CM rule as SNOMEDCT.
+ */
+export function ruleCodeSystem(system: string | null | undefined): string {
+  const s = (system ?? "").trim();
+  return !s || /^snomed/i.test(s.replace(/[^a-z0-9]/gi, "")) ? "SNOMEDCT" : s;
+}
+
 /** "descendants (including self) of 38341003 Hypertension" */
 export function ruleText(rule: Pick<PacketRule, "code" | "display">): string {
   return `descendants (including self) of ${rule.code}${rule.display ? ` ${rule.display}` : ""}`;
@@ -806,7 +816,9 @@ export function buildEntrySteps(
   }
   if (rule && !rev) {
     // "descendants and self of one SNOMED CT concept": the VSAC tool's own name for the code system.
-    steps.push(`Set the code system to SNOMEDCT${version ? ` (${version})` : ""}.`);
+    steps.push(
+      `Set the code system to ${ruleCodeSystem(system)}${version ? ` (${version})` : ""}.`,
+    );
     steps.push("Set the definition type to Intensional definition.");
     steps.push(
       `Add this rule: ${ruleText(rule)}. Enter the rule only. Do not add individual codes.`,
@@ -939,7 +951,7 @@ export function entrySpecToMarkdown(p: VsacPacket): string {
   out.push("");
   if (rule) {
     out.push("## 5. Rule");
-    out.push(`- Code system: SNOMEDCT`);
+    out.push(`- Code system: ${ruleCodeSystem(p.code_system)}`);
     out.push(`- Rule: ${ruleText(rule)}`);
     if (rule.expansion_total !== null) out.push(`- Concepts in the rule: ${rule.expansion_total}`);
   } else {
