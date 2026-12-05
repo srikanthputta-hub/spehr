@@ -1199,8 +1199,14 @@ export type CoverageEntry = {
   upgradable: boolean;
 };
 
-/** Packet statuses that mean the value set is authored, in flight in VSAC, or done. */
+/**
+ * Packet statuses that mean the value set is authored, ready to be authored, in flight in VSAC, or
+ * done. 'ready_to_author' (verified, waiting for a person to type it into VSAC) counts: ordering a
+ * second set for the same need would be a duplicate. 'draft' and 'needs_clinical_decision' are
+ * unfinished and never count.
+ */
 export const COVERAGE_PACKET_STATUSES = [
+  "ready_to_author",
   "authoring_in_vsac",
   "submitted_for_steward",
   "published",
@@ -1514,6 +1520,9 @@ export function triageNeed(
   });
 
   if (!best.upgradable) {
+    if (best.source === "packet" && best.status === "ready_to_author") {
+      return reuse("it is ready to be authored in VSAC (To author) and cannot be revised yet.");
+    }
     if (best.source === "packet" && !PACKET_UPGRADABLE_STATUSES.includes(String(best.status))) {
       return reuse(
         `it is still being authored in VSAC${best.status ? ` (${best.status.replace(/_/g, " ")})` : ""} and cannot be revised yet.`,
@@ -2059,6 +2068,12 @@ export type PacketDraftResult = {
   duplicates: number;
   /** True when the WIP cap, not the per-cycle limit, kept admitted candidates from being drafted. */
   atCapacity: boolean;
+  /**
+   * Candidates not drafted because NONE of their seed codes is related to the need (the seeds are
+   * candidates to check, not class members): a person must define the class. Counted in `candidates`,
+   * never in `admitted` or `deferred`.
+   */
+  unrelated: number;
   skipped?: string;
 };
 
@@ -2074,6 +2089,7 @@ const EMPTY_PACKET_RESULT: PacketDraftResult = {
   newNeeds: 0,
   duplicates: 0,
   atCapacity: false,
+  unrelated: 0,
 };
 
 /** Lowercase, non-alphanumerics collapsed to one space, trimmed. */
@@ -2489,6 +2505,91 @@ async function recordReuseDecisions(
 }
 
 /**
+ * Draft-time relevance gate. The Safety Alerts Engine files a Drug-Allergy request with EVERY drug
+ * ordered for an allergic patient as its seed codes: candidates to check, not members of the class.
+ * Same test as the promotion pass (a seed is relevant when its display shares a stemmed, non-generic
+ * word with the need, or when it IS the root concept the request names for a descendants rule), applied
+ * before a packet exists so a doomed draft is never created. A seed without a display cannot be judged
+ * here and counts as relevant, and a title with no usable word is not judged at all (drafted as before).
+ * Condition requests are exempt: their seeds are the condition's own concept.
+ */
+function seedsUnrelatedToNeed(
+  req: AnyRow,
+  title: string,
+): { unrelated: boolean; seeds: Array<{ code: string; display: string }> } {
+  const seeds = (Array.isArray(req.seed_codes) ? (req.seed_codes as AnyRow[]) : [])
+    .filter((c) => c && str(c.code))
+    .map((c) => ({ code: str(c.code), display: str(c.display) }));
+  if (seeds.length === 0 || purposeKindForRequest(str(req.requested_name)) === "condition")
+    return { unrelated: false, seeds };
+  const titleTokens = new Set([
+    ...coverageTokens(title),
+    ...coverageTokens(packetTitleForRequest(req)),
+  ]);
+  if (titleTokens.size === 0) return { unrelated: false, seeds };
+  const root =
+    str(req.recommended_type) === "intensional"
+      ? parseDescendantRoot({
+          inclusion_criteria: str(req.inclusion_criteria),
+          exclusion_criteria: str(req.exclusion_criteria),
+        })
+      : null;
+  const relevant = seeds.some(
+    (s) => !s.display || sharesToken(titleTokens, s.display) || (root?.ok && root.code === s.code),
+  );
+  return { unrelated: !relevant, seeds };
+}
+
+/**
+ * Audit trail for a need whose seed codes are all unrelated to it: ONE 'seeds_unrelated' row per
+ * request in terminology_decisions, written only when none exists yet (read first, so a request that
+ * is re-examined every cycle is recorded once). Never touches the request row.
+ */
+async function recordSeedsUnrelatedDecisions(
+  client: MinimalUmlsClient,
+  items: Array<{ req: AnyRow; seeds: Array<{ code: string; display: string }> }>,
+): Promise<{ errors: number; skipped?: string }> {
+  const recorded = new Set<string>();
+  for (let i = 0; i < items.length; i += 100) {
+    const chunk = items.slice(i, i + 100).map((it) => String(it.req.id));
+    const { data, error } = await client
+      .from("terminology_decisions")
+      .select("request_id, decision, decided_at")
+      .eq("decision", "seeds_unrelated")
+      .in("request_id", chunk);
+    if (error || !data) return { errors: 0, skipped: "decision-lookup-failed" };
+    for (const d of data as AnyRow[]) recorded.add(String(d.request_id));
+  }
+  let errors = 0;
+  for (const { req, seeds } of items) {
+    const id = String(req.id);
+    if (recorded.has(id)) continue;
+    const shown = seeds
+      .slice(0, 5)
+      .map((s) => s.display || s.code)
+      .join(", ");
+    const { error } = await client.from("terminology_decisions").insert({
+      request_id: id,
+      packet_id: null,
+      decision: "seeds_unrelated",
+      reason_code: "needs_class_definition",
+      rationale: `Seed codes are unrelated to the need (${shown}); the need is real but a person must define the class; no packet was drafted.`,
+      decided_by: PACKET_ACTOR,
+    });
+    if (error) {
+      if (error.code === "42501") return { errors, skipped: "no-write-access" };
+      errors += 1;
+      console.warn(
+        "[auto-term] seeds_unrelated decision insert failed",
+        id,
+        error.message ?? error,
+      );
+    }
+  }
+  return { errors };
+}
+
+/**
  * For each `awaiting_steward` request that has coded seed codes and no
  * packet yet, insert one DRAFT authoring packet (source 'auto') plus its
  * 'created' audit row. Needs a SERVICE-ROLE client: anon has no write grant on
@@ -2570,7 +2671,25 @@ export async function runVsacPacketDraftPass(
     result.errors += w.errors;
     if (w.skipped) return { ...result, skipped: w.skipped };
   }
-  const uncovered = todoReqs.filter((r) => triage.get(String(r.id))!.disposition !== "reuse");
+  const notReused = todoReqs.filter((r) => triage.get(String(r.id))!.disposition !== "reuse");
+  // Relevance gate: a need whose seed codes are ALL unrelated to it (drugs ordered for an allergic
+  // patient are not the allergy class) gets no packet; a person must define the class. The request row
+  // stays as it is, and one audit row records why.
+  const uncovered: AnyRow[] = [];
+  const unrelatedItems: Array<{ req: AnyRow; seeds: Array<{ code: string; display: string }> }> =
+    [];
+  for (const r of notReused) {
+    const t = triage.get(String(r.id))!;
+    const gate = seedsUnrelatedToNeed(r, t.matched?.name ?? packetTitleForRequest(r));
+    if (gate.unrelated) unrelatedItems.push({ req: r, seeds: gate.seeds });
+    else uncovered.push(r);
+  }
+  result.unrelated = unrelatedItems.length;
+  if (unrelatedItems.length > 0) {
+    const w = await recordSeedsUnrelatedDecisions(client, unrelatedItems);
+    result.errors += w.errors;
+    if (w.skipped) return { ...result, skipped: w.skipped };
+  }
   if (uncovered.length === 0) return result;
 
   // Patient impact for ALL candidates, one batched query per 100 request ids
@@ -4082,7 +4201,7 @@ export async function runAutoTerminologistCycle(
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     await logActivity(client, {
       action: totalActed === 0 ? "heartbeat" : "cycle_summary",
-      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.reused > 0 ? `, ${packets.reused} reused` : ""}${packets.upgrades > 0 ? `, ${packets.upgrades} upgrade(s) drafted` : ""}${packets.atCapacity ? ", at capacity" : ""}${promotionNote}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
+      message: `${timeLabel} — Scanned ${demand.scanned} open request(s) — ${demand.awaitingSteward} parked as awaiting_steward, ${demand.recommended} recommendation(s) stamped, ${demand.umlsCandidates} UMLS candidate set(s) attached, ${demand.gated} sent to clarification, ${demand.deprecationSuggested} deprecation(s) suggested, ${demand.rejected} rejected. ${discoveryNote} VSAC authoring packets drafted: ${packets.drafted}${packets.deferred > 0 ? `, ${packets.deferred} deferred below the intake threshold` : ""}${packets.reused > 0 ? `, ${packets.reused} reused` : ""}${packets.unrelated > 0 ? `, ${packets.unrelated} need a class definition` : ""}${packets.upgrades > 0 ? `, ${packets.upgrades} upgrade(s) drafted` : ""}${packets.atCapacity ? ", at capacity" : ""}${promotionNote}${packetVerification.skipped ? "" : `; verified ${packetVerification.attempted} (${packetVerification.passed} passed, ${packetVerification.failed} failed, ${packetVerification.inconclusive} inconclusive)`}. Drug-Allergy pairs auto-linked: ${pairsLinked}. VSAC OIDs checked: ${vsacPoll.checked} (${vsacPoll.readyToImport} newly ready to import). Proactive sweep: ${proactiveSweep.patientsChecked} patient(s) checked, ${proactiveSweep.gapsFiled} gap(s) filed. Value sets due for review: ${staleness.dueForReview}/${staleness.checked}. Dormancy sweep: ${dormancy.dormancyFlagged} new deprecation request(s) filed (${dormancy.checked} published value set(s) checked).`,
       codes_count: 0,
     });
 

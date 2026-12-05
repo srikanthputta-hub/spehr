@@ -21,6 +21,9 @@ const logs = (db: FakeDb, action?: string) =>
   (db.tables.auto_terminologist_log ?? []).filter((l) => !action || l.action === action);
 
 function request(over: Row = {}): Row {
+  // The default seed is named like the need, so the draft-time relevance gate lets it through; the
+  // gate tests below pass their own seeds.
+  const need = String(over.requested_name ?? "GERD").replace(/^.*"(.*)"$/, "$1");
   return {
     id: "11111111-2222-3333-4444-555555555555",
     requesting_consumer: "Safety Alerts Engine",
@@ -28,7 +31,7 @@ function request(over: Row = {}): Row {
     justification: "Patients with GERD have no value set",
     priority: "normal",
     vocabulary: "SNOMED CT",
-    seed_codes: [{ code: "235595009", display: "GERD", vocabulary: "SNOMED CT" }],
+    seed_codes: [{ code: "235595009", display: need, vocabulary: "SNOMED CT" }],
     request_type: "create",
     status: "awaiting_steward",
     recommended_type: "extensional",
@@ -384,7 +387,9 @@ describe("packet intake policy (runVsacPacketDraftPass)", () => {
         request({ id: rid(2), requested_name: "Fall" }),
       ],
       vsac_authoring_packets: [
-        { id: "x", slug: "x", title: "chest  PAIN!", source: "manual", status: "ready_to_author" },
+        // was status "ready_to_author": that packet now COVERS the need (reuse), so the exact-title
+        // duplicate path is exercised with an unfinished 'draft' packet instead
+        { id: "x", slug: "x", title: "chest  PAIN!", source: "manual", status: "draft" },
       ],
     });
     const out = await runVsacPacketDraftPass(db);
@@ -487,21 +492,23 @@ describe("coverage: never draft a need that is already covered", () => {
     expect(await runVsacPacketDraftPass(db)).toMatchObject({ covered: 0, drafted: 1 });
   });
 
-  it.each(["authoring_in_vsac", "submitted_for_steward", "published", "imported", "bound"])(
-    "is covered by an authored packet titled 'Penicillin Class Drugs' (%s)",
-    async (status) => {
-      const db = makeFakeDb({
-        terminology_requests: [
-          penReq({ requested_name: "Penicillin", seed_codes: [{ code: "1" }] }),
-        ],
-        vsac_authoring_packets: [authored(status)],
-      });
-      const out = await runVsacPacketDraftPass(db);
-      expect(out).toMatchObject({ covered: 1, reused: 1, drafted: 0, admitted: 0, deferred: 0 });
-      expect(db.writes.map((w) => w.table)).toEqual(["terminology_decisions"]);
-      expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
-    },
-  );
+  it.each([
+    "ready_to_author",
+    "authoring_in_vsac",
+    "submitted_for_steward",
+    "published",
+    "imported",
+    "bound",
+  ])("is covered by an authored packet titled 'Penicillin Class Drugs' (%s)", async (status) => {
+    const db = makeFakeDb({
+      terminology_requests: [penReq({ requested_name: "Penicillin", seed_codes: [{ code: "1" }] })],
+      vsac_authoring_packets: [authored(status)],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ covered: 1, reused: 1, drafted: 0, admitted: 0, deferred: 0 });
+    expect(db.writes.map((w) => w.table)).toEqual(["terminology_decisions"]);
+    expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
+  });
 
   it("seed-code membership alone is not coverage: the need is drafted as new, with the set as a reuse candidate", async () => {
     // was: "is covered by seed-code membership in a coverage entry" (old behaviour, retired)
@@ -511,8 +518,8 @@ describe("coverage: never draft a need that is already covered", () => {
           id: rid(1),
           requested_name: "Something unrelated",
           seed_codes: [
-            { code: "999", display: "x" },
-            { code: "42", display: "y" },
+            { code: "999", display: "Something unrelated" },
+            { code: "42", display: "Something unrelated too" },
           ],
         }),
       ],
@@ -524,7 +531,8 @@ describe("coverage: never draft a need that is already covered", () => {
     expect(db.tables.terminology_decisions ?? []).toHaveLength(0);
   });
 
-  it.each(["draft", "needs_clinical_decision", "ready_to_author", "withdrawn", "rejected"])(
+  // was also "ready_to_author": it is now coverage (see the list above)
+  it.each(["draft", "needs_clinical_decision", "withdrawn", "rejected"])(
     "a %s packet does not cover",
     async (status) => {
       const db = makeFakeDb({
@@ -533,7 +541,7 @@ describe("coverage: never draft a need that is already covered", () => {
       });
       const out = await runVsacPacketDraftPass(db);
       expect(out.covered).toBe(0);
-      // draft / needs_clinical_decision / ready_to_author stay open duplicates by exact title only
+      // draft / needs_clinical_decision stay open duplicates by exact title only
       expect(out.drafted).toBe(1);
     },
   );
@@ -547,6 +555,54 @@ describe("coverage: never draft a need that is already covered", () => {
     const out = await runVsacPacketDraftPass(db);
     // hasPacket already excludes it (one packet per request): nothing to do, nothing covered
     expect(out).toMatchObject({ candidates: 0, covered: 0, drafted: 0 });
+  });
+
+  it("a ready_to_author packet 'Hypertension' covers a request 'Essential hypertension': one reuse decision, no second order", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({
+          id: rid(5),
+          requested_name: "Essential hypertension",
+          seed_codes: [{ code: "59621000", display: "Essential hypertension" }],
+        }),
+      ],
+      vsac_authoring_packets: [
+        authored("ready_to_author", { id: "ht", slug: "ht", title: "Hypertension" }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 1, covered: 1, reused: 1, drafted: 0, unrelated: 0 });
+    expect(packets(db)).toHaveLength(1);
+    expect(db.tables.terminology_decisions).toHaveLength(1);
+    expect(db.tables.terminology_decisions[0]).toMatchObject({
+      decision: "reuse_existing",
+      reason_code: "covered",
+    });
+    expect(db.tables.terminology_decisions[0].rationale).toMatch(
+      /ready to be authored in VSAC \(To author\) and cannot be revised yet/,
+    );
+  });
+
+  it("a ready_to_author packet of the request's OWN does not count against it", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [penReq({ requested_name: "Penicillin" })],
+      vsac_authoring_packets: [authored("ready_to_author", { request_id: PEN_REQ })],
+    });
+    expect(await runVsacPacketDraftPass(db)).toMatchObject({ candidates: 0, covered: 0 });
+    expect(db.tables.terminology_decisions ?? []).toHaveLength(0);
+  });
+
+  it("loadCoverage includes ready_to_author but not draft or needs_clinical_decision packets", async () => {
+    const db = makeFakeDb({
+      vsac_authoring_packets: [
+        authored("ready_to_author", { id: "a", slug: "a", title: "Ready Set" }),
+        authored("draft", { id: "b", slug: "b", title: "Draft Set" }),
+        authored("needs_clinical_decision", { id: "c", slug: "c", title: "Undecided Set" }),
+      ],
+    });
+    const cov = (await loadCoverage(db))!;
+    expect(cov.map((c) => c.name)).toEqual(["Ready Set"]);
+    expect(cov[0]).toMatchObject({ status: "ready_to_author", upgradable: false });
   });
 
   it("only the covered candidates are removed; the rest are drafted", async () => {
@@ -649,6 +705,176 @@ describe("coverage: never draft a need that is already covered", () => {
     };
     expect(await run(mk(true))).toMatch(/, 1 reused/);
     expect(await run(mk(false))).not.toMatch(/reused|already covered/);
+  });
+});
+
+describe("draft-time relevance gate: do not draft from unrelated seeds", () => {
+  const SULFA = rid(31);
+  const sulfaReq = (over: Row = {}) =>
+    request({
+      id: SULFA,
+      requesting_consumer: "Safety Alerts Engine",
+      requested_name: 'Drug-Allergy coverage for "Sulfa"',
+      // every drug ordered for a sulfa-allergic patient: candidates to check, not class members
+      seed_codes: [
+        { code: "1364430", display: "apixaban", vocabulary: "RxNorm" },
+        { code: "161", display: "acetaminophen", vocabulary: "RxNorm" },
+        { code: "6918", display: "metoprolol", vocabulary: "RxNorm" },
+      ],
+      vocabulary: "RxNorm",
+      ...over,
+    });
+  const decisionsOf = (db: FakeDb) => db.tables.terminology_decisions ?? [];
+
+  it("drafts nothing, records ONE seeds_unrelated decision, leaves the request alone, and is idempotent", async () => {
+    const db = makeFakeDb({ terminology_requests: [sulfaReq()] });
+    const before = JSON.stringify(db.tables.terminology_requests);
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({
+      candidates: 1,
+      unrelated: 1,
+      drafted: 0,
+      admitted: 0,
+      deferred: 0,
+      errors: 0,
+    });
+    expect(packets(db)).toHaveLength(0);
+    expect(decisionsOf(db)).toHaveLength(1);
+    expect(decisionsOf(db)[0]).toMatchObject({
+      request_id: SULFA,
+      packet_id: null,
+      decision: "seeds_unrelated",
+      reason_code: "needs_class_definition",
+      decided_by: "auto-terminologist",
+      rationale:
+        "Seed codes are unrelated to the need (apixaban, acetaminophen, metoprolol); the need is real but a person must define the class; no packet was drafted.",
+    });
+    expect(JSON.stringify(db.tables.terminology_requests)).toBe(before);
+    expect(db.writes.filter((w) => w.table === "terminology_requests")).toHaveLength(0);
+    expect(db.writes.map((w) => w.table)).toEqual(["terminology_decisions"]);
+
+    // second run: still counted as unrelated, but nothing is written
+    const writes = db.writes.length;
+    const again = await runVsacPacketDraftPass(db);
+    expect(again).toMatchObject({ candidates: 1, unrelated: 1, drafted: 0 });
+    expect(db.writes.length).toBe(writes);
+    expect(decisionsOf(db)).toHaveLength(1);
+  });
+
+  it("names at most the first five seed displays in the rationale", async () => {
+    const seeds = ["a1", "b2", "c3", "d4", "e5", "f6", "g7"].map((d, i) => ({
+      code: String(100 + i),
+      display: `drug ${d}`,
+      vocabulary: "RxNorm",
+    }));
+    const db = makeFakeDb({ terminology_requests: [sulfaReq({ seed_codes: seeds })] });
+    await runVsacPacketDraftPass(db);
+    expect(decisionsOf(db)[0].rationale).toContain(
+      "(drug a1, drug b2, drug c3, drug d4, drug e5);",
+    );
+  });
+
+  it("a request with at least one relevant seed is drafted as before", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        sulfaReq({
+          id: rid(32),
+          requested_name: 'Drug-Allergy coverage for "Morphine"',
+          seed_codes: [
+            { code: "1364430", display: "apixaban", vocabulary: "RxNorm" },
+            { code: "7052", display: "Morphine", vocabulary: "RxNorm" },
+          ],
+        }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ candidates: 1, unrelated: 0, drafted: 1, admitted: 1 });
+    expect(packets(db)).toHaveLength(1);
+    expect(decisionsOf(db)).toHaveLength(0);
+  });
+
+  it("a condition request is unaffected, even when no seed display shares a word with it", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({
+          id: rid(33),
+          requested_name: 'Condition coverage for "GERD"',
+          seed_codes: [{ code: "235595009", display: "Gastroesophageal reflux disease" }],
+        }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ unrelated: 0, drafted: 1 });
+    expect(decisionsOf(db)).toHaveLength(0);
+  });
+
+  it("a seed that is the root concept the request names counts as relevant; a seed with no display is not judged", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        request({
+          id: rid(34),
+          requested_name: "Blood pressure disorders",
+          recommended_type: "intensional",
+          inclusion_criteria:
+            "Includes SNOMED CT concept 38341003 (Hypertensive disorder) and all of its hierarchical descendant concepts.",
+          seed_codes: [{ code: "38341003", display: "Hypertensive disorder" }],
+        }),
+        request({
+          id: rid(35),
+          requested_name: "Some topic",
+          seed_codes: [{ code: "123456", display: "" }],
+        }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({ unrelated: 0, drafted: 2 });
+  });
+
+  it("only the unrelated request is held back; the others are drafted and counted", async () => {
+    const db = makeFakeDb({
+      terminology_requests: [
+        sulfaReq(),
+        request({
+          id: rid(36),
+          requested_name: "Chest pain",
+          seed_codes: [{ code: "1", display: "Chest pain" }],
+        }),
+      ],
+    });
+    const out = await runVsacPacketDraftPass(db);
+    expect(out).toMatchObject({
+      candidates: 2,
+      unrelated: 1,
+      admitted: 1,
+      deferred: 0,
+      drafted: 1,
+    });
+    expect(packets(db).map((p) => p.request_id)).toEqual([rid(36)]);
+  });
+
+  it("the cycle log line appends ', N need a class definition' only when N > 0", async () => {
+    const mk = (seeds: Row[]) =>
+      makeFakeDb({
+        system_settings: [{ id: 1, automation_enabled: true }],
+        terminology_requests: [sulfaReq({ status: "pending", seed_codes: seeds })],
+        patients: [],
+        custom_value_sets: [],
+        value_set_dependencies: [],
+      });
+    const run = async (db: FakeDb) => {
+      db.functions.invoke.mockResolvedValue({ data: { result: { results: [] } }, error: null });
+      await runAutoTerminologistCycle(db as never, "holder", { draftPackets: true });
+      return logs(db)
+        .map((l) => l.message)
+        .join("\n");
+    };
+    const unrelated = await run(
+      mk([{ code: "1364430", display: "apixaban", vocabulary: "RxNorm" }]),
+    );
+    expect(unrelated).toMatch(/drafted: 0, 1 need a class definition[,.]/);
+    const related = await run(mk([{ code: "6471", display: "Sulfa drug", vocabulary: "RxNorm" }]));
+    expect(related).toMatch(/drafted: 1[,.]/);
+    expect(related).not.toMatch(/class definition/);
   });
 });
 
