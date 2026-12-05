@@ -56,6 +56,14 @@ const packets = (db: FakeDb) => db.tables.vsac_authoring_packets ?? [];
 const logs = (db: FakeDb, action?: string) =>
   (db.tables.auto_terminologist_log ?? []).filter((l) => !action || l.action === action);
 
+/** A condition-kind purpose (what purposeKindOf reads as "condition"). */
+const CONDITION_PURPOSE_FOR_DRAFT = (title: string) => ({
+  clinical_focus: `SNOMED CT concept for ${title.toLowerCase()}, used in SPEHR for clinical decision support, diagnosis coding and population reporting.`,
+  data_element_scope: "Diagnosis, Active",
+  inclusion_criteria: `Includes SNOMED CT concept ${title}.`,
+  exclusion_criteria: "Excludes inactive and retired concepts.",
+});
+
 /* ================== the draft pass ================== */
 
 describe("draft pass: concept-level coverage", () => {
@@ -168,25 +176,54 @@ describe("draft pass: concept-level coverage", () => {
     expect(packets(db)).toHaveLength(1);
   });
 
-  it("a member of a published library set's codes is a REUSE (no request)", async () => {
+  it("a member of a CONDITION-kind extensional set (one-code Hyperlipidemia) is a REUSE (no request)", async () => {
     const db = makeFakeDb({
-      terminology_requests: [conditionReq(1, "Sepsis picture", SEPSIS)],
-      custom_value_sets: [
-        {
-          id: "v1",
-          name: "Infection indicators",
-          status: "published",
-          oid: "1.2.3",
-          vocabulary: SNOMED,
-          codes: [{ code: "1" }, { code: SEPSIS }],
-        },
+      terminology_requests: [conditionReq(1, "Lipid disorder", SEPSIS)],
+      vsac_authoring_packets: [
+        authored(1, "Hyperlipidemia", SEPSIS, {
+          consumer_ref: {},
+          codes: [{ code: SEPSIS, display: "Hyperlipidemia", validated: true }],
+          purpose: CONDITION_PURPOSE_FOR_DRAFT("Hyperlipidemia"),
+        }),
       ],
     });
     const f = mockFetch({ tx: TABLE });
     const out = await run(db, f);
     expect(out).toMatchObject({ reused: 1, drafted: 0 });
     expect(decisions(db)[0].rationale).toBe(
-      `Concept ${SEPSIS} is contained in Infection indicators (listed in its codes)`,
+      `Concept ${SEPSIS} is contained in Hyperlipidemia (listed in its codes)`,
+    );
+    expect(f.calls).toEqual([]);
+  });
+
+  it("an ED cohort that merely lists the stroke code never covers 'Ischemic stroke' (#112): a NEW draft, the cohort is a reuse candidate", async () => {
+    const cohortRows = [
+      authored(1, "High Acuity ED Presentations", "999999", {
+        consumer_ref: {},
+        codes: [{ code: SEPSIS }, { code: "1" }],
+        purpose: { ...CONDITION_PURPOSE_FOR_DRAFT("ED"), data_element_scope: "Encounter reason" },
+      }),
+    ];
+    const lib = {
+      id: "v1",
+      name: "Sepsis Indicators",
+      status: "published",
+      oid: "1.2.3",
+      vocabulary: SNOMED,
+      codes: [{ code: SEPSIS }],
+    };
+    const db = makeFakeDb({
+      terminology_requests: [conditionReq(1, "Ischemic stroke", SEPSIS)],
+      vsac_authoring_packets: cohortRows,
+      custom_value_sets: [lib],
+    });
+    const f = mockFetch({ tx: TABLE });
+    const out = await run(db, f);
+    expect(out).toMatchObject({ reused: 0, drafted: 1, newNeeds: 1 });
+    expect(decisions(db)).toEqual([]);
+    const row = packets(db).find((p) => p.request_id === rid(1))!;
+    expect(row.reuse_candidates.map((c: Row) => c.name)).toEqual(
+      expect.arrayContaining(["High Acuity ED Presentations", "Sepsis Indicators"]),
     );
     expect(f.calls).toEqual([]);
   });
@@ -655,23 +692,30 @@ describe("promotion: concept-level coverage", () => {
     expect(f.subsumesCalls()).toEqual([`${CHEST_PAIN}>${RETROSTERNAL}`]);
   });
 
-  it("a MEMBER of a published library set is BLOCKED", async () => {
-    const { db } = makeDb([ruleDraft(SEPSIS, "Sepsis")], {
-      custom_value_sets: [
-        {
-          id: "v1",
-          name: "Infection indicators",
-          status: "published",
-          oid: "1.2.3",
-          vocabulary: SNOMED,
-          codes: [{ code: SEPSIS }],
-        },
-      ],
+  it("a MEMBER of a CONDITION-kind set is BLOCKED; a cohort that merely lists the code never blocks", async () => {
+    const cond = existing("Hyperlipidemia", null, {
+      codes: [{ code: SEPSIS, display: "x", validated: true }],
+      purpose: CONDITION_PURPOSE_FOR_DRAFT("Hyperlipidemia"),
     });
-    expect((await promote(db, fetchFor(), clockAt())).blocked).toBe(1);
-    expect(reasonOf(packets(db)[0])).toBe(
-      `Concept ${SEPSIS} is contained in Infection indicators (listed in its codes)`,
+    const a = makeDb([ruleDraft(SEPSIS, "Sepsis"), cond]);
+    expect((await promote(a.db, fetchFor(), clockAt())).blocked).toBe(1);
+    expect(reasonOf(packets(a.db).find((p) => p.status === "draft")!)).toBe(
+      `Concept ${SEPSIS} is contained in Hyperlipidemia (listed in its codes)`,
     );
+    const cohort = existing("High Acuity ED Presentations", null, {
+      codes: [{ code: SEPSIS }],
+      purpose: { ...CONDITION_PURPOSE_FOR_DRAFT("ED"), data_element_scope: "Encounter reason" },
+    });
+    const lib = {
+      id: "v1",
+      name: "Infection indicators",
+      status: "published",
+      oid: "1.2.3",
+      vocabulary: SNOMED,
+      codes: [{ code: SEPSIS }],
+    };
+    const b = makeDb([ruleDraft(SEPSIS, "Sepsis"), cohort], { custom_value_sets: [lib] });
+    expect(await promote(b.db, fetchFor(), clockAt())).toMatchObject({ promoted: 1, blocked: 0 });
   });
 
   it("a candidate BROADER than an authored set is promoted, and the overlap is in its note", async () => {

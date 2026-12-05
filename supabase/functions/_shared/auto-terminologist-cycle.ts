@@ -1221,6 +1221,12 @@ export type CoverageEntry = {
   packetId?: string | null;
   /** SNOMED CT root of a "descendants and self of one concept" set (packet consumer_ref.rule.code). */
   ruleRoot?: string | null;
+  /**
+   * What kind of need the set answers, from its purpose text (purposeKindOf). Only a "condition" set
+   * covers a concept by listing it; a cohort or any other set never does. Absent for a library row with
+   * no packet behind it.
+   */
+  purposeKind?: "condition" | "allergen" | "other" | null;
 };
 
 /**
@@ -1340,7 +1346,7 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
       client
         .from("vsac_authoring_packets")
         .select(
-          "id, title, codes, request_id, status, code_system, vsac_oid, custom_value_set_id, consumer_ref",
+          "id, title, codes, request_id, status, code_system, vsac_oid, custom_value_set_id, consumer_ref, purpose",
         )
         .in("status", COVERAGE_PACKET_STATUSES),
     ]);
@@ -1377,6 +1383,7 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
         const lib = libraryById.get(String(p.custom_value_set_id));
         const root = isSnomedLabel(p.code_system) ? readDescendantRule(p.consumer_ref)?.code : null;
         if (lib && root && !lib.ruleRoot) lib.ruleRoot = root;
+        if (lib && !lib.purposeKind) lib.purposeKind = purposeKindOf(p.purpose);
         continue;
       }
       // A revision packet carries only the codes to ADD, never the whole set; the set it
@@ -1397,6 +1404,7 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
         ruleRoot: isSnomedLabel(p.code_system)
           ? (readDescendantRule(p.consumer_ref)?.code ?? null)
           : null,
+        purposeKind: purposeKindOf(p.purpose),
       });
     }
     return out;

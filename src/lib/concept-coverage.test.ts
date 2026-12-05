@@ -106,19 +106,43 @@ describe("checkConceptCovered: the three ways a concept is covered", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it("a member of an extensional set is covered with no request", async () => {
+  it("a member of a CONDITION-kind extensional set is covered with no request (even a one-code set)", async () => {
     const fake = fakeClient();
     const e = entry({
-      name: "Cohort",
-      source: "library",
-      codes: [{ code: "1" }, { code: SEPSIS }],
+      name: "Hyperlipidemia",
+      purposeKind: "condition",
+      codes: [{ code: SEPSIS }],
     });
     const v = await check(SEPSIS, [e], fake);
     expect(v).toMatchObject({ kind: "covered", via: "member", root: null });
     expect(v.kind === "covered" && v.reason).toBe(
-      `Concept ${SEPSIS} is contained in Cohort (listed in its codes)`,
+      `Concept ${SEPSIS} is contained in Hyperlipidemia (listed in its codes)`,
     );
     expect(fake.calls).toEqual([]);
+  });
+
+  it.each([
+    ["an ED-presentations cohort", { purposeKind: "other" }],
+    ["a drug or allergy set", { purposeKind: "allergen" }],
+    ["a library row with no purpose kind", { purposeKind: null, source: "library" as const }],
+    ["an entry that never said", {}],
+  ])("%s that merely LISTS the code never covers it (#112)", async (_label, over) => {
+    const fake = fakeClient();
+    const cohort = entry({
+      name: "High Acuity ED Presentations",
+      codes: [{ code: "1" }, { code: SEPSIS }],
+      ...over,
+    });
+    expect(await check(SEPSIS, [cohort], fake)).toEqual({ kind: "clear", overlaps: [] });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("a cohort with a rule root still covers by the root, and a condition set by membership next to a cohort", async () => {
+    const cohort = entry({ name: "ED", purposeKind: "other", codes: [{ code: SEPSIS }] });
+    const cond = entry({ name: "Sepsis", purposeKind: "condition", codes: [{ code: SEPSIS }] });
+    expect(await check(SEPSIS, [cohort, cond])).toMatchObject({ kind: "covered", entry: cond });
+    const rooted = entry({ name: "ED", purposeKind: "other", ruleRoot: SEPSIS });
+    expect(await check(SEPSIS, [rooted])).toMatchObject({ kind: "covered", via: "same-root" });
   });
 
   it("a descendant of an entry's rule root is covered: $subsumes(R, C) = subsumes, A = the root, B = the candidate", async () => {

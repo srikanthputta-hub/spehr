@@ -14,7 +14,8 @@
  *  - `checkCodesCovered`: a concept C is COVERED when an existing coverage entry (a published library set or
  *    a packet that is ready to author / being authored / submitted / published / imported / bound) holds it:
  *      same root:   the entry's rule root R equals C                     (no request)
- *      member:      C is one of the entry's extensional codes            (no request)
+ *      member:      C is one of the extensional codes of a CONDITION-kind entry (no request);
+ *                   a cohort or any other kind of set never covers by listing the code
  *      under root:  `$subsumes(R, C)` says R subsumes C, i.e. C is a descendant of R   (one request)
  *    Direction matters. `CodeSystem/$subsumes?codeA=R&codeB=C` answers "subsumes" when A is the ANCESTOR of B
  *    and "subsumed-by" when A is a descendant of B. So "subsumes" / "equivalent" mean C is covered, and
@@ -268,6 +269,12 @@ export type ConceptEntry = {
   status?: string | null;
   /** SNOMED CT rule root of a "descendants and self of one root" set (consumer_ref.rule.code). */
   ruleRoot?: string | null;
+  /**
+   * The kind of need the set answers (purposeKindOf). Listing a concept covers it ONLY in a "condition"
+   * set: a cohort (High Acuity ED Presentations), a drug or allergy set, or a library row with no purpose
+   * kind merely contains the code and is not a value set for that concept (#112).
+   */
+  purposeKind?: string | null;
   codes: Array<{ code?: unknown; display?: string }>;
 };
 
@@ -365,7 +372,8 @@ export async function checkConceptCovered(
   // 1. No request needed: the same root, or a listed member.
   for (const e of candidates) {
     if (e.ruleRoot && e.ruleRoot === code) return covered(e, "same-root", e.ruleRoot);
-    if (e.codes.some((c) => text(c?.code) === code)) return covered(e, "member", null);
+    if (e.purposeKind === "condition" && e.codes.some((c) => text(c?.code) === code))
+      return covered(e, "member", null);
   }
 
   // 2. Is C a descendant of an entry's rule root? One $subsumes(R, C) request each, closest entries first.
