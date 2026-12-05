@@ -3,6 +3,7 @@ import {
   describeVsacUnsafeText,
   findVsacUnsafeChar,
   isVsacSafe,
+  VSAC_NAME_REJECTED_CHARS,
   vsacSafeName,
   vsacSafeText,
   vsacSafeTextPatch,
@@ -109,6 +110,58 @@ describe("vsacSafeName", () => {
   it("also drops hyphens, which VSAC refused in a value set name", () => {
     expect(vsacSafeName("High-Acuity ED Presentations")).toBe("High Acuity ED Presentations");
     expect(vsacSafeName("High–Acuity · ED")).toBe("High Acuity, ED");
+  });
+
+  it("lists exactly the characters VSAC rejects in a name", () => {
+    expect([...VSAC_NAME_REJECTED_CHARS].sort()).toEqual([...'+*?:-|!";%'].sort());
+    expect(VSAC_NAME_REJECTED_CHARS).toHaveLength(10);
+  });
+
+  it.each([
+    ["plus", "Pain + fever", "Pain fever"],
+    ["asterisk", "Pain * fever", "Pain fever"],
+    ["question mark", "Fever?", "Fever"],
+    ["colon", "Chest pain: acute", "Chest pain acute"],
+    ["hyphen", "Low-grade fever", "Low grade fever"],
+    ["pipe", "Cough | cold", "Cough cold"],
+    ["exclamation mark", "Urgent!", "Urgent"],
+    ["double quote", 'The "big" one', "The big one"],
+    ["semicolon", "Pain; chest", "Pain chest"],
+    ["percent", "Oxygen 95% saturation", "Oxygen 95 saturation"],
+    ["curly quotes", "The “big” one", "The big one"],
+    ["en dash (becomes a hyphen first)", "Chest–pain", "Chest pain"],
+    ["two in a row", "A: - B", "A B"],
+    ["at the ends", "- Pain! ", "Pain"],
+    ["tight on both sides", "Pain-fever:chills", "Pain fever chills"],
+  ])("replaces %s with a space and collapses the spaces", (_label, input, expected) => {
+    expect(vsacSafeName(input)).toBe(expected);
+  });
+
+  it.each([...VSAC_NAME_REJECTED_CHARS])("never lets %j through", (ch) => {
+    const out = vsacSafeName(`Alpha${ch}Beta ${ch} Gamma${ch}`);
+    expect(out).toBe("Alpha Beta Gamma");
+    expect(out).not.toContain(ch);
+  });
+
+  it("keeps parentheses, commas, apostrophes, ampersands, slashes, periods, digits and letters", () => {
+    expect(vsacSafeName("Crohn's disease (Regional enteritis), A/B & C. Type 2")).toBe(
+      "Crohn's disease (Regional enteritis), A/B & C. Type 2",
+    );
+    expect(vsacSafeName("Pain (finding)")).toBe("Pain (finding)");
+  });
+
+  it("is idempotent, ASCII-safe, and leaves the other fields to vsacSafeText (a hyphen is fine there)", () => {
+    for (const input of ["High-Acuity: ED | Chest pain!", "Sepsis (disorder); 100%", "A — B"]) {
+      const once = vsacSafeName(input);
+      expect(vsacSafeName(once)).toBe(once);
+      expect(isVsacSafe(once)).toBe(true);
+    }
+    expect(vsacSafeText("Low-grade fever: 38%; see note")).toBe("Low-grade fever: 38%; see note");
+  });
+
+  it("is a no-op for a name that already has none of the characters", () => {
+    expect(vsacSafeName("Chest pain")).toBe("Chest pain");
+    expect(vsacSafeName("")).toBe("");
   });
 });
 

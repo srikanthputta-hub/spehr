@@ -97,7 +97,9 @@ Deno.serve(async (req) => {
     const summary = await runAutoTerminologistCycle(admin, holder, {
       vsac,
       vsacStageMode: VSAC_AUTO_STAGE_MODE,
-      draftPackets: true, // service-role client: may write vsac_authoring_packets
+      // service-role client: may write vsac_authoring_packets. The terminology server answers the
+      // concept-level coverage check (is this concept already inside an existing value set?).
+      draftPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },
       // Phase 1b: deterministic background verification (no LLM); only a packet
       // that passes it can be authored. Writes the verification_* columns.
       verifyPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },

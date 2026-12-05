@@ -116,3 +116,51 @@ describe("EntryPage (the item page)", () => {
     expect(html).toContain("Diagnosis Active");
   });
 });
+
+describe('value set NAME rules (VSAC rejects + * ? : - | ! " ; % in a name, not in the purpose fields)', () => {
+  const RAW = 'Chest pain: acute-onset | 100% (finding); Q+A * what?! "x"';
+  const NAME = "Chest pain acute onset 100 (finding) Q A what x";
+  const named = () =>
+    stored({
+      title: RAW,
+      purpose: {
+        clinical_focus: "Findings: acute-onset chest pain; 100% of cases | see note!",
+        data_element_scope: "Diagnosis, Active",
+        inclusion_criteria: "Includes SNOMED CT concept 29857009 (Chest pain), low-grade included.",
+        exclusion_criteria: "Excludes inactive and retired concepts.",
+      },
+    });
+
+  it("the name the page shows, the steps and the Markdown are stripped of exactly those characters", () => {
+    const p = named();
+    expect(withVsacSafeText(p).title).toBe(NAME);
+    expect(buildEntrySteps(p)).toContain(`Name it exactly "${NAME}".`);
+    const md = entrySpecToMarkdown(p);
+    expect(md).toContain(`# VSAC value set to enter: ${NAME}`);
+    expect(md).toContain(`## 1. Value set name\n${NAME}\n`);
+    const html = renderToStaticMarkup(<EntryPage p={p} />);
+    expect(html).toContain(NAME);
+    expect(html).not.toContain("acute-onset | 100%");
+  });
+
+  it("the stored title is unchanged", () => {
+    const p = named();
+    withVsacSafeText(p);
+    buildEntrySteps(p);
+    entrySpecToMarkdown(p);
+    expect(p.title).toBe(RAW);
+  });
+
+  it("the purpose fields keep the hyphen, colon, percent and pipe VSAC accepts there", () => {
+    const safe = withVsacSafeText(named());
+    expect(safe.purpose.clinical_focus).toBe(
+      "Findings: acute-onset chest pain; 100% of cases | see note!",
+    );
+    expect(safe.purpose.inclusion_criteria).toContain("low-grade");
+  });
+
+  it("a revision's existing value set name is a lookup and keeps its hyphen and colon", () => {
+    const p = revisionPacket({ title: "Type-2: GERD" });
+    expect(withVsacSafeText(p).title).toBe("Type-2: GERD");
+  });
+});

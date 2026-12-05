@@ -867,9 +867,16 @@ describe("draft pass: code-only holder", () => {
     ...over,
   });
 
+  // These two tests encoded "a cohort that merely contains a CONDITION's code never covers it" (#112). The
+  // concept-level check now treats a listed member as covered for a condition need (the engine guardrails),
+  // so they use a need that is not a condition ("Ischemic stroke", no "Condition coverage for" prefix), where
+  // the old code-only-holder rule still applies. The condition behaviour is tested in
+  // auto-terminologist-cycle.concept.test.ts.
+  const nonCondition = { requested_name: "Ischemic stroke" };
+
   it("drafts a NEW packet, writes no reuse decision, and lists the cohort as a reuse candidate", async () => {
     const db = makeFakeDb({
-      terminology_requests: [strokeReq()],
+      terminology_requests: [strokeReq(nonCondition)],
       vsac_authoring_packets: [edPacket()],
     });
     const out = await runVsacPacketDraftPass(db);
@@ -894,6 +901,7 @@ describe("draft pass: code-only holder", () => {
     const db = makeFakeDb({
       terminology_requests: [
         strokeReq({
+          ...nonCondition,
           known_vsac_candidates: Array.from({ length: 12 }, (_, i) => ({
             oid: `1.2.${i + 1}`,
             name: `Known ${i}`,
