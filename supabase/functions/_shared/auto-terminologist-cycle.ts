@@ -111,6 +111,17 @@ import {
 import type { VsacGateway } from "./vsac-client.ts";
 import { buildEntryChecklist } from "./vsac-packet-checklist.ts";
 import {
+  checkCodesCovered,
+  createConceptFhirClient,
+  evaluateConditionTag,
+  evaluateExtensionalSize,
+  evaluateRuleExpansion,
+  type ConceptCoverageVerdict,
+  type ConceptEntry,
+  type ConceptFhirClient,
+  type ConceptOverlap,
+} from "./concept-coverage.ts";
+import {
   classifyCodeSystem,
   createSnomedResolver,
   createUmlsResolver,
@@ -121,6 +132,7 @@ import {
   makeHttpEnv,
   MAX_DEPENDENCY_IDS,
   parseSnomedVersionUri,
+  readDescendantRule,
   redactSecrets,
   SCTID_RE,
   SNOMED_INTERNATIONAL_MODULE,
@@ -1205,6 +1217,16 @@ export type CoverageEntry = {
    * authoring_in_vsac / submitted_for_steward is being created in VSAC and cannot be revised yet.
    */
   upgradable: boolean;
+  /** Packet id (an entry from a packet only): lets the concept check ignore a packet's own entry. */
+  packetId?: string | null;
+  /** SNOMED CT root of a "descendants and self of one concept" set (packet consumer_ref.rule.code). */
+  ruleRoot?: string | null;
+  /**
+   * What kind of need the set answers, from its purpose text (purposeKindOf). Only a "condition" set
+   * covers a concept by listing it; a cohort or any other set never does. Absent for a library row with
+   * no packet behind it.
+   */
+  purposeKind?: "condition" | "allergen" | "other" | null;
 };
 
 /**
@@ -1324,20 +1346,21 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
       client
         .from("vsac_authoring_packets")
         .select(
-          "title, codes, request_id, status, code_system, vsac_oid, custom_value_set_id, consumer_ref",
+          "id, title, codes, request_id, status, code_system, vsac_oid, custom_value_set_id, consumer_ref, purpose",
         )
         .in("status", COVERAGE_PACKET_STATUSES),
     ]);
     if (vsRes.error || !vsRes.data || pkRes.error || !pkRes.data) return null;
     const out: CoverageEntry[] = [];
     const libraryIds = new Set<string>();
+    const libraryById = new Map<string, CoverageEntry>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const v of vsRes.data as any[]) {
       const name = String(v?.name ?? "").trim();
       if (!name) continue;
       if (v.id) libraryIds.add(String(v.id));
       const oid = str(v.oid);
-      out.push({
+      const entry: CoverageEntry = {
         name,
         tokens: coverageTokens(name),
         codes: Array.isArray(v.codes) ? v.codes : [],
@@ -1345,15 +1368,24 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
         source: "library",
         vocabulary: str(v.vocabulary) || str(v.system) || null,
         upgradable: !!oid,
-      });
+      };
+      if (v.id) libraryById.set(String(v.id), entry);
+      out.push(entry);
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const p of pkRes.data as any[]) {
       if (p?.status && !COVERAGE_PACKET_STATUSES.includes(p.status)) continue;
       const name = String(p?.title ?? "").trim();
       if (!name) continue;
-      // The same value set, already in the library: keep only the library entry.
-      if (p.custom_value_set_id && libraryIds.has(String(p.custom_value_set_id))) continue;
+      // The same value set, already in the library: keep only the library entry (which takes over the
+      // packet's rule root, so the concept check still knows what the set is defined by).
+      if (p.custom_value_set_id && libraryIds.has(String(p.custom_value_set_id))) {
+        const lib = libraryById.get(String(p.custom_value_set_id));
+        const root = isSnomedLabel(p.code_system) ? readDescendantRule(p.consumer_ref)?.code : null;
+        if (lib && root && !lib.ruleRoot) lib.ruleRoot = root;
+        if (lib && !lib.purposeKind) lib.purposeKind = purposeKindOf(p.purpose);
+        continue;
+      }
       // A revision packet carries only the codes to ADD, never the whole set; the set it
       // revises is already an entry of its own, so the revision adds nothing to coverage.
       if (revisesOf(p.consumer_ref)) continue;
@@ -1368,6 +1400,11 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
         vocabulary: str(p.code_system) || null,
         status: p.status ? String(p.status) : null,
         upgradable: PACKET_UPGRADABLE_STATUSES.includes(String(p.status)) && !!oid,
+        packetId: p.id ? String(p.id) : null,
+        ruleRoot: isSnomedLabel(p.code_system)
+          ? (readDescendantRule(p.consumer_ref)?.code ?? null)
+          : null,
+        purposeKind: purposeKindOf(p.purpose),
       });
     }
     return out;
@@ -1375,6 +1412,11 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
     console.warn("[auto-term] loadCoverage failed", e);
     return null;
   }
+}
+
+/** True for a SNOMED CT code system label ("SNOMED CT", "SNOMEDCT_US", the FHIR URL). */
+function isSnomedLabel(v: unknown): boolean {
+  return /snomed/i.test(String(v ?? ""));
 }
 
 /** Packet statuses whose value set exists in VSAC with an OID, so a new version can be made. */
@@ -2082,6 +2124,11 @@ export type PacketDraftResult = {
    * never in `admitted` or `deferred`.
    */
   unrelated: number;
+  /**
+   * Needs the concept-level coverage check could not conclude (terminology server trouble): nothing was
+   * drafted or written for them; they are tried again next cycle. Not counted in `covered`.
+   */
+  conceptInconclusive: number;
   skipped?: string;
 };
 
@@ -2098,6 +2145,7 @@ const EMPTY_PACKET_RESULT: PacketDraftResult = {
   duplicates: 0,
   atCapacity: false,
   unrelated: 0,
+  conceptInconclusive: 0,
 };
 
 /** Lowercase, non-alphanumerics collapsed to one space, trimmed. */
@@ -2597,6 +2645,73 @@ async function recordSeedsUnrelatedDecisions(
   return { errors };
 }
 
+/* ------------------------------------------------------------------ */
+/*  Concept-level coverage in the draft pass                           */
+/* ------------------------------------------------------------------ */
+
+// Bounds for the hierarchy lookups one draft pass may make (see concept-coverage.ts): a request budget and
+// a wall-clock deadline, so a slow terminology server can never eat the lease.
+const CONCEPT_DRAFT_MAX_REQUESTS = 600;
+const CONCEPT_DRAFT_DEADLINE_MS = 60_000;
+// The selection is repeated (a need found covered frees its slot for the next one) at most this often.
+const CONCEPT_SELECTION_ROUNDS = 5;
+
+export type PacketDraftOptions = {
+  /** Injected for tests; defaults to the global fetch. */
+  fetchImpl?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** FHIR terminology server for SNOMED CT (default https://tx.fhir.org/r4). */
+  snomedFhirBase?: string | null;
+  /** UMLS key (never logged, never written): only the SNOMED calibration fallback uses it. */
+  umlsApiKey?: string | null;
+  timeoutMs?: number;
+  rateGapMs?: number;
+  maxRequests?: number;
+  deadlineMs?: number;
+  /** Injected for tests: replaces the FHIR-backed hierarchy client. */
+  conceptClient?: ConceptFhirClient;
+};
+
+/**
+ * The SNOMED CT concept codes a CONDITION request is about: its seed codes (a condition request's seed is
+ * the condition's own concept). Empty for any other kind of need (an allergen class's seeds are candidates
+ * to check, not the class), for a vocabulary other than SNOMED CT, and for a seed that is not an SCTID.
+ */
+export function conditionConceptCodes(req: AnyRow): string[] {
+  if (purposeKindForRequest(str(req.requested_name)) !== "condition") return [];
+  const requestVocab = normalizeVocabulary(req.vocabulary);
+  const out = new Set<string>();
+  for (const c of Array.isArray(req.seed_codes) ? (req.seed_codes as AnyRow[]) : []) {
+    const code = str(c?.code);
+    if (!code || !SCTID_RE.test(code)) continue;
+    if ((normalizeVocabulary(c?.vocabulary) || requestVocab) !== "snomedct") continue;
+    out.add(code);
+  }
+  return [...out];
+}
+
+/** A hierarchy client and request environment for one pass (the FHIR client is built on first use). */
+function conceptRuntime(opts: PacketDraftOptions): { client: ConceptFhirClient; env: HttpEnv } {
+  const now = opts.now ?? (() => Date.now());
+  return {
+    client:
+      opts.conceptClient ??
+      createConceptFhirClient(
+        createSnomedResolver({ fhirBase: opts.snomedFhirBase, umlsApiKey: opts.umlsApiKey }),
+      ),
+    env: makeHttpEnv({
+      fetchImpl: opts.fetchImpl,
+      sleep: opts.sleep,
+      now,
+      timeoutMs: opts.timeoutMs,
+      maxRequests: opts.maxRequests ?? CONCEPT_DRAFT_MAX_REQUESTS,
+      rateGapMs: opts.rateGapMs,
+      deadlineAt: now() + (opts.deadlineMs ?? CONCEPT_DRAFT_DEADLINE_MS),
+    }),
+  };
+}
+
 /**
  * For each `awaiting_steward` request that has coded seed codes and no
  * packet yet, insert one DRAFT authoring packet (source 'auto') plus its
@@ -2616,6 +2731,7 @@ async function recordSeedsUnrelatedDecisions(
  */
 export async function runVsacPacketDraftPass(
   client: MinimalUmlsClient,
+  opts: PacketDraftOptions = {},
 ): Promise<PacketDraftResult> {
   const result: PacketDraftResult = { ...EMPTY_PACKET_RESULT };
   const { data: awaiting, error } = await client
@@ -2760,13 +2876,83 @@ export async function runVsacPacketDraftPass(
   const openRevisionOids = open
     .map((p) => str(revisesOf(p.consumer_ref)?.oid))
     .filter((oid) => oid !== "");
-  const pick = selectPacketsToDraft(
+  const openTitles = open.map((p) => String(p.title ?? ""));
+  let pick = selectPacketsToDraft(
     candidates,
-    open.map((p) => String(p.title ?? "")),
+    openTitles,
     openCount,
     PACKET_INTAKE,
     openRevisionOids,
   );
+
+  // Concept-level coverage: a condition whose concept already sits inside an existing value set (the same
+  // root, a listed member, or a descendant of a rule root) is a reuse, not a draft. Only the needs about to
+  // be drafted are examined, closest-to-the-front first; a covered one frees its slot for the next.
+  const overlaps = new Map<string, ConceptOverlap[]>();
+  if (pick.selected.some((c) => !c.revises && conditionConceptCodes(c.req).length > 0)) {
+    const runtime = conceptRuntime(opts);
+    const verdicts = new Map<string, ConceptCoverageVerdict>();
+    const needsCheck = (c: PacketCandidate) =>
+      !c.revises && conditionConceptCodes(c.req).length > 0;
+    let pool = candidates;
+    for (let round = 0; round < CONCEPT_SELECTION_ROUNDS; round++) {
+      const fresh = pick.selected.filter((c) => needsCheck(c) && !verdicts.has(String(c.req.id)));
+      if (fresh.length === 0) break;
+      for (const c of fresh) {
+        verdicts.set(
+          String(c.req.id),
+          await checkCodesCovered(conditionConceptCodes(c.req), {
+            ...runtime,
+            entries: coverage,
+            ownRequestId: String(c.req.id),
+            needName: `${c.title} ${str((c.req.seed_codes as AnyRow[] | undefined)?.[0]?.display)}`,
+          }),
+        );
+      }
+      const dropped = new Set(
+        fresh
+          .filter((c) => verdicts.get(String(c.req.id))!.kind !== "clear")
+          .map((c) => String(c.req.id)),
+      );
+      if (dropped.size === 0) break;
+      pool = pool.filter((c) => !dropped.has(String(c.req.id)));
+      pick = selectPacketsToDraft(pool, openTitles, openCount, PACKET_INTAKE, openRevisionOids);
+    }
+    // Nothing is drafted without a conclusive "not covered": a need the rounds did not reach waits.
+    const coveredReqs: AnyRow[] = [];
+    const coveredTriage = new Map<string, TriageResult>();
+    for (const c of candidates) {
+      const v = verdicts.get(String(c.req.id));
+      if (!v) continue;
+      if (v.kind === "covered") {
+        coveredReqs.push(c.req);
+        coveredTriage.set(String(c.req.id), {
+          disposition: "reuse",
+          matched: v.entry as CoverageEntry,
+          addCodes: [],
+          candidates: [],
+          reason: v.reason,
+        });
+      } else if (v.kind === "inconclusive") {
+        result.conceptInconclusive += 1;
+      } else if (v.overlaps.length > 0) {
+        overlaps.set(String(c.req.id), v.overlaps);
+      }
+    }
+    pick = {
+      ...pick,
+      selected: pick.selected.filter(
+        (c) => !needsCheck(c) || verdicts.get(String(c.req.id))?.kind === "clear",
+      ),
+    };
+    if (coveredReqs.length > 0) {
+      result.reused += coveredReqs.length;
+      result.covered = result.reused;
+      const w = await recordReuseDecisions(client, coveredReqs, coveredTriage);
+      result.errors += w.errors;
+      if (w.skipped) return { ...result, skipped: w.skipped };
+    }
+  }
   result.admitted = pick.admitted;
   result.deferred = pick.deferred;
   result.duplicates = pick.duplicates;
@@ -2778,7 +2964,10 @@ export async function runVsacPacketDraftPass(
         req,
         impact,
         revises,
-        reuseCandidates,
+        [
+          ...(reuseCandidates ?? []),
+          ...(overlaps.get(String(req.id)) ?? []).map((o) => o.candidate),
+        ],
       );
       const { data: inserted, error: insErr } = await client
         .from("vsac_authoring_packets")
@@ -3196,8 +3385,27 @@ const PACKET_PROMOTE_DEADLINE_MS = 60_000;
 const PACKET_PROMOTE_MAX_REQUESTS = 600; // per packet (<= MAX_SEEDS x 2 lookups + extras)
 const PACKET_PROMOTE_RECHECK_MS = 24 * 60 * 60_000;
 const PACKET_PROMOTE_MAX_SEEDS = 100;
-// Advancing is database-only (no terminology request), so it has its own, larger bound.
-const PACKET_ADVANCE_LIMIT = 25;
+/**
+ * Backpressure on the publish backlog. A set moved to To author is typed into VSAC by a person or the
+ * browser agent and then has to be PUBLISHED by the steward; the pipeline must not outrun that. When at
+ * least PACKET_BACKLOG_CAP packets are waiting on the steward (ready to author, being authored in VSAC or
+ * submitted for the steward) nothing advances this cycle, and at most PACKET_ADVANCE_PER_CYCLE advance in
+ * one cycle however many have passed verification (on 2026-12-05 the engine advanced 39 in one night).
+ * The count is taken once per cycle, so the backlog can overshoot the cap by up to
+ * PACKET_ADVANCE_PER_CYCLE - 1 before the pause engages.
+ */
+export const PACKET_BACKLOG_CAP = 10;
+export const PACKET_ADVANCE_PER_CYCLE = 5;
+/** The statuses that mean "waiting for the steward to publish" (backlog, in the order of the lifecycle). */
+export const PACKET_BACKLOG_STATUSES = [
+  "ready_to_author",
+  "authoring_in_vsac",
+  "submitted_for_steward",
+];
+const BACKLOG_PAUSED_ACTION = "packet_backlog_paused";
+const BACKLOG_RESUMED_ACTION = "packet_backlog_resumed";
+// Hierarchy lookups the advance step may make (re-checking a packet against what is authored by now).
+const PACKET_ADVANCE_MAX_REQUESTS = 400;
 const PROMOTE_DEPENDENCY_SCAN_LIMIT = 1_000;
 const PROMOTE_REASON_MAX = 500;
 
@@ -3220,6 +3428,8 @@ export type PacketPromotionOptions = {
   maxRequestsPerPacket?: number;
   rateGapMs?: number;
   deadlineMs?: number;
+  /** Injected for tests: replaces the FHIR-backed hierarchy client. */
+  conceptClient?: ConceptFhirClient;
 };
 
 export type PacketPromotionResult = {
@@ -3231,6 +3441,13 @@ export type PacketPromotionResult = {
   promoted: number;
   /** Packets moved Draft -> Ready to author after passing verification. */
   advanced: number;
+  /**
+   * True when verified packets were ready to advance but the steward's publish backlog is at
+   * PACKET_BACKLOG_CAP: nothing advanced this cycle.
+   */
+  backlogPaused: boolean;
+  /** Packets waiting on the steward when the backlog was counted this cycle (0 when it was not counted). */
+  awaitingSteward: number;
   /** Packets newly blocked (or blocked for a new reason): they wait for a person. */
   blocked: number;
   /** Packets a lookup could not conclude (transient): nothing written, retried next cycle. */
@@ -3244,6 +3461,8 @@ const EMPTY_PROMOTION_RESULT: PacketPromotionResult = {
   attempted: 0,
   promoted: 0,
   advanced: 0,
+  backlogPaused: false,
+  awaitingSteward: 0,
   blocked: 0,
   inconclusive: 0,
   errors: 0,
@@ -3455,12 +3674,85 @@ type PromotionContext = {
   rxnavBase?: string;
   loadDependencies: () => Promise<DependencyRows>;
   nowIso: string;
+  /** Concept-level guardrails (eligibility and coverage) for SNOMED needs. */
+  concept: ConceptContext;
 };
 
 const blockedBy = (reason: string): PromotionDecision => ({
   kind: "blocked",
   reason: vsacSafeText(reason).slice(0, PROMOTE_REASON_MAX),
 });
+
+/** Concept-level guardrails for a pass: the hierarchy client and the coverage entries (loaded once). */
+type ConceptContext = {
+  client: ConceptFhirClient;
+  /** Coverage entries (published sets and packets in or past To author); null when the lookup failed. */
+  entries: () => Promise<ConceptEntry[] | null>;
+};
+
+/**
+ * Eligibility and concept-level coverage for ONE SNOMED CT need, before anything is written. Returns the
+ * decision to stop with (blocked for a person, or inconclusive: retry next cycle) or null to carry on, plus
+ * the overlaps found (existing sets this need is broader than; a person should see them).
+ *
+ *  - Condition needs only (purposeKindOf = condition): the concept's FSN tag must be (disorder), (finding)
+ *    or (disease); a rule must expand to MIN_RULE_EXPANSION or more concepts; an extensional set needs
+ *    MIN_EXTENSIONAL_CODES confirmed codes. Allergen classes and other needs are not judged on these.
+ *  - Every SNOMED need that is a rule (and every extensional condition set): is its concept (or are all its
+ *    codes) already inside an existing set? See concept-coverage.ts.
+ */
+async function snomedNeedGuard(
+  ctx: { env: HttpEnv; concept: ConceptContext },
+  input: {
+    row: AnyRow;
+    isCondition: boolean;
+    /** The "descendants and self of one root" rule; `total` null when its size is not recorded. */
+    rule: { code: string; total: number | null } | null;
+    /** Extensional: the confirmed codes. */
+    codes: Array<{ code: string; display: string }>;
+  },
+): Promise<{ stop: PromotionDecision | null; overlaps: ConceptOverlap[] }> {
+  const { row, rule } = input;
+  const stop = (decision: PromotionDecision) => ({ stop: decision, overlaps: [] });
+  if (input.isCondition) {
+    if (!rule) {
+      const size = evaluateExtensionalSize(input.codes.length);
+      if (!size.ok) return stop(blockedBy(size.reason));
+    }
+    const toTag = rule ? [{ code: rule.code, display: "" }] : input.codes;
+    for (const c of toTag) {
+      const t = await ctx.concept.client.semanticTag(c.code, ctx.env);
+      if (!t.ok) return stop({ kind: "inconclusive", error: t.error });
+      const ok = evaluateConditionTag(t.value.tag);
+      if (!ok.ok)
+        return stop(
+          blockedBy(
+            rule ? ok.reason : `${ok.reason} (${c.code}${c.display ? ` ${c.display}` : ""})`,
+          ),
+        );
+    }
+    if (rule && rule.total !== null) {
+      const size = evaluateRuleExpansion(rule.total);
+      if (!size.ok) return stop(blockedBy(size.reason));
+    }
+  }
+  const toCheck = rule ? [rule.code] : input.isCondition ? input.codes.map((c) => c.code) : [];
+  if (toCheck.length === 0) return { stop: null, overlaps: [] };
+  const entries = await ctx.concept.entries();
+  if (!entries)
+    return stop({ kind: "inconclusive", error: "coverage lookup failed (concept check)" });
+  const verdict = await checkCodesCovered(toCheck, {
+    client: ctx.concept.client,
+    env: ctx.env,
+    entries,
+    ownRequestId: str(row.request_id) || null,
+    ownPacketId: str(row.id) || null,
+    needName: str(row.title),
+  });
+  if (verdict.kind === "inconclusive") return stop({ kind: "inconclusive", error: verdict.error });
+  if (verdict.kind === "covered") return stop(blockedBy(verdict.reason));
+  return { stop: null, overlaps: verdict.overlaps };
+}
 
 /**
  * Decide what to do with ONE auto draft. Pure of Supabase except for the injected dependency loader; all
@@ -3557,6 +3849,7 @@ async function decidePacketPromotion(
   let unverified: AnyRow[];
   let rule: AnyRow | null = null;
   let summary: string;
+  let overlaps: ConceptOverlap[] = [];
 
   if (defType === "intensional" && sab && umlsSource) {
     /* ---- "descendants and self of ONE ICD-10-CM / MedDRA root", via UMLS /descendants ------- */
@@ -3623,6 +3916,15 @@ async function decidePacketPromotion(
       return blockedBy(
         `The rule (descendants and self of ${parsed.code} ${root.display ?? ""}) expands to ${ex.total} concept(s); only ${INTENSIONAL_EXPANSION_MIN} to ${INTENSIONAL_EXPANSION_MAX} can be checked automatically, so a person must review it.`,
       );
+    // Guardrails: the concept's type, the rule's size and whether the concept is already inside a set.
+    const guard = await snomedNeedGuard(ctx, {
+      row,
+      isCondition: purposeKindOf(row.purpose) === "condition",
+      rule: { code: parsed.code, total: ex.total },
+      codes: [],
+    });
+    if (guard.stop) return guard.stop;
+    overlaps = guard.overlaps;
     rule = {
       type: "descendant-or-self",
       code: parsed.code,
@@ -3705,6 +4007,17 @@ async function decidePacketPromotion(
           note: `Confirmed active in ${sab ? `${sourceName} (${versionLabel})` : `${versionLabel} on ${day}`} and matched to the need by name (Auto Terminologist).`,
         })),
     ];
+    // Guardrails for a SNOMED CT condition set: enough codes, the right concept types, not already covered.
+    if (kind === "snomed" && !sab) {
+      const guard = await snomedNeedGuard(ctx, {
+        row,
+        isCondition: purposeKindOf(row.purpose) === "condition",
+        rule: null,
+        codes: codes.map((c) => ({ code: str(c?.code), display: str(c?.display) })),
+      });
+      if (guard.stop) return guard.stop;
+      overlaps = guard.overlaps;
+    }
     const whyById = new Map(left.map((l) => [l.seed.code, l.why]));
     unverified = [
       ...withoutCode,
@@ -3765,7 +4078,7 @@ async function decidePacketPromotion(
       checked_at: stamp,
       versions: { [versionKey]: versionLabel },
       notes: vsacSafeText(
-        `${summary}${matched.length > 0 ? ` ${matched.length} consumer dependenc${matched.length === 1 ? "y" : "ies"} matched by name.` : " No consumer dependency matched by name."}`,
+        `${summary}${matched.length > 0 ? ` ${matched.length} consumer dependenc${matched.length === 1 ? "y" : "ies"} matched by name.` : " No consumer dependency matched by name."}${overlaps.length > 0 ? ` ${overlaps.map((o) => o.candidate.note).join(" ")}` : ""}`,
       ),
       content_hash: promotionContentHash(after),
     },
@@ -3809,6 +4122,44 @@ function undecidedCount(questions: unknown): number {
 }
 
 /**
+ * Log a change of the publish-backlog pause ONCE: "paused: N sets are waiting for the steward to publish" when
+ * the pause starts and "resumed" when it ends. The state lives in the activity log itself (the latest of the
+ * two actions), not in this isolate, so a cold start never repeats it and a quiet cycle writes nothing.
+ * When the log cannot be read nothing is written (a missed line beats one every cycle).
+ */
+async function logBacklogState(
+  client: MinimalUmlsClient,
+  paused: boolean,
+  awaiting: number,
+  time: string,
+): Promise<void> {
+  try {
+    const { data, error } = await client
+      .from("auto_terminologist_log")
+      .select("action, run_at")
+      .in("action", [BACKLOG_PAUSED_ACTION, BACKLOG_RESUMED_ACTION])
+      .order("run_at", { ascending: false })
+      .limit(10);
+    if (error || !Array.isArray(data)) return;
+    const last = (data as AnyRow[])
+      .slice()
+      .sort((a, b) => String(b.run_at ?? "").localeCompare(String(a.run_at ?? "")))[0];
+    if (paused === (last?.action === BACKLOG_PAUSED_ACTION)) return; // no change
+    if (!paused && !last) return; // never paused: nothing to announce
+    await logActivity(client, {
+      action: paused ? BACKLOG_PAUSED_ACTION : BACKLOG_RESUMED_ACTION,
+      message: paused
+        ? `${time} — paused: ${awaiting} sets are waiting for the steward to publish. Nothing more moves to To author until fewer than ${PACKET_BACKLOG_CAP} are waiting.`
+        : `${time} — resumed: ${awaiting} sets are waiting for the steward to publish; verified sets move to To author again.`,
+      theme: null,
+      codes_count: null,
+    });
+  } catch (e) {
+    console.warn("[auto-term] backlog state log failed", e);
+  }
+}
+
+/**
  * The promotion pass (see the section comment). Needs a SERVICE-ROLE client: the RPCs it calls are
  * granted to the browser roles too, but the pass must run only server-side (the edge function opts in with
  * `promotePackets`; the browser hook never does).
@@ -3830,7 +4181,7 @@ export async function runPacketPromotionPass(
   const { data, error } = await client
     .from("vsac_authoring_packets")
     .select(
-      "id, slug, source, status, title, patient_impact, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, unverified_codes, clinical_questions, verification_status, verified_at, updated_at",
+      "id, slug, source, status, request_id, title, patient_impact, consumer_ref, purpose, code_system, code_system_version, definition_type, grouping_oids, codes, excluded_codes, unverified_codes, clinical_questions, verification_status, verified_at, updated_at",
     )
     .eq("source", "auto")
     .eq("status", "draft")
@@ -3860,38 +4211,160 @@ export async function runPacketPromotionPass(
     return !curErr && !!cur && cur.status === "draft" && cur.updated_at === row.updated_at;
   };
 
+  /* ---- 0. concept-level guardrails: one hierarchy client and one coverage list for the whole pass ---- */
+  const snomed = createSnomedResolver({
+    fhirBase: opts.snomedFhirBase,
+    umlsApiKey: opts.umlsApiKey,
+  });
+  let entriesMemo: Promise<ConceptEntry[] | null> | null = null;
+  const concept: ConceptContext = {
+    client: opts.conceptClient ?? createConceptFhirClient(snomed),
+    entries: () => (entriesMemo ??= loadCoverage(client)),
+  };
+
+  /** Block a packet for a person (the promotion pass's own blocked write), e.g. found covered at advance time. */
+  const writeBlocked = async (row: AnyRow, reason: string): Promise<string | null> => {
+    if (!(await unchangedSince(row))) {
+      result.inconclusive += 1; // edited meanwhile: not what was checked
+      return null;
+    }
+    const cref: AnyRow =
+      row.consumer_ref && typeof row.consumer_ref === "object" ? (row.consumer_ref as AnyRow) : {};
+    const safe = vsacSafeText(reason).slice(0, PROMOTE_REASON_MAX);
+    const wrote = await callPacketRpc(client, "packet_update_fields", {
+      p_packet_id: row.id,
+      p_patch: {
+        consumer_ref: {
+          ...cref,
+          promotion: { status: "blocked", reason: safe, checked_at: new Date(now()).toISOString() },
+        },
+      },
+      p_actor: PACKET_ACTOR,
+    });
+    if (!wrote.ok) {
+      result.errors += 1;
+      console.warn("[auto-term] packet block write failed", row.slug, wrote.message);
+      return rpcSetupProblem(wrote.code);
+    }
+    result.blocked += 1;
+    await logActivity(client, {
+      action: "packet_promotion_blocked",
+      message: `${time()} — VSAC authoring packet "${str(row.title)}" is waiting for a person: ${safe}`,
+      theme: str(row.title) || null,
+      codes_count: null,
+    });
+    return null;
+  };
+
   /* ---- 1. advance: promoted + verified (after the promotion) + nothing edited since ---------- */
-  for (const row of rows) {
-    if (result.advanced >= PACKET_ADVANCE_LIMIT) break;
+  const readyToAdvance = rows.filter((row) => {
     const promo = promotionOf(row.consumer_ref);
-    if (promo?.status !== "promoted" || row.verification_status !== "passed") continue;
+    if (promo?.status !== "promoted" || row.verification_status !== "passed") return false;
     const verifiedAt = ms(row.verified_at);
     const promotedAt = ms(promo.checked_at);
     // A pass older than the promotion cannot exist (the edit reset it); >= tolerates one clock tick.
-    if (verifiedAt === null || promotedAt === null || verifiedAt < promotedAt) continue;
-    if (undecidedCount(row.clinical_questions) > 0) continue;
-    if (!promo.content_hash || promo.content_hash !== promotionContentHash(row)) continue;
-    if (!(await stillOn())) return stop("automation-off");
-    const moved = await callPacketRpc(client, "packet_transition", {
-      p_packet_id: row.id,
-      p_to: "ready_to_author",
-      p_actor: PACKET_ACTOR,
-      p_note: "Passed promotion and background verification",
-    });
-    if (!moved.ok) {
-      result.errors += 1;
-      console.warn("[auto-term] packet advance failed", row.slug, moved.message);
-      const setup = rpcSetupProblem(moved.code);
-      if (setup) return stop(setup);
-      continue;
+    if (verifiedAt === null || promotedAt === null || verifiedAt < promotedAt) return false;
+    if (undecidedCount(row.clinical_questions) > 0) return false;
+    return !!promo.content_hash && promo.content_hash === promotionContentHash(row);
+  });
+  // Backpressure: do not outrun the steward. Counted once per cycle, and only when something could advance.
+  let advanceBudget = PACKET_ADVANCE_PER_CYCLE;
+  if (readyToAdvance.length > 0) {
+    const { data: waiting, error: waitErr } = await client
+      .from("vsac_authoring_packets")
+      .select("id")
+      .in("status", PACKET_BACKLOG_STATUSES);
+    if (waitErr || !Array.isArray(waiting)) {
+      result.errors += 1; // cannot tell how long the queue is: advance nothing this cycle
+      console.warn("[auto-term] packet backlog count failed", waitErr?.message ?? waitErr);
+      advanceBudget = 0;
+    } else {
+      result.awaitingSteward = waiting.length;
+      result.backlogPaused = waiting.length >= PACKET_BACKLOG_CAP;
+      if (result.backlogPaused) advanceBudget = 0;
+      await logBacklogState(client, result.backlogPaused, waiting.length, time());
     }
-    result.advanced += 1;
-    await logActivity(client, {
-      action: "packet_advanced",
-      message: `${time()} — VSAC authoring packet "${str(row.title)}" passed promotion and verification: moved to Ready to author.`,
-      theme: str(row.title) || null,
-      codes_count: Array.isArray(row.codes) ? row.codes.length : null,
+  }
+  if (advanceBudget > 0) {
+    const advanceEnv = makeHttpEnv({
+      fetchImpl: opts.fetchImpl,
+      sleep: opts.sleep,
+      now,
+      timeoutMs: opts.timeoutMs,
+      maxRequests: PACKET_ADVANCE_MAX_REQUESTS,
+      rateGapMs: opts.rateGapMs,
+      deadlineAt,
     });
+    for (const row of readyToAdvance) {
+      if (result.advanced >= advanceBudget) break;
+      if (!(await stillOn())) return stop("automation-off");
+      // Re-check against what is authored BY NOW: two drafts of the same concept can both pass verification
+      // in the same cycle, and a set can be authored while a draft waits. First to advance wins.
+      const system = str(row.code_system);
+      const rule = readDescendantRule(row.consumer_ref);
+      const isCondition = purposeKindOf(row.purpose) === "condition";
+      if (classifyCodeSystem(system) === "snomed" && (rule || isCondition)) {
+        let guard: Awaited<ReturnType<typeof snomedNeedGuard>>;
+        try {
+          guard = await snomedNeedGuard(
+            { env: advanceEnv, concept },
+            {
+              row,
+              isCondition,
+              rule: rule ? { code: rule.code, total: rule.expansion_total } : null,
+              codes: (Array.isArray(row.codes) ? (row.codes as AnyRow[]) : []).map((c) => ({
+                code: str(c?.code),
+                display: str(c?.display),
+              })),
+            },
+          );
+        } catch (e) {
+          console.warn("[auto-term] concept check at advance threw", row.slug, e);
+          result.inconclusive += 1;
+          continue;
+        }
+        if (guard.stop?.kind === "inconclusive") {
+          result.inconclusive += 1; // nothing written; the next cycle tries again
+          continue;
+        }
+        if (guard.stop?.kind === "blocked") {
+          const setup = await writeBlocked(row, guard.stop.reason);
+          if (setup) return stop(setup);
+          continue;
+        }
+      }
+      const moved = await callPacketRpc(client, "packet_transition", {
+        p_packet_id: row.id,
+        p_to: "ready_to_author",
+        p_actor: PACKET_ACTOR,
+        p_note: "Passed promotion and background verification",
+      });
+      if (!moved.ok) {
+        result.errors += 1;
+        console.warn("[auto-term] packet advance failed", row.slug, moved.message);
+        const setup = rpcSetupProblem(moved.code);
+        if (setup) return stop(setup);
+        continue;
+      }
+      result.advanced += 1;
+      // It now covers its concept: a sibling checked later in this loop must see it.
+      (await (entriesMemo as Promise<ConceptEntry[] | null> | null))?.push({
+        name: str(row.title),
+        source: "packet",
+        vocabulary: system,
+        status: "ready_to_author",
+        requestId: str(row.request_id) || null,
+        packetId: str(row.id) || null,
+        ruleRoot: rule?.code ?? null,
+        codes: Array.isArray(row.codes) ? row.codes : [],
+      });
+      await logActivity(client, {
+        action: "packet_advanced",
+        message: `${time()} — VSAC authoring packet "${str(row.title)}" passed promotion and verification: moved to Ready to author.`,
+        theme: str(row.title) || null,
+        codes_count: Array.isArray(row.codes) ? row.codes.length : null,
+      });
+    }
   }
 
   /* ---- 2. promote: never-examined drafts first, then blocked ones due a re-check -------------- */
@@ -3914,10 +4387,6 @@ export async function runPacketPromotionPass(
     });
   if (due.length === 0) return result;
 
-  const snomed = createSnomedResolver({
-    fhirBase: opts.snomedFhirBase,
-    umlsApiKey: opts.umlsApiKey,
-  });
   const umls = opts.umlsApiKey ? createUmlsResolver({ apiKey: opts.umlsApiKey }) : undefined;
   // Unbound consumer dependencies, loaded once per pass and only if a packet gets that far.
   let depsMemo: Promise<DependencyRows> | null = null;
@@ -3963,6 +4432,7 @@ export async function runPacketPromotionPass(
         rxnavBase: opts.rxnavBase,
         loadDependencies,
         nowIso: new Date(now()).toISOString(),
+        concept,
       });
     } catch (e) {
       // The UMLS key rides in request URLs, so nothing derived from an exception leaves here unscrubbed.
@@ -4084,7 +4554,7 @@ export type CycleDeps = {
   /** Draft VSAC authoring packets for awaiting_steward requests. Set ONLY by
    * the edge function (service role): the browser runs as anon, which has no
    * write grant on the packet tables. */
-  draftPackets?: boolean;
+  draftPackets?: boolean | PacketDraftOptions;
   /** Verify authoring packets in the background (Phase 1b). Set ONLY by the
    * edge function (service role). `true` uses defaults; an object tunes the
    * terminology sources. The browser hook passes nothing: it never verifies. */
@@ -4173,7 +4643,10 @@ export async function runAutoTerminologistCycle(
     let packets: PacketDraftResult = { ...EMPTY_PACKET_RESULT, skipped: "not-enabled" };
     if (deps.draftPackets) {
       try {
-        packets = await runVsacPacketDraftPass(client);
+        packets = await runVsacPacketDraftPass(
+          client,
+          deps.draftPackets === true ? {} : deps.draftPackets,
+        );
       } catch (e) {
         console.warn("[auto-term] packet draft pass failed", e);
       }
@@ -4290,6 +4763,9 @@ export async function runAutoTerminologistCycle(
       packetPromotion.promoted > 0 ? `promoted ${packetPromotion.promoted}` : "",
       packetPromotion.advanced > 0 ? `advanced ${packetPromotion.advanced} to To author` : "",
       packetPromotion.blocked > 0 ? `${packetPromotion.blocked} blocked` : "",
+      packetPromotion.backlogPaused
+        ? `paused: ${packetPromotion.awaitingSteward} sets are waiting for the steward to publish`
+        : "",
     ].filter(Boolean);
     const promotionNote = promotionParts.length > 0 ? `; ${promotionParts.join(", ")}` : "";
     const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

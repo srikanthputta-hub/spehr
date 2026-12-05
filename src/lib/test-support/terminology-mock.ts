@@ -45,11 +45,50 @@ export function lookupBody(code: string, display: string, inactive: boolean) {
 }
 
 export type Expand = number | "503" | "no-total" | "total-only-with-count-1" | "404";
+/** What a mocked CodeSystem/$subsumes says; "503"/"429" are server trouble, "404" an unknown concept. */
+export type SubsumesAnswer =
+  "equivalent" | "subsumes" | "subsumed-by" | "not-subsumed" | "503" | "429" | "404" | "no-outcome";
+
+export function designationBody(code: string, display: string, tag: string | null) {
+  const designation = (value: string, useCode: string, useDisplay: string) => ({
+    name: "designation",
+    part: [
+      { name: "language", valueCode: "en" },
+      {
+        name: "use",
+        valueCoding: { system: "http://snomed.info/sct", code: useCode, display: useDisplay },
+      },
+      { name: "value", valueString: value },
+    ],
+  });
+  return {
+    resourceType: "Parameters",
+    parameter: [
+      { name: "code", valueCode: code },
+      { name: "version", valueString: VERSION_URI },
+      { name: "display", valueString: display },
+      // a synonym first, so the parser must pick the FSN, not the first designation
+      designation(`${display} synonym`, "900000000000013009", "Synonym"),
+      designation(
+        tag ? `${display} (${tag})` : display,
+        "900000000000003001",
+        "Fully specified name",
+      ),
+    ],
+  };
+}
 export function mockFetch(
   opts: {
     rx?: Record<string, RxEntry>;
     tx?: Record<string, SnomedEntry>;
     expand?: Record<string, Expand | { total: number }>;
+    /**
+     * FSN semantic tag by code ("finding", "physical force", ...; null = no tag). A code in `tx` without an
+     * entry here is a "(disorder)".
+     */
+    tags?: Record<string, string | null>;
+    /** CodeSystem/$subsumes answers: by "codeA>codeB", or a function. Default: not-subsumed (equivalent for A = B). */
+    subsumes?: Record<string, SubsumesAnswer> | ((a: string, b: string) => SubsumesAnswer);
     down?: boolean;
     onFetch?: (url: string) => void;
   } = {},
@@ -92,6 +131,42 @@ export function mockFetch(
         });
       return json(200, lookupBody(code, e.display, e.inactive === true));
     }
+    m = url.match(
+      /^https:\/\/tx\.example\.org\/r4\/CodeSystem\/\$lookup\?system=http%3A%2F%2Fsnomed\.info%2Fsct&code=(\d+)&property=designation$/,
+    );
+    if (m) {
+      const code = m[1];
+      const e = (opts.tx ?? SNOMED)[code];
+      if (!e)
+        return json(404, {
+          resourceType: "OperationOutcome",
+          issue: [{ severity: "error", code: "not-found", diagnostics: `Unable to find ${code}` }],
+        });
+      const tag = opts.tags && code in opts.tags ? opts.tags[code] : "disorder";
+      return json(200, designationBody(code, e.display, tag));
+    }
+    if (url.startsWith(`${TX}/CodeSystem/$subsumes?`)) {
+      const u = new URL(url);
+      if (u.searchParams.get("system") !== "http://snomed.info/sct")
+        throw new Error(`subsumes without the SNOMED system: ${url}`);
+      if (u.searchParams.get("version") !== VERSION_URI)
+        throw new Error(`subsumes without the release version URI: ${url}`);
+      const a = u.searchParams.get("codeA") ?? "";
+      const b = u.searchParams.get("codeB") ?? "";
+      const pick = opts.subsumes;
+      const answer: SubsumesAnswer =
+        typeof pick === "function"
+          ? pick(a, b)
+          : (pick?.[`${a}>${b}`] ?? (a === b ? "equivalent" : "not-subsumed"));
+      if (answer === "503" || answer === "429") return json(Number(answer), null);
+      if (answer === "404")
+        return json(404, { resourceType: "OperationOutcome", issue: [{ code: "not-found" }] });
+      if (answer === "no-outcome") return json(200, { resourceType: "Parameters", parameter: [] });
+      return json(200, {
+        resourceType: "Parameters",
+        parameter: [{ name: "outcome", valueCode: answer }],
+      });
+    }
     if (url.startsWith(`${TX}/ValueSet/$expand?`)) {
       const u = new URL(url);
       const vs = u.searchParams.get("url") ?? "";
@@ -111,5 +186,17 @@ export function mockFetch(
     }
     throw new Error(`unmocked url ${url}`);
   };
-  return { fn, calls, expandCalls: () => calls.filter((c) => c.includes("/ValueSet/$expand")) };
+  return {
+    fn,
+    calls,
+    expandCalls: () => calls.filter((c) => c.includes("/ValueSet/$expand")),
+    subsumesCalls: () =>
+      calls
+        .filter((c) => c.includes("/CodeSystem/$subsumes"))
+        .map((c) => {
+          const u = new URL(c);
+          return `${u.searchParams.get("codeA")}>${u.searchParams.get("codeB")}`;
+        }),
+    designationCalls: () => calls.filter((c) => c.endsWith("&property=designation")),
+  };
 }

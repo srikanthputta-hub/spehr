@@ -13,7 +13,7 @@
  * What is deliberately NOT touched: ASCII punctuation such as ' " & / ( ) , ; : % + = < > and the
  * ordinary hyphen. Those are printable ASCII, so the English-only rule does not reject them, and
  * clinical text needs them ("Type 2 diabetes mellitus", "(e.g., x)", "A/B"). The one exception is
- * `vsacSafeName`, for the value set NAME only, which also turns hyphens into spaces.
+ * `vsacSafeName`, for the value set NAME only: VSAC rejects `+ * ? : - | ! " ; %` in a name.
  */
 
 /** Separators that sit between two words (middle dot, bullets, interpunct look-alikes). */
@@ -175,11 +175,21 @@ export function vsacSafeText(s: string): string {
 }
 
 /**
- * Like `vsacSafeText`, for a value set NAME: VSAC also refused a hyphen in a name
- * ("High-Acuity ED Presentations" had to be entered as "High Acuity ED Presentations").
+ * The characters VSAC's Authoring Tool rejects in a value set NAME: `+ * ? : - | ! " ; %`. (The Clinical
+ * Focus, Data Element Scope, Inclusion and Exclusion fields reject only non-English characters, so a plain
+ * hyphen or a colon is fine THERE; "High-Acuity ED Presentations" was refused as a name.) Parentheses,
+ * commas, apostrophes, ampersands, slashes, letters, digits and other printable ASCII are accepted.
+ */
+export const VSAC_NAME_REJECTED_CHARS = '+*?:-|!";%';
+const NAME_REJECTED_RE = /[+*?:\-|!";%]/g;
+
+/**
+ * Like `vsacSafeText`, for a value set NAME: each of VSAC_NAME_REJECTED_CHARS becomes a space, then spaces
+ * are collapsed and the ends trimmed ("High-Acuity ED: Chest pain" -> "High Acuity ED Chest pain"). The
+ * stored title is never changed; this is applied where the name is shown for typing into VSAC.
  */
 export function vsacSafeName(s: string): string {
-  return vsacSafeText(vsacSafeText(s).replace(/-/g, " "));
+  return vsacSafeText(vsacSafeText(s).replace(NAME_REJECTED_RE, " "));
 }
 
 /** The first character VSAC would reject (not printable ASCII; line breaks and tabs are allowed). */

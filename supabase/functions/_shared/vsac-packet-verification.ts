@@ -469,7 +469,7 @@ export function parseFhirLookup(body: unknown): LookupParse | null {
   return out;
 }
 
-function fhirNotFound(status: number, body: unknown): boolean {
+export function fhirNotFound(status: number, body: unknown): boolean {
   if (![400, 404, 422].includes(status) || !isRec(body) || body.resourceType !== "OperationOutcome")
     return false;
   const issues = Array.isArray(body.issue) ? body.issue : [];
@@ -692,9 +692,13 @@ export type UmlsSystemSpec = {
   canary: string;
   /**
    * Intensional "descendants and self of one root" rules are checked (UMLS /descendants) and promoted for
-   * this system. FALSE everywhere today: UMLS can list the descendants of ICD-10-CM and MedDRA concepts,
-   * but VSAC's own support for intensional definitions over them is not confirmed, so a rule packet could
-   * be promoted that nobody can author. Setting ICD10CM or MDR to true switches the (tested) rule path on.
+   * this system. FALSE everywhere today, so a rule packet is never promoted that nobody can author:
+   *  - MedDRA (MDR): FALSE for good. VSAC cannot define an intensional MedDRA set (MedDRA is not offered in
+   *    its Rule-Based code-system list), so an extensional list is the only form that can be authored.
+   *  - ICD-10-CM and LOINC: both ARE offered in VSAC's Rule-Based list, but a "descendants of" rule over
+   *    them is untested there, so they stay false until someone has authored one. Setting ICD10CM to true
+   *    switches the (tested) rule path on.
+   *  - HCPCS and CPT: no hierarchy rule at all.
    */
   hierarchy: boolean;
   /** "(concept|code) <root>" in a purpose text, root in group 1; null where rules are not supported. */

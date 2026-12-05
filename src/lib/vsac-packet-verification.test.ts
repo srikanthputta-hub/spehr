@@ -1709,6 +1709,14 @@ describe("verifyPacket: LOINC, HCPCS, CPT and MedDRA through UMLS", () => {
     }
   });
 
+  it("MedDRA never gets a hierarchy rule (VSAC cannot define an intensional MedDRA set); ICD-10-CM and LOINC stay off until a rule over them is tested in VSAC", () => {
+    expect(UMLS_SYSTEMS.MDR.hierarchy).toBe(false);
+    expect(UMLS_SYSTEMS.ICD10CM.hierarchy).toBe(false);
+    expect(UMLS_SYSTEMS.LNC.hierarchy).toBe(false);
+    expect(UMLS_SYSTEMS.HCPCS.hierarchy).toBe(false);
+    expect(UMLS_SYSTEMS.CPT.hierarchy).toBe(false);
+  });
+
   it("no UMLS system has hierarchy support switched on (VSAC's intensional support is not confirmed)", () => {
     expect(Object.values(UMLS_SYSTEMS).map((x) => [x.sab, x.hierarchy])).toEqual([
       ["ICD10CM", false],

@@ -766,9 +766,10 @@ export const ENTRY_PURPOSE_FIELDS: ReadonlyArray<readonly [keyof PacketPurpose, 
 
 /**
  * The packet with the text a person or agent will TYPE into VSAC made VSAC-safe: the title and the
- * four purpose fields. A new value set's name is stricter than a purpose field (VSAC refused a
- * hyphen in one), so it also loses hyphens; the name of an existing value set that a revision
- * opens is a lookup, not something typed, so it only loses characters VSAC rejects.
+ * four purpose fields. A new value set's name is stricter than a purpose field (VSAC rejects
+ * `+ * ? : - | ! " ; %` in a name), so it also loses those; the name of an existing value set that a
+ * revision opens is a lookup, not something typed, so it only loses characters VSAC rejects.
+ * The stored title is never changed.
  */
 export function withVsacSafeText<T extends Pick<VsacPacket, "title" | "purpose" | "consumer_ref">>(
   p: T,
