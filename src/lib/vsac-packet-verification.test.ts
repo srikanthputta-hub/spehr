@@ -12,9 +12,16 @@ import { describe, expect, it } from "vitest";
 import {
   classifyCodeSystem,
   createSnomedResolver,
+  createUmlsResolver,
   makeHttpEnv,
   normalizeDisplay,
   parseFhirLookup,
+  redactSecrets,
+  UMLS_DESCENDANT_MAX_PAGES,
+  umlsCodeSource,
+  umlsReleaseOf,
+  UMLS_SYSTEMS,
+  umlsSabForCodeSystem,
   verifyPacket,
   type FetchLike,
   type PacketForVerification,
@@ -27,6 +34,7 @@ import {
   runPacketVerificationPass,
 } from "../../supabase/functions/_shared/auto-terminologist-cycle";
 import { makeFakeDb, type FakeDb, type Row } from "./test-support/fake-supabase";
+import { mockUmls, switchOnUmlsHierarchy, UMLS_KEY } from "./test-support/umls-mock";
 
 /* ---------------- mocked terminology servers ---------------- */
 
@@ -1434,5 +1442,912 @@ describe("verifyPacket: consumer_dependencies passes on a dependency OR demand",
       ctx(mockFetch({ rx: RX_OK }), broken),
     );
     expect(verdict(b)).toBe("passed");
+  });
+});
+
+/* ================== UMLS code systems: ICD-10-CM, LOINC, MedDRA, HCPCS, CPT ================== */
+
+const ICD_OK = {
+  "E11.9": { name: "Type 2 diabetes mellitus without complications" },
+  "E11.65": { name: "Type 2 diabetes mellitus with hyperglycemia" },
+  "E10.9": { name: "Type 1 diabetes mellitus without complications" },
+};
+
+function umlsCtx(
+  f: { fn: FetchLike },
+  over: Partial<VerifyContext> & { maxRequests?: number | null; key?: string } = {},
+): VerifyContext {
+  return {
+    env: makeHttpEnv({
+      fetchImpl: f.fn,
+      sleep: async () => {},
+      rateGapMs: 0,
+      now: () => Date.parse("2026-12-04T00:00:00.000Z"),
+      maxRequests: over.maxRequests ?? null,
+    }),
+    snomed: createSnomedResolver({ fhirBase: "https://tx.example.org/r4" }),
+    umls: createUmlsResolver({ apiKey: over.key ?? UMLS_KEY }),
+    lookupDependencies: async (ids) => ({ ok: true, found: ids.filter((i) => i === DEP) }),
+    publishedValueSets: [],
+    nowIso: () => "2026-12-04T00:00:00.000Z",
+    ...over,
+  };
+}
+
+function umlsPacket(system: string, codes: string[], over: Row = {}): PacketForVerification {
+  return rxPacket({
+    title: "Diabetes",
+    code_system: system,
+    code_system_version: "UMLS 2026AB (ICD10CM)",
+    codes: codes.map((c) => ({ code: c, display: `display of ${c}`, validated: true })),
+    excluded_codes: [],
+    ...over,
+  });
+}
+const icdPacket = (codes: string[], over: Row = {}) => umlsPacket("ICD-10-CM", codes, over);
+const noKey = (o: VerifyOutcome) => expect(JSON.stringify(o)).not.toContain(UMLS_KEY);
+
+describe("verifyPacket: ICD-10-CM through UMLS", () => {
+  it("an extensional set of active codes passes; the source label and version are recorded", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: ICD_OK } });
+    const out = await verifyPacket(icdPacket(["E11.9", "E11.65"]), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    if (out.kind !== "passed") return;
+    expect(out.verification.versions.umls).toBe("UMLS 2026AB (ICD10CM)");
+    expect(out.verification.sources.umls).toMatch(/UMLS UTS source concept lookup \(ICD10CM/);
+    expect(out.verification.versions.snomed).toBeUndefined();
+    expect(checkOf(out, "codes_active")).toMatchObject({ ok: true, severity: "error" });
+    expect(checkOf(out, "codes_active")?.detail).toMatch(
+      /All 2 code\(s\) confirmed active in ICD-10-CM/,
+    );
+    // one calibration lookup (the canary E11.9) + one per code; never anything else
+    expect(f.conceptCalls()).toHaveLength(3);
+    expect(f.calls.every((u) => u.includes("/content/current/source/ICD10CM/"))).toBe(true);
+    noKey(out);
+  });
+
+  it("'ICD-10' (this app's name for ICD-10-CM) is checked the same way", async () => {
+    const out = await verifyPacket(
+      umlsPacket("ICD-10", ["E11.9"]),
+      umlsCtx(mockUmls({ concepts: { ICD10CM: ICD_OK } })),
+    );
+    expect(verdict(out)).toBe("passed");
+  });
+
+  it("an OBSOLETE code fails the packet with the reason", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: { ...ICD_OK, "E10.8": { name: "Retired", obsolete: true } } },
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E10.8"]), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(
+      /1 of 2 code\(s\) are not active in ICD-10-CM: E10\.8 obsolete in ICD-10-CM \(UMLS obsolete = true\)/,
+    );
+  });
+
+  it("a SUPPRESSIBLE code fails the packet with the reason", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: { ...ICD_OK, "E10.8": { name: "Hidden", suppressible: true } } },
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E10.8"]), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/E10\.8 suppressible in ICD-10-CM/);
+  });
+
+  it("an unknown code (HTTP 404) fails the packet", async () => {
+    const out = await verifyPacket(
+      icdPacket(["E11.9", "Z99.99"]),
+      umlsCtx(mockUmls({ concepts: { ICD10CM: ICD_OK } })),
+    );
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/Z99\.99 not found in ICD-10-CM/);
+  });
+
+  it.each([
+    ["without the dot", "E119"],
+    ["in lower case", "e11.9"],
+    ["with a trailing space of junk", "E11.9x!"],
+    ["not an ICD-10-CM code at all", "250.00"],
+  ])("a code %s is invalid without any request for it", async (_l, bad) => {
+    const f = mockUmls({ concepts: { ICD10CM: ICD_OK } });
+    const out = await verifyPacket(icdPacket(["E11.9", bad]), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(
+      /is not a valid ICD-10-CM code \(uppercase, with the dot/,
+    );
+    expect(f.calls.some((u) => u.includes(encodeURIComponent(bad)))).toBe(false);
+  });
+
+  it("a response WITHOUT explicit obsolete/suppressible flags is never read as active: inconclusive", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: { ...ICD_OK, "E10.9": { name: "x", suppressible: "omit" } } },
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E10.9"]), umlsCtx(f));
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(
+      /did not carry explicit obsolete and suppressible flags/,
+    );
+  });
+
+  it("a concept of another source, or a different ui, is an unexpected shape: inconclusive", async () => {
+    const wrongSource = mockUmls({
+      concepts: { ICD10CM: { ...ICD_OK, "E10.9": { name: "x", rootSource: "SNOMEDCT_US" } } },
+    });
+    expect(verdict(await verifyPacket(icdPacket(["E11.9", "E10.9"]), umlsCtx(wrongSource)))).toBe(
+      "inconclusive",
+    );
+    const wrongUi = mockUmls({
+      concepts: { ICD10CM: ICD_OK },
+      override: (u) =>
+        u.includes("/E11.65?")
+          ? json(200, { result: { ui: "E11.64", name: "x", obsolete: false, suppressible: false } })
+          : undefined,
+    });
+    expect(verdict(await verifyPacket(icdPacket(["E11.9", "E11.65"]), umlsCtx(wrongUi)))).toBe(
+      "inconclusive",
+    );
+  });
+
+  it("other checks still apply: a duplicate code fails before any UMLS request", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: ICD_OK } });
+    const out = await verifyPacket(icdPacket(["E11.9", "E11.9"]), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/Duplicate code/);
+    expect(f.calls).toEqual([]);
+  });
+
+  it("a display that differs from UMLS is a warning only", async () => {
+    const out = await verifyPacket(
+      icdPacket(["E11.9"], {
+        codes: [{ code: "E11.9", display: "Diabetes, type 2", validated: true }],
+      }),
+      umlsCtx(mockUmls({ concepts: { ICD10CM: ICD_OK } })),
+    );
+    expect(verdict(out)).toBe("passed");
+    if (out.kind === "passed") expect(out.verification.warnings.join(" ")).toMatch(/display text/);
+  });
+
+  it("with no UMLS key configured the packet keeps failing as before (no automatic verifier), and says why", async () => {
+    const c = umlsCtx(mockUmls());
+    delete c.umls;
+    const out = await verifyPacket(icdPacket(["E11.9"]), c);
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(
+      /no automatic verifier.*UMLS API key, which is not configured/,
+    );
+  });
+});
+
+describe("verifyPacket: LOINC, HCPCS, CPT and MedDRA through UMLS", () => {
+  it("LOINC happy path (and the canary 4548-4 is the calibration lookup)", async () => {
+    const f = mockUmls({
+      concepts: { LNC: { "2345-7": { name: "Glucose [Mass/volume] in Serum or Plasma" } } },
+    });
+    const out = await verifyPacket(
+      umlsPacket("LOINC", ["2345-7"], { title: "Glucose" }),
+      umlsCtx(f),
+    );
+    expect(verdict(out)).toBe("passed");
+    if (out.kind === "passed") expect(out.verification.versions.umls).toBe("UMLS 2026AB (LNC)");
+    expect(f.conceptCalls()[0]).toContain("/source/LNC/4548-4?");
+    expect(f.conceptCalls()[1]).toContain("/source/LNC/2345-7?");
+  });
+
+  it("HCPCS and CPT happy paths", async () => {
+    const hcpcs = await verifyPacket(
+      umlsPacket("HCPCS", ["G0008", "G0009"]),
+      umlsCtx(
+        mockUmls({
+          concepts: { HCPCS: { G0009: { name: "Administration of pneumococcal vaccine" } } },
+        }),
+      ),
+    );
+    expect(verdict(hcpcs)).toBe("passed");
+    const cpt = await verifyPacket(umlsPacket("CPT", ["99213"]), umlsCtx(mockUmls()));
+    expect(verdict(cpt)).toBe("passed");
+  });
+
+  it("MedDRA happy path, and a malformed code fails", async () => {
+    const f = mockUmls({ concepts: { MDR: { "10028813": { name: "Nausea" } } } });
+    expect(verdict(await verifyPacket(umlsPacket("MedDRA", ["10028813"]), umlsCtx(f)))).toBe(
+      "passed",
+    );
+    const bad = await verifyPacket(umlsPacket("MedDRA", ["1002881"]), umlsCtx(f));
+    expect(verdict(bad)).toBe("failed");
+    expect(failuresOf(bad).join(" ")).toMatch(/not a valid MedDRA code \(8 digits/);
+  });
+
+  it.each([401, 403])(
+    "MedDRA with a key that is not licensed (HTTP %i): inconclusive with the license reason, NEVER failed or passed",
+    async (status) => {
+      const f = mockUmls({ deny: { MDR: status } });
+      const out = await verifyPacket(umlsPacket("MedDRA", ["10028813"]), umlsCtx(f));
+      expect(verdict(out)).toBe("inconclusive");
+      expect(out.kind === "inconclusive" && out.error).toBe(
+        `UMLS key is not licensed for MDR (HTTP ${status})`,
+      );
+      // calibration refused: no per-code request was made, and the refusal is not retried
+      expect(f.conceptCalls()).toHaveLength(1);
+      noKey(out);
+    },
+  );
+
+  it("a refusal that appears only on a real code (the canary answered) is inconclusive, not failed", async () => {
+    const f = mockUmls({
+      override: (u) => (u.includes("/G0009?") ? json(403, { error: "Forbidden" }) : undefined),
+    });
+    const out = await verifyPacket(umlsPacket("HCPCS", ["G0008", "G0009"]), umlsCtx(f));
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(/not licensed for HCPCS \(HTTP 403\)/);
+  });
+
+  it("an intensional packet of ANY UMLS system is not verifiable (hierarchy rules are off): failed, no request, even with a rule recorded", async () => {
+    for (const [system, code] of [
+      ["ICD-10-CM", "E11"],
+      ["MedDRA", "10027599"],
+      ["LOINC", "4548-4"],
+      ["HCPCS", "G0008"],
+      ["CPT", "99213"],
+    ]) {
+      const f = mockUmls();
+      const out = await verifyPacket(
+        umlsPacket(system, [], {
+          definition_type: "intensional",
+          consumer_ref: {
+            dependency_ids: [DEP],
+            rule: { type: "descendant-or-self", code, display: "x", expansion_total: 5 },
+          },
+        }),
+        umlsCtx(f),
+      );
+      expect(verdict(out)).toBe("failed");
+      expect(failuresOf(out).join(" ")).toMatch(
+        /Only extensional value sets can be verified.*An intensional SNOMED CT set is verified only when/,
+      );
+      expect(failuresOf(out).join(" ")).not.toMatch(/ICD-10-CM or MedDRA/);
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  it("no UMLS system has hierarchy support switched on (VSAC's intensional support is not confirmed)", () => {
+    expect(Object.values(UMLS_SYSTEMS).map((x) => [x.sab, x.hierarchy])).toEqual([
+      ["ICD10CM", false],
+      ["LNC", false],
+      ["MDR", false],
+      ["HCPCS", false],
+      ["CPT", false],
+    ]);
+  });
+});
+
+describe("verifyPacket: UMLS trouble is inconclusive, never failed", () => {
+  it.each([
+    ["HTTP 429", () => json(429, null)],
+    ["HTTP 503", () => json(503, null)],
+    ["HTTP 500", () => json(500, null)],
+    ["a network error", () => new Error("fetch failed")],
+    ["a 200 with an unexpected shape", () => json(200, { hello: "world" })],
+    [
+      "a 200 with an unreadable body",
+      () => ({
+        status: 200,
+        json: async () => {
+          throw new Error("bad json");
+        },
+      }),
+    ],
+    ["an unexpected HTTP 400", () => json(400, { error: "bad request" })],
+  ])("%s on a code -> inconclusive", async (_label, make) => {
+    const f = mockUmls({
+      concepts: { ICD10CM: ICD_OK },
+      override: (u) => (u.includes("/E11.65?") ? (make() as never) : undefined),
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E11.65"]), umlsCtx(f));
+    expect(verdict(out)).toBe("inconclusive");
+    noKey(out);
+  });
+
+  it("a timeout (AbortError) is inconclusive", async () => {
+    const fetchImpl: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      });
+    const c = umlsCtx(mockUmls());
+    c.env = makeHttpEnv({ fetchImpl, sleep: async () => {}, rateGapMs: 0, timeoutMs: 5 });
+    const out = await verifyPacket(icdPacket(["E11.9"]), c);
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(
+      /UMLS calibration \(ICD10CM\).*timed out after 5 ms/,
+    );
+  });
+
+  it("a transient answer that recovers on the retry still passes", async () => {
+    let n = 0;
+    const f = mockUmls({
+      concepts: { ICD10CM: ICD_OK },
+      override: (u) => (u.includes("/E11.65?") && n++ === 0 ? json(503, null) : undefined),
+    });
+    expect(verdict(await verifyPacket(icdPacket(["E11.9", "E11.65"]), umlsCtx(f)))).toBe("passed");
+  });
+
+  it("a definitive failure wins over an inconclusive lookup elsewhere (the packet cannot pass anyway)", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: ICD_OK },
+      override: (u) => (u.includes("/E11.65?") ? json(503, null) : undefined),
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E11.65", "Z99.99"]), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+  });
+
+  it("an exhausted request budget is inconclusive", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: ICD_OK } });
+    const out = await verifyPacket(
+      icdPacket(["E11.9", "E11.65", "E10.9"]),
+      umlsCtx(f, { maxRequests: 2 }),
+    );
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(/budget exhausted/);
+  });
+
+  describe("calibration: a canary that is not affirmatively active makes the whole system inconclusive", () => {
+    it.each([
+      [
+        "a canary reported obsolete",
+        { concepts: { ICD10CM: { "E11.9": { name: "x", obsolete: true } } } },
+      ],
+      [
+        "a canary reported suppressible",
+        { concepts: { ICD10CM: { "E11.9": { name: "x", suppressible: true } } } },
+      ],
+      [
+        "a canary that is unknown to the source (404)",
+        { noCanaries: true, concepts: { ICD10CM: { "E11.65": ICD_OK["E11.65"] } } },
+      ],
+      [
+        "a canary without the flags",
+        { concepts: { ICD10CM: { "E11.9": { name: "x", obsolete: "omit" as const } } } },
+      ],
+      [
+        "a canary lookup that returns 503",
+        { override: (u: string) => (u.includes("/E11.9?") ? json(503, null) : undefined) },
+      ],
+    ])("%s -> inconclusive, not one code is judged, nothing is failed", async (_l, opts) => {
+      const f = mockUmls(opts as never);
+      // E10.8 would be a definitive "not found" if the source were trusted
+      const out = await verifyPacket(icdPacket(["E10.8", "E11.65"]), umlsCtx(f));
+      expect(verdict(out)).toBe("inconclusive");
+      expect(out.kind === "inconclusive" && out.error).toMatch(/UMLS calibration \(ICD10CM\)/);
+      expect(f.conceptCalls().some((u) => u.includes("/E10.8?"))).toBe(false);
+    });
+
+    it("each system has its own canary: HCPCS G0008, LOINC 4548-4, MedDRA 10019211, CPT 99213, ICD-10-CM E11.9", async () => {
+      for (const [system, code, canary] of [
+        ["HCPCS", "G0008", "/source/HCPCS/G0008?"],
+        ["LOINC", "4548-4", "/source/LNC/4548-4?"],
+        ["MedDRA", "10019211", "/source/MDR/10019211?"],
+        ["CPT", "99213", "/source/CPT/99213?"],
+        ["ICD-10-CM", "E11.9", "/source/ICD10CM/E11.9?"],
+      ]) {
+        const f = mockUmls();
+        await verifyPacket(umlsPacket(system, [code]), umlsCtx(f));
+        expect(f.conceptCalls()[0]).toContain(canary);
+      }
+    });
+
+    it("a source is calibrated once per resolver, a transient calibration failure is not remembered", async () => {
+      let down = true;
+      const f = mockUmls({
+        concepts: { ICD10CM: ICD_OK },
+        override: (u) => (down && u.includes("/E11.9?") ? json(503, null) : undefined),
+      });
+      const c = umlsCtx(f);
+      expect(verdict(await verifyPacket(icdPacket(["E11.65"]), c))).toBe("inconclusive");
+      down = false;
+      expect(verdict(await verifyPacket(icdPacket(["E11.65"]), c))).toBe("passed");
+      const before = f.conceptCalls().length;
+      expect(verdict(await verifyPacket(icdPacket(["E11.65"]), c))).toBe("passed");
+      expect(f.conceptCalls().length - before).toBe(1); // the code only; the calibration is remembered
+    });
+  });
+
+  it("at most 5 lookups are in flight at once", async () => {
+    const codes = Array.from({ length: 30 }, (_, i) => `E11.${i + 10}`);
+    const f = mockUmls({
+      delayMs: 2,
+      concepts: {
+        ICD10CM: Object.fromEntries(codes.map((c) => [c, { name: `display of ${c}` }])),
+      },
+    });
+    const out = await verifyPacket(icdPacket(codes), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    expect(f.maxInFlight()).toBeGreaterThan(1);
+    expect(f.maxInFlight()).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("the UMLS key never leaves the module", () => {
+  const leaky =
+    (message: string): FetchLike =>
+    async () => {
+      throw new Error(message);
+    };
+
+  it("a thrown fetch error that quotes the request URL is redacted in the verdict, the outcome and the checks", async () => {
+    const c = umlsCtx(mockUmls());
+    c.env = makeHttpEnv({
+      fetchImpl: leaky(
+        `request to https://uts-ws.nlm.nih.gov/rest/content/current/source/ICD10CM/E11.9?apiKey=${UMLS_KEY} failed, reason: socket hang up`,
+      ),
+      sleep: async () => {},
+      rateGapMs: 0,
+    });
+    const out = await verifyPacket(icdPacket(["E11.9"]), c);
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(/apiKey=\*\*\*/);
+    noKey(out);
+  });
+
+  it("a thrown error that carries the bare key (no apiKey= in front of it, URL-encoded too) is redacted", async () => {
+    for (const message of [
+      `unauthorized: ${UMLS_KEY}`,
+      `bad credentials ${encodeURIComponent(UMLS_KEY)} rejected`,
+      `Authorization: Bearer ${UMLS_KEY}`,
+    ]) {
+      const c = umlsCtx(mockUmls());
+      c.env = makeHttpEnv({ fetchImpl: leaky(message), sleep: async () => {}, rateGapMs: 0 });
+      const out = await verifyPacket(icdPacket(["E11.9"]), c);
+      expect(verdict(out)).toBe("inconclusive");
+      if (out.kind === "inconclusive") expect(out.error).toContain("***");
+      noKey(out);
+    }
+  });
+
+  it("the key is redacted from a descendants failure too", async () => {
+    const src = umlsCodeSource("ICD10CM", UMLS_KEY);
+    const env = makeHttpEnv({
+      fetchImpl: leaky(`boom ${UMLS_KEY}`),
+      sleep: async () => {},
+      rateGapMs: 0,
+    });
+    const d = await src.descendants("E11", env);
+    expect(d.outcome).toBe("inconclusive");
+    expect(JSON.stringify(d)).not.toContain(UMLS_KEY);
+  });
+
+  it("redactSecrets scrubs apiKey= parameters and the literal secret (raw and encoded), and nothing else", () => {
+    expect(redactSecrets(`GET /x?a=1&apiKey=${UMLS_KEY}&b=2 ${UMLS_KEY}`, [UMLS_KEY])).toBe(
+      "GET /x?a=1&apiKey=*** &b=2 ***".replace("*** &", "***&"),
+    );
+    expect(redactSecrets("key a/b+c", ["a/b+c"])).toBe("key ***");
+    expect(redactSecrets(`k ${encodeURIComponent("a/b+c")}`, ["a/b+c"])).toBe("k ***");
+    expect(redactSecrets("nothing secret here", [UMLS_KEY, "", null, undefined])).toBe(
+      "nothing secret here",
+    );
+  });
+
+  it("no verdict, label, version or reason carries the key", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: ICD_OK } });
+    const src = umlsCodeSource("ICD10CM", UMLS_KEY);
+    const env = umlsCtx(f).env;
+    const verdicts = await Promise.all(["E11.9", "Z99.99", "E119"].map((c) => src.verify(c, env)));
+    expect(JSON.stringify([src.label, src.version, verdicts])).not.toContain(UMLS_KEY);
+  });
+});
+
+describe("verifyPacket: an intensional ICD-10-CM / MedDRA packet with consumer_ref.rule (hierarchy support switched on)", () => {
+  switchOnUmlsHierarchy();
+  const RULE = {
+    type: "descendant-or-self",
+    code: "E11",
+    display: "Type 2 diabetes mellitus",
+    expansion_total: 0,
+  };
+  const rulePacket = (rule: Row = RULE, over: Row = {}) =>
+    icdPacket([], {
+      title: "Type 2 diabetes",
+      definition_type: "intensional",
+      consumer_ref: { dependency_names: [], dependency_ids: [DEP], rule },
+      ...over,
+    });
+  const E11 = { ...ICD_OK, E11: { name: "Type 2 diabetes mellitus" } };
+
+  it("passes: root active + descendants (self included) within 1..5000; records both checks", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 120 } });
+    const out = await verifyPacket(rulePacket({ ...RULE, expansion_total: 121 }), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    if (out.kind !== "passed") return;
+    expect(checkOf(out, "intensional_root_active")).toMatchObject({ ok: true });
+    expect(checkOf(out, "intensional_expansion")?.detail).toMatch(/expands to 121 concept/);
+    expect(out.verification.warnings).toEqual([]);
+    expect(out.verification.versions.umls).toBe("UMLS 2026AB (ICD10CM)");
+    expect(f.descendantCalls()).toHaveLength(3); // 120 rows: 50 + 50 + 20 (a short page ends it)
+    noKey(out);
+  });
+
+  it("obsolete descendants are not counted; a recorded total that drifted is a warning", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: E11 },
+      descendants: { "ICD10CM:E11": { live: 10, obsolete: 7 } },
+    });
+    const out = await verifyPacket(rulePacket({ ...RULE, expansion_total: 99 }), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    if (out.kind !== "passed") return;
+    expect(checkOf(out, "intensional_expansion")?.detail).toMatch(/expands to 11 concept/);
+    expect(out.verification.warnings.join(" ")).toMatch(
+      /recorded expansion total was 99 but .* 11/,
+    );
+  });
+
+  it("a root with no descendants (404) expands to 1 and passes", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: E11 } });
+    const out = await verifyPacket(rulePacket(), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    expect(checkOf(out, "intensional_expansion")?.detail).toMatch(/expands to 1 concept/);
+  });
+
+  it("4999 descendants (5000 with the root) passes; 5000 descendants (5001) fails", async () => {
+    const at = mockUmls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 4999 } });
+    expect(verdict(await verifyPacket(rulePacket(), umlsCtx(at)))).toBe("passed");
+    const over = mockUmls({ concepts: { ICD10CM: E11 }, descendants: { "ICD10CM:E11": 5000 } });
+    const out = await verifyPacket(rulePacket(), umlsCtx(over));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(/more than 5000 concepts \(5001 counted/);
+  });
+
+  it("an inactive root fails; an unknown root fails", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: { ...ICD_OK, E11: { name: "x", obsolete: true } } },
+    });
+    const out = await verifyPacket(rulePacket(), umlsCtx(f));
+    expect(verdict(out)).toBe("failed");
+    expect(failuresOf(out).join(" ")).toMatch(
+      /root concept E11 is not active in ICD-10-CM: obsolete/,
+    );
+    expect(checkOf(out, "intensional_expansion")).toMatchObject({ ok: false });
+    const unknown = await verifyPacket(
+      rulePacket({ ...RULE, code: "E12" }),
+      umlsCtx(mockUmls({ concepts: { ICD10CM: ICD_OK } })),
+    );
+    expect(verdict(unknown)).toBe("failed");
+  });
+
+  it("a pagination that never ends is inconclusive (the size is unknown), not a failure; the page count is bounded", async () => {
+    const f = mockUmls({
+      concepts: { ICD10CM: E11 },
+      descendants: { "ICD10CM:E11": { endless: true } },
+    });
+    const out = await verifyPacket(rulePacket(), umlsCtx(f));
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(/still going after 105 pages/);
+    expect(f.descendantCalls()).toHaveLength(UMLS_DESCENDANT_MAX_PAGES);
+  });
+
+  it("a descendants error (503) is inconclusive; a refusal (403) is inconclusive, never failed", async () => {
+    const e503 = mockUmls({
+      concepts: { ICD10CM: E11 },
+      override: (u) => (u.includes("/descendants") ? json(503, null) : undefined),
+    });
+    expect(verdict(await verifyPacket(rulePacket(), umlsCtx(e503)))).toBe("inconclusive");
+    const e403 = mockUmls({
+      concepts: { ICD10CM: E11 },
+      override: (u) => (u.includes("/descendants") ? json(403, null) : undefined),
+    });
+    const out = await verifyPacket(rulePacket(), umlsCtx(e403));
+    expect(verdict(out)).toBe("inconclusive");
+    expect(out.kind === "inconclusive" && out.error).toMatch(/not licensed for ICD10CM/);
+  });
+
+  it("a rule that also lists codes, a rule with a malformed root, and a rule-less intensional packet all fail", async () => {
+    const f = mockUmls({ concepts: { ICD10CM: E11 } });
+    const both = await verifyPacket(
+      rulePacket(RULE, { codes: [{ code: "E11.9", display: "x", validated: true }] }),
+      umlsCtx(f),
+    );
+    expect(verdict(both)).toBe("failed");
+    expect(failuresOf(both).join(" ")).toMatch(/must not also list individual codes/);
+    const bad = await verifyPacket(rulePacket({ ...RULE, code: "e11" }), umlsCtx(f));
+    expect(verdict(bad)).toBe("failed");
+    expect(failuresOf(bad).join(" ")).toMatch(/Only extensional value sets/);
+    const none = await verifyPacket(
+      rulePacket(RULE, { consumer_ref: { dependency_ids: [DEP] } }),
+      umlsCtx(f),
+    );
+    expect(failuresOf(none).join(" ")).toMatch(/Only extensional value sets/);
+  });
+
+  it("MedDRA rules work the same way", async () => {
+    const f = mockUmls({
+      concepts: { MDR: { "10019211": { name: "Headache" }, "10027599": { name: "Migraine" } } },
+      descendants: { "MDR:10027599": 4 },
+    });
+    const out = await verifyPacket(
+      umlsPacket("MedDRA", [], {
+        title: "Migraine",
+        definition_type: "intensional",
+        consumer_ref: {
+          dependency_ids: [DEP],
+          rule: {
+            type: "descendant-or-self",
+            code: "10027599",
+            display: "Migraine",
+            expansion_total: 5,
+          },
+        },
+      }),
+      umlsCtx(f),
+    );
+    expect(verdict(out)).toBe("passed");
+  });
+});
+
+describe("umlsSabForCodeSystem", () => {
+  it("maps the packet code systems to UMLS sources", () => {
+    expect(
+      ["ICD-10-CM", "ICD-10", "ICD10CM", " icd 10 cm ", "LOINC", "MedDRA", "HCPCS", "CPT"].map(
+        umlsSabForCodeSystem,
+      ),
+    ).toEqual(["ICD10CM", "ICD10CM", "ICD10CM", "ICD10CM", "LNC", "MDR", "HCPCS", "CPT"]);
+    for (const other of ["RxNorm", "SNOMED CT", "ICD-10-PCS", "ICD-9-CM", "CVX", "", null])
+      expect(umlsSabForCodeSystem(other)).toBeNull();
+    // the existing classification is untouched
+    expect(classifyCodeSystem("ICD-10")).toBe("other");
+  });
+});
+
+describe("umlsCodeSource.descendants (hierarchy support switched on)", () => {
+  switchOnUmlsHierarchy();
+  const env = () =>
+    makeHttpEnv({ fetchImpl: undefined, sleep: async () => {}, rateGapMs: 0 }) as ReturnType<
+      typeof makeHttpEnv
+    >;
+  const withFetch = (f: { fn: FetchLike }) => ({ ...env(), fetchImpl: f.fn });
+
+  it("pages of 50 with the page number and size in the request, stopping at the first short page", async () => {
+    const f = mockUmls({ descendants: { "ICD10CM:E11": 100 } });
+    const d = await umlsCodeSource("ICD10CM", UMLS_KEY).descendants("E11", withFetch(f));
+    expect(d).toEqual({ outcome: "ok", count: 100 });
+    // 100 rows = two full pages; a third (empty) page proves the end
+    expect(f.descendantCalls()).toHaveLength(3);
+    expect(f.descendantCalls()[1]).toMatch(/E11\/descendants\?pageNumber=2&pageSize=50&apiKey=/);
+  });
+
+  it("LOINC, HCPCS and CPT never have a hierarchy: never listed", async () => {
+    const f = mockUmls();
+    for (const sab of ["LNC", "HCPCS", "CPT"] as const) {
+      const d = await umlsCodeSource(sab, UMLS_KEY).descendants("x", withFetch(f));
+      expect(d.outcome).toBe("inconclusive");
+    }
+    expect(f.calls).toEqual([]);
+  });
+
+  it("a row without a ui, or a body without a result array, is an unexpected shape", async () => {
+    const rowless = mockUmls({ override: () => json(200, { result: [{ name: "x" }] }) });
+    expect(
+      (await umlsCodeSource("ICD10CM", UMLS_KEY).descendants("E11", withFetch(rowless))).outcome,
+    ).toBe("inconclusive");
+    const bodyless = mockUmls({ override: () => json(200, { result: "NONE" }) });
+    expect(
+      (await umlsCodeSource("ICD10CM", UMLS_KEY).descendants("E11", withFetch(bodyless))).outcome,
+    ).toBe("inconclusive");
+  });
+
+  it("a descendants page that the key may not read is unavailable", async () => {
+    const f = mockUmls({ override: () => json(401, null) });
+    expect(await umlsCodeSource("ICD10CM", UMLS_KEY).descendants("E11", withFetch(f))).toEqual({
+      outcome: "unavailable",
+      reason: "UMLS key is not licensed for ICD10CM (HTTP 401)",
+    });
+  });
+});
+
+/* ---- the engine pass ---- */
+
+describe("runPacketVerificationPass: UMLS code systems", () => {
+  const icdRow = (over: Row = {}) =>
+    packetRow({
+      title: "Diabetes",
+      code_system: "ICD-10",
+      code_system_version: "UMLS 2026AB (ICD10CM)",
+      codes: [
+        {
+          code: "E11.9",
+          display: "Type 2 diabetes mellitus without complications",
+          validated: true,
+        },
+      ],
+      excluded_codes: [],
+      ...over,
+    });
+  const runUmls = (db: FakeDb, f: { fn: FetchLike }, clock: { t: number }, over: Row = {}) =>
+    run(db, f as never, clock, { umlsApiKey: UMLS_KEY, ...over });
+
+  it("a pending ICD-10 packet passes and the verification (with the UMLS source and version) is written, without the key", async () => {
+    const db = passDb([icdRow()]);
+    const out = await runUmls(db, mockUmls({ concepts: { ICD10CM: ICD_OK } }), { t: T0 });
+    expect(out).toMatchObject({ attempted: 1, passed: 1, failed: 0, inconclusive: 0 });
+    const p = packetsOf(db)[0];
+    expect(p.verification_status).toBe("passed");
+    expect(p.verification.versions.umls).toBe("UMLS 2026AB (ICD10CM)");
+    expect(JSON.stringify(db.tables)).not.toContain(UMLS_KEY);
+  });
+
+  it("an obsolete code fails the packet", async () => {
+    const db = passDb([icdRow({ codes: [{ code: "E10.8", display: "x", validated: true }] })]);
+    const f = mockUmls({ concepts: { ICD10CM: { "E10.8": { name: "x", obsolete: true } } } });
+    const out = await runUmls(db, f, { t: T0 });
+    expect(out).toMatchObject({ failed: 1, passed: 0 });
+    expect(packetsOf(db)[0].verification_status).toBe("failed");
+  });
+
+  it.each([401, 403])(
+    "a key that is not licensed for the source (HTTP %i): the packet stays PENDING with last_error, never failed or passed, and the key is not written",
+    async (status) => {
+      const db = passDb([
+        icdRow({
+          code_system: "MedDRA",
+          codes: [{ code: "10028813", display: "Nausea", validated: true }],
+        }),
+      ]);
+      const f = mockUmls({ deny: { MDR: status } });
+      const out = await runUmls(db, f, { t: T0 });
+      expect(out).toMatchObject({ attempted: 1, passed: 0, failed: 0, inconclusive: 1 });
+      const p = packetsOf(db)[0];
+      expect(p.verification_status).toBe("pending");
+      expect(p.verified_at).toBeNull();
+      expect(p.verification.last_error).toBe(`UMLS key is not licensed for MDR (HTTP ${status})`);
+      expect(logs(db)).toEqual([]); // no status change, nothing to log
+      expect(JSON.stringify(db.tables)).not.toContain(UMLS_KEY);
+    },
+  );
+
+  it("a UMLS outage (503) or a failed calibration writes only last_error on a pending packet", async () => {
+    const db = passDb([icdRow()]);
+    const f = mockUmls({ override: () => json(503, null) });
+    const out = await runUmls(db, f, { t: T0 });
+    expect(out).toMatchObject({ inconclusive: 1, passed: 0, failed: 0 });
+    expect(packetsOf(db)[0].verification_status).toBe("pending");
+    expect(packetsOf(db)[0].verification.last_error).toMatch(/UMLS calibration \(ICD10CM\)/);
+  });
+
+  it("an already FAILED packet stays failed through a refusal, with last_error recorded", async () => {
+    const db = passDb([
+      icdRow({
+        verification_status: "failed",
+        verification: { failures: ["old"], checked_at: new Date(T0 - 200 * H).toISOString() },
+      }),
+    ]);
+    const out = await runUmls(db, mockUmls({ deny: { ICD10CM: 403 } }), { t: T0 });
+    expect(out.inconclusive).toBe(1);
+    expect(packetsOf(db)[0].verification_status).toBe("failed");
+    expect(packetsOf(db)[0].verification.last_error).toMatch(/not licensed for ICD10CM/);
+  });
+
+  it("a thrown fetch error that quotes the key never reaches the packet or the console", async () => {
+    const db = passDb([icdRow()]);
+    const seen: unknown[] = [];
+    const orig = console.warn;
+    console.warn = (...a: unknown[]) => seen.push(a);
+    try {
+      const f = mockUmls({
+        override: (u) => new Error(`request to ${u} failed (apiKey=${UMLS_KEY}; also ${UMLS_KEY})`),
+      });
+      await runUmls(db, f, { t: T0 });
+    } finally {
+      console.warn = orig;
+    }
+    expect(JSON.stringify(db.tables)).not.toContain(UMLS_KEY);
+    expect(JSON.stringify(seen)).not.toContain(UMLS_KEY);
+  });
+
+  it("with no umlsApiKey an ICD-10 packet is failed exactly as before (no automatic verifier)", async () => {
+    const db = passDb([icdRow()]);
+    const out = await run(db, mockUmls() as never, { t: T0 });
+    expect(out).toMatchObject({ failed: 1 });
+    expect(packetsOf(db)[0].verification.failures.join(" ")).toMatch(/no automatic verifier/);
+  });
+
+  it("RxNorm and SNOMED packets are unaffected by a UMLS key (their own sources answer)", async () => {
+    const db = passDb([packetRow()]);
+    const out = await run(db, mockFetch({ rx: RX_OK }), { t: T0 }, { umlsApiKey: UMLS_KEY });
+    expect(out).toMatchObject({ passed: 1 });
+    expect(packetsOf(db)[0].verification.versions.umls).toBeUndefined();
+  });
+});
+
+describe("umlsCodeSource.descendants with the shipped configuration (hierarchy off)", () => {
+  it("ICD-10-CM and MedDRA are never listed either: no request", async () => {
+    const f = mockUmls({ descendants: { "ICD10CM:E11": 5, "MDR:10027599": 5 } });
+    const env = { ...makeHttpEnv({ sleep: async () => {}, rateGapMs: 0 }), fetchImpl: f.fn };
+    for (const [sab, code] of [
+      ["ICD10CM", "E11"],
+      ["MDR", "10027599"],
+    ] as const) {
+      expect((await umlsCodeSource(sab, UMLS_KEY).descendants(code, env)).outcome).toBe(
+        "inconclusive",
+      );
+    }
+    expect(f.calls).toEqual([]);
+  });
+});
+
+describe("the UMLS release label", () => {
+  const ATOMS = "https://uts-ws.nlm.nih.gov/rest/content/2026AB/source/ICD10CM/E11.9/atoms";
+
+  it("is read from the release id in the links of a real response", () => {
+    expect(umlsReleaseOf({ ui: "E11.9", atoms: ATOMS })).toBe("2026AB");
+    // `atoms` wins; otherwise any other link of the record names it
+    expect(
+      umlsReleaseOf({
+        atoms: "https://uts-ws.nlm.nih.gov/rest/content/2026AA/source/ICD10CM/E11.9/atoms",
+        relations: ATOMS,
+      }),
+    ).toBe("2026AA");
+    expect(
+      umlsReleaseOf({
+        relations: "https://uts-ws.nlm.nih.gov/rest/content/2025AA/source/X/y/relations",
+      }),
+    ).toBe("2025AA");
+  });
+
+  it.each([
+    ["no link at all", { ui: "E11.9", name: "x" }],
+    ["a link to the moving 'current' release", { atoms: ATOMS.replace("2026AB", "current") }],
+    ["a release that is not nnnnAA/AB", { atoms: ATOMS.replace("2026AB", "2026AC") }],
+    ["a year that is not four digits", { atoms: ATOMS.replace("2026AB", "26AB") }],
+    ["a non-record", "https://uts-ws.nlm.nih.gov/rest/content/2026AB/x"],
+    ["a non-string link", { atoms: 5 }],
+  ])("is null for %s", (_l, record) => {
+    expect(umlsReleaseOf(record)).toBeNull();
+  });
+
+  it("the calibrated source reports 'UMLS 2026AB (<SAB>)'; the fallback text keeps the check date", async () => {
+    const withRelease = createUmlsResolver({ apiKey: UMLS_KEY });
+    const env = umlsCtx(mockUmls()).env;
+    const a = await withRelease.resolve("ICD10CM", env);
+    expect(a.ok && a.source.version).toBe("UMLS 2026AB (ICD10CM)");
+
+    for (const release of [null]) {
+      const f = mockUmls({ release });
+      const r = await createUmlsResolver({ apiKey: UMLS_KEY }).resolve("LNC", umlsCtx(f).env);
+      expect(r.ok && r.source.version).toBe("UMLS current release (LNC) checked 2026-12-04");
+    }
+  });
+
+  it("a source that was never calibrated has the dated fallback; the release is the canary's, not a later code's", async () => {
+    expect(umlsCodeSource("MDR", UMLS_KEY, { now: () => T0 }).version).toBe(
+      "UMLS current release (MDR) checked 2026-12-04",
+    );
+    const f = mockUmls({
+      concepts: { ICD10CM: ICD_OK },
+      override: (u) =>
+        u.includes("/E11.65?")
+          ? json(200, {
+              result: {
+                ui: "E11.65",
+                name: "x",
+                obsolete: false,
+                suppressible: false,
+                atoms: "https://uts-ws.nlm.nih.gov/rest/content/2026AA/source/ICD10CM/E11.65/atoms",
+              },
+            })
+          : undefined,
+    });
+    const out = await verifyPacket(icdPacket(["E11.9", "E11.65"]), umlsCtx(f));
+    expect(verdict(out)).toBe("passed");
+    if (out.kind === "passed") expect(out.verification.versions.umls).toBe("UMLS 2026AB (ICD10CM)");
+  });
+
+  it("verification records the release label and raises no claimed-version warning (a release cannot be compared with a free-text claim)", async () => {
+    const out = await verifyPacket(
+      icdPacket(["E11.9"], { code_system_version: "ICD-10-CM FY2026" }),
+      umlsCtx(mockUmls({ concepts: { ICD10CM: ICD_OK } })),
+    );
+    expect(verdict(out)).toBe("passed");
+    if (out.kind === "passed") {
+      expect(out.verification.versions.umls).toBe("UMLS 2026AB (ICD10CM)");
+      expect(out.verification.warnings.join(" ")).not.toMatch(/Claimed version/);
+    }
   });
 });
