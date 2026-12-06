@@ -599,6 +599,28 @@ describe("promotion: intensional descendant-or-self rule", () => {
     },
   );
 
+  it("a rule packet whose text was rewritten after promotion is promoted again (so it can advance); an extensional one is left to a person", async () => {
+    const { db } = makeDb([hypertension()]);
+    const clock = { t: T0 };
+    await promote(db, mockFetch({ expand: { "38341003": 2105 } }), clock);
+    const first = pk(db)[0].consumer_ref.promotion.content_hash;
+    expect(first).toBeTruthy();
+
+    // the purpose text is rewritten afterwards: the stored hash no longer matches
+    pk(db)[0].title = "Hypertension (reworded)";
+    clock.t = T0 + 5 * MIN;
+    const out = await promote(db, mockFetch({ expand: { "38341003": 2105 } }), clock);
+    expect(out).toMatchObject({ attempted: 1 });
+    const promo = pk(db)[0].consumer_ref.promotion;
+    expect(promo.status).toBe("promoted");
+    expect(promo.content_hash).toBe(promotionContentHash(pk(db)[0]));
+    expect(promo.content_hash).not.toBe(first);
+
+    // once the hash matches again nothing more happens
+    clock.t = T0 + 6 * MIN;
+    expect(await promote(db, mockFetch(), clock)).toMatchObject({ attempted: 0, promoted: 0 });
+  });
+
   it("the bounds are inclusive: 1 and 5000 promote", async () => {
     for (const total of [1, 5000]) {
       const { db } = makeDb([hypertension()]);

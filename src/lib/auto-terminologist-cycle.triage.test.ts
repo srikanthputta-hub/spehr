@@ -97,6 +97,26 @@ describe("triageNeed (pure)", () => {
     );
   });
 
+  it("a rule-based set (descendants of a root, no listed codes) is reused, never upgraded by adding its own root", () => {
+    const ruleSet = entry({
+      name: "Chest pain",
+      codes: [],
+      ruleRoot: "29857009",
+      source: "packet",
+      status: "published",
+    });
+    const t = triageNeed("Chest pain", [seed("29857009", SNOMED, "chest pain")], SNOMED, [ruleSet]);
+    expect(t.disposition).toBe("reuse");
+    expect(t.addCodes).toEqual([]);
+    expect(t.reason).toMatch(/defined by a rule \(descendants and self of 29857009\)/);
+  });
+
+  it("a set with no code list and no known rule root is still reused, never upgraded", () => {
+    const t = triageNeed("GERD", [seed("40")], SNOMED, [entry({ name: "GERD", codes: [] })]);
+    expect(t.disposition).toBe("reuse");
+    expect(t.reason).toMatch(/rule rather than a code list/);
+  });
+
   it("seed-code membership alone is never coverage: a different name with a member code is 'new'", () => {
     // was: "matches by seed-code membership even when the names differ" (old behaviour, retired)
     const t = triageNeed("Something else", [seed("1"), seed("77")], SNOMED, [gerd]);
