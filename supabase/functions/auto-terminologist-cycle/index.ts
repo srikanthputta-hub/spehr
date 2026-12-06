@@ -33,6 +33,7 @@ import {
   heartbeatLease,
   runAutoTerminologistCycle,
 } from "../_shared/auto-terminologist-cycle.ts";
+import { runAllergenClassPacketPass } from "../_shared/allergen-class-packets.ts";
 import { createVsacClient } from "../_shared/vsac-client.ts";
 import { parseStageMode } from "../_shared/vsac-discovery.ts";
 
@@ -99,6 +100,9 @@ Deno.serve(async (req) => {
       vsacStageMode: VSAC_AUTO_STAGE_MODE,
       // service-role client: may write vsac_authoring_packets. The terminology server answers the
       // concept-level coverage check (is this concept already inside an existing value set?).
+      // Drug-allergy classes (Sulfa, Codeine, ...) are defined from RxNorm, not from ordered drugs. Runs before
+      // the draft pass, which skips those requests. Deterministic: RxNav lookups only, no LLM.
+      allergenClassPass: (c) => runAllergenClassPacketPass(c),
       draftPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },
       // Phase 1b: deterministic background verification (no LLM); only a packet
       // that passes it can be authored. Writes the verification_* columns.

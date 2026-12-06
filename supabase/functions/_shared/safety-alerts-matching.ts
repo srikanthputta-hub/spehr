@@ -15,6 +15,8 @@
  * safe to import from both the Vite frontend and a Deno edge function.
  */
 
+import { ALLERGEN_CLASSES } from "./allergen-class-definitions.ts";
+
 /** The subset of a published `custom_value_sets` row these helpers need. */
 export type MatchableValueSet = {
   name: string;
@@ -66,6 +68,43 @@ export function classTokens(name: string): string[] {
     out.push(raw);
   }
   return out;
+}
+
+/** Sorted token set as one string: equal for the same words in any order. */
+const tokenKey = (tokens: string[]): string => [...new Set(tokens)].sort().join(" ");
+
+/** The single words and short phrases a free-text substance can be searched for: lowercase, with and without hyphens. */
+function aliasSearchTerms(aliases: string[]): string[] {
+  const out = new Set<string>();
+  for (const a of aliases) {
+    const lower = a.toLowerCase().trim();
+    const spaced = lower.replace(/[^a-z0-9]+/g, " ").trim();
+    for (const t of [lower, spaced]) if (t.length >= 4) out.add(t);
+  }
+  return [...out];
+}
+
+let registryTitleKeys: Array<{ key: string; terms: string[] }> | null = null;
+
+/**
+ * `classTokens` for ALLERGY-to-value-set matching (Rule 1, the sweep, the discharge narrative). Identical to
+ * `classTokens(name)` for every name that is not a governed allergen class. When the name IS a registry
+ * class title (VSAC name as authored, with or without the generic words and vocabulary tags: "Phenanthrene
+ * Opioid Drugs", "Phenanthrene Opioid Drugs RXNORM"), the class's aliases are ADDED, so a charted "Codeine",
+ * "Morphine", "Sulfa" or "Bactrim" finds its class value set although the title names neither. The VSAC name
+ * itself is never changed. Use it wherever an allergy substance is matched to a value set by name;
+ * `classTokens` stays for name-only comparisons (coverage, dependencies).
+ */
+export function classTokensWithAliases(name: string): string[] {
+  const base = classTokens(name);
+  if (base.length === 0) return base;
+  registryTitleKeys ??= ALLERGEN_CLASSES.map((c) => ({
+    key: tokenKey(classTokens(c.title)),
+    terms: aliasSearchTerms(c.aliases),
+  }));
+  const key = tokenKey(base);
+  const hit = registryTitleKeys.find((c) => c.key === key);
+  return hit ? [...new Set([...base, ...hit.terms])] : base;
 }
 
 export function substanceMatchesClass(substance: string, tokens: string[]): boolean {

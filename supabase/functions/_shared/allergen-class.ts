@@ -19,7 +19,7 @@
 
 import {
   allergyMatchesValueSet,
-  classTokens,
+  classTokensWithAliases,
   type MatchableValueSet,
 } from "./safety-alerts-matching.ts";
 
@@ -209,7 +209,7 @@ export function findAllergenClassGaps(
   meds: ChartMedication[],
   publishedVs: MatchableValueSet[],
 ): AllergenClassGap[] {
-  const vsTokens = publishedVs.map((v) => ({ vs: v, tokens: classTokens(v.name) }));
+  const vsTokens = publishedVs.map((v) => ({ vs: v, tokens: classTokensWithAliases(v.name) }));
   const groups = new Map<
     string,
     { cls: AllergenClass | null; label: string; allergies: ChartAllergy[] }
