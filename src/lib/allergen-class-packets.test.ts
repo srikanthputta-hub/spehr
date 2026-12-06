@@ -27,6 +27,13 @@ import {
   matchClassDependencies,
   runAllergenClassPacketPass,
 } from "../../supabase/functions/_shared/allergen-class-packets";
+import {
+  allergyMatchesValueSet,
+  classTokens,
+  classTokensWithAliases,
+  extensionalContains,
+  substanceMatchesClass,
+} from "../../supabase/functions/_shared/safety-alerts-matching";
 import { findForbiddenPurposePhrase } from "../../supabase/functions/_shared/vsac-purpose-text";
 import { describeVsacUnsafeText } from "../../supabase/functions/_shared/vsac-safe-text";
 import type { FetchLike } from "../../supabase/functions/_shared/vsac-packet-verification";
@@ -991,5 +998,156 @@ describe("advancing a signed-off class packet", () => {
     const out = await run(db, { fn: slow }, clock);
     expect(out).toMatchObject({ applied: 0, inconclusive: 1 });
     expect(rpc.calls).toEqual([]);
+  });
+});
+
+/* ================== Safety Alerts Rule 1 finds the class by its aliases ================== */
+
+describe("allergy-to-value-set matching by class aliases", () => {
+  const SULFA = "Sulfonamide Antibacterial Drugs";
+  const OPIOID = "Phenanthrene Opioid Drugs";
+  const CEFAZOLIN = "Cefazolin Drugs";
+  const matches = (substance: string, vsName: string) =>
+    substanceMatchesClass(substance, classTokensWithAliases(vsName));
+
+  it("a charted Codeine, Morphine, Sulfa, Bactrim or Cefazolin matches its class value set by name", () => {
+    for (const a of [
+      "Codeine",
+      "codeine 30 mg",
+      "Morphine",
+      "MORPHINE SULFATE",
+      "Hydrocodone",
+      "Opiates",
+      "Narcotic analgesics",
+      "opioid",
+    ])
+      expect(matches(a, OPIOID), a).toBe(true);
+    for (const a of [
+      "Sulfa",
+      "Sulfa drugs",
+      "sulfa allergy",
+      "Bactrim",
+      "Septra DS",
+      "Co-Trimoxazole",
+      "cotrimoxazole",
+      "Sulfamethoxazole",
+      "Sulfonamide",
+    ])
+      expect(matches(a, SULFA), a).toBe(true);
+    for (const a of ["Cefazolin", "Ancef", "kefzol"]) expect(matches(a, CEFAZOLIN), a).toBe(true);
+  });
+
+  it("matches the library / imported name however VSAC wrote it (tags, case, generic words)", () => {
+    for (const name of [
+      "Phenanthrene Opioid Drugs",
+      "phenanthrene opioid drugs",
+      "Phenanthrene Opioid Drugs RXNORM",
+      "Phenanthrene Opioid Drugs (RxNorm)",
+      "Phenanthrene Opioid",
+    ])
+      expect(matches("Codeine", name), name).toBe(true);
+    expect(matches("Sulfa", "Sulfonamide Antibacterial Drugs (RxNorm)")).toBe(true);
+  });
+
+  it("unrelated allergies do not match the sulfa, opioid or cefazolin sets", () => {
+    for (const a of [
+      "Latex",
+      "Penicillin",
+      "Eggs",
+      "Amoxicillin",
+      "Cephalexin",
+      "Ceftriaxone",
+      "Aspirin",
+      "Iodine",
+      "Shellfish",
+    ]) {
+      expect(matches(a, SULFA), `${a} / sulfa`).toBe(false);
+      expect(matches(a, OPIOID), `${a} / opioid`).toBe(false);
+      expect(matches(a, CEFAZOLIN), `${a} / cefazolin`).toBe(false);
+    }
+    // no alias leaks across classes
+    expect(matches("Codeine", SULFA)).toBe(false);
+    expect(matches("Sulfa", OPIOID)).toBe(false);
+    expect(matches("Cefazolin", OPIOID)).toBe(false);
+    expect(matches("Codeine", CEFAZOLIN)).toBe(false);
+  });
+
+  it("names that are not registry classes are unchanged", () => {
+    for (const name of [
+      "Penicillin Allergy RXNORM",
+      "Penicillin Class Drugs",
+      "Cephalosporin Drugs",
+      "Sulfonamide Drugs",
+      "Opioid Analgesics",
+      "NSAIDs",
+      "Hypertension",
+      "Sulfa Allergens",
+      "",
+    ])
+      expect(classTokensWithAliases(name), name).toEqual(classTokens(name));
+    expect(matches("Codeine", "Opioid Analgesics")).toBe(false);
+    expect(matches("Penicillin", "Penicillin Allergy RXNORM")).toBe(true);
+  });
+
+  it("the alias list added to each class title is exactly the registry's, with and without hyphens", () => {
+    expect(classTokensWithAliases(OPIOID).sort()).toEqual(
+      [
+        "phenanthrene",
+        "opioid",
+        "codeine",
+        "morphine",
+        "hydrocodone",
+        "oxycodone",
+        "hydromorphone",
+        "opiate",
+        "opiates",
+        "narcotic",
+        "narcotics",
+      ].sort(),
+    );
+    expect(classTokensWithAliases(SULFA)).toEqual(
+      expect.arrayContaining([
+        "sulfa",
+        "sulfa drugs",
+        "co-trimoxazole",
+        "co trimoxazole",
+        "bactrim",
+      ]),
+    );
+    expect(classTokensWithAliases(CEFAZOLIN).sort()).toEqual(["ancef", "cefazolin", "kefzol"]);
+  });
+
+  it("Rule 1 end to end: a codeine-allergic patient ordered morphine sulfate is alerted, acetaminophen alone is not", async () => {
+    // the class value set exactly as the engine builds and a person publishes it
+    const { db } = makeDb([request("Codeine")]);
+    await run(db, rxnav(), { t: T0 });
+    const built = classPk(db, "phenanthrene-opioids");
+    const vs = { name: built.title as string, codes: built.codes as Array<{ code: string }> };
+    const publishedVs = [
+      vs,
+      { name: "Penicillin Allergy RXNORM", codes: [{ code: "733" }] },
+      { name: "Sulfonamide Antibacterial Drugs", codes: [{ code: "10180" }, { code: "161" }] },
+    ];
+    // Rule 1: only value sets that contain the ordered drug are considered, then the allergy must match one
+    const alerts = (substance: string, orderedCode: string) =>
+      publishedVs
+        .filter((v) => extensionalContains(v, orderedCode))
+        .filter((v) =>
+          allergyMatchesValueSet(
+            { substance, rxcui: null, snomed: "372290008" },
+            v,
+            classTokensWithAliases(v.name),
+          ),
+        )
+        .map((v) => v.name);
+
+    expect(alerts("Codeine", "2001")).toEqual(["Phenanthrene Opioid Drugs"]); // morphine sulfate (PIN)
+    expect(alerts("codeine 30 mg", "7052")).toEqual(["Phenanthrene Opioid Drugs"]); // morphine
+    expect(alerts("Morphine", "302")).toEqual(["Phenanthrene Opioid Drugs"]); // acetaminophen / codeine
+    expect(alerts("Codeine", "161")).toEqual([]); // acetaminophen alone is not in the opioid set
+    expect(alerts("Latex", "2001")).toEqual([]); // an unrelated allergy is not alerted
+    expect(alerts("Penicillin", "2001")).toEqual([]);
+    // the same patient ordered a sulfa drug is not alerted by the opioid set
+    expect(alerts("Codeine", "10180")).toEqual([]);
   });
 });

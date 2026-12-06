@@ -21,7 +21,7 @@ import {
 } from "@/lib/value-set-registry";
 import {
   allergyMatchesValueSet,
-  classTokens,
+  classTokensWithAliases,
   extensionalContains,
   type CodedAllergy,
 } from "../../supabase/functions/_shared/safety-alerts-matching";
@@ -453,7 +453,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
       const matches: Match[] = [];
       for (const vsRow of publishedVs) {
         if (!extensionalContains(vsRow, code)) continue;
-        const tokens = classTokens(vsRow.name);
+        const tokens = classTokensWithAliases(vsRow.name);
         if (tokens.length === 0) continue;
         const hit = chartAllergies.find((a) => allergyMatchesValueSet(a, vsRow, tokens));
         if (!hit) continue;

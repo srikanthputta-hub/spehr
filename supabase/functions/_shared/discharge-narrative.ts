@@ -37,7 +37,7 @@
 
 import {
   allergyMatchesValueSet,
-  classTokens,
+  classTokensWithAliases,
   extensionalContains,
   type CodedAllergy,
   type MatchableValueSet,
@@ -297,7 +297,7 @@ function findAllergyConflict(
   const matches: Match[] = [];
   for (const vs of publishedValueSets) {
     if (!extensionalContains(vs, rxnormCode)) continue;
-    const tokens = classTokens(vs.name);
+    const tokens = classTokensWithAliases(vs.name);
     if (tokens.length === 0) continue;
     // Union of the free-text class-token match (the original, deliberately
     // forgiving safety net — e.g. penicillin coded as SNOMED 764146007
