@@ -1600,6 +1600,17 @@ export function triageNeed(
         : "the vocabulary of the seed codes is not known, so it is reused as it is.",
     );
   }
+  // A rule-based (intensional) set lists no codes: it is defined by a rule such as "descendants and
+  // self of X". "Not a listed member" then says nothing, so never propose adding codes to it. Whether
+  // the rule reaches the chart's concept is the concept-level check's job; changing a rule is a
+  // person's decision, not an auto-drafted upgrade.
+  if (best.ruleRoot || (best.codes ?? []).length === 0) {
+    return reuse(
+      best.ruleRoot
+        ? `it is defined by a rule (descendants and self of ${best.ruleRoot}), which already reaches its descendants; changing a rule is a person's decision.`
+        : "it is defined by a rule rather than a code list, so codes are never added to it automatically.",
+    );
+  }
   const missing = comparable.filter((s) => !extensionalContains(best, s.code));
   if (missing.length === 0) {
     return reuse(
@@ -4380,6 +4391,19 @@ export async function runPacketPromotionPass(
     .map((r) => ({ r, promo: promotionOf(r.consumer_ref) }))
     .filter(({ r, promo }) => {
       if (!promo) return !(Array.isArray(r.codes) && r.codes.length > 0); // codes already entered by a person
+      // A "descendants and self of X" packet that was promoted but then had its text rewritten (for
+      // example a purpose-text migration): the advance step refuses a packet whose content no longer
+      // matches its promotion record, so it would sit in draft for ever. Its promotion is derived from
+      // the root named in its purpose, so it is safe to derive again; the new promotion records the new
+      // hash. Extensional packets are NOT re-promoted: their codes were moved by the first promotion,
+      // so an edit there is a person's work and a person completes it.
+      if (promo.status === "promoted") {
+        return (
+          !!readDescendantRule(r.consumer_ref) &&
+          !!promo.content_hash &&
+          promo.content_hash !== promotionContentHash(r)
+        );
+      }
       if (promo.status !== "blocked") return false;
       const at = ms(promo.checked_at);
       return at === null || nowMs - at >= PACKET_PROMOTE_RECHECK_MS;
