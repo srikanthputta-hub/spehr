@@ -167,6 +167,8 @@ import {
   purposeKindOf,
 } from "./vsac-purpose-text.ts";
 import { vsacSafeText, vsacSafeTextPatch } from "./vsac-safe-text.ts";
+import { allergenClassForRequest, classAliasTokenSource } from "./allergen-class-definitions.ts";
+import type { AllergenClassPacketResult } from "./allergen-class-packets.ts";
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -313,7 +315,7 @@ export function releaseLeaseBestEffort(client: MinimalUmlsClient, holder: string
 /*  Activity logging                                                   */
 /* ------------------------------------------------------------------ */
 
-async function logActivity(
+export async function logActivity(
   client: MinimalUmlsClient,
   opts: {
     message: string;
@@ -466,7 +468,7 @@ export function stateHash(...parts: Array<string | number | null | undefined>): 
  * it was logged, and persist that fact on the row. Returns true if a log row
  * was written. `prevHash` is the row's stored `last_logged_state_hash`.
  */
-async function logOnStateChange(
+export async function logOnStateChange(
   client: MinimalUmlsClient,
   requestId: string,
   prevHash: string | null | undefined,
@@ -1392,7 +1394,11 @@ export async function loadCoverage(client: MinimalUmlsClient): Promise<CoverageE
       const oid = str(p.vsac_oid);
       out.push({
         name,
-        tokens: coverageTokens(name),
+        // a drug-allergy class packet also covers its aliases ('Morphine' is the opioid class)
+        tokens: [
+          ...coverageTokens(name),
+          ...classAliasTokenSource(p.consumer_ref).flatMap(coverageTokens),
+        ],
         codes: Array.isArray(p.codes) ? p.codes : [],
         requestId: p.request_id ? String(p.request_id) : null,
         oid: oid || null,
@@ -2512,7 +2518,7 @@ export function buildDraftPacketFromRequest(
  * Reads first, so a request that is re-triaged every cycle is recorded once and
  * the quiet cycles write nothing. Never touches the request row.
  */
-async function recordReuseDecisions(
+export async function recordReuseDecisions(
   client: MinimalUmlsClient,
   reqs: AnyRow[],
   triage: Map<string, TriageResult>,
@@ -2748,6 +2754,7 @@ export async function runVsacPacketDraftPass(
     (r) =>
       r?.status === "awaiting_steward" &&
       String(r.request_type ?? "create").toLowerCase() !== "deprecate" &&
+      !allergenClassForRequest(r.requested_name) && // a drug-allergy CLASS is built by the allergen-class pass
       Array.isArray(r.seed_codes) &&
       r.seed_codes.some((c: AnyRow) => c && str(c.code)),
   );
@@ -4088,7 +4095,7 @@ async function decidePacketPromotion(
 
 type PromotionRpcOutcome = { ok: true } | { ok: false; code: string; message: string };
 
-async function callPacketRpc(
+export async function callPacketRpc(
   client: MinimalUmlsClient,
   fn: "packet_update_fields" | "packet_transition",
   args: Record<string, unknown>,
@@ -4108,7 +4115,7 @@ async function callPacketRpc(
 }
 
 /** PostgREST / Postgres codes for "this function or column is not there" or "not allowed". */
-function rpcSetupProblem(code: string): "migration-not-applied" | "no-write-access" | null {
+export function rpcSetupProblem(code: string): "migration-not-applied" | "no-write-access" | null {
   if (code === "42883" || code === "PGRST202" || code === "42703" || code === "PGRST204")
     return "migration-not-applied";
   if (code === "42501") return "no-write-access";
@@ -4127,7 +4134,7 @@ function undecidedCount(questions: unknown): number {
  * two actions), not in this isolate, so a cold start never repeats it and a quiet cycle writes nothing.
  * When the log cannot be read nothing is written (a missed line beats one every cycle).
  */
-async function logBacklogState(
+export async function logBacklogState(
   client: MinimalUmlsClient,
   paused: boolean,
   awaiting: number,
@@ -4517,12 +4524,13 @@ export type CycleSummary = {
   proactiveSweep?: { patientsChecked: number; gapsFiled: number; skipped?: string };
   staleness?: { checked: number; dueForReview: number; newlyFlagged?: number };
   dormancy?: { checked: number; dormancyFlagged: number };
+  allergenClassPackets?: AllergenClassPacketResult;
   packets?: PacketDraftResult;
   packetPromotion?: PacketPromotionResult;
   packetVerification?: PacketVerificationResult;
 };
 
-async function isAutomationEnabled(client: MinimalUmlsClient): Promise<boolean> {
+export async function isAutomationEnabled(client: MinimalUmlsClient): Promise<boolean> {
   try {
     const { data, error } = await client
       .from("system_settings")
@@ -4562,6 +4570,9 @@ export type CycleDeps = {
   /** Promote auto drafts into verifiable packets and move verified ones to Ready to author (Phase 1c).
    * Set ONLY by the edge function (service role). Runs just before the verification pass. */
   promotePackets?: boolean | PacketPromotionOptions;
+  /** Build drug-allergy CLASS packets from RxNorm (allergen-class-packets.ts). Set ONLY by the edge function
+   * (service role), which passes `runAllergenClassPacketPass` bound to its options. Runs before the draft pass. */
+  allergenClassPass?: (client: MinimalUmlsClient) => Promise<AllergenClassPacketResult>;
 };
 
 export async function runAutoTerminologistCycle(
@@ -4636,6 +4647,17 @@ export async function runAutoTerminologistCycle(
       demand = await processPendingTerminologyRequests(client);
     } catch (e) {
       console.warn("[auto-term] demand pass failed", e);
+    }
+
+    // Drug-allergy classes are defined from RxNorm, not from ordered drugs: this pass owns those
+    // requests and runs BEFORE the draft pass, which skips them.
+    let allergenClassPackets: AllergenClassPacketResult | undefined;
+    if (deps.allergenClassPass) {
+      try {
+        allergenClassPackets = await deps.allergenClassPass(client);
+      } catch (e) {
+        console.warn("[auto-term] allergen class pass failed", e);
+      }
     }
 
     // After the demand pass, so a request parked as awaiting_steward (with its
@@ -4824,6 +4846,7 @@ export async function runAutoTerminologistCycle(
       proactiveSweep,
       staleness,
       dormancy,
+      allergenClassPackets,
       packets,
       packetPromotion,
       packetVerification,

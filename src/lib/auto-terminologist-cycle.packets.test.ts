@@ -714,7 +714,9 @@ describe("draft-time relevance gate: do not draft from unrelated seeds", () => {
     request({
       id: SULFA,
       requesting_consumer: "Safety Alerts Engine",
-      requested_name: 'Drug-Allergy coverage for "Sulfa"',
+      // (an allergy NOT in the allergen-class registry: Sulfa, Codeine, Morphine and Cefazolin are owned by
+      // the allergen-class pass and skipped by the draft pass; see allergen-class-packets.test.ts)
+      requested_name: 'Drug-Allergy coverage for "Iodine"',
       // every drug ordered for a sulfa-allergic patient: candidates to check, not class members
       seed_codes: [
         { code: "1364430", display: "apixaban", vocabulary: "RxNorm" },
@@ -779,10 +781,10 @@ describe("draft-time relevance gate: do not draft from unrelated seeds", () => {
       terminology_requests: [
         sulfaReq({
           id: rid(32),
-          requested_name: 'Drug-Allergy coverage for "Morphine"',
+          requested_name: 'Drug-Allergy coverage for "Ibuprofen"',
           seed_codes: [
             { code: "1364430", display: "apixaban", vocabulary: "RxNorm" },
-            { code: "7052", display: "Morphine", vocabulary: "RxNorm" },
+            { code: "5640", display: "Ibuprofen", vocabulary: "RxNorm" },
           ],
         }),
       ],
@@ -872,7 +874,9 @@ describe("draft-time relevance gate: do not draft from unrelated seeds", () => {
       mk([{ code: "1364430", display: "apixaban", vocabulary: "RxNorm" }]),
     );
     expect(unrelated).toMatch(/drafted: 0, 1 need a class definition[,.]/);
-    const related = await run(mk([{ code: "6471", display: "Sulfa drug", vocabulary: "RxNorm" }]));
+    const related = await run(
+      mk([{ code: "6471", display: "Iodine contrast", vocabulary: "RxNorm" }]),
+    );
     expect(related).toMatch(/drafted: 1[,.]/);
     expect(related).not.toMatch(/class definition/);
   });
