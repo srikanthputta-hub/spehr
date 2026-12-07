@@ -1,0 +1,1240 @@
+{
+  "_comment": "Source of truth for facility specialties and ghost-admission case templates. The migration 20261207120000_facility_specialties.sql is generated from this file; src/lib/facility-specialties.test.ts keeps them in step and checks every template routes to its department. All codes verified active 2026-12-07 (SNOMED CT via tx.fhir.org, ICD-10-CM via UMLS, RxNorm via RxNav).",
+  "specialties": [
+    {
+      "key": "ed_general",
+      "label": "Emergency and general medicine"
+    },
+    {
+      "key": "cardiology",
+      "label": "Cardiology and cardiac surgery"
+    },
+    {
+      "key": "oncology",
+      "label": "Oncology (cancer care)"
+    },
+    {
+      "key": "pulm_critical",
+      "label": "Pulmonary and critical care"
+    },
+    {
+      "key": "ortho_surgery",
+      "label": "Surgery and orthopedics"
+    }
+  ],
+  "facilities": [
+    {
+      "facility": "Memorial Hospital",
+      "specialty": "ed_general",
+      "sort": 1,
+      "own_share": 0.7
+    },
+    {
+      "facility": "City General Infirmary",
+      "specialty": "cardiology",
+      "sort": 2,
+      "own_share": 0.7
+    },
+    {
+      "facility": "St. Jude Medical Center",
+      "specialty": "oncology",
+      "sort": 3,
+      "own_share": 0.7
+    },
+    {
+      "facility": "County Health Pavilion",
+      "specialty": "pulm_critical",
+      "sort": 4,
+      "own_share": 0.7
+    },
+    {
+      "facility": "Srik Health Clinic",
+      "specialty": "ortho_surgery",
+      "sort": 5,
+      "own_share": 0.7
+    }
+  ],
+  "conditions": [
+    {
+      "key": "htn",
+      "sort": 1,
+      "display_text": "Hypertension",
+      "snomed_code": "38341003",
+      "snomed_display": "Hypertensive disorder",
+      "icd10_code": "I10",
+      "icd10_display": "Essential (primary) hypertension",
+      "med_classes": [
+        "ACE Inhibitor",
+        "ARB",
+        "Beta Blocker",
+        "Calcium Channel Blocker",
+        "Diuretic"
+      ],
+      "med": {
+        "name": "Lisinopril",
+        "dose": "10 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "29046"
+      }
+    },
+    {
+      "key": "t2dm",
+      "sort": 2,
+      "display_text": "Type 2 Diabetes",
+      "snomed_code": "44054006",
+      "snomed_display": "Type 2 diabetes mellitus",
+      "icd10_code": "E11.9",
+      "icd10_display": "Type 2 diabetes mellitus without complications",
+      "med_classes": [
+        "Antidiabetic",
+        "Insulin"
+      ],
+      "med": {
+        "name": "Metformin",
+        "dose": "500 mg",
+        "route": "PO",
+        "freq": "BID",
+        "rxcui": "6809"
+      }
+    },
+    {
+      "key": "hld",
+      "sort": 3,
+      "display_text": "Hyperlipidemia",
+      "snomed_code": "55822004",
+      "snomed_display": "Hyperlipidemia",
+      "icd10_code": "E78.5",
+      "icd10_display": "Hyperlipidemia, unspecified",
+      "med_classes": [
+        "Statin"
+      ],
+      "med": {
+        "name": "Atorvastatin",
+        "dose": "40 mg",
+        "route": "PO",
+        "freq": "QHS",
+        "rxcui": "83367"
+      }
+    },
+    {
+      "key": "cad",
+      "sort": 4,
+      "display_text": "Coronary Artery Disease",
+      "snomed_code": "53741008",
+      "snomed_display": "Coronary arteriosclerosis",
+      "icd10_code": "I25.10",
+      "icd10_display": "Atherosclerotic heart disease of native coronary artery without angina pectoris",
+      "med_classes": [
+        "Antiplatelet"
+      ],
+      "med": {
+        "name": "Aspirin",
+        "dose": "81 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "1191"
+      }
+    },
+    {
+      "key": "afib",
+      "sort": 5,
+      "display_text": "Atrial Fibrillation",
+      "snomed_code": "49436004",
+      "snomed_display": "Atrial fibrillation",
+      "icd10_code": "I48.91",
+      "icd10_display": "Unspecified atrial fibrillation",
+      "med_classes": [
+        "Anticoagulant"
+      ],
+      "med": {
+        "name": "Apixaban",
+        "dose": "5 mg",
+        "route": "PO",
+        "freq": "BID",
+        "rxcui": "1364430"
+      }
+    },
+    {
+      "key": "gerd",
+      "sort": 6,
+      "display_text": "GERD",
+      "snomed_code": "235595009",
+      "snomed_display": "Gastroesophageal reflux disease",
+      "icd10_code": "K21.9",
+      "icd10_display": "Gastro-esophageal reflux disease without esophagitis",
+      "med_classes": [
+        "Proton Pump Inhibitor"
+      ],
+      "med": {
+        "name": "Omeprazole",
+        "dose": "20 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "7646"
+      }
+    },
+    {
+      "key": "copd",
+      "sort": 7,
+      "display_text": "COPD",
+      "snomed_code": "13645005",
+      "snomed_display": "Chronic obstructive pulmonary disease",
+      "icd10_code": "J44.9",
+      "icd10_display": "Chronic obstructive pulmonary disease, unspecified",
+      "med_classes": [],
+      "med": {
+        "name": "Tiotropium",
+        "dose": "18 mcg",
+        "route": "Inhaled",
+        "freq": "Daily",
+        "rxcui": "69120"
+      }
+    },
+    {
+      "key": "hf",
+      "sort": 8,
+      "display_text": "Heart Failure",
+      "snomed_code": "84114007",
+      "snomed_display": "Heart failure",
+      "icd10_code": "I50.9",
+      "icd10_display": "Heart failure, unspecified",
+      "med_classes": [],
+      "med": {
+        "name": "Furosemide",
+        "dose": "40 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "4603"
+      }
+    },
+    {
+      "key": "ckd",
+      "sort": 9,
+      "display_text": "Chronic Kidney Disease",
+      "snomed_code": "709044004",
+      "snomed_display": "Chronic kidney disease",
+      "icd10_code": "N18.9",
+      "icd10_display": "Chronic kidney disease, unspecified",
+      "med_classes": [],
+      "med": null
+    },
+    {
+      "key": "asthma",
+      "sort": 10,
+      "display_text": "Asthma",
+      "snomed_code": "195967001",
+      "snomed_display": "Asthma",
+      "icd10_code": "J45.909",
+      "icd10_display": "Unspecified asthma, uncomplicated",
+      "med_classes": [],
+      "med": {
+        "name": "Albuterol",
+        "dose": "2 puffs",
+        "route": "Inhaled",
+        "freq": "Q4H PRN",
+        "rxcui": "435"
+      }
+    },
+    {
+      "key": "oa_knee",
+      "sort": 11,
+      "display_text": "Osteoarthritis of Knee",
+      "snomed_code": "239873007",
+      "snomed_display": "Osteoarthritis of knee",
+      "icd10_code": "M17.9",
+      "icd10_display": "Osteoarthritis of knee, unspecified",
+      "med_classes": [],
+      "med": {
+        "name": "Acetaminophen",
+        "dose": "650 mg",
+        "route": "PO",
+        "freq": "Q6H PRN",
+        "rxcui": "161"
+      }
+    },
+    {
+      "key": "osteoporosis",
+      "sort": 12,
+      "display_text": "Osteoporosis",
+      "snomed_code": "64859006",
+      "snomed_display": "Osteoporosis",
+      "icd10_code": "M81.0",
+      "icd10_display": "Age-related osteoporosis without current pathological fracture",
+      "med_classes": [],
+      "med": {
+        "name": "Alendronate",
+        "dose": "70 mg",
+        "route": "PO",
+        "freq": "Weekly",
+        "rxcui": "46041"
+      }
+    },
+    {
+      "key": "ca_breast",
+      "sort": 13,
+      "display_text": "Breast Cancer",
+      "snomed_code": "254837009",
+      "snomed_display": "Malignant neoplasm of breast",
+      "icd10_code": "C50.919",
+      "icd10_display": "Malignant neoplasm of unspecified site of unspecified female breast",
+      "med_classes": [],
+      "med": {
+        "name": "Anastrozole",
+        "dose": "1 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "84857"
+      }
+    },
+    {
+      "key": "ca_lung",
+      "sort": 14,
+      "display_text": "Lung Cancer",
+      "snomed_code": "363358000",
+      "snomed_display": "Malignant neoplasm of lung",
+      "icd10_code": "C34.90",
+      "icd10_display": "Malignant neoplasm of unspecified part of unspecified bronchus or lung",
+      "med_classes": [],
+      "med": {
+        "name": "Ondansetron",
+        "dose": "4 mg",
+        "route": "PO",
+        "freq": "Q8H PRN",
+        "rxcui": "26225"
+      }
+    },
+    {
+      "key": "ca_colon",
+      "sort": 15,
+      "display_text": "Colon Cancer",
+      "snomed_code": "363406005",
+      "snomed_display": "Malignant neoplasm of colon",
+      "icd10_code": "C18.9",
+      "icd10_display": "Malignant neoplasm of colon, unspecified",
+      "med_classes": [],
+      "med": {
+        "name": "Ondansetron",
+        "dose": "4 mg",
+        "route": "PO",
+        "freq": "Q8H PRN",
+        "rxcui": "26225"
+      }
+    },
+    {
+      "key": "ca_prostate",
+      "sort": 16,
+      "display_text": "Prostate Cancer",
+      "snomed_code": "399068003",
+      "snomed_display": "Malignant neoplasm of prostate",
+      "icd10_code": "C61",
+      "icd10_display": "Malignant neoplasm of prostate",
+      "med_classes": [],
+      "med": {
+        "name": "Bicalutamide",
+        "dose": "50 mg",
+        "route": "PO",
+        "freq": "Daily",
+        "rxcui": "83008"
+      }
+    }
+  ],
+  "templates": [
+    {
+      "specialty": "ed_general",
+      "complaint": "Severe chest pain for the last two hours",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "htn",
+        "cad",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Shortness of breath since yesterday evening",
+      "hpi_location": "Diffuse, worse on exertion",
+      "chronic": [
+        "copd",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Sudden onset right-sided weakness",
+      "hpi_location": "Right upper and lower extremity",
+      "chronic": [
+        "htn",
+        "afib"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Neurology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Severe abdominal pain, started this morning",
+      "hpi_location": "Right lower quadrant",
+      "chronic": [
+        "gerd",
+        "t2dm"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Gastroenterology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Persistent fever and productive cough for 4 days",
+      "hpi_location": "Diffuse, worse on exertion",
+      "chronic": [
+        "copd",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Crushing substernal chest pressure radiating to left arm",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "htn",
+        "cad",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Worsening dyspnea on exertion over the past week",
+      "hpi_location": "Diffuse, worse on exertion",
+      "chronic": [
+        "copd",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Family Medicine"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Acute onset slurred speech and facial droop",
+      "hpi_location": "Right upper and lower extremity",
+      "chronic": [
+        "htn",
+        "afib"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Neurology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Sharp lower back pain after a fall this afternoon",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Traumatology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "High-grade fever with chills and confusion since last night",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Family Medicine"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Burning with urination and flank pain since yesterday",
+      "hpi_location": "Right flank",
+      "chronic": [
+        "t2dm",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Family Medicine"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Vomiting and diarrhea for two days with dizziness",
+      "hpi_location": "Diffuse abdominal",
+      "chronic": [
+        "htn",
+        "gerd"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Gastroenterology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Very high blood sugar with constant thirst and frequent urination",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "t2dm",
+        "htn",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Endocrinology"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Allergic reaction with hives and swelling after starting a new medicine",
+      "hpi_location": "Face and trunk",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Emergency Department"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Fainting spell at work, now feeling very tired",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "t2dm"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Family Medicine"
+    },
+    {
+      "specialty": "ed_general",
+      "complaint": "Overdose of pain pills, found drowsy by family",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 89,
+      "sex": null,
+      "department": "Emergency Department"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Palpitations and a racing heart since this morning",
+      "hpi_location": "Chest, intermittent",
+      "chronic": [
+        "afib",
+        "htn"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Chest tightness when walking, easing with rest",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "cad",
+        "hld",
+        "htn"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Worsening heart failure symptoms with leg swelling and fatigue",
+      "hpi_location": "Both legs",
+      "chronic": [
+        "hf",
+        "htn",
+        "t2dm"
+      ],
+      "weight": 2,
+      "min_age": 50,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Fainting episode with near syncope while standing",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "afib"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Crushing chest pain with sweating and nausea",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "cad",
+        "hld",
+        "htn",
+        "t2dm"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Heart rate fluctuating with lightheadedness",
+      "hpi_location": "Chest, intermittent",
+      "chronic": [
+        "afib",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Chest discomfort after missing blood thinner doses",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "afib",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Irregular heartbeat found at routine visit, with fatigue",
+      "hpi_location": "Chest, intermittent",
+      "chronic": [
+        "afib",
+        "hf"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Chest pain returning at rest after a stent last year",
+      "hpi_location": "Substernal, radiates to left arm",
+      "chronic": [
+        "cad",
+        "hld",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "High blood pressure reading with chest pressure and headache",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "ckd"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Heart pounding and sweating after exercise",
+      "hpi_location": "Chest, intermittent",
+      "chronic": [
+        "htn",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 30,
+      "max_age": 80,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "cardiology",
+      "complaint": "Chest wound redness and drainage after bypass surgery",
+      "hpi_location": "Sternal incision",
+      "chronic": [
+        "cad",
+        "t2dm",
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 89,
+      "sex": null,
+      "department": "Cardiology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Fever and chills after chemotherapy two days ago",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "ca_breast"
+      ],
+      "weight": 2,
+      "min_age": 35,
+      "max_age": 85,
+      "sex": "female",
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "New painless lump in the breast found last month",
+      "hpi_location": "Breast",
+      "chronic": [
+        "ca_breast"
+      ],
+      "weight": 1,
+      "min_age": 35,
+      "max_age": 85,
+      "sex": "female",
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Nausea and fatigue during cancer treatment",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "ca_colon",
+        "htn"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Growing mass in the neck with unintended weight loss",
+      "hpi_location": "Neck",
+      "chronic": [
+        "ca_lung"
+      ],
+      "weight": 1,
+      "min_age": 45,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Bone pain and fatigue with known prostate cancer",
+      "hpi_location": "Lower back and hips",
+      "chronic": [
+        "ca_prostate"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 85,
+      "sex": "male",
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Mouth sores and poor appetite after chemotherapy",
+      "hpi_location": "Mouth",
+      "chronic": [
+        "ca_colon"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Known lung cancer with increasing fatigue and hoarse voice",
+      "hpi_location": "Throat and chest",
+      "chronic": [
+        "ca_lung",
+        "copd"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Rectal bleeding with a known colon tumor",
+      "hpi_location": "Rectum",
+      "chronic": [
+        "ca_colon"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Severe low blood counts after chemo with a high temperature",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "ca_lung"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Painless lump in the neck with night sweats",
+      "hpi_location": "Neck",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 25,
+      "max_age": 80,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Leg swelling and pain while on cancer treatment",
+      "hpi_location": "Left calf",
+      "chronic": [
+        "ca_colon",
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 40,
+      "max_age": 85,
+      "sex": null,
+      "department": "Oncology"
+    },
+    {
+      "specialty": "oncology",
+      "complaint": "Dehydration and exhaustion during radiation therapy for cancer",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "ca_prostate"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 85,
+      "sex": "male",
+      "department": "Oncology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Worsening wheezing and COPD flare-up for three days",
+      "hpi_location": "Diffuse, worse on exertion",
+      "chronic": [
+        "copd",
+        "htn"
+      ],
+      "weight": 2,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Short of breath at rest with bluish lips",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "copd",
+        "hf"
+      ],
+      "weight": 2,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Productive cough with green sputum and fever for five days",
+      "hpi_location": "Diffuse, worse on exertion",
+      "chronic": [
+        "copd"
+      ],
+      "weight": 2,
+      "min_age": 40,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Asthma attack not relieved by my inhaler",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "asthma"
+      ],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 60,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Gasping for air after a long flight with calf pain",
+      "hpi_location": "Left calf and chest",
+      "chronic": [
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 25,
+      "max_age": 80,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Unresponsive and barely responding, found by family",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "htn",
+        "t2dm",
+        "ckd"
+      ],
+      "weight": 1,
+      "min_age": 50,
+      "max_age": 89,
+      "sex": null,
+      "department": "Intensive Care Unit"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Oxygen levels dropping at home, using the inhaler more often",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "copd"
+      ],
+      "weight": 1,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Septic looking with low blood pressure after a urinary infection",
+      "hpi_location": "Generalized",
+      "chronic": [
+        "t2dm",
+        "ckd"
+      ],
+      "weight": 2,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Intensive Care Unit"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Coughing up blood for two days",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "copd"
+      ],
+      "weight": 1,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Sudden sharp pain when breathing in after a long flight",
+      "hpi_location": "Right chest, pleuritic",
+      "chronic": [
+        "hld"
+      ],
+      "weight": 1,
+      "min_age": 25,
+      "max_age": 80,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Chronic cough and breathlessness, needing home oxygen",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "copd",
+        "hf"
+      ],
+      "weight": 1,
+      "min_age": 55,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "pulm_critical",
+      "complaint": "Fever and fast breathing with confusion in a nursing home resident",
+      "hpi_location": "Diffuse",
+      "chronic": [
+        "t2dm",
+        "ckd"
+      ],
+      "weight": 1,
+      "min_age": 65,
+      "max_age": 89,
+      "sex": null,
+      "department": "Pulmonology"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Fell on ice and broke my wrist",
+      "hpi_location": "Right wrist",
+      "chronic": [
+        "osteoporosis"
+      ],
+      "weight": 2,
+      "min_age": 45,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Possible hip fracture after slipping on the stairs",
+      "hpi_location": "Left hip",
+      "chronic": [
+        "osteoporosis",
+        "htn"
+      ],
+      "weight": 2,
+      "min_age": 60,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Knee pain and swelling, needs replacement surgery",
+      "hpi_location": "Right knee",
+      "chronic": [
+        "oa_knee"
+      ],
+      "weight": 2,
+      "min_age": 50,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Twisted ankle playing basketball, cannot walk",
+      "hpi_location": "Left ankle",
+      "chronic": [],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 45,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Shoulder dislocated while lifting",
+      "hpi_location": "Right shoulder",
+      "chronic": [],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 60,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Joint pain and stiffness after hip replacement",
+      "hpi_location": "Left hip",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 55,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Fever and swelling around a knee replacement",
+      "hpi_location": "Right knee",
+      "chronic": [
+        "oa_knee",
+        "t2dm"
+      ],
+      "weight": 1,
+      "min_age": 55,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Painful swollen joint with redness",
+      "hpi_location": "Left knee",
+      "chronic": [
+        "t2dm"
+      ],
+      "weight": 1,
+      "min_age": 30,
+      "max_age": 89,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Sprained wrist and swelling after a fall",
+      "hpi_location": "Left wrist",
+      "chronic": [],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 70,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Slipped disc pain after lifting a heavy box",
+      "hpi_location": "Lower back",
+      "chronic": [],
+      "weight": 1,
+      "min_age": 25,
+      "max_age": 70,
+      "sex": null,
+      "department": "Neurosurgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Car crash injury with multiple broken ribs",
+      "hpi_location": "Right chest wall",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 20,
+      "max_age": 80,
+      "sex": null,
+      "department": "Orthopedic Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Suspected appendicitis with fever and nausea",
+      "hpi_location": "Right lower quadrant",
+      "chronic": [],
+      "weight": 1,
+      "min_age": 18,
+      "max_age": 60,
+      "sex": null,
+      "department": "General Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Painful bulge in the groin, possible hernia",
+      "hpi_location": "Right groin",
+      "chronic": [
+        "htn"
+      ],
+      "weight": 1,
+      "min_age": 30,
+      "max_age": 89,
+      "sex": null,
+      "department": "General Surgery"
+    },
+    {
+      "specialty": "ortho_surgery",
+      "complaint": "Gallbladder attack after a fatty meal",
+      "hpi_location": "Right upper quadrant",
+      "chronic": [
+        "hld",
+        "t2dm"
+      ],
+      "weight": 1,
+      "min_age": 30,
+      "max_age": 80,
+      "sex": null,
+      "department": "General Surgery"
+    }
+  ]
+}

@@ -517,7 +517,8 @@ export function routeDepartment(text: string): Department {
   )
     return "Gastroenterology";
   if (has("sugar", "diabet", "thyroid", "thirst", "polyur")) return "Endocrinology";
-  if (has("rash", "mole", "skin", "itchy", "lesion")) return "Dermatology";
+  // "rash" as a WORD: the substring also sits inside "crash" (a trauma), which must not route to skin.
+  if (/\brash/.test(t) || has("mole", "skin", "itchy", "lesion")) return "Dermatology";
   if (has("lump", "tumor", "chemo", "cancer", "mass")) return "Oncology";
   if (has("fracture", "broke", "twist", "sprain", "dislocat", "joint", "shoulder", "knee", "ankle"))
     return "Orthopedic Surgery";

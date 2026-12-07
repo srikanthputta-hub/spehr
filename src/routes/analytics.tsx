@@ -8,6 +8,12 @@ import { PopulationHealth } from "@/components/admin/PopulationHealth";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { InfoHint } from "@/components/ui/info-hint";
+import {
+  FACILITY_NAMES,
+  FACILITY_SPECIALTIES,
+  caseMixByFacility,
+  facilityOptionLabel,
+} from "@/lib/facility-specialties";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { KpiTile } from "@/components/common/KpiTile";
@@ -32,13 +38,7 @@ type Patient = {
   admission_time: string | null;
 };
 
-const FACILITIES = [
-  "Memorial Hospital",
-  "St. Jude Medical Center",
-  "City General Infirmary",
-  "County Health Pavilion",
-  "Srik Health Clinic",
-];
+const FACILITIES = FACILITY_NAMES;
 
 function fmtTs(ts: string | null) {
   if (!ts) return "—";
@@ -122,10 +122,16 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
     }
     return Array.from(map.entries()).map(([facility, count]) => ({
       facility: facility.replace(" Hospital", " Hosp.").replace(" Medical Center", " Med."),
-      full: facility,
+      full: facilityOptionLabel(facility),
       count,
     }));
   }, [patients]);
+
+  // Department mix of the ADMITTED patients at each facility, from the chief complaint (Auto Doc's routing).
+  const caseMix = useMemo(
+    () => caseMixByFacility(patients.filter((p) => p.status === "Admitted")),
+    [patients],
+  );
 
   const feed = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -175,7 +181,10 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
         {/* KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="relative">
-            <KpiTile value={totals.total.toLocaleString()} label="Total Network Admissions · All time" />
+            <KpiTile
+              value={totals.total.toLocaleString()}
+              label="Total Network Admissions · All time"
+            />
             <InfoHint
               className="absolute top-4 right-4"
               text="Cumulative count of every row in the patients table across all 5 facilities — INCLUDES already-discharged patients. This is not the current census. Rows are retained ~48h before TTL garbage collection removes them."
@@ -250,6 +259,48 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
                 <Bar dataKey="count" fill="#0d9488" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Facility specialties and what each one is actually seeing */}
+        <div
+          className="rounded-lg border border-slate-200 bg-white shadow-sm"
+          data-testid="facility-specialties"
+        >
+          <div className="border-b border-slate-100 px-5 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+              Network Streams
+            </div>
+            <div className="text-sm font-semibold text-slate-900">
+              Facility Specialties and Case Mix (admitted patients)
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 xl:grid-cols-5">
+            {FACILITY_SPECIALTIES.map((f) => {
+              const mix = caseMix.get(f.facility) ?? [];
+              const total = mix.reduce((n, d) => n + d.count, 0);
+              return (
+                <div key={f.facility} className="rounded-md border border-slate-200 p-3">
+                  <div className="text-xs font-semibold text-slate-900">{f.facility}</div>
+                  <div className="text-[11px] text-teal-700">{f.label}</div>
+                  <div className="mt-1 text-[11px] text-slate-500">{total} admitted</div>
+                  <ul className="mt-2 space-y-1">
+                    {mix.slice(0, 5).map((d) => (
+                      <li
+                        key={d.department}
+                        className="flex items-center justify-between text-[11px] text-slate-700"
+                      >
+                        <span className="truncate pr-2">{d.department}</span>
+                        <span className="font-mono text-slate-500">{d.count}</span>
+                      </li>
+                    ))}
+                    {mix.length === 0 && (
+                      <li className="text-[11px] text-slate-400">No admitted patients</li>
+                    )}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         </div>
 
