@@ -38,6 +38,7 @@ import { medsForComplaint, labsForComplaint } from "@/lib/complaint-protocols";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { loadIntake, type IntakeRecord } from "@/lib/intake-record";
 import { attendingFor, hashString } from "@/lib/medical-staff";
+import { ConditionFlagChips } from "@/components/patient/ConditionFlagChips";
 import DischargeConformanceBanner from "@/components/patient/DischargeConformanceBanner";
 import SafetyAlertBanner from "@/components/patient/SafetyAlertBanner";
 import ClinicalTriggersBanner from "@/components/patient/ClinicalTriggersBanner";
@@ -1213,6 +1214,7 @@ function SummaryView({ mrn, patient }: { mrn: string; patient: PatientRecord }) 
 
   return (
     <div className="space-y-3">
+      <ConditionFlagChips mrn={mrn} />
       <ClinicalSummary
         patient={patient}
         meds={meds}
