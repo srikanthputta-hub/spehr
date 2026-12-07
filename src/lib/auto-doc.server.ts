@@ -10,7 +10,7 @@ import {
   suggestedRootConceptForStorage,
   loadPublishedValueSetsForConsumer,
 } from "@/lib/value-set-registry";
-import { templateForDepartment, type ConditionTemplate } from "./auto-doc-catalog";
+import { templateForPresentation, type ConditionTemplate } from "./auto-doc-catalog";
 import { routeDepartment, type Department } from "./chief-complaints";
 import { attendingFor } from "./medical-staff";
 import { buildAdmissionTransactionBundle, type AdmissionPatient } from "./fhir-admission-discharge";
@@ -243,12 +243,12 @@ export async function runAutoDocPipeline(mrn: string) {
   await setRunStage(mrn, "analyze", { department });
   await log(mrn, "analyze", `Auto Doc evaluating MRN-${mrn} — assigned to ${department}`);
 
-  const tpl: ConditionTemplate = templateForDepartment(department);
+  const tpl: ConditionTemplate = templateForPresentation(p.chief_complaint, department);
 
   // STAGES: order + result are intentionally NOT inserted here.
   // Auto Doc orders flow through the SAME staged admission cascade as
   // legacy ghost admissions — scheduled by the in-app client using
-  // `templateForDepartment(department)` so meds land at T+20s / T+35s /
+  // `templateForPresentation(complaint, department)` so meds land at T+20s / T+35s /
   // T+50s (Ordered → Pending Verification → Dispensed → Administered,
   // 3s gaps) and labs land at T+20s / T+35s (Ordered → Processing →
   // Reported, 3s gaps). Logging the planned orders keeps the Watch Dog
@@ -990,7 +990,8 @@ function slugifyExam(s: string): string {
 function modalityFor(examType: string): "XR" | "CT" | "MRI" | "US" {
   const s = examType.toLowerCase();
   if (s.includes("mri")) return "MRI";
-  if (s.includes("ultrasound")) return "US";
+  if (s.includes("ultrasound") || s.includes("echocardiogram") || s.includes("doppler"))
+    return "US";
   if (s.includes("ct ")) return "CT";
   return "XR";
 }
@@ -1004,6 +1005,15 @@ function bodyPartFor(examType: string): string {
     return s.includes("pelvis") ? "Abdomen/Pelvis" : "Abdomen";
   if (s.includes("spine")) return "Spine";
   if (s.includes("knee")) return "Knee";
+  if (s.includes("wrist")) return "Wrist";
+  if (s.includes("hip")) return "Hip";
+  if (s.includes("ankle")) return "Ankle";
+  if (s.includes("shoulder")) return "Shoulder";
+  if (s.includes("rib")) return "Ribs";
+  if (s.includes("neck")) return "Neck";
+  if (s.includes("breast")) return "Breast";
+  if (s.includes("echocardiogram")) return "Heart";
+  if (s.includes("lower extremity")) return "Lower extremity";
   return "General";
 }
 
@@ -1296,7 +1306,7 @@ export async function backfillMissingRadiologyOrders(): Promise<{
 
     const dept: Department =
       (row.assigned_department as Department) || routeDepartment(String(row.chief_complaint ?? ""));
-    const tpl = templateForDepartment(dept);
+    const tpl = templateForPresentation(row.chief_complaint, dept);
     if (!tpl.imaging || tpl.imaging.length === 0) {
       skipped++;
       continue;

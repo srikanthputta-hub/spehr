@@ -5,6 +5,7 @@
  */
 
 import type { Department } from "./chief-complaints";
+import { scenarioLabTemplates, templateForComplaint } from "./clinical-scenarios";
 
 export interface MedTemplate {
   rxnorm: string;
@@ -46,10 +47,21 @@ export interface ConditionTemplate {
   imaging?: ImagingTemplate[];
 }
 
+/** One possible read of a study, with its relative likelihood; chosen deterministically per patient when reported. */
+export interface ImagingOutcome {
+  p: number;
+  findings: string;
+  impression: string;
+  /** A finding that needs direct communication to the treating team. */
+  critical?: boolean;
+}
+
 export interface ImagingTemplate {
   examType: string;
   snomed: string;
   snomedDisplay: string;
+  /** Diagnosis-specific reads, when the study comes from a clinical scenario. */
+  outcomes?: ImagingOutcome[];
 }
 
 const rand = (min: number, max: number, decimals = 1) => {
@@ -619,6 +631,17 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
   },
 };
 
+/**
+ * The template for an admission: the diagnosis-specific scenario for the presenting complaint when one is defined,
+ * otherwise the department template. Callers should prefer this over templateForDepartment.
+ */
+export function templateForPresentation(
+  complaint: string | null | undefined,
+  d: Department | null | undefined,
+): ConditionTemplate {
+  return templateForComplaint(complaint) ?? templateForDepartment(d);
+}
+
 export function templateForDepartment(d: Department | null | undefined): ConditionTemplate {
   const base = (d && CATALOG[d]) || CATALOG["Family Medicine"]!;
   const imaging = IMAGING_BY_DEPARTMENT[(d ?? "Family Medicine") as Department];
@@ -702,6 +725,11 @@ function buildLabIndex(): Map<string, LabTemplate> {
       if (!key || idx.has(key)) continue;
       idx.set(key, lab);
     }
+  }
+  // Scenario labs fill any test name the department catalog does not know.
+  for (const lab of scenarioLabTemplates()) {
+    const key = lab.name.trim().toLowerCase();
+    if (key && !idx.has(key)) idx.set(key, lab);
   }
   return idx;
 }

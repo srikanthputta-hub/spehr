@@ -1,0 +1,5337 @@
+{
+ "_comment": "Diagnosis-specific clinical scenarios for the auto-generated admissions. Each presentation (complaint) maps to one scenario that drives its notes, orders, laboratory results and imaging. All SNOMED CT, ICD-10-CM, LOINC and RxNorm codes were verified active on 2026-12-07 (tx.fhir.org, UMLS, RxNav), except the eight existing imaging exam codes which are kept verbatim for the sibling app (see the test). Complaints with no scenario fall back to the department template.",
+ "exams": {
+  "Chest X-ray": {
+   "snomed": "399208008",
+   "display": "Plain chest X-ray"
+  },
+  "CT Head": {
+   "snomed": "169069000",
+   "display": "Computed tomography of head"
+  },
+  "CT Chest": {
+   "snomed": "169070004",
+   "display": "Computed tomography of chest"
+  },
+  "CT Abdomen/Pelvis": {
+   "snomed": "169071000",
+   "display": "Computed tomography of abdomen and pelvis"
+  },
+  "MRI Spine": {
+   "snomed": "241645009",
+   "display": "MRI of spine"
+  },
+  "Abdominal Ultrasound": {
+   "snomed": "45036003",
+   "display": "Ultrasonography of abdomen"
+  },
+  "Knee X-ray": {
+   "snomed": "168731009",
+   "display": "Plain X-ray of knee"
+  },
+  "Wrist X-ray": {
+   "snomed": "713024005",
+   "display": "Plain X-ray of wrist region"
+  },
+  "Hip X-ray": {
+   "snomed": "783628002",
+   "display": "Plain X-ray of hip"
+  },
+  "Ankle X-ray": {
+   "snomed": "1290459008",
+   "display": "Plain X-ray of ankle region"
+  },
+  "Shoulder X-ray": {
+   "snomed": "783543007",
+   "display": "Plain X-ray of shoulder"
+  },
+  "Rib X-ray": {
+   "snomed": "1251531008",
+   "display": "Plain X-ray of bone structure of rib"
+  },
+  "Lumbar Spine X-ray": {
+   "snomed": "840361000",
+   "display": "Plain X-ray of lumbar spine"
+  },
+  "CT Angiography Chest": {
+   "snomed": "411251000119104",
+   "display": "CT angiography of chest with contrast"
+  },
+  "Echocardiogram": {
+   "snomed": "40701008",
+   "display": "Echocardiography"
+  },
+  "Venous Doppler Lower Extremity": {
+   "snomed": "431218003",
+   "display": "Ultrasound Doppler flow mapping of vein of lower limb"
+  },
+  "CT Neck": {
+   "snomed": "169068008",
+   "display": "CT of neck"
+  },
+  "Breast Ultrasound": {
+   "snomed": "47079000",
+   "display": "Ultrasonography of breast"
+  }
+ },
+ "scenarios": [
+  {
+   "key": "acs",
+   "condition": "Acute Coronary Syndrome",
+   "snomed": "394659003",
+   "icd10": "I24.9",
+   "complaints": [
+    "Severe chest pain for the last two hours",
+    "Crushing substernal chest pressure radiating to left arm",
+    "Chest tightness when walking, easing with rest",
+    "Crushing chest pain with sweating and nausea",
+    "Chest pain returning at rest after a stent last year"
+   ],
+   "hpi": "Presents with chest pressure that began within the last several hours, radiating to the left arm with diaphoresis and mild dyspnea. Risk factors include hypertension, hyperlipidemia and known coronary disease.",
+   "assessment": "Chest pain concerning for acute coronary syndrome. Differential includes NSTEMI, unstable angina, pulmonary embolism and aortic dissection. ECG obtained, serial troponins ordered.",
+   "plan": "Aspirin load, sublingual nitroglycerin, continuous telemetry, serial troponins at 0, 3 and 6 hours, heparin per ACS protocol, high-intensity statin, cardiology evaluation, admit to telemetry.",
+   "discharge": "Treated for acute coronary syndrome with antiplatelet, anticoagulant and statin therapy. Troponin trend and ECG reviewed by cardiology. Discharged on aspirin, atorvastatin and a beta-blocker with cardiology follow-up within one week.",
+   "meds": [
+    {
+     "rxnorm": "1191",
+     "name": "Aspirin",
+     "dose": "325 mg",
+     "route": "PO",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "4917",
+     "name": "Nitroglycerin",
+     "dose": "0.4 mg",
+     "route": "SL",
+     "frequency": "Q5min PRN x3"
+    },
+    {
+     "rxnorm": "83367",
+     "name": "Atorvastatin",
+     "dose": "80 mg",
+     "route": "PO",
+     "frequency": "QHS"
+    },
+    {
+     "rxnorm": "5224",
+     "name": "Heparin",
+     "dose": "60 units/kg",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.75,
+     "abnormal": [
+      0.06,
+      3.2
+     ],
+     "criticalHigh": 0.5
+    },
+    {
+     "loinc": "2157-6",
+     "name": "Creatine Kinase",
+     "unit": "U/L",
+     "ref": "30\u2013200",
+     "lo": 30,
+     "hi": 200,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      210,
+      640
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      2.2
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      3.1,
+      3.4
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      150,
+      290
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      9.5,
+      11.8
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "The cardiomediastinal silhouette is within normal limits. The lungs are clear. No pleural effusion or pneumothorax. No acute osseous abnormality.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.2,
+       "findings": "Mild interstitial prominence and cephalization of the pulmonary vasculature. Heart size at the upper limit of normal. No focal consolidation or effusion.",
+       "impression": "Mild pulmonary vascular congestion. Clinical correlation for early cardiac decompensation is recommended."
+      },
+      {
+       "p": 0.1,
+       "findings": "Mild cardiomegaly with a calcified aortic knob. The lungs are clear. No effusion.",
+       "impression": "Mild cardiomegaly. No acute pulmonary process."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "copd_exac",
+   "condition": "Acute Exacerbation of COPD",
+   "snomed": "195951007",
+   "icd10": "J44.1",
+   "complaints": [
+    "Shortness of breath since yesterday evening",
+    "Worsening dyspnea on exertion over the past week",
+    "Worsening wheezing and COPD flare-up for three days",
+    "Chronic cough and breathlessness, needing home oxygen"
+   ],
+   "hpi": "Known chronic obstructive pulmonary disease with several days of increased dyspnea, wheeze and cough, with increased sputum volume. No fever reported. Rescue inhaler use has increased.",
+   "assessment": "Acute exacerbation of COPD. Considering viral or bacterial trigger; heart failure and pulmonary embolism considered less likely but excluded as clinically appropriate.",
+   "plan": "Controlled oxygen to target saturation 88 to 92 percent, scheduled bronchodilator nebulizers, systemic corticosteroid, antibiotic if sputum purulent, chest radiograph, reassess work of breathing.",
+   "discharge": "Treated for a COPD exacerbation with bronchodilators, a short oral steroid course and antibiotics. Breathing improved and oxygen requirement returned to baseline. Discharged with an inhaler review and pulmonary follow-up.",
+   "meds": [
+    {
+     "rxnorm": "435",
+     "name": "Albuterol",
+     "dose": "2.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q4H"
+    },
+    {
+     "rxnorm": "7213",
+     "name": "Ipratropium",
+     "dose": "0.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q6H"
+    },
+    {
+     "rxnorm": "8640",
+     "name": "Prednisone",
+     "dose": "40 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "18631",
+     "name": "Azithromycin",
+     "dose": "500 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      11.5,
+      17.5
+     ]
+    },
+    {
+     "loinc": "30934-4",
+     "name": "BNP",
+     "unit": "pg/mL",
+     "ref": "<100",
+     "lo": 0,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      150,
+      520
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      2.0
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      160,
+      300
+     ]
+    },
+    {
+     "loinc": "33959-8",
+     "name": "Procalcitonin",
+     "unit": "ng/mL",
+     "ref": "<0.5",
+     "lo": 0,
+     "hi": 0.5,
+     "decimals": 2,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      0.6,
+      2.4
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Hyperinflated lungs with flattened hemidiaphragms and increased retrosternal air space, in keeping with chronic obstructive lung disease. No focal consolidation, effusion or pneumothorax.",
+       "impression": "Hyperinflation consistent with COPD. No acute focal process."
+      },
+      {
+       "p": 0.25,
+       "findings": "Hyperinflation as above. There is a patchy opacity in the right lower lobe, new compared with the clinical baseline.",
+       "impression": "Right lower lobe opacity, which may represent pneumonia in the appropriate clinical setting."
+      },
+      {
+       "p": 0.15,
+       "findings": "Hyperinflation with prominent central pulmonary vasculature and small bilateral pleural effusions.",
+       "impression": "Findings suggest superimposed volume overload in addition to chronic lung disease."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "stroke",
+   "condition": "Acute Ischemic Stroke",
+   "snomed": "422504002",
+   "icd10": "I63.9",
+   "complaints": [
+    "Sudden onset right-sided weakness",
+    "Acute onset slurred speech and facial droop"
+   ],
+   "hpi": "Acute onset right-sided weakness with slurred speech and facial droop noted within the last few hours. Last known well documented. History of hypertension and atrial fibrillation.",
+   "assessment": "Acute focal neurologic deficit, stroke until proven otherwise. NIH stroke scale performed at the bedside; non-contrast head imaging required before any reperfusion decision.",
+   "plan": "Stat non-contrast head CT, glucose, coagulation studies, NIHSS, permissive blood pressure unless thrombolysis candidate, neurology consultation, swallow screen, admit to the stroke unit.",
+   "discharge": "Ischemic stroke confirmed. Started on antiplatelet and high-intensity statin therapy with speech and physical therapy. Discharged to rehabilitation planning with neurology follow-up and secondary prevention counseling.",
+   "meds": [
+    {
+     "rxnorm": "1191",
+     "name": "Aspirin",
+     "dose": "325 mg",
+     "route": "PO",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "83367",
+     "name": "Atorvastatin",
+     "dose": "80 mg",
+     "route": "PO",
+     "frequency": "QHS"
+    },
+    {
+     "rxnorm": "6185",
+     "name": "Labetalol",
+     "dose": "20 mg",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      48,
+      62
+     ]
+    },
+    {
+     "loinc": "6301-6",
+     "name": "INR",
+     "unit": "ratio",
+     "ref": "0.9\u20131.1",
+     "lo": 0.9,
+     "hi": 1.1,
+     "decimals": 1,
+     "abnormalChance": 0.12,
+     "abnormal": [
+      1.5,
+      2.6
+     ]
+    },
+    {
+     "loinc": "777-3",
+     "name": "Platelets",
+     "unit": "10*3/uL",
+     "ref": "150\u2013400",
+     "lo": 150,
+     "hi": 400,
+     "decimals": 0,
+     "abnormalChance": 0.08,
+     "abnormal": [
+      90,
+      140
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      2.1
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      0.05,
+      0.4
+     ],
+     "criticalHigh": 0.5
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Head",
+     "outcomes": [
+      {
+       "p": 0.4,
+       "findings": "Loss of grey-white differentiation and sulcal effacement in the left middle cerebral artery territory. No intracranial hemorrhage. Ventricles are normal in size.",
+       "impression": "Findings consistent with an acute to early subacute left MCA territory infarct. No hemorrhage."
+      },
+      {
+       "p": 0.35,
+       "findings": "No acute intracranial hemorrhage, mass effect or large territory infarct. Mild periventricular white matter hypodensity.",
+       "impression": "No acute intracranial hemorrhage. Early ischemia is not excluded by CT; MRI is more sensitive."
+      },
+      {
+       "p": 0.15,
+       "findings": "Chronic small vessel ischemic change. No acute hemorrhage or mass effect.",
+       "impression": "No acute intracranial abnormality. Chronic microvascular change."
+      },
+      {
+       "p": 0.1,
+       "findings": "Acute intraparenchymal hemorrhage in the left basal ganglia with surrounding edema and mild midline shift.",
+       "impression": "Acute left basal ganglia hemorrhage with mass effect. Critical result.",
+       "critical": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "appendicitis",
+   "condition": "Acute Appendicitis",
+   "snomed": "74400008",
+   "icd10": "K35.80",
+   "complaints": [
+    "Severe abdominal pain, started this morning",
+    "Suspected appendicitis with fever and nausea"
+   ],
+   "hpi": "Abdominal pain that began around the umbilicus and migrated to the right lower quadrant over several hours, with nausea, anorexia and low-grade fever.",
+   "assessment": "Acute right lower quadrant pain, appendicitis most likely. Differential includes ureteral stone, ovarian pathology, diverticulitis and mesenteric adenitis.",
+   "plan": "NPO, intravenous fluids, analgesia and antiemetic, broad-spectrum antibiotics, CT abdomen and pelvis, general surgery consultation for appendectomy.",
+   "discharge": "Underwent laparoscopic appendectomy without complication. Tolerating diet, afebrile and pain controlled with oral medication. Discharged with wound care instructions and surgical follow-up in two weeks.",
+   "meds": [
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "6922",
+     "name": "Metronidazole",
+     "dose": "500 mg",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "7052",
+     "name": "Morphine",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.75,
+     "abnormal": [
+      12.5,
+      21.0
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      22,
+      140
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    },
+    {
+     "loinc": "3040-3",
+     "name": "Lipase",
+     "unit": "U/L",
+     "ref": "0\u2013160",
+     "lo": 0,
+     "hi": 160,
+     "decimals": 0,
+     "abnormalChance": 0.05,
+     "abnormal": [
+      170,
+      300
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      2.4,
+      3.4
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Abdomen/Pelvis",
+     "outcomes": [
+      {
+       "p": 0.72,
+       "findings": "The appendix is dilated to 11 mm with wall thickening, hyperenhancement and surrounding fat stranding. An appendicolith is present at the base. No free air.",
+       "impression": "Acute uncomplicated appendicitis."
+      },
+      {
+       "p": 0.1,
+       "findings": "Dilated, thick-walled appendix with a rim-enhancing right lower quadrant fluid collection containing gas, measuring 4.1 cm, with adjacent inflammatory change.",
+       "impression": "Perforated appendicitis with abscess formation. Surgical consultation recommended. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.18,
+       "findings": "The appendix is normal in caliber and fills with air. No inflammatory change in the right lower quadrant. Small amount of physiologic pelvic fluid.",
+       "impression": "Normal appendix. No acute abdominal or pelvic abnormality."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "pneumonia",
+   "condition": "Community-Acquired Pneumonia",
+   "snomed": "385093006",
+   "icd10": "J18.9",
+   "complaints": [
+    "Persistent fever and productive cough for 4 days",
+    "Productive cough with green sputum and fever for five days",
+    "Fever and fast breathing with confusion in a nursing home resident"
+   ],
+   "hpi": "Several days of fever, productive cough and pleuritic chest discomfort with increasing shortness of breath. Mild confusion noted by family in the older patient.",
+   "assessment": "Community-acquired pneumonia. Severity assessed with CURB-65; sepsis screening performed. Differential includes influenza, COVID-19, heart failure and pulmonary embolism.",
+   "plan": "Chest radiograph, blood cultures and lactate, empiric beta-lactam plus macrolide, oxygen as needed, intravenous fluids, early mobilization, reassess for admission level.",
+   "discharge": "Treated for community-acquired pneumonia with antibiotics and supportive care. Fever resolved and oxygen saturation normalized on room air. Discharged on oral antibiotics with a repeat chest radiograph in six weeks.",
+   "meds": [
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "18631",
+     "name": "Azithromycin",
+     "dose": "500 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      12.8,
+      24.0
+     ]
+    },
+    {
+     "loinc": "33959-8",
+     "name": "Procalcitonin",
+     "unit": "ng/mL",
+     "ref": "<0.5",
+     "lo": 0,
+     "hi": 0.5,
+     "decimals": 2,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      0.7,
+      12.0
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      2.3,
+      4.1
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      1.4,
+      2.6
+     ]
+    },
+    {
+     "loinc": "3094-0",
+     "name": "BUN",
+     "unit": "mg/dL",
+     "ref": "7\u201320",
+     "lo": 7,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      24,
+      48
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      128,
+      134
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.55,
+       "findings": "Dense consolidation in the right lower lobe with air bronchograms. No pleural effusion or pneumothorax. The heart size is normal.",
+       "impression": "Right lower lobe pneumonia."
+      },
+      {
+       "p": 0.2,
+       "findings": "Patchy bilateral airspace opacities, greater in the lower zones. A small right pleural effusion is present.",
+       "impression": "Multifocal pneumonia with a small right parapneumonic effusion."
+      },
+      {
+       "p": 0.25,
+       "findings": "Subtle left basilar opacity. The remaining lungs are clear. No effusion.",
+       "impression": "Subtle left basilar opacity, which may represent early pneumonia. Short-interval follow-up is suggested."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "sepsis",
+   "condition": "Severe Sepsis",
+   "snomed": "91302008",
+   "icd10": "A41.9",
+   "complaints": [
+    "High-grade fever with chills and confusion since last night",
+    "Septic looking with low blood pressure after a urinary infection"
+   ],
+   "hpi": "High fever with rigors, confusion and weakness over the last day. Recent urinary symptoms reported. Low blood pressure and tachycardia at triage.",
+   "assessment": "Sepsis with suspected urinary source and organ dysfunction. Fluid-responsive hypotension; lactate elevated. Source control and early antimicrobials are the priority.",
+   "plan": "Blood and urine cultures before antibiotics, broad-spectrum antimicrobials within the hour, 30 mL/kg crystalloid, serial lactate, vasopressors if refractory, source imaging, admit to monitored bed.",
+   "discharge": "Treated for sepsis with antibiotics and fluid resuscitation; cultures guided narrowing of therapy. Hemodynamics normalized and mental status returned to baseline. Discharged on oral antibiotics with primary care follow-up.",
+   "meds": [
+    {
+     "rxnorm": "11124",
+     "name": "Vancomycin",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Q12H"
+    },
+    {
+     "rxnorm": "20481",
+     "name": "Cefepime",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.85,
+     "abnormal": [
+      2.4,
+      7.0
+     ],
+     "criticalHigh": 4.0
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.8,
+     "abnormal": [
+      13.0,
+      28.0
+     ]
+    },
+    {
+     "loinc": "33959-8",
+     "name": "Procalcitonin",
+     "unit": "ng/mL",
+     "ref": "<0.5",
+     "lo": 0,
+     "hi": 0.5,
+     "decimals": 2,
+     "abnormalChance": 0.8,
+     "abnormal": [
+      2.5,
+      30.0
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      1.5,
+      3.8
+     ]
+    },
+    {
+     "loinc": "777-3",
+     "name": "Platelets",
+     "unit": "10*3/uL",
+     "ref": "150\u2013400",
+     "lo": 150,
+     "hi": 400,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      70,
+      140
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.75,
+       "findings": "The lungs are clear. The cardiomediastinal silhouette is normal. No effusion or pneumothorax.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.25,
+       "findings": "Right lower zone airspace opacity consistent with consolidation.",
+       "impression": "Right lower zone pneumonia, a possible source of sepsis."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "pyelo",
+   "condition": "Acute Pyelonephritis",
+   "snomed": "45816000",
+   "icd10": "N10",
+   "complaints": [
+    "Burning with urination and flank pain since yesterday"
+   ],
+   "hpi": "Burning with urination, urgency and right flank pain for two days, with fever and chills. No prior stones reported.",
+   "assessment": "Acute pyelonephritis. Differential includes obstructing ureteral stone, cystitis and musculoskeletal flank pain.",
+   "plan": "Urinalysis and urine culture, blood cultures if febrile, intravenous ceftriaxone, antiemetic and antipyretic, imaging if obstruction is suspected, reassess for oral step-down.",
+   "discharge": "Treated for acute pyelonephritis with intravenous then oral antibiotics. Afebrile with improving flank pain; culture sensitivities reviewed. Discharged on a completed oral course with primary care follow-up.",
+   "meds": [
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      12.5,
+      20.0
+     ]
+    },
+    {
+     "loinc": "5821-4",
+     "name": "Urine WBC",
+     "unit": "/HPF",
+     "ref": "0\u20135",
+     "lo": 0,
+     "hi": 5,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      25,
+      250
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      1.4,
+      2.3
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      2.4,
+      3.5
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      160,
+      320
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Abdomen/Pelvis",
+     "outcomes": [
+      {
+       "p": 0.5,
+       "findings": "Right perinephric stranding with a striated nephrogram and mild renal enlargement. No hydronephrosis or calculus.",
+       "impression": "Findings consistent with acute right pyelonephritis."
+      },
+      {
+       "p": 0.15,
+       "findings": "A 7 mm obstructing calculus at the right ureterovesical junction with moderate hydroureteronephrosis and perinephric stranding.",
+       "impression": "Obstructing right ureteral stone with hydronephrosis and probable infection. Urgent urology contact is advised. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.35,
+       "findings": "The kidneys enhance symmetrically without focal lesion, stone or hydronephrosis. Bladder wall thickening is mild.",
+       "impression": "No acute renal abnormality. Mild bladder wall thickening may reflect cystitis."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "gastroenteritis",
+   "condition": "Acute Gastroenteritis with Dehydration",
+   "snomed": "25374005",
+   "icd10": "A09",
+   "complaints": [
+    "Vomiting and diarrhea for two days with dizziness"
+   ],
+   "hpi": "Two days of vomiting and watery diarrhea with poor oral intake, light-headedness on standing and reduced urine output. No blood in stool. Sick contacts at home.",
+   "assessment": "Acute gastroenteritis with moderate dehydration. Electrolytes and renal function assessed. No features of peritonitis or gastrointestinal bleeding.",
+   "plan": "Intravenous crystalloid, antiemetic, electrolyte replacement per results, oral rehydration trial, stool studies if prolonged or severe, reassess abdomen.",
+   "discharge": "Treated for acute gastroenteritis with intravenous fluids and antiemetics. Tolerating oral intake with normal electrolytes. Discharged with hydration and diet instructions and return precautions.",
+   "meds": [
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    },
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "8591",
+     "name": "Potassium Chloride",
+     "dose": "20 mEq",
+     "route": "PO",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      128,
+      134
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      2.8,
+      3.4
+     ]
+    },
+    {
+     "loinc": "3094-0",
+     "name": "BUN",
+     "unit": "mg/dL",
+     "ref": "7\u201320",
+     "lo": 7,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      24,
+      52
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      1.4,
+      2.4
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      150,
+      230
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      2.3,
+      3.4
+     ]
+    }
+   ],
+   "imaging": []
+  },
+  {
+   "key": "hyperglycemia",
+   "condition": "Hyperglycemic Crisis (Type 2 Diabetes)",
+   "snomed": "368051000119109",
+   "icd10": "E11.65",
+   "complaints": [
+    "Very high blood sugar with constant thirst and frequent urination"
+   ],
+   "hpi": "Several days of polyuria, constant thirst and fatigue with home glucose readings above the meter range. Reduced oral intake and mild confusion reported by family.",
+   "assessment": "Severe hyperglycemia with volume depletion in type 2 diabetes. Hyperosmolar hyperglycemic state versus diabetic ketoacidosis to be distinguished by osmolality and ketones.",
+   "plan": "Intravenous isotonic fluids, insulin infusion once potassium is safe, hourly glucose, electrolyte and osmolality monitoring, identify precipitant, endocrinology input, admit to monitored bed.",
+   "discharge": "Treated for a hyperglycemic crisis with fluids and insulin. Glucose normalized and mental status cleared. Discharged on an adjusted diabetes regimen with endocrinology and diabetes education follow-up.",
+   "meds": [
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "253182",
+     "name": "Insulin Regular",
+     "dose": "0.1 units/kg/h",
+     "route": "IV",
+     "frequency": "Infusion"
+    },
+    {
+     "rxnorm": "8591",
+     "name": "Potassium Chloride",
+     "dose": "20 mEq",
+     "route": "PO",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.97,
+     "abnormal": [
+      460,
+      880
+     ],
+     "criticalHigh": 500
+    },
+    {
+     "loinc": "2692-2",
+     "name": "Serum Osmolality",
+     "unit": "mOsm/kg",
+     "ref": "275\u2013295",
+     "lo": 275,
+     "hi": 295,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      312,
+      382
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      128,
+      134
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      5.3,
+      6.2
+     ],
+     "criticalHigh": 6.0
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      1.5,
+      3.6
+     ]
+    },
+    {
+     "loinc": "4548-4",
+     "name": "Hemoglobin A1c",
+     "unit": "%",
+     "ref": "4.0\u20135.6",
+     "lo": 4.0,
+     "hi": 5.6,
+     "decimals": 1,
+     "abnormalChance": 0.95,
+     "abnormal": [
+      9.0,
+      14.2
+     ]
+    }
+   ],
+   "imaging": []
+  },
+  {
+   "key": "anaphylaxis",
+   "condition": "Anaphylaxis",
+   "snomed": "39579001",
+   "icd10": "T78.2XXA",
+   "complaints": [
+    "Allergic reaction with hives and swelling after starting a new medicine"
+   ],
+   "hpi": "Hives, lip and facial swelling, throat tightness and wheeze beginning within an hour of the first dose of a newly prescribed medication. Light-headed with a fall in blood pressure at triage.",
+   "assessment": "Anaphylaxis, likely drug-induced. Airway at risk; hemodynamics monitored. Offending agent discontinued.",
+   "plan": "Intramuscular epinephrine, airway assessment, intravenous fluids, antihistamine and corticosteroid as adjuncts, observation for biphasic reaction, allergy documentation, epinephrine auto-injector at discharge.",
+   "discharge": "Treated for anaphylaxis with epinephrine, antihistamine and steroid with full resolution of symptoms. Observed for the recommended period. Discharged with an epinephrine auto-injector, the culprit drug added to the allergy list and allergy follow-up.",
+   "meds": [
+    {
+     "rxnorm": "3992",
+     "name": "Epinephrine",
+     "dose": "0.3 mg",
+     "route": "IM",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "3498",
+     "name": "Diphenhydramine",
+     "dose": "50 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "6902",
+     "name": "Methylprednisolone",
+     "dose": "125 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "4278",
+     "name": "Famotidine",
+     "dose": "20 mg",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.5,
+      11.9
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      3.2,
+      3.4
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.4,
+      1.8
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      2.4,
+      4.0
+     ]
+    }
+   ],
+   "imaging": []
+  },
+  {
+   "key": "syncope",
+   "condition": "Syncope",
+   "snomed": "271594007",
+   "icd10": "R55",
+   "complaints": [
+    "Fainting spell at work, now feeling very tired",
+    "Fainting episode with near syncope while standing"
+   ],
+   "hpi": "Brief loss of consciousness on standing with a short prodrome of light-headedness and warmth, rapid recovery and no seizure activity. No chest pain or palpitations before the event.",
+   "assessment": "Syncope, orthostatic or vasovagal most likely. Arrhythmic and structural cardiac causes, anemia and hypovolemia considered.",
+   "plan": "12-lead ECG, orthostatic vital signs, telemetry, glucose and hemoglobin, troponin, echocardiogram when a structural cause is possible, fluids, risk stratification for disposition.",
+   "discharge": "Evaluated for syncope with monitoring, laboratory studies and echocardiography without a dangerous cause found. Discharged with hydration advice, medication review and outpatient follow-up.",
+   "meds": [
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      48,
+      62
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      8.8,
+      11.8
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      0.05,
+      0.3
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      129,
+      134
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Echocardiogram",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Normal left ventricular size and systolic function, estimated ejection fraction 58 percent. No significant valvular disease. No pericardial effusion.",
+       "impression": "Normal transthoracic echocardiogram."
+      },
+      {
+       "p": 0.25,
+       "findings": "Mild concentric left ventricular hypertrophy with preserved ejection fraction of 55 percent and grade I diastolic dysfunction. No significant valve disease.",
+       "impression": "Mild left ventricular hypertrophy with diastolic dysfunction. Preserved systolic function."
+      },
+      {
+       "p": 0.15,
+       "findings": "Moderately reduced left ventricular systolic function with an estimated ejection fraction of 38 percent and global hypokinesis. Mild mitral regurgitation.",
+       "impression": "Reduced left ventricular ejection fraction. Cardiology correlation is recommended."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "opioid_od",
+   "condition": "Opioid Analgesic Overdose",
+   "snomed": "1149222004",
+   "icd10": "T40.2X1A",
+   "complaints": [
+    "Overdose of pain pills, found drowsy by family"
+   ],
+   "hpi": "Found drowsy by family with an empty prescription bottle of an opioid analgesic nearby. Slow, shallow respirations on arrival with constricted pupils. Time of ingestion uncertain.",
+   "assessment": "Opioid analgesic overdose with respiratory depression. Possible co-ingestion; acetaminophen level required. Intent to be assessed once awake.",
+   "plan": "Airway and ventilatory support, naloxone titrated to respiratory rate, continuous monitoring, acetaminophen level at four hours, ECG, observation after naloxone for recurrent sedation, psychiatric evaluation before discharge.",
+   "discharge": "Treated for opioid overdose with naloxone and monitoring. Acetaminophen level reviewed. Seen by psychiatry and discharged with a safety plan, naloxone kit and substance use follow-up.",
+   "meds": [
+    {
+     "rxnorm": "7242",
+     "name": "Naloxone",
+     "dose": "0.4 mg",
+     "route": "IV",
+     "frequency": "Q2min PRN"
+    },
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      48,
+      62
+     ]
+    },
+    {
+     "loinc": "3298-7",
+     "name": "Acetaminophen Level",
+     "unit": "ug/mL",
+     "ref": "<20",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      22,
+      95
+     ]
+    },
+    {
+     "loinc": "2157-6",
+     "name": "Creatine Kinase",
+     "unit": "U/L",
+     "ref": "30\u2013200",
+     "lo": 30,
+     "hi": 200,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      260,
+      1800
+     ]
+    },
+    {
+     "loinc": "1742-6",
+     "name": "ALT",
+     "unit": "U/L",
+     "ref": "7\u201356",
+     "lo": 7,
+     "hi": 56,
+     "decimals": 0,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      70,
+      180
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      1.4,
+      2.2
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.8,
+       "findings": "The lungs are clear. The cardiomediastinal silhouette is normal. No effusion or pneumothorax.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.2,
+       "findings": "Right lower lobe patchy opacity, consistent with possible aspiration. No effusion.",
+       "impression": "Right lower lobe opacity concerning for aspiration pneumonitis."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "back_pain",
+   "condition": "Acute Low Back Pain After Fall",
+   "snomed": "161891005",
+   "icd10": "M54.50",
+   "complaints": [
+    "Sharp lower back pain after a fall this afternoon"
+   ],
+   "hpi": "Sharp low back pain beginning after a fall from standing height, worse with movement. No leg weakness, numbness or bladder or bowel change. No fever.",
+   "assessment": "Acute mechanical low back pain after a fall. No red-flag neurologic findings. Vertebral compression fracture considered in the older patient.",
+   "plan": "Lumbar spine radiograph, analgesia, gentle mobilization, neurologic reassessment, avoid prolonged bed rest, return precautions for weakness or incontinence.",
+   "discharge": "Evaluated for low back pain after a fall with imaging and examination. No neurologic deficit. Discharged on analgesics with activity guidance and primary care follow-up.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "1 g",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "35827",
+     "name": "Ketorolac",
+     "dose": "15 mg",
+     "route": "IV",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      11.5,
+      14.0
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      24,
+      55
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.12,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Lumbar Spine X-ray",
+     "outcomes": [
+      {
+       "p": 0.55,
+       "findings": "Multilevel degenerative change with disc space narrowing at L4-L5 and L5-S1 and facet arthropathy. Vertebral body heights are maintained. No acute fracture.",
+       "impression": "Degenerative change of the lumbar spine. No acute fracture."
+      },
+      {
+       "p": 0.25,
+       "findings": "Mild anterior wedge deformity of L1 with approximately 20 percent loss of height. Background osteopenia. Alignment is otherwise maintained.",
+       "impression": "Mild L1 compression deformity, age indeterminate; clinical correlation and consideration of further imaging are suggested."
+      },
+      {
+       "p": 0.2,
+       "findings": "Normal alignment and vertebral body heights. Disc spaces are preserved. No acute osseous abnormality.",
+       "impression": "No acute osseous abnormality."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "afib_rvr",
+   "condition": "Atrial Fibrillation with Rapid Ventricular Response",
+   "snomed": "49436004",
+   "icd10": "I48.91",
+   "complaints": [
+    "Palpitations and a racing heart since this morning",
+    "Heart rate fluctuating with lightheadedness",
+    "Chest discomfort after missing blood thinner doses",
+    "Irregular heartbeat found at routine visit, with fatigue"
+   ],
+   "hpi": "Palpitations with an irregular, rapid heartbeat, light-headedness and fatigue. Known atrial fibrillation or new irregular rhythm; recent missed anticoagulant doses in some cases.",
+   "assessment": "Atrial fibrillation with rapid ventricular response, hemodynamically stable. Precipitants (thyroid, electrolytes, infection, ischemia) to be excluded. CHA2DS2-VASc score assessed for anticoagulation.",
+   "plan": "Telemetry and ECG, rate control with intravenous then oral agent, electrolytes and thyroid function, echocardiogram, anticoagulation per risk score and bleeding assessment, cardioversion considered if unstable or persistent.",
+   "discharge": "Treated for atrial fibrillation with rate control and anticoagulation. Heart rate settled below 110 at rest. Discharged on a rate-control agent and anticoagulant with cardiology follow-up.",
+   "meds": [
+    {
+     "rxnorm": "3443",
+     "name": "Diltiazem",
+     "dose": "20 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "6918",
+     "name": "Metoprolol",
+     "dose": "5 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "1364430",
+     "name": "Apixaban",
+     "dose": "5 mg",
+     "route": "PO",
+     "frequency": "BID"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "3016-3",
+     "name": "TSH",
+     "unit": "mIU/L",
+     "ref": "0.4\u20134.0",
+     "lo": 0.4,
+     "hi": 4.0,
+     "decimals": 2,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      0.01,
+      0.3
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "19123-9",
+     "name": "Magnesium",
+     "unit": "mg/dL",
+     "ref": "1.7\u20132.2",
+     "lo": 1.7,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      1.2,
+      1.6
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      0.05,
+      0.4
+     ]
+    },
+    {
+     "loinc": "30934-4",
+     "name": "BNP",
+     "unit": "pg/mL",
+     "ref": "<100",
+     "lo": 0,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      180,
+      900
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      2.0
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "The cardiomediastinal silhouette is normal. The lungs are clear. No pleural effusion.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.3,
+       "findings": "Mild cardiomegaly with cephalization of the pulmonary vasculature and small bilateral effusions.",
+       "impression": "Mild cardiomegaly with pulmonary vascular congestion."
+      }
+     ]
+    },
+    {
+     "exam": "Echocardiogram",
+     "outcomes": [
+      {
+       "p": 0.45,
+       "findings": "Normal left ventricular systolic function, ejection fraction 55 to 60 percent. Mildly dilated left atrium. No significant valvular disease.",
+       "impression": "Preserved ejection fraction with mild left atrial enlargement."
+      },
+      {
+       "p": 0.3,
+       "findings": "Moderately reduced left ventricular systolic function, ejection fraction 40 percent, with a severely dilated left atrium. No thrombus on transthoracic views.",
+       "impression": "Reduced ejection fraction with left atrial enlargement, in keeping with a tachycardia-related or chronic cardiomyopathy."
+      },
+      {
+       "p": 0.25,
+       "findings": "Normal biventricular size and function. Moderately dilated left atrium. Mild mitral regurgitation.",
+       "impression": "Left atrial enlargement with mild mitral regurgitation. Preserved ventricular function."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "hf_exac",
+   "condition": "Acute Decompensated Heart Failure",
+   "snomed": "84114007",
+   "icd10": "I50.9",
+   "complaints": [
+    "Worsening heart failure symptoms with leg swelling and fatigue"
+   ],
+   "hpi": "Progressive leg swelling, weight gain, fatigue and dyspnea on exertion with orthopnea over the last week. Known heart failure with a recent lapse in diuretic adherence or dietary sodium excess.",
+   "assessment": "Acute decompensated heart failure with volume overload. Precipitants include ischemia, arrhythmia, medication non-adherence and renal dysfunction.",
+   "plan": "Intravenous loop diuretic with strict intake and output, daily weights, telemetry, BNP and renal function, chest radiograph, echocardiogram, resume guideline-directed therapy as renal function allows.",
+   "discharge": "Treated for decompensated heart failure with intravenous diuresis and net fluid loss with symptomatic improvement. Transitioned to an oral diuretic regimen. Discharged with a heart failure clinic visit within one week.",
+   "meds": [
+    {
+     "rxnorm": "4603",
+     "name": "Furosemide",
+     "dose": "40 mg",
+     "route": "IV",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "6918",
+     "name": "Metoprolol",
+     "dose": "25 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "29046",
+     "name": "Lisinopril",
+     "dose": "10 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "8591",
+     "name": "Potassium Chloride",
+     "dose": "20 mEq",
+     "route": "PO",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "30934-4",
+     "name": "BNP",
+     "unit": "pg/mL",
+     "ref": "<100",
+     "lo": 0,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.96,
+     "abnormal": [
+      600,
+      3600
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      0.05,
+      0.5
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.5,
+     "abnormal": [
+      1.4,
+      3.1
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      127,
+      134
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "19123-9",
+     "name": "Magnesium",
+     "unit": "mg/dL",
+     "ref": "1.7\u20132.2",
+     "lo": 1.7,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      1.3,
+      1.6
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Cardiomegaly with pulmonary vascular congestion, interstitial edema and small bilateral pleural effusions.",
+       "impression": "Findings consistent with congestive heart failure."
+      },
+      {
+       "p": 0.3,
+       "findings": "Marked cardiomegaly with alveolar edema in a perihilar distribution and moderate bilateral effusions.",
+       "impression": "Pulmonary edema with cardiomegaly and bilateral effusions."
+      },
+      {
+       "p": 0.1,
+       "findings": "Cardiomegaly with mild vascular congestion. No focal consolidation.",
+       "impression": "Mild congestion. Cardiomegaly."
+      }
+     ]
+    },
+    {
+     "exam": "Echocardiogram",
+     "outcomes": [
+      {
+       "p": 0.5,
+       "findings": "Severely reduced left ventricular systolic function with an estimated ejection fraction of 28 percent and global hypokinesis. Moderate functional mitral regurgitation. Dilated left atrium.",
+       "impression": "Severely reduced ejection fraction with global hypokinesis."
+      },
+      {
+       "p": 0.3,
+       "findings": "Preserved left ventricular ejection fraction of 55 percent with moderate concentric hypertrophy and grade II diastolic dysfunction with elevated filling pressures.",
+       "impression": "Heart failure with preserved ejection fraction pattern."
+      },
+      {
+       "p": 0.2,
+       "findings": "Moderately reduced ejection fraction of 35 percent with an inferior wall motion abnormality.",
+       "impression": "Moderately reduced ejection fraction with a regional wall motion abnormality; ischemic evaluation is suggested."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "htn_urgency",
+   "condition": "Hypertensive Urgency",
+   "snomed": "443482000",
+   "icd10": "I16.0",
+   "complaints": [
+    "High blood pressure reading with chest pressure and headache"
+   ],
+   "hpi": "Markedly elevated home blood pressure readings with headache and chest pressure. No focal neurologic deficit, vision change or dyspnea. Missed antihypertensive doses reported.",
+   "assessment": "Hypertensive urgency without evidence of acute end-organ injury so far. Troponin and renal function assessed to exclude hypertensive emergency.",
+   "plan": "Repeat blood pressure after rest, resume oral agents, gradual reduction of no more than 25 percent in the first hours, ECG, troponin, creatinine, urinalysis, reassess for end-organ involvement.",
+   "discharge": "Blood pressure lowered gradually with oral therapy without end-organ injury. Medication regimen reviewed and simplified. Discharged with home blood pressure monitoring and a follow-up visit within one week.",
+   "meds": [
+    {
+     "rxnorm": "17767",
+     "name": "Amlodipine",
+     "dose": "5 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "6185",
+     "name": "Labetalol",
+     "dose": "20 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "29046",
+     "name": "Lisinopril",
+     "dose": "10 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "5470",
+     "name": "Hydralazine",
+     "dose": "10 mg",
+     "route": "IV",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      1.4,
+      2.4
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      0.05,
+      0.2
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.0,
+      11.8
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      131,
+      134
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.65,
+       "findings": "Heart size is within normal limits. The lungs are clear. The thoracic aorta is mildly tortuous.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.35,
+       "findings": "Mild cardiomegaly with a tortuous, ectatic thoracic aorta. The lungs are clear.",
+       "impression": "Mild cardiomegaly, consistent with chronic hypertensive change."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "svt",
+   "condition": "Paroxysmal Supraventricular Tachycardia",
+   "snomed": "6456007",
+   "icd10": "I47.10",
+   "complaints": [
+    "Heart pounding and sweating after exercise"
+   ],
+   "hpi": "Sudden onset of a regular, rapid heartbeat during exertion with light-headedness and sweating, which started abruptly. No chest pain or syncope. Previous similar shorter episodes.",
+   "assessment": "Paroxysmal supraventricular tachycardia, hemodynamically stable. Triggers and thyroid function reviewed.",
+   "plan": "12-lead ECG during tachycardia, vagal maneuvers, adenosine if persistent, then oral rate control, electrolytes and thyroid function, outpatient electrophysiology referral for recurrent episodes.",
+   "discharge": "Rhythm converted to sinus rhythm after vagal maneuvers and adenosine. Observed without recurrence. Discharged with instructions on vagal maneuvers and an electrophysiology referral.",
+   "meds": [
+    {
+     "rxnorm": "296",
+     "name": "Adenosine",
+     "dose": "6 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "6918",
+     "name": "Metoprolol",
+     "dose": "25 mg",
+     "route": "PO",
+     "frequency": "BID"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "3016-3",
+     "name": "TSH",
+     "unit": "mIU/L",
+     "ref": "0.4\u20134.0",
+     "lo": 0.4,
+     "hi": 4.0,
+     "decimals": 2,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      0.01,
+      0.3
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "19123-9",
+     "name": "Magnesium",
+     "unit": "mg/dL",
+     "ref": "1.7\u20132.2",
+     "lo": 1.7,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      1.3,
+      1.6
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.08,
+     "abnormal": [
+      0.05,
+      0.2
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.5,
+      11.9
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 1.0,
+       "findings": "The heart and mediastinum are normal. The lungs are clear. No effusion.",
+       "impression": "No acute cardiopulmonary abnormality."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "sternal_wound",
+   "condition": "Sternal Wound Infection After Cardiac Surgery",
+   "snomed": "58126003",
+   "icd10": "T81.49XA",
+   "complaints": [
+    "Chest wound redness and drainage after bypass surgery"
+   ],
+   "hpi": "Redness, warmth and purulent drainage at the sternal incision two to three weeks after coronary bypass surgery, with low-grade fever. Sternal stability to be assessed.",
+   "assessment": "Postoperative sternal wound infection. Depth of involvement and sternal stability determine the need for operative debridement; mediastinitis must be excluded.",
+   "plan": "Wound culture, blood cultures, inflammatory markers, intravenous antibiotics with MRSA coverage, chest CT for deep infection, cardiac surgery consultation, glycemic control.",
+   "discharge": "Treated for a sternal wound infection with antibiotics and local wound care under cardiac surgery follow-up. Inflammatory markers fell and the wound granulated. Discharged on an extended antibiotic course with close wound-clinic review.",
+   "meds": [
+    {
+     "rxnorm": "11124",
+     "name": "Vancomycin",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Q12H"
+    },
+    {
+     "rxnorm": "20481",
+     "name": "Cefepime",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.8,
+     "abnormal": [
+      12.0,
+      19.0
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      45,
+      210
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.85,
+     "abnormal": [
+      45,
+      110
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      170,
+      320
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Chest",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Sternotomy wires are intact. There is soft tissue stranding and a small subcutaneous fluid collection anterior to the sternum without extension deep to the sternum. No mediastinal fluid or gas.",
+       "impression": "Superficial sternal wound infection without evidence of deep or mediastinal involvement."
+      },
+      {
+       "p": 0.25,
+       "findings": "Sternal wires are intact. There is a retrosternal fluid collection with small foci of gas measuring 3.2 cm and adjacent sternal bone lucency.",
+       "impression": "Findings concerning for deep sternal wound infection with mediastinitis and early osteomyelitis. Urgent cardiac surgery review. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.15,
+       "findings": "Expected postoperative change with mild soft tissue thickening over the sternotomy. No collection.",
+       "impression": "Postoperative change without a drainable collection."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "febrile_neutropenia",
+   "condition": "Febrile Neutropenia",
+   "snomed": "409089005",
+   "icd10": "D70.1",
+   "complaints": [
+    "Fever and chills after chemotherapy two days ago",
+    "Severe low blood counts after chemo with a high temperature"
+   ],
+   "hpi": "Fever and chills beginning two days to two weeks after a cycle of chemotherapy, with fatigue and no clear focus of infection. Central line or mucositis present in some cases.",
+   "assessment": "Febrile neutropenia after chemotherapy, an oncologic emergency. Risk stratified with the MASCC score. Sources to be sought: line, mucosa, lungs, urinary tract and skin.",
+   "plan": "Immediate cultures from blood and any line, empiric antipseudomonal beta-lactam within the hour, CBC with differential, lactate, chest radiograph, neutropenic precautions, hold chemotherapy, oncology review, growth factor per protocol.",
+   "discharge": "Treated for febrile neutropenia with broad-spectrum antibiotics until fever resolved and the neutrophil count recovered. Cultures were reviewed. Discharged with an oral antibiotic plan and oncology follow-up before the next cycle.",
+   "meds": [
+    {
+     "rxnorm": "20481",
+     "name": "Cefepime",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "11124",
+     "name": "Vancomycin",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Q12H"
+    },
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "68442",
+     "name": "Filgrastim",
+     "dose": "480 mcg",
+     "route": "SubQ",
+     "frequency": "Daily"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "751-8",
+     "name": "Neutrophils, absolute",
+     "unit": "10*3/uL",
+     "ref": "1.8\u20137.7",
+     "lo": 1.8,
+     "hi": 7.7,
+     "decimals": 1,
+     "abnormalChance": 1.0,
+     "abnormal": [
+      0.0,
+      0.9
+     ],
+     "criticalLow": 0.5
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 1.0,
+     "abnormal": [
+      0.2,
+      2.8
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      7.0,
+      11.8
+     ]
+    },
+    {
+     "loinc": "777-3",
+     "name": "Platelets",
+     "unit": "10*3/uL",
+     "ref": "150\u2013400",
+     "lo": 150,
+     "hi": 400,
+     "decimals": 0,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      22,
+      140
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      2.3,
+      4.2
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.8,
+     "abnormal": [
+      40,
+      200
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.72,
+       "findings": "The lungs are clear. A right chest port is in satisfactory position with its tip at the cavoatrial junction. No effusion or consolidation.",
+       "impression": "No acute cardiopulmonary abnormality. Port in satisfactory position."
+      },
+      {
+       "p": 0.28,
+       "findings": "Patchy right lower lobe opacity in a neutropenic patient. A port is in place with its tip at the cavoatrial junction.",
+       "impression": "Right lower lobe opacity, which may represent pneumonia in this neutropenic patient. CT chest is suggested if symptoms persist."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "breast_mass",
+   "condition": "Breast Mass, Evaluation",
+   "snomed": "89164003",
+   "icd10": "N63.0",
+   "complaints": [
+    "New painless lump in the breast found last month"
+   ],
+   "hpi": "A painless palpable lump in the breast noticed about a month ago, with no nipple discharge or skin change. No prior breast imaging in the last two years.",
+   "assessment": "New palpable breast mass requiring diagnostic imaging and tissue diagnosis. Triple assessment (clinical, imaging, pathology) to be completed.",
+   "plan": "Diagnostic breast ultrasound, bilateral diagnostic mammogram, image-guided core needle biopsy for any suspicious finding, surgical or oncology consultation, tumor board review if malignant.",
+   "discharge": "Evaluated with breast imaging and tissue sampling. Results reviewed with the patient and the oncology team. Discharged with a scheduled results visit and a clear surveillance or treatment plan.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.5,
+      11.9
+     ]
+    },
+    {
+     "loinc": "17861-6",
+     "name": "Calcium",
+     "unit": "mg/dL",
+     "ref": "8.6\u201310.2",
+     "lo": 8.6,
+     "hi": 10.2,
+     "decimals": 1,
+     "abnormalChance": 0.05,
+     "abnormal": [
+      10.4,
+      11.2
+     ]
+    },
+    {
+     "loinc": "6768-6",
+     "name": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "ref": "44\u2013147",
+     "lo": 44,
+     "hi": 147,
+     "decimals": 0,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      150,
+      210
+     ]
+    },
+    {
+     "loinc": "1742-6",
+     "name": "ALT",
+     "unit": "U/L",
+     "ref": "7\u201356",
+     "lo": 7,
+     "hi": 56,
+     "decimals": 0,
+     "abnormalChance": 0.08,
+     "abnormal": [
+      60,
+      110
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Breast Ultrasound",
+     "outcomes": [
+      {
+       "p": 0.5,
+       "findings": "There is an irregular hypoechoic mass with angular margins and posterior acoustic shadowing measuring 1.9 cm in the upper outer quadrant. A prominent ipsilateral axillary lymph node with cortical thickening is seen.",
+       "impression": "Suspicious mass, BI-RADS category 5. Image-guided core needle biopsy is recommended.",
+       "critical": true
+      },
+      {
+       "p": 0.3,
+       "findings": "An oval, circumscribed, hypoechoic mass measuring 1.4 cm with parallel orientation and no posterior features. No axillary adenopathy.",
+       "impression": "Probably benign mass, BI-RADS category 3. Short-interval follow-up or biopsy as clinically appropriate."
+      },
+      {
+       "p": 0.2,
+       "findings": "A thin-walled anechoic lesion with posterior acoustic enhancement measuring 1.6 cm, consistent with a simple cyst.",
+       "impression": "Simple cyst, BI-RADS category 2. Benign."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "chemo_toxicity",
+   "condition": "Chemotherapy-Related Nausea, Mucositis and Dehydration",
+   "snomed": "34095006",
+   "icd10": "E86.0",
+   "complaints": [
+    "Nausea and fatigue during cancer treatment",
+    "Mouth sores and poor appetite after chemotherapy",
+    "Dehydration and exhaustion during radiation therapy for cancer"
+   ],
+   "hpi": "Persistent nausea, poor oral intake, fatigue and light-headedness during cancer treatment. Mouth soreness and reduced fluid intake over several days.",
+   "assessment": "Treatment-related nausea, mucositis and dehydration with possible electrolyte disturbance and prerenal azotemia. Infection and obstruction considered unlikely.",
+   "plan": "Intravenous crystalloid, scheduled antiemetics, electrolyte repletion, mouth care, nutrition consultation, review of the chemotherapy or radiation schedule with oncology, oral rehydration plan.",
+   "discharge": "Treated with intravenous fluids, antiemetics and electrolyte replacement. Oral intake recovered. Discharged with a modified supportive care regimen and early oncology follow-up.",
+   "meds": [
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    },
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "3264",
+     "name": "Dexamethasone",
+     "dose": "10 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "8591",
+     "name": "Potassium Chloride",
+     "dose": "20 mEq",
+     "route": "PO",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      127,
+      134
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.5,
+     "abnormal": [
+      2.7,
+      3.4
+     ]
+    },
+    {
+     "loinc": "19123-9",
+     "name": "Magnesium",
+     "unit": "mg/dL",
+     "ref": "1.7\u20132.2",
+     "lo": 1.7,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      1.1,
+      1.6
+     ]
+    },
+    {
+     "loinc": "3094-0",
+     "name": "BUN",
+     "unit": "mg/dL",
+     "ref": "7\u201320",
+     "lo": 7,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      24,
+      50
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      1.4,
+      2.4
+     ]
+    },
+    {
+     "loinc": "751-8",
+     "name": "Neutrophils, absolute",
+     "unit": "10*3/uL",
+     "ref": "1.8\u20137.7",
+     "lo": 1.8,
+     "hi": 7.7,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      0.6,
+      1.6
+     ]
+    }
+   ],
+   "imaging": []
+  },
+  {
+   "key": "neck_mass",
+   "condition": "Neck Mass, Oncologic Evaluation",
+   "snomed": "299703001",
+   "icd10": "R22.1",
+   "complaints": [
+    "Growing mass in the neck with unintended weight loss",
+    "Painless lump in the neck with night sweats"
+   ],
+   "hpi": "A painless, slowly enlarging neck mass over weeks with unintended weight loss, fatigue and drenching night sweats in some cases. No fever or sore throat.",
+   "assessment": "Persistent cervical mass with constitutional symptoms. Lymphoma, metastatic disease and head and neck malignancy are the main considerations; infection less likely.",
+   "plan": "CT neck with contrast, CBC with differential, LDH, inflammatory markers, ENT or oncology referral, excisional or core biopsy for definitive diagnosis, staging as indicated.",
+   "discharge": "Evaluated with imaging and laboratory studies; biopsy arranged. Results discussed with the patient and the oncology team. Discharged with a scheduled tissue diagnosis and oncology visit.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      11.5,
+      15.0
+     ]
+    },
+    {
+     "loinc": "14804-9",
+     "name": "LDH",
+     "unit": "U/L",
+     "ref": "140\u2013280",
+     "lo": 140,
+     "hi": 280,
+     "decimals": 0,
+     "abnormalChance": 0.5,
+     "abnormal": [
+      300,
+      820
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      35,
+      95
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      9.5,
+      11.8
+     ]
+    },
+    {
+     "loinc": "17861-6",
+     "name": "Calcium",
+     "unit": "mg/dL",
+     "ref": "8.6\u201310.2",
+     "lo": 8.6,
+     "hi": 10.2,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.4,
+      11.6
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Neck",
+     "outcomes": [
+      {
+       "p": 0.4,
+       "findings": "Multiple enlarged level II and III cervical lymph nodes, the largest measuring 3.4 cm with central necrosis and extracapsular extension. No discrete primary mass identified on this study.",
+       "impression": "Necrotic cervical adenopathy, suspicious for metastatic nodal disease. Tissue sampling and dedicated head and neck evaluation are recommended.",
+       "critical": true
+      },
+      {
+       "p": 0.35,
+       "findings": "Multiple bilateral enlarged, homogeneously enhancing cervical and supraclavicular lymph nodes without necrosis, the largest measuring 2.6 cm.",
+       "impression": "Bilateral homogeneous adenopathy; lymphoproliferative disorder is a consideration. Excisional biopsy and body imaging for staging are suggested.",
+       "critical": true
+      },
+      {
+       "p": 0.25,
+       "findings": "Several mildly enlarged level II lymph nodes with a preserved fatty hilum, the largest 1.4 cm, likely reactive. No mass.",
+       "impression": "Mildly enlarged nodes with benign features, likely reactive. Clinical follow-up is suggested."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "bone_mets",
+   "condition": "Bone Pain with Suspected Skeletal Metastases",
+   "snomed": "94222008",
+   "icd10": "C79.51",
+   "complaints": [
+    "Bone pain and fatigue with known prostate cancer"
+   ],
+   "hpi": "Progressive bone pain in the lower back and hips over weeks with fatigue in a patient with known prostate cancer. Night pain and pain on weight bearing; no leg weakness or incontinence.",
+   "assessment": "Bone pain in prostate cancer, skeletal metastases likely. Spinal cord compression and hypercalcemia must be excluded.",
+   "plan": "MRI of the spine, alkaline phosphatase, calcium and PSA, analgesic titration, dexamethasone if cord compression is suspected, oncology and radiation oncology review, bone-protective therapy.",
+   "discharge": "Pain controlled with a multimodal regimen and palliative radiation planned. Calcium was reviewed and bone-protective therapy started. Discharged with oncology and radiation oncology follow-up.",
+   "meds": [
+    {
+     "rxnorm": "7804",
+     "name": "Oxycodone",
+     "dose": "5 mg",
+     "route": "PO",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "3264",
+     "name": "Dexamethasone",
+     "dose": "4 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6768-6",
+     "name": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "ref": "44\u2013147",
+     "lo": 44,
+     "hi": 147,
+     "decimals": 0,
+     "abnormalChance": 0.8,
+     "abnormal": [
+      160,
+      640
+     ]
+    },
+    {
+     "loinc": "17861-6",
+     "name": "Calcium",
+     "unit": "mg/dL",
+     "ref": "8.6\u201310.2",
+     "lo": 8.6,
+     "hi": 10.2,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      10.5,
+      13.0
+     ],
+     "criticalHigh": 13.0
+    },
+    {
+     "loinc": "2857-1",
+     "name": "PSA",
+     "unit": "ng/mL",
+     "ref": "0\u20134.0",
+     "lo": 0,
+     "hi": 4.0,
+     "decimals": 1,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      11,
+      160
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.5,
+     "abnormal": [
+      8.8,
+      11.8
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      1.4,
+      2.1
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "MRI Spine",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Multiple T1 hypointense lesions involving the lumbar vertebrae and sacrum consistent with osseous metastases. The spinal canal is patent without epidural disease or cord compression.",
+       "impression": "Multilevel osseous metastases. No cord compression."
+      },
+      {
+       "p": 0.25,
+       "findings": "Diffuse metastatic marrow replacement of the thoracic and lumbar spine with an epidural soft tissue component at T10 causing moderate canal narrowing and cord contact.",
+       "impression": "Metastatic disease with epidural extension and canal compromise at T10. Urgent oncology and spine surgery review. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.15,
+       "findings": "Degenerative disc and facet changes of the lumbar spine without suspicious marrow lesion.",
+       "impression": "No metastatic disease demonstrated. Degenerative change."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "lung_ca_prog",
+   "condition": "Lung Cancer, Progression",
+   "snomed": "363358000",
+   "icd10": "C34.90",
+   "complaints": [
+    "Known lung cancer with increasing fatigue and hoarse voice"
+   ],
+   "hpi": "Known lung cancer with increasing fatigue, weight loss and a new hoarse voice over weeks. Mild increase in cough; no hemoptysis.",
+   "assessment": "Lung cancer with clinical progression. A hoarse voice may reflect mediastinal nodal disease involving the left recurrent laryngeal nerve. Hypercalcemia and hyponatremia should be excluded.",
+   "plan": "CT chest with contrast, sodium and calcium, ENT laryngoscopy if hoarseness persists, oncology review of response and next line of therapy, symptom management, goals-of-care discussion.",
+   "discharge": "Disease progression confirmed on imaging and discussed with the oncology team. Symptoms were managed and a treatment change was planned. Discharged with oncology and supportive care follow-up.",
+   "meds": [
+    {
+     "rxnorm": "3264",
+     "name": "Dexamethasone",
+     "dose": "4 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    },
+    {
+     "rxnorm": "435",
+     "name": "Albuterol",
+     "dose": "2.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q4H"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      123,
+      134
+     ]
+    },
+    {
+     "loinc": "17861-6",
+     "name": "Calcium",
+     "unit": "mg/dL",
+     "ref": "8.6\u201310.2",
+     "lo": 8.6,
+     "hi": 10.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      10.4,
+      12.8
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      8.4,
+      11.8
+     ]
+    },
+    {
+     "loinc": "14804-9",
+     "name": "LDH",
+     "unit": "U/L",
+     "ref": "140\u2013280",
+     "lo": 140,
+     "hi": 280,
+     "decimals": 0,
+     "abnormalChance": 0.55,
+     "abnormal": [
+      300,
+      780
+     ]
+    },
+    {
+     "loinc": "6768-6",
+     "name": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "ref": "44\u2013147",
+     "lo": 44,
+     "hi": 147,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      150,
+      320
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Chest",
+     "outcomes": [
+      {
+       "p": 0.65,
+       "findings": "An enlarging spiculated right upper lobe mass now measuring 5.8 cm, previously smaller, with new subcarinal and left paratracheal lymphadenopathy and a new small right pleural effusion.",
+       "impression": "Interval progression of the primary right upper lobe mass with new mediastinal adenopathy and pleural effusion."
+      },
+      {
+       "p": 0.25,
+       "findings": "The right upper lobe mass is stable in size. New small hypoattenuating liver lesions are noted on the visualized upper abdomen. No new thoracic disease.",
+       "impression": "Stable thoracic disease. New hepatic lesions suspicious for metastasis; dedicated abdominal imaging is suggested."
+      },
+      {
+       "p": 0.1,
+       "findings": "Decreased size of the right upper lobe mass with stable mediastinal nodes and no effusion.",
+       "impression": "Partial response of the primary mass. No new thoracic disease."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "lgi_bleed",
+   "condition": "Lower Gastrointestinal Bleeding with Colon Tumor",
+   "snomed": "87763006",
+   "icd10": "K92.2",
+   "complaints": [
+    "Rectal bleeding with a known colon tumor"
+   ],
+   "hpi": "Bright red blood per rectum over several days with fatigue and light-headedness in a patient with a known colon tumor. No abdominal distension or vomiting.",
+   "assessment": "Lower gastrointestinal bleeding from a known colorectal malignancy, with risk of anemia. Hemodynamic stability and obstruction to be assessed.",
+   "plan": "Two large-bore intravenous lines, CBC, type and screen, coagulation studies, transfusion for hemoglobin below 7, CT of the abdomen and pelvis, oncology and surgical review, colonoscopy or interventional options if bleeding persists.",
+   "discharge": "Bleeding settled with supportive care and transfusion as needed. Hemoglobin stabilized. Discharged with oncology and surgical follow-up and iron replacement.",
+   "meds": [
+    {
+     "rxnorm": "9863",
+     "name": "Sodium Chloride 0.9%",
+     "dose": "1000 mL",
+     "route": "IV",
+     "frequency": "Bolus"
+    },
+    {
+     "rxnorm": "40790",
+     "name": "Pantoprazole",
+     "dose": "40 mg",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.85,
+     "abnormal": [
+      6.6,
+      10.8
+     ],
+     "criticalLow": 7.0
+    },
+    {
+     "loinc": "777-3",
+     "name": "Platelets",
+     "unit": "10*3/uL",
+     "ref": "150\u2013400",
+     "lo": 150,
+     "hi": 400,
+     "decimals": 0,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      100,
+      145
+     ]
+    },
+    {
+     "loinc": "6301-6",
+     "name": "INR",
+     "unit": "ratio",
+     "ref": "0.9\u20131.1",
+     "lo": 0.9,
+     "hi": 1.1,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.3,
+      2.0
+     ]
+    },
+    {
+     "loinc": "3094-0",
+     "name": "BUN",
+     "unit": "mg/dL",
+     "ref": "7\u201320",
+     "lo": 7,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      24,
+      40
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      2.3,
+      3.6
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Abdomen/Pelvis",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "A circumferential, enhancing mass in the sigmoid colon measuring 5 cm in length with luminal narrowing and pericolic stranding. No obstruction. Several enlarged pericolic lymph nodes.",
+       "impression": "Sigmoid colon mass with regional adenopathy, consistent with the known primary. No obstruction."
+      },
+      {
+       "p": 0.2,
+       "findings": "The known sigmoid mass is unchanged. New low-attenuation lesions in the liver measure up to 2.2 cm, suspicious for metastases.",
+       "impression": "Known sigmoid mass with new hepatic lesions suspicious for metastatic disease."
+      },
+      {
+       "p": 0.2,
+       "findings": "Active contrast extravasation within the sigmoid colon adjacent to the known mass.",
+       "impression": "Active gastrointestinal hemorrhage at the sigmoid mass. Urgent clinical and interventional review. Critical result.",
+       "critical": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "dvt",
+   "condition": "Deep Vein Thrombosis in a Patient with Cancer",
+   "snomed": "404223003",
+   "icd10": "I82.409",
+   "complaints": [
+    "Leg swelling and pain while on cancer treatment"
+   ],
+   "hpi": "Unilateral leg swelling, calf pain and warmth over several days in a patient receiving cancer treatment. No chest pain or dyspnea reported.",
+   "assessment": "Suspected lower extremity deep vein thrombosis, with higher pretest probability in active malignancy. Pulmonary embolism to be considered if respiratory symptoms develop.",
+   "plan": "Venous duplex ultrasound, D-dimer, platelet count and renal function, anticoagulation once confirmed or while awaiting imaging if probability is high, cancer-associated thrombosis plan with oncology.",
+   "discharge": "Deep vein thrombosis confirmed and anticoagulation started with teaching. Symptoms improved. Discharged on an oral or injectable anticoagulant with follow-up at the oncology and anticoagulation clinic.",
+   "meds": [
+    {
+     "rxnorm": "67108",
+     "name": "Enoxaparin",
+     "dose": "1 mg/kg",
+     "route": "SubQ",
+     "frequency": "Q12H"
+    },
+    {
+     "rxnorm": "1364430",
+     "name": "Apixaban",
+     "dose": "10 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "48065-7",
+     "name": "D-dimer",
+     "unit": "ug/mL FEU",
+     "ref": "<0.50",
+     "lo": 0,
+     "hi": 0.5,
+     "decimals": 2,
+     "abnormalChance": 0.92,
+     "abnormal": [
+      1.2,
+      9.5
+     ]
+    },
+    {
+     "loinc": "777-3",
+     "name": "Platelets",
+     "unit": "10*3/uL",
+     "ref": "150\u2013400",
+     "lo": 150,
+     "hi": 400,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      60,
+      145
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    },
+    {
+     "loinc": "6301-6",
+     "name": "INR",
+     "unit": "ratio",
+     "ref": "0.9\u20131.1",
+     "lo": 0.9,
+     "hi": 1.1,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.2,
+      1.6
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      9.0,
+      11.8
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Venous Doppler Lower Extremity",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "Non-compressible, echogenic thrombus fills the left femoral and popliteal veins with absent flow on Doppler. The common femoral vein is patent.",
+       "impression": "Acute occlusive deep vein thrombosis of the left femoral and popliteal veins.",
+       "critical": true
+      },
+      {
+       "p": 0.3,
+       "findings": "The common femoral, femoral and popliteal veins are fully compressible with normal phasic flow. No thrombus identified.",
+       "impression": "No deep vein thrombosis in the lower extremity."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "resp_failure",
+   "condition": "Acute Respiratory Failure",
+   "snomed": "65710008",
+   "icd10": "J96.01",
+   "complaints": [
+    "Short of breath at rest with bluish lips",
+    "Oxygen levels dropping at home, using the inhaler more often"
+   ],
+   "hpi": "Worsening shortness of breath at rest with bluish discoloration of the lips and low home oxygen readings despite increased inhaler use. Accessory muscle use and difficulty completing sentences.",
+   "assessment": "Acute respiratory failure, hypoxemic with possible hypercapnia. Precipitant may be exacerbation of chronic lung disease, pneumonia, heart failure or pulmonary embolism.",
+   "plan": "Oxygen titration, arterial blood gas, bronchodilators and steroids, non-invasive ventilation if hypercapnic acidosis, chest radiograph, treat precipitant, ICU evaluation, intubation criteria reviewed.",
+   "discharge": "Treated for acute respiratory failure with oxygen, bronchodilators, steroids and non-invasive support. Gas exchange improved and he was weaned to home oxygen levels. Discharged with pulmonary follow-up and a home oxygen assessment.",
+   "meds": [
+    {
+     "rxnorm": "435",
+     "name": "Albuterol",
+     "dose": "2.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q4H"
+    },
+    {
+     "rxnorm": "7213",
+     "name": "Ipratropium",
+     "dose": "0.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q6H"
+    },
+    {
+     "rxnorm": "6902",
+     "name": "Methylprednisolone",
+     "dose": "125 mg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "18631",
+     "name": "Azithromycin",
+     "dose": "500 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2703-7",
+     "name": "Arterial pO2",
+     "unit": "mmHg",
+     "ref": "80\u2013100",
+     "lo": 80,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      42,
+      59
+     ],
+     "criticalLow": 50
+    },
+    {
+     "loinc": "2019-8",
+     "name": "Arterial pCO2",
+     "unit": "mmHg",
+     "ref": "35\u201345",
+     "lo": 35,
+     "hi": 45,
+     "decimals": 0,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      50,
+      92
+     ],
+     "criticalHigh": 80
+    },
+    {
+     "loinc": "2744-1",
+     "name": "Arterial pH",
+     "unit": "",
+     "ref": "7.35\u20137.45",
+     "lo": 7.35,
+     "hi": 7.45,
+     "decimals": 2,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      7.18,
+      7.34
+     ],
+     "criticalLow": 7.2
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      2.3,
+      4.0
+     ]
+    },
+    {
+     "loinc": "30934-4",
+     "name": "BNP",
+     "unit": "pg/mL",
+     "ref": "<100",
+     "lo": 0,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      160,
+      600
+     ]
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      11.5,
+      17.0
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.45,
+       "findings": "Hyperinflated lungs with flattened diaphragms and increased retrosternal air. No focal consolidation, effusion or pneumothorax.",
+       "impression": "Hyperinflation consistent with chronic obstructive lung disease. No acute focal process."
+      },
+      {
+       "p": 0.3,
+       "findings": "Bilateral patchy airspace opacities with air bronchograms, greater on the right.",
+       "impression": "Bilateral airspace disease, which may represent pneumonia or non-cardiogenic edema in this clinical setting."
+      },
+      {
+       "p": 0.25,
+       "findings": "Cardiomegaly with bilateral perihilar haze, vascular redistribution and small effusions.",
+       "impression": "Pulmonary edema with small effusions."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "asthma",
+   "condition": "Acute Asthma Exacerbation",
+   "snomed": "281239006",
+   "icd10": "J45.901",
+   "complaints": [
+    "Asthma attack not relieved by my inhaler"
+   ],
+   "hpi": "Wheezing, chest tightness and cough over a day that has not responded to the rescue inhaler. No fever. Able to speak in short sentences.",
+   "assessment": "Acute asthma exacerbation of moderate severity. Peak flow and oxygen saturation guide disposition; pneumothorax and pneumonia considered if atypical.",
+   "plan": "Repeated short-acting bronchodilator with ipratropium, systemic corticosteroid, controlled oxygen, magnesium for severe cases, reassessment at one hour, review controller therapy before discharge.",
+   "discharge": "Treated for an asthma exacerbation with bronchodilators and steroids with return of normal peak flow. Discharged on an oral steroid burst and an updated asthma action plan with outpatient follow-up.",
+   "meds": [
+    {
+     "rxnorm": "435",
+     "name": "Albuterol",
+     "dose": "2.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q4H"
+    },
+    {
+     "rxnorm": "7213",
+     "name": "Ipratropium",
+     "dose": "0.5 mg",
+     "route": "Inhaled",
+     "frequency": "Q6H"
+    },
+    {
+     "rxnorm": "8640",
+     "name": "Prednisone",
+     "dose": "60 mg",
+     "route": "PO",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "6585",
+     "name": "Magnesium Sulfate",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      11.5,
+      15.5
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      3.0,
+      3.4
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      150,
+      230
+     ]
+    },
+    {
+     "loinc": "2744-1",
+     "name": "Arterial pH",
+     "unit": "",
+     "ref": "7.35\u20137.45",
+     "lo": 7.35,
+     "hi": 7.45,
+     "decimals": 2,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      7.3,
+      7.34
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Chest X-ray",
+     "outcomes": [
+      {
+       "p": 0.75,
+       "findings": "The lungs are clear. The heart and mediastinum are normal. No pneumothorax or effusion.",
+       "impression": "No acute cardiopulmonary abnormality."
+      },
+      {
+       "p": 0.25,
+       "findings": "Mild hyperinflation with bronchial wall thickening. No focal consolidation.",
+       "impression": "Findings consistent with asthma. No acute focal process."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "pe",
+   "condition": "Acute Pulmonary Embolism",
+   "snomed": "59282003",
+   "icd10": "I26.99",
+   "complaints": [
+    "Gasping for air after a long flight with calf pain",
+    "Sudden sharp pain when breathing in after a long flight"
+   ],
+   "hpi": "Sudden shortness of breath and pleuritic chest pain after a long period of immobility such as air travel, with calf pain or swelling. Mild tachycardia.",
+   "assessment": "Suspected pulmonary embolism with a Wells score in the moderate to high range. Hemodynamics and right ventricular strain assessed to guide therapy.",
+   "plan": "CT pulmonary angiography, D-dimer where pretest probability permits, troponin and BNP for risk stratification, therapeutic anticoagulation, oxygen as needed, lower limb duplex, disposition by risk class.",
+   "discharge": "Pulmonary embolism confirmed and anticoagulation started with stable hemodynamics. Discharged on an oral anticoagulant with teaching and hematology or pulmonary follow-up.",
+   "meds": [
+    {
+     "rxnorm": "5224",
+     "name": "Heparin",
+     "dose": "80 units/kg",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "1364430",
+     "name": "Apixaban",
+     "dose": "10 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "48065-7",
+     "name": "D-dimer",
+     "unit": "ug/mL FEU",
+     "ref": "<0.50",
+     "lo": 0,
+     "hi": 0.5,
+     "decimals": 2,
+     "abnormalChance": 0.95,
+     "abnormal": [
+      1.0,
+      8.0
+     ]
+    },
+    {
+     "loinc": "10839-9",
+     "name": "Troponin I",
+     "unit": "ng/mL",
+     "ref": "<0.04",
+     "lo": 0,
+     "hi": 0.04,
+     "decimals": 2,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      0.05,
+      0.9
+     ],
+     "criticalHigh": 0.5
+    },
+    {
+     "loinc": "30934-4",
+     "name": "BNP",
+     "unit": "pg/mL",
+     "ref": "<100",
+     "lo": 0,
+     "hi": 100,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      120,
+      700
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.4,
+      1.8
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      2.3,
+      3.4
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Angiography Chest",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Filling defects within segmental and subsegmental pulmonary arteries of the right lower lobe. The right ventricle is not dilated. The lungs show a small wedge-shaped peripheral opacity.",
+       "impression": "Acute segmental pulmonary emboli in the right lower lobe without right heart strain.",
+       "critical": true
+      },
+      {
+       "p": 0.12,
+       "findings": "Large filling defect at the bifurcation of the main pulmonary artery extending into both lobar arteries with a right-to-left ventricular ratio of 1.3 and contrast reflux into the hepatic veins.",
+       "impression": "Saddle pulmonary embolus with CT evidence of right heart strain. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.28,
+       "findings": "The pulmonary arteries are patent to the subsegmental level without a filling defect. No consolidation or effusion.",
+       "impression": "No pulmonary embolism."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "ams",
+   "condition": "Acute Altered Mental Status",
+   "snomed": "419284004",
+   "icd10": "R41.82",
+   "complaints": [
+    "Unresponsive and barely responding, found by family"
+   ],
+   "hpi": "Found barely responsive by family after a period of unusual drowsiness and poor oral intake. No known head injury. History of diabetes and kidney disease.",
+   "assessment": "Altered mental status with a broad differential: hypoglycemia, metabolic derangement, uremia, sepsis, intracranial process, intoxication and hypoxia.",
+   "plan": "Airway protection and point-of-care glucose, empiric dextrose and naloxone when indicated, electrolytes, renal function, cultures, non-contrast head CT, ECG, treat the precipitant, ICU-level monitoring.",
+   "discharge": "Altered mental status resolved with correction of the underlying metabolic and infectious cause. Mental status returned to baseline. Discharged with medication review and primary care follow-up.",
+   "meds": [
+    {
+     "rxnorm": "4850",
+     "name": "Dextrose",
+     "dose": "25 g",
+     "route": "IV",
+     "frequency": "Once"
+    },
+    {
+     "rxnorm": "7242",
+     "name": "Naloxone",
+     "dose": "0.4 mg",
+     "route": "IV",
+     "frequency": "Q2min PRN"
+    },
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "10454",
+     "name": "Thiamine",
+     "dose": "100 mg",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.45,
+     "abnormal": [
+      26,
+      56
+     ],
+     "criticalLow": 50
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      118,
+      133
+     ],
+     "criticalLow": 120
+    },
+    {
+     "loinc": "3094-0",
+     "name": "BUN",
+     "unit": "mg/dL",
+     "ref": "7\u201320",
+     "lo": 7,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      28,
+      110
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.6,
+     "abnormal": [
+      1.6,
+      5.2
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      2.4,
+      5.0
+     ]
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      11.5,
+      19.0
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Head",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "No acute intracranial hemorrhage, mass effect or large territory infarct. Mild generalized cerebral volume loss.",
+       "impression": "No acute intracranial abnormality."
+      },
+      {
+       "p": 0.3,
+       "findings": "Chronic small vessel ischemic change. No hemorrhage, mass or acute infarct.",
+       "impression": "No acute intracranial abnormality. Chronic microvascular change."
+      },
+      {
+       "p": 0.1,
+       "findings": "Acute subdural hematoma over the right convexity measuring 8 mm with 4 mm of midline shift.",
+       "impression": "Acute right subdural hematoma with mass effect. Critical result.",
+       "critical": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "wrist_fx",
+   "condition": "Distal Radius Fracture",
+   "snomed": "17222009",
+   "icd10": "S52.501A",
+   "complaints": [
+    "Fell on ice and broke my wrist"
+   ],
+   "hpi": "Fall onto an outstretched hand with immediate wrist pain, swelling and deformity. Neurovascular status intact. Osteoporosis risk factors present.",
+   "assessment": "Closed distal radius fracture after a fall. Alignment, joint involvement and median nerve function assessed.",
+   "plan": "Radiographs, analgesia, neurovascular checks, closed reduction under hematoma block if displaced, splint immobilization, orthopedic consultation for operative planning, bone health evaluation.",
+   "discharge": "Treated for a distal radius fracture with reduction and splinting, or fixation when unstable. Pain controlled and fingers warm with intact sensation. Discharged with a cast or splint plan, fracture clinic follow-up and osteoporosis evaluation.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "1 g",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "7804",
+     "name": "Oxycodone",
+     "dose": "5 mg",
+     "route": "PO",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      10.5,
+      11.9
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.12,
+     "abnormal": [
+      1.4,
+      1.8
+     ]
+    },
+    {
+     "loinc": "2823-3",
+     "name": "Potassium",
+     "unit": "mmol/L",
+     "ref": "3.5\u20135.1",
+     "lo": 3.5,
+     "hi": 5.1,
+     "decimals": 1,
+     "abnormalChance": 0.08,
+     "abnormal": [
+      3.1,
+      3.4
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Wrist X-ray",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "There is a transverse fracture of the distal radial metaphysis with dorsal angulation of 22 degrees and 3 mm of radial shortening. The ulnar styloid is intact. The radiocarpal joint is congruent.",
+       "impression": "Dorsally angulated distal radius fracture (Colles type)."
+      },
+      {
+       "p": 0.2,
+       "findings": "A non-displaced fracture of the distal radial metaphysis without intra-articular extension. Alignment is maintained.",
+       "impression": "Non-displaced distal radius fracture."
+      },
+      {
+       "p": 0.1,
+       "findings": "Comminuted intra-articular distal radius fracture with articular step-off of 3 mm and an associated ulnar styloid fracture.",
+       "impression": "Comminuted intra-articular distal radius fracture. Orthopedic surgical review is recommended."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "hip_fx",
+   "condition": "Hip Fracture",
+   "snomed": "359820003",
+   "icd10": "S72.009A",
+   "complaints": [
+    "Possible hip fracture after slipping on the stairs"
+   ],
+   "hpi": "Slipped on the stairs with immediate hip and groin pain and inability to bear weight. Leg shortened and externally rotated on examination. Osteoporosis and hypertension.",
+   "assessment": "Closed femoral neck or proximal femur fracture after a low-energy fall. Surgery within 24 to 48 hours improves outcomes; perioperative risk and anticoagulation reviewed.",
+   "plan": "Hip and pelvis radiographs, analgesia including nerve block, anticoagulation review, type and screen, ECG and preoperative laboratory studies, orthopedic surgery and anesthesia consultation, venous thromboembolism prophylaxis.",
+   "discharge": "Underwent surgical fixation or arthroplasty with early mobilization and physical therapy. Pain controlled and mobilizing with a walker. Discharged to rehabilitation with osteoporosis treatment and orthopedic follow-up.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "1 g",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "7052",
+     "name": "Morphine",
+     "dose": "2 mg",
+     "route": "IV",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "67108",
+     "name": "Enoxaparin",
+     "dose": "40 mg",
+     "route": "SubQ",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "2180",
+     "name": "Cefazolin",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Once"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      8.4,
+      11.8
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      1.4,
+      2.2
+     ]
+    },
+    {
+     "loinc": "6301-6",
+     "name": "INR",
+     "unit": "ratio",
+     "ref": "0.9\u20131.1",
+     "lo": 0.9,
+     "hi": 1.1,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.3,
+      2.2
+     ]
+    },
+    {
+     "loinc": "2951-2",
+     "name": "Sodium",
+     "unit": "mmol/L",
+     "ref": "135\u2013145",
+     "lo": 135,
+     "hi": 145,
+     "decimals": 0,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      128,
+      134
+     ]
+    },
+    {
+     "loinc": "2345-7",
+     "name": "Glucose",
+     "unit": "mg/dL",
+     "ref": "70\u2013140",
+     "lo": 70,
+     "hi": 140,
+     "decimals": 0,
+     "abnormalChance": 0.25,
+     "abnormal": [
+      160,
+      260
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Hip X-ray",
+     "outcomes": [
+      {
+       "p": 0.55,
+       "findings": "There is a displaced subcapital fracture of the femoral neck with varus angulation and proximal migration of the femoral shaft. The acetabulum and pubic rami are intact.",
+       "impression": "Displaced femoral neck fracture.",
+       "critical": true
+      },
+      {
+       "p": 0.3,
+       "findings": "There is a comminuted intertrochanteric fracture of the proximal femur with varus angulation. The femoral head is seated in the acetabulum.",
+       "impression": "Intertrochanteric proximal femur fracture.",
+       "critical": true
+      },
+      {
+       "p": 0.15,
+       "findings": "No definite fracture on the radiographs. Mild degenerative change of the hip. Occult femoral neck fracture is not excluded.",
+       "impression": "No acute fracture identified. MRI is recommended if pain persists and the patient cannot bear weight."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "knee_oa",
+   "condition": "Knee Osteoarthritis, Preoperative Evaluation",
+   "snomed": "239873007",
+   "icd10": "M17.9",
+   "complaints": [
+    "Knee pain and swelling, needs replacement surgery"
+   ],
+   "hpi": "Chronic worsening knee pain with swelling, stiffness and limited walking distance despite conservative treatment. Considering total knee arthroplasty.",
+   "assessment": "Advanced knee osteoarthritis. Preoperative assessment of comorbidities, glycemic control and infection risk completed.",
+   "plan": "Weight-bearing radiographs, preoperative laboratory studies including HbA1c, anesthesia and medical optimization, multimodal analgesia plan, physical therapy prehabilitation, surgical scheduling.",
+   "discharge": "Evaluated and optimized for total knee arthroplasty. Surgical plan and recovery pathway reviewed. Discharged with an operative date and preoperative instructions.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    },
+    {
+     "rxnorm": "140587",
+     "name": "Celecoxib",
+     "dose": "200 mg",
+     "route": "PO",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "10689",
+     "name": "Tramadol",
+     "dose": "50 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "4548-4",
+     "name": "Hemoglobin A1c",
+     "unit": "%",
+     "ref": "4.0\u20135.6",
+     "lo": 4.0,
+     "hi": 5.6,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      6.0,
+      8.8
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      12,
+      40
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      10.5,
+      11.9
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      1.4,
+      1.9
+     ]
+    },
+    {
+     "loinc": "6301-6",
+     "name": "INR",
+     "unit": "ratio",
+     "ref": "0.9\u20131.1",
+     "lo": 0.9,
+     "hi": 1.1,
+     "decimals": 1,
+     "abnormalChance": 0.05,
+     "abnormal": [
+      1.2,
+      1.5
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Knee X-ray",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "Tricompartmental degenerative change with marked medial joint space narrowing, subchondral sclerosis, marginal osteophytes and a small joint effusion. Varus alignment.",
+       "impression": "Severe tricompartmental knee osteoarthritis, most advanced medially."
+      },
+      {
+       "p": 0.3,
+       "findings": "Moderate medial compartment narrowing with osteophyte formation and subchondral sclerosis. Patellofemoral degenerative change is mild.",
+       "impression": "Moderate medial compartment knee osteoarthritis."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "ankle_sprain",
+   "condition": "Ankle Sprain",
+   "snomed": "44465007",
+   "icd10": "S93.401A",
+   "complaints": [
+    "Twisted ankle playing basketball, cannot walk"
+   ],
+   "hpi": "Inversion injury to the ankle during sport with immediate lateral ankle pain and swelling and difficulty bearing weight. No prior ankle surgery.",
+   "assessment": "Acute lateral ankle sprain. Ottawa ankle rules applied; fracture excluded by imaging where indicated.",
+   "plan": "Ankle radiographs, RICE, analgesia, functional brace or boot, early protected weight bearing, physical therapy, return-to-sport criteria.",
+   "discharge": "Evaluated for an ankle sprain with imaging. Treated with bracing and analgesia and walking comfortably. Discharged with a rehabilitation program and orthopedic or sports medicine follow-up.",
+   "meds": [
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [],
+   "imaging": [
+    {
+     "exam": "Ankle X-ray",
+     "outcomes": [
+      {
+       "p": 0.75,
+       "findings": "Lateral soft tissue swelling. The ankle mortise is congruent. No acute fracture or malalignment.",
+       "impression": "Lateral soft tissue swelling without fracture."
+      },
+      {
+       "p": 0.25,
+       "findings": "A small avulsion fracture of the distal fibula at the lateral malleolus with overlying soft tissue swelling. The mortise is congruent.",
+       "impression": "Distal fibular avulsion fracture. Orthopedic follow-up is suggested."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "wrist_sprain",
+   "condition": "Wrist Sprain",
+   "snomed": "70704007",
+   "icd10": "S63.509A",
+   "complaints": [
+    "Sprained wrist and swelling after a fall"
+   ],
+   "hpi": "Pain and swelling of the wrist after a fall onto the hand, with tenderness at the base of the thumb. Gripping is painful; neurovascular status intact.",
+   "assessment": "Wrist sprain. Scaphoid fracture considered with snuffbox tenderness and excluded or protected pending repeat imaging.",
+   "plan": "Wrist radiographs including scaphoid views, thumb spica or wrist splint, analgesia, repeat imaging at ten to fourteen days if scaphoid tenderness persists.",
+   "discharge": "Evaluated for a wrist sprain with imaging and splinting. Discharged with analgesia, a splint and early orthopedic follow-up with repeat imaging if pain persists.",
+   "meds": [
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [],
+   "imaging": [
+    {
+     "exam": "Wrist X-ray",
+     "outcomes": [
+      {
+       "p": 0.8,
+       "findings": "No acute fracture or dislocation. Mild dorsal soft tissue swelling. Carpal alignment is preserved.",
+       "impression": "No acute osseous abnormality. Soft tissue swelling only."
+      },
+      {
+       "p": 0.2,
+       "findings": "No definite fracture. A subtle linear lucency of the scaphoid waist is equivocal.",
+       "impression": "Possible non-displaced scaphoid waist fracture. Immobilization and repeat imaging or MRI are recommended."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "shoulder_disloc",
+   "condition": "Anterior Shoulder Dislocation",
+   "snomed": "263021005",
+   "icd10": "S43.006A",
+   "complaints": [
+    "Shoulder dislocated while lifting"
+   ],
+   "hpi": "Acute shoulder pain and deformity while lifting overhead, with the arm held away from the body and inability to rotate. No prior dislocation reported; axillary nerve sensation intact.",
+   "assessment": "Anterior glenohumeral dislocation. Neurovascular status confirmed before and after reduction; associated fractures excluded on imaging.",
+   "plan": "Shoulder radiographs, analgesia and sedation as needed, reduction, post-reduction films and neurovascular reexamination, sling immobilization, orthopedic follow-up for recurrence risk.",
+   "discharge": "Shoulder reduced successfully with intact neurovascular examination. Discharged in a sling with analgesia and orthopedic and physical therapy follow-up.",
+   "meds": [
+    {
+     "rxnorm": "7052",
+     "name": "Morphine",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [],
+   "imaging": [
+    {
+     "exam": "Shoulder X-ray",
+     "outcomes": [
+      {
+       "p": 0.85,
+       "findings": "The humeral head is displaced anteriorly and inferiorly relative to the glenoid, consistent with anterior dislocation. A Hill-Sachs deformity is seen. No glenoid rim fracture.",
+       "impression": "Anterior glenohumeral dislocation with a Hill-Sachs deformity."
+      },
+      {
+       "p": 0.15,
+       "findings": "Anterior glenohumeral dislocation with an associated displaced greater tuberosity fracture.",
+       "impression": "Anterior shoulder dislocation with a greater tuberosity fracture. Orthopedic review is recommended."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "post_arthroplasty",
+   "condition": "Pain After Hip Arthroplasty",
+   "snomed": "309765009",
+   "icd10": "T84.84XA",
+   "complaints": [
+    "Joint pain and stiffness after hip replacement"
+   ],
+   "hpi": "Groin and thigh pain with stiffness weeks to months after hip replacement, worse with first steps. No fever, wound drainage or new injury.",
+   "assessment": "Pain after hip arthroplasty. Infection, loosening, fracture and heterotopic ossification considered; inflammatory markers guide the next step.",
+   "plan": "Hip radiographs, CRP and ESR, analgesia, physical therapy, orthopedic review, further imaging or aspiration if markers are elevated or loosening suspected.",
+   "discharge": "Evaluated after hip arthroplasty with imaging and inflammatory markers without evidence of infection or loosening. Discharged on analgesics and a physical therapy program with orthopedic follow-up.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    },
+    {
+     "rxnorm": "10689",
+     "name": "Tramadol",
+     "dose": "50 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    },
+    {
+     "rxnorm": "25480",
+     "name": "Gabapentin",
+     "dose": "300 mg",
+     "route": "PO",
+     "frequency": "TID"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.3,
+     "abnormal": [
+      14,
+      60
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      24,
+      70
+     ]
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      11.5,
+      13.5
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      10.8,
+      11.9
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Hip X-ray",
+     "outcomes": [
+      {
+       "p": 0.8,
+       "findings": "A total hip arthroplasty is well fixed and appropriately positioned. No periprosthetic lucency, fracture or dislocation. Mild soft tissue calcification adjacent to the greater trochanter.",
+       "impression": "Well-seated hip arthroplasty. No loosening or fracture."
+      },
+      {
+       "p": 0.2,
+       "findings": "A total hip arthroplasty with periprosthetic lucency along the acetabular component measuring 2 mm and mild heterotopic ossification.",
+       "impression": "Periprosthetic lucency raising concern for early loosening. Correlate with inflammatory markers and consider further imaging."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "pji",
+   "condition": "Prosthetic Joint Infection (Knee)",
+   "snomed": "12206431000119102",
+   "icd10": "T84.53XA",
+   "complaints": [
+    "Fever and swelling around a knee replacement"
+   ],
+   "hpi": "Fever, a warm swollen painful knee and reduced motion in a patient with a knee replacement, with recent skin or dental procedure in some cases. Progressive over days.",
+   "assessment": "Suspected prosthetic joint infection of the knee, acute hematogenous or early postoperative. Aspiration and urgent orthopedic review determine the need for washout or revision.",
+   "plan": "Knee aspiration for cell count, crystals and culture before antibiotics when stable, blood cultures, inflammatory markers, radiographs, empiric vancomycin plus an antipseudomonal agent, urgent orthopedic and infectious diseases consultation.",
+   "discharge": "Treated for prosthetic joint infection with surgical debridement and culture-directed intravenous antibiotics. Inflammatory markers fell and the wound healed. Discharged on a long-course antibiotic plan with infectious diseases and orthopedic follow-up.",
+   "meds": [
+    {
+     "rxnorm": "11124",
+     "name": "Vancomycin",
+     "dose": "1 g",
+     "route": "IV",
+     "frequency": "Q12H"
+    },
+    {
+     "rxnorm": "20481",
+     "name": "Cefepime",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "26469-7",
+     "name": "Synovial Fluid WBC",
+     "unit": "/uL",
+     "ref": "<200",
+     "lo": 0,
+     "hi": 200,
+     "decimals": 0,
+     "abnormalChance": 0.95,
+     "abnormal": [
+      3200,
+      64000
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.97,
+     "abnormal": [
+      85,
+      260
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      60,
+      120
+     ]
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.65,
+     "abnormal": [
+      11.8,
+      19.0
+     ]
+    },
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      9.5,
+      11.8
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Knee X-ray",
+     "outcomes": [
+      {
+       "p": 0.4,
+       "findings": "A total knee arthroplasty with a large joint effusion and soft tissue swelling. A thin radiolucent line at the tibial component interface is new compared with the clinical baseline.",
+       "impression": "Joint effusion with possible early component loosening, concerning for periprosthetic infection."
+      },
+      {
+       "p": 0.4,
+       "findings": "A well-positioned total knee arthroplasty with a moderate to large suprapatellar effusion and diffuse soft tissue swelling. No fracture or gas.",
+       "impression": "Large joint effusion about a total knee arthroplasty. Aspiration is recommended."
+      },
+      {
+       "p": 0.2,
+       "findings": "A well-fixed total knee arthroplasty without effusion, lucency or fracture.",
+       "impression": "No radiographic evidence of loosening or fracture."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "acute_monoarthritis",
+   "condition": "Acute Monoarthritis (Septic Arthritis vs Crystal Arthropathy)",
+   "snomed": "699462004",
+   "icd10": "M13.10",
+   "complaints": [
+    "Painful swollen joint with redness"
+   ],
+   "hpi": "A hot, red, swollen and painful joint developing over one to two days, with limited motion. Low-grade fever. Diabetes or renal impairment in some patients.",
+   "assessment": "Acute monoarthritis. Septic arthritis must be excluded urgently; gout and pseudogout are common alternatives.",
+   "plan": "Joint aspiration for cell count, crystals, Gram stain and culture, blood cultures, inflammatory markers, uric acid, radiographs, empiric antibiotics if infection is not excluded, orthopedic consultation.",
+   "discharge": "Joint aspiration established the diagnosis and treatment was started accordingly. Pain and swelling improved. Discharged with a follow-up plan including rheumatology review.",
+   "meds": [
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "2683",
+     "name": "Colchicine",
+     "dose": "0.6 mg",
+     "route": "PO",
+     "frequency": "BID"
+    },
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Daily"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "26469-7",
+     "name": "Synovial Fluid WBC",
+     "unit": "/uL",
+     "ref": "<200",
+     "lo": 0,
+     "hi": 200,
+     "decimals": 0,
+     "abnormalChance": 0.9,
+     "abnormal": [
+      2500,
+      78000
+     ]
+    },
+    {
+     "loinc": "3084-1",
+     "name": "Uric Acid",
+     "unit": "mg/dL",
+     "ref": "3.5\u20137.2",
+     "lo": 3.5,
+     "hi": 7.2,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      7.6,
+      10.8
+     ]
+    },
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.5,
+     "abnormal": [
+      11.5,
+      18.0
+     ]
+    },
+    {
+     "loinc": "1988-5",
+     "name": "C-Reactive Protein",
+     "unit": "mg/L",
+     "ref": "<10",
+     "lo": 0,
+     "hi": 10,
+     "decimals": 0,
+     "abnormalChance": 0.85,
+     "abnormal": [
+      40,
+      210
+     ]
+    },
+    {
+     "loinc": "4537-7",
+     "name": "ESR",
+     "unit": "mm/h",
+     "ref": "0\u201320",
+     "lo": 0,
+     "hi": 20,
+     "decimals": 0,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      40,
+      110
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Knee X-ray",
+     "outcomes": [
+      {
+       "p": 0.55,
+       "findings": "Soft tissue swelling and a moderate suprapatellar joint effusion. Joint spaces are preserved. No fracture, erosion or gas.",
+       "impression": "Joint effusion without bony abnormality."
+      },
+      {
+       "p": 0.25,
+       "findings": "A joint effusion with linear calcification of the menisci (chondrocalcinosis) and mild degenerative change.",
+       "impression": "Joint effusion with chondrocalcinosis, in keeping with crystal arthropathy."
+      },
+      {
+       "p": 0.2,
+       "findings": "Mild degenerative change. No effusion or acute osseous abnormality.",
+       "impression": "No acute osseous abnormality."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "disc_herniation",
+   "condition": "Lumbar Disc Herniation with Radiculopathy",
+   "snomed": "1145238004",
+   "icd10": "M51.26",
+   "complaints": [
+    "Slipped disc pain after lifting a heavy box"
+   ],
+   "hpi": "Sudden low back pain after lifting a heavy box, now radiating down one leg with tingling. No bladder or bowel change, saddle numbness or foot drop.",
+   "assessment": "Lumbar disc herniation with radiculopathy. No cauda equina features at this time; neurologic examination documented.",
+   "plan": "Neurologic examination with strength and reflexes, MRI of the lumbar spine, analgesia and neuropathic agent, short course of anti-inflammatory therapy, physical therapy, spine surgery referral if deficit or persistent pain, strict return precautions.",
+   "discharge": "Evaluated for lumbar radiculopathy with MRI and neurologic examination. Symptoms improved with medication and activity modification. Discharged with physical therapy and spine clinic follow-up and red-flag instructions.",
+   "meds": [
+    {
+     "rxnorm": "5640",
+     "name": "Ibuprofen",
+     "dose": "600 mg",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "25480",
+     "name": "Gabapentin",
+     "dose": "300 mg",
+     "route": "PO",
+     "frequency": "TID"
+    },
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "650 mg",
+     "route": "PO",
+     "frequency": "Q6H PRN"
+    }
+   ],
+   "labs": [],
+   "imaging": [
+    {
+     "exam": "MRI Spine",
+     "outcomes": [
+      {
+       "p": 0.7,
+       "findings": "A broad-based left paracentral disc protrusion at L5-S1 contacts and displaces the descending left S1 nerve root. Mild disc desiccation. The conus and cauda equina are normal.",
+       "impression": "L5-S1 disc protrusion with left S1 nerve root impingement."
+      },
+      {
+       "p": 0.2,
+       "findings": "A large central disc extrusion at L4-L5 causing severe canal stenosis with crowding of the cauda equina nerve roots.",
+       "impression": "Large L4-L5 disc extrusion with severe central canal stenosis. Urgent spine surgery review is advised. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.1,
+       "findings": "Mild diffuse disc bulging at L4-L5 without nerve root compression or canal stenosis.",
+       "impression": "Mild degenerative disc bulge. No nerve root compression."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "rib_fx",
+   "condition": "Rib Fractures After Trauma",
+   "snomed": "33737001",
+   "icd10": "S22.39XA",
+   "complaints": [
+    "Car crash injury with multiple broken ribs"
+   ],
+   "hpi": "Chest wall pain after a motor vehicle crash, worse with breathing and coughing. Tenderness over the lateral ribs. No shortness of breath at rest.",
+   "assessment": "Blunt chest wall trauma with rib fractures. Pneumothorax, hemothorax and pulmonary contusion excluded; pain control and pulmonary toilet are the priority.",
+   "plan": "Chest radiograph and rib series, multimodal analgesia, incentive spirometry, pulse oximetry, repeat imaging if symptoms change, trauma or surgical review, nerve block for severe pain.",
+   "discharge": "Treated for rib fractures with multimodal analgesia and pulmonary toilet. No pneumothorax or respiratory compromise. Discharged with analgesia, incentive spirometry and return precautions.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "1 g",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "35827",
+     "name": "Ketorolac",
+     "dose": "15 mg",
+     "route": "IV",
+     "frequency": "Q6H PRN"
+    },
+    {
+     "rxnorm": "7804",
+     "name": "Oxycodone",
+     "dose": "5 mg",
+     "route": "PO",
+     "frequency": "Q4H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "718-7",
+     "name": "Hemoglobin",
+     "unit": "g/dL",
+     "ref": "12.0\u201317.0",
+     "lo": 12.0,
+     "hi": 17.0,
+     "decimals": 1,
+     "abnormalChance": 0.2,
+     "abnormal": [
+      9.4,
+      11.9
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.4,
+      1.8
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      2.3,
+      3.1
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Rib X-ray",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "Non-displaced fractures of the right fifth, sixth and seventh ribs laterally. No pneumothorax or pleural effusion.",
+       "impression": "Three non-displaced right rib fractures. No pneumothorax."
+      },
+      {
+       "p": 0.2,
+       "findings": "Displaced fractures of the right fourth through sixth ribs with a small right apical pneumothorax and mild adjacent contusion.",
+       "impression": "Displaced right rib fractures with a small pneumothorax. Clinical correlation and short-interval repeat imaging are recommended.",
+       "critical": true
+      },
+      {
+       "p": 0.2,
+       "findings": "No acute rib fracture is identified. Mild soft tissue swelling over the lateral chest wall.",
+       "impression": "No radiographic rib fracture. Occult fracture is not excluded."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "hernia",
+   "condition": "Inguinal Hernia",
+   "snomed": "396232000",
+   "icd10": "K40.90",
+   "complaints": [
+    "Painful bulge in the groin, possible hernia"
+   ],
+   "hpi": "A painful bulge in the groin that appears with straining and coughing, with increased discomfort over days. No vomiting or obstipation.",
+   "assessment": "Inguinal hernia. Reducibility and signs of incarceration or strangulation assessed; imaging when the examination is equivocal.",
+   "plan": "Examination for reducibility, analgesia, CT of the abdomen and pelvis if incarceration is suspected, general surgery consultation, elective or urgent repair according to findings.",
+   "discharge": "Evaluated for an inguinal hernia. Surgical repair was arranged according to examination and imaging findings. Discharged with activity restrictions, red-flag instructions and surgical follow-up.",
+   "meds": [
+    {
+     "rxnorm": "161",
+     "name": "Acetaminophen",
+     "dose": "1 g",
+     "route": "PO",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.15,
+     "abnormal": [
+      11.5,
+      14.5
+     ]
+    },
+    {
+     "loinc": "2524-7",
+     "name": "Lactate",
+     "unit": "mmol/L",
+     "ref": "0.5\u20132.2",
+     "lo": 0.5,
+     "hi": 2.2,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      2.3,
+      3.0
+     ]
+    },
+    {
+     "loinc": "2160-0",
+     "name": "Creatinine",
+     "unit": "mg/dL",
+     "ref": "0.6\u20131.3",
+     "lo": 0.6,
+     "hi": 1.3,
+     "decimals": 1,
+     "abnormalChance": 0.1,
+     "abnormal": [
+      1.4,
+      1.8
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "CT Abdomen/Pelvis",
+     "outcomes": [
+      {
+       "p": 0.6,
+       "findings": "A right inguinal hernia containing fat and a short segment of non-obstructed small bowel with a neck of 2 cm. No bowel wall thickening or free fluid.",
+       "impression": "Reducible-appearing right inguinal hernia containing fat and small bowel without obstruction."
+      },
+      {
+       "p": 0.15,
+       "findings": "A right inguinal hernia containing a loop of small bowel with wall thickening, mesenteric edema and dilated proximal small bowel.",
+       "impression": "Incarcerated right inguinal hernia with small bowel obstruction and possible compromise. Urgent surgical evaluation. Critical result.",
+       "critical": true
+      },
+      {
+       "p": 0.25,
+       "findings": "A small fat-containing right inguinal hernia without bowel involvement.",
+       "impression": "Small fat-containing right inguinal hernia."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "cholecystitis",
+   "condition": "Acute Cholecystitis",
+   "snomed": "65275009",
+   "icd10": "K81.0",
+   "complaints": [
+    "Gallbladder attack after a fatty meal"
+   ],
+   "hpi": "Right upper quadrant pain after a fatty meal, radiating to the right shoulder, with nausea and low-grade fever lasting several hours. Prior similar shorter episodes.",
+   "assessment": "Acute cholecystitis versus biliary colic. Common bile duct stones and pancreatitis considered with liver tests and lipase.",
+   "plan": "Right upper quadrant ultrasound, liver tests and lipase, analgesia and antiemetic, intravenous fluids, antibiotics if cholecystitis, general surgery consultation for early laparoscopic cholecystectomy.",
+   "discharge": "Underwent laparoscopic cholecystectomy without complication. Tolerating diet with pain controlled orally. Discharged with wound care instructions and surgical follow-up.",
+   "meds": [
+    {
+     "rxnorm": "2193",
+     "name": "Ceftriaxone",
+     "dose": "2 g",
+     "route": "IV",
+     "frequency": "Daily"
+    },
+    {
+     "rxnorm": "6922",
+     "name": "Metronidazole",
+     "dose": "500 mg",
+     "route": "IV",
+     "frequency": "Q8H"
+    },
+    {
+     "rxnorm": "7052",
+     "name": "Morphine",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q4H PRN"
+    },
+    {
+     "rxnorm": "26225",
+     "name": "Ondansetron",
+     "dose": "4 mg",
+     "route": "IV",
+     "frequency": "Q8H PRN"
+    }
+   ],
+   "labs": [
+    {
+     "loinc": "6690-2",
+     "name": "WBC",
+     "unit": "10*3/uL",
+     "ref": "4.0\u201311.0",
+     "lo": 4.0,
+     "hi": 11.0,
+     "decimals": 1,
+     "abnormalChance": 0.7,
+     "abnormal": [
+      12.0,
+      19.0
+     ]
+    },
+    {
+     "loinc": "1742-6",
+     "name": "ALT",
+     "unit": "U/L",
+     "ref": "7\u201356",
+     "lo": 7,
+     "hi": 56,
+     "decimals": 0,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      64,
+      230
+     ]
+    },
+    {
+     "loinc": "6768-6",
+     "name": "Alkaline Phosphatase",
+     "unit": "U/L",
+     "ref": "44\u2013147",
+     "lo": 44,
+     "hi": 147,
+     "decimals": 0,
+     "abnormalChance": 0.35,
+     "abnormal": [
+      155,
+      280
+     ]
+    },
+    {
+     "loinc": "1975-2",
+     "name": "Total Bilirubin",
+     "unit": "mg/dL",
+     "ref": "0.1\u20131.2",
+     "lo": 0.1,
+     "hi": 1.2,
+     "decimals": 1,
+     "abnormalChance": 0.4,
+     "abnormal": [
+      1.4,
+      4.2
+     ]
+    },
+    {
+     "loinc": "3040-3",
+     "name": "Lipase",
+     "unit": "U/L",
+     "ref": "0\u2013160",
+     "lo": 0,
+     "hi": 160,
+     "decimals": 0,
+     "abnormalChance": 0.12,
+     "abnormal": [
+      170,
+      420
+     ]
+    }
+   ],
+   "imaging": [
+    {
+     "exam": "Abdominal Ultrasound",
+     "outcomes": [
+      {
+       "p": 0.62,
+       "findings": "The gallbladder contains multiple stones with wall thickening of 5 mm, pericholecystic fluid and a positive sonographic Murphy sign. The common bile duct measures 4 mm.",
+       "impression": "Findings consistent with acute calculous cholecystitis."
+      },
+      {
+       "p": 0.25,
+       "findings": "Gallstones are present without wall thickening or pericholecystic fluid. The sonographic Murphy sign is negative. The common bile duct is normal.",
+       "impression": "Cholelithiasis without sonographic evidence of acute cholecystitis."
+      },
+      {
+       "p": 0.13,
+       "findings": "Cholelithiasis with a dilated common bile duct measuring 9 mm and an echogenic focus in the distal duct.",
+       "impression": "Cholelithiasis with biliary dilation and a possible distal duct stone. MRCP or endoscopic evaluation is suggested."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
