@@ -13,6 +13,7 @@ import {
 import { templateForPresentation, type ConditionTemplate } from "./auto-doc-catalog";
 import { routeDepartment, type Department } from "./chief-complaints";
 import { attendingFor } from "./medical-staff";
+import { composeReport } from "./radiology-reports";
 import { buildAdmissionTransactionBundle, type AdmissionPatient } from "./fhir-admission-discharge";
 import {
   buildChargeItemResource,
@@ -1079,11 +1080,23 @@ async function orderImagingForMrn(
       .maybeSingle();
 
     if (!existing) {
+      const requester = attendingFor(p?.facility_name, mrn, p?.assigned_department).name;
+      // The report is composed now (from the diagnosis scenario's possible reads) and released, signed by the
+      // facility radiologist, by the scheduled reporting job.
+      const composed = composeReport({
+        img,
+        seed: `${mrn}|${img.examType}`,
+        indication: tpl.condition,
+        orderingPhysician: requester,
+      });
       const { error: insErr } = await sb.from("radiology_orders").insert({
         patient_mrn: mrn,
         patient_name: patientName,
         facility_name: p?.facility_name ?? null,
-        requested_by: attendingFor(p?.facility_name, mrn, p?.assigned_department).name,
+        requested_by: requester,
+        pending_report: composed.report,
+        pending_impression: composed.impression,
+        pending_critical: composed.critical,
         exam_type: img.examType,
         modality: modalityFor(img.examType),
         body_part: bodyPartFor(img.examType),
