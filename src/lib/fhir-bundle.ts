@@ -1737,10 +1737,28 @@ export function assessBundleQuality(bundle: any): FhirQuality {
   };
 }
 
+/** Tag an exported FHIR resource as test data (HL7 ActReason HTEST), so it is never taken for a real record. */
+export function markSynthetic<T>(payload: T): T {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const p = payload as {
+    resourceType?: string;
+    meta?: { tag?: Array<{ system?: string; code?: string }> };
+  };
+  if (!p.resourceType) return payload;
+  const tag = {
+    system: "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    code: "HTEST",
+    display: "test health data",
+  };
+  const tags = p.meta?.tag ?? [];
+  if (tags.some((t) => t.code === "HTEST")) return payload;
+  return { ...p, meta: { ...p.meta, tag: [...tags, tag] } } as T;
+}
+
 /** Trigger a JSON download in the browser. */
 export function downloadJson(filename: string, payload: unknown) {
   if (typeof window === "undefined") return;
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+  const blob = new Blob([JSON.stringify(markSynthetic(payload), null, 2)], {
     type: "application/fhir+json",
   });
   const url = URL.createObjectURL(blob);

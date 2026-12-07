@@ -788,7 +788,7 @@ function originChip(r: AppointmentRow): { label: string; cls: string } | null {
       // "Auto-fill" populated practitioner/reason/time with randomly
       // chosen demo values that were never reviewed by staff -- flag it so
       // this never reads as a genuine staff-entered booking.
-      return { label: "Auto-filled Demo", cls: "border-amber-300 bg-amber-50 text-amber-800" };
+      return { label: "Auto-filled", cls: "border-amber-300 bg-amber-50 text-amber-800" };
     case "reception":
       return { label: "Reception", cls: "border-slate-200 bg-slate-50 text-slate-600" };
     default:
@@ -1356,9 +1356,9 @@ function BookAppointmentModal({
         </div>
         {autoFilled && (
           <div className="px-5 pb-3 -mt-1 text-[11px] font-medium text-amber-800 bg-amber-50 border-t border-amber-200 py-2">
-            ⚠ Practitioner, service type, reason and time were auto-filled with random demo values —
-            this will be booked and shown as "Auto-filled Demo", not a staff-reviewed appointment,
-            unless you edit them first.
+            ⚠ Practitioner, service type, reason and time were auto-filled and have not been
+            reviewed — this will be booked and shown as "Auto-filled", not a staff-reviewed
+            appointment, unless you edit them first.
           </div>
         )}
         <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-secondary/30">

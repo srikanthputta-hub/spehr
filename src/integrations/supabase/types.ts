@@ -2671,6 +2671,10 @@ export type Database = {
           status: string;
           svcreq_fhir_id: string | null;
           updated_at: string;
+          accession_no: string | null;
+          pending_critical: boolean;
+          pending_impression: string | null;
+          pending_report: string | null;
         };
         Insert: {
           body_part?: string | null;
@@ -2698,6 +2702,10 @@ export type Database = {
           status?: string;
           svcreq_fhir_id?: string | null;
           updated_at?: string;
+          accession_no?: string | null;
+          pending_critical?: boolean;
+          pending_impression?: string | null;
+          pending_report?: string | null;
         };
         Update: {
           body_part?: string | null;
@@ -2725,6 +2733,10 @@ export type Database = {
           status?: string;
           svcreq_fhir_id?: string | null;
           updated_at?: string;
+          accession_no?: string | null;
+          pending_critical?: boolean;
+          pending_impression?: string | null;
+          pending_report?: string | null;
         };
         Relationships: [];
       };

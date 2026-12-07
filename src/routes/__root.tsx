@@ -12,6 +12,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
 import { FacilityProvider } from "@/lib/facility-context";
+import { PrintFrame } from "@/components/PrintFrame";
 import { useAIAutomation } from "@/hooks/useAIAutomation";
 import { useAutomationWatchdog } from "@/hooks/useAutomationWatchdog";
 import { useBackgroundFhirSync } from "@/hooks/useBackgroundFhirSync";
@@ -179,6 +180,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <FacilityProvider>
         {!isOfficeRoute && <ClinicalAutomation />}
+        <PrintFrame />
         <Outlet />
         <Toaster />
       </FacilityProvider>
