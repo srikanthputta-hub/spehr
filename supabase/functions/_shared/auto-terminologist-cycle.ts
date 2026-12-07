@@ -169,6 +169,7 @@ import {
 } from "./vsac-purpose-text.ts";
 import { vsacSafeText, vsacSafeTextPatch } from "./vsac-safe-text.ts";
 import { allergenClassForRequest, classAliasTokenSource } from "./allergen-class-definitions.ts";
+import { readRequirement, runRequirementPacketPass } from "./requirement-packets.ts";
 import type { AllergenClassPacketResult } from "./allergen-class-packets.ts";
 
 /* ------------------------------------------------------------------ */
@@ -4233,7 +4234,11 @@ export async function runPacketPromotionPass(
   }
   // Revisions (a new version of an existing value set) are completed by a person: not this pass's job.
   const rows = (data as AnyRow[]).filter(
-    (r) => r.source === "auto" && r.status === "draft" && !revisesOf(r.consumer_ref),
+    (r) =>
+      r.source === "auto" &&
+      r.status === "draft" &&
+      !revisesOf(r.consumer_ref) &&
+      !readRequirement(r.consumer_ref), // a requirement brief has no codes to promote: its own pass advances it
   );
   result.candidates = rows.length;
   if (rows.length === 0) return result;
@@ -4630,6 +4635,9 @@ export type CycleDeps = {
   /** Build drug-allergy CLASS packets from RxNorm (allergen-class-packets.ts). Set ONLY by the edge function
    * (service role), which passes `runAllergenClassPacketPass` bound to its options. Runs before the draft pass. */
   allergenClassPass?: (client: MinimalUmlsClient) => Promise<AllergenClassPacketResult>;
+  /** Turn each consumer waiting for a value set into a requirement packet (requirement-packets.ts). Set ONLY by the
+   * edge function (service role). Runs before and after the verification pass. */
+  requirementPackets?: boolean;
 };
 
 export async function runAutoTerminologistCycle(
@@ -4708,6 +4716,8 @@ export async function runAutoTerminologistCycle(
 
     // Drug-allergy classes are defined from RxNorm, not from ordered drugs: this pass owns those
     // requests and runs BEFORE the draft pass, which skips them.
+    let requirementCreated = 0;
+    let requirementAdvanced = 0;
     let allergenClassPackets: AllergenClassPacketResult | undefined;
     if (deps.allergenClassPass) {
       try {
@@ -4716,6 +4726,21 @@ export async function runAutoTerminologistCycle(
         console.warn("[auto-term] allergen class pass failed", e);
       }
     }
+
+    // The value sets spehr REQUIRES come first: every consumer waiting for one gets a requirement packet.
+    const runRequirements = async () => {
+      if (!deps.requirementPackets) return;
+      try {
+        const r = await runRequirementPacketPass(client, {
+          isHandledElsewhere: (name) => !!allergenClassForRequest(name),
+        });
+        requirementCreated += r.created;
+        requirementAdvanced += r.advanced;
+      } catch (e) {
+        console.warn("[auto-term] requirement pass failed", e);
+      }
+    };
+    await runRequirements();
 
     // After the demand pass, so a request parked as awaiting_steward (with its
     // UMLS candidates) this cycle gets its packet in the same cycle.
@@ -4813,6 +4838,7 @@ export async function runAutoTerminologistCycle(
         console.warn("[auto-term] packet verification pass failed", e);
       }
     }
+    await runRequirements(); // advance the briefs this cycle's verification just passed
 
     const totalActed =
       demand.recommended +

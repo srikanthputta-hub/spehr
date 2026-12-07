@@ -19,6 +19,14 @@ export const ENTRY_RULE_LINES: readonly string[] = [
   "Then click Mark as authored.",
 ];
 
+/** The rule box for a value set spehr REQUIRES: no codes are listed, the author decides the content. */
+export const REQUIREMENT_RULE_LINES: readonly string[] = [
+  "spehr needs this value set. The content is yours to decide.",
+  "First search VSAC for a published value set that already fits. If one does, do not author another: record its OID.",
+  "If none fits, author it with the purpose text below. Save as a draft; do not submit or publish.",
+  "Then click Mark as authored.",
+];
+
 /**
  * The same four-line rule box for an item marked "New version": the value set already exists, so
  * nothing is created. Only the codes listed are added.

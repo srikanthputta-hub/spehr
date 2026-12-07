@@ -136,10 +136,12 @@ export function PacketKindChip({ p }: { p: Pick<VsacPacket, "consumer_ref"> }) {
       className={`mr-2 inline-flex items-center rounded-full border px-2 py-0.5 align-middle text-[11px] font-semibold ${
         kind === "revision"
           ? "border-amber-400 bg-amber-50 text-amber-900"
-          : "border-slate-300 bg-slate-50 text-slate-700"
+          : kind === "requirement"
+            ? "border-violet-400 bg-violet-50 text-violet-900"
+            : "border-slate-300 bg-slate-50 text-slate-700"
       }`}
     >
-      {kind === "revision" ? "New version" : "New"}
+      {kind === "revision" ? "New version" : kind === "requirement" ? "Required by spehr" : "New"}
     </span>
   );
 }

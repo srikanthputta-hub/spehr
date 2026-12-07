@@ -1,0 +1,45 @@
+{
+  "_comment": "Per-code attributes spehr needs beside a VSAC value set. VSAC value sets are code lists with no per-code attributes, so the set says WHICH codes count and this table says what spehr does with each one. Used only for codes that are in the published set; all SNOMED CT codes verified active 2026-12-08.",
+  "Isolation Precaution Diagnoses": {
+    "266096002": {
+      "display": "Methicillin resistant Staphylococcus aureus infection",
+      "precaution_type": "Contact"
+    },
+    "186431008": { "display": "Clostridioides difficile infection", "precaution_type": "Contact" },
+    "56717001": { "display": "Tuberculosis", "precaution_type": "Airborne" },
+    "14189004": { "display": "Measles", "precaution_type": "Airborne" },
+    "38907003": { "display": "Varicella", "precaution_type": "Airborne" },
+    "6142004": { "display": "Influenza", "precaution_type": "Droplet" },
+    "840539006": { "display": "COVID-19", "precaution_type": "Droplet" }
+  },
+  "Specialist Consult Triggers": {
+    "422504002": { "display": "Ischemic stroke", "recommended_specialty": "Neurology" },
+    "394659003": { "display": "Acute coronary syndrome", "recommended_specialty": "Cardiology" },
+    "84114007": { "display": "Heart failure", "recommended_specialty": "Cardiology" },
+    "49436004": { "display": "Atrial fibrillation", "recommended_specialty": "Cardiology" },
+    "6456007": { "display": "Supraventricular tachycardia", "recommended_specialty": "Cardiology" },
+    "74400008": { "display": "Appendicitis", "recommended_specialty": "General Surgery" },
+    "65275009": { "display": "Acute cholecystitis", "recommended_specialty": "General Surgery" },
+    "359820003": {
+      "display": "Closed fracture of neck of femur",
+      "recommended_specialty": "Orthopedic Surgery"
+    },
+    "91302008": { "display": "Sepsis", "recommended_specialty": "Infectious Disease" },
+    "59282003": { "display": "Pulmonary embolism", "recommended_specialty": "Pulmonology" },
+    "65710008": {
+      "display": "Acute respiratory failure",
+      "recommended_specialty": "Critical Care"
+    },
+    "409089005": { "display": "Febrile neutropenia", "recommended_specialty": "Oncology" },
+    "94222008": {
+      "display": "Metastatic malignant neoplasm to bone",
+      "recommended_specialty": "Oncology"
+    },
+    "363358000": { "display": "Malignant neoplasm of lung", "recommended_specialty": "Oncology" },
+    "87763006": {
+      "display": "Lower gastrointestinal hemorrhage",
+      "recommended_specialty": "Gastroenterology"
+    },
+    "1149222004": { "display": "Overdose", "recommended_specialty": "Toxicology" }
+  }
+}
