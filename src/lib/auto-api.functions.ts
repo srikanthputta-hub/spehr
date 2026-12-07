@@ -388,7 +388,7 @@ export const getAutoApiLoopStatus = createServerFn({ method: "GET" }).handler(as
     },
     {
       key: "AUTO_TERMINOLOGIST",
-      label: "Auto Terminologist (10 min coverage scan)",
+      label: "Auto Terminologist (coverage scan, 06:00 and 18:00 Irish time)",
       group: "Terminology",
       status: "NORMAL" as const,
       last_run: new Date().toISOString(),

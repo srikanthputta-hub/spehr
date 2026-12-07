@@ -36,6 +36,7 @@ import {
 import { runAllergenClassPacketPass } from "../_shared/allergen-class-packets.ts";
 import { createVsacClient } from "../_shared/vsac-client.ts";
 import { parseStageMode } from "../_shared/vsac-discovery.ts";
+import { shouldRun } from "../_shared/terminologist-schedule.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -68,6 +69,17 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  // The cron fires at 05:00, 06:00, 17:00 and 18:00 UTC; only the 06:00 and 18:00 Irish-time ones run a sweep.
+  let body: unknown = null;
+  try {
+    body = await req.json();
+  } catch {
+    /* no body: a manual call */
+  }
+  if (!shouldRun(body, new Date())) {
+    return json({ ok: true, ran: false, reason: "outside-sweep-slot" });
+  }
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
     auth: { persistSession: false, autoRefreshToken: false },

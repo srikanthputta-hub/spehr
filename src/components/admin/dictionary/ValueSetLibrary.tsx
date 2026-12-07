@@ -590,7 +590,7 @@ export function ValueSetLibrary() {
    * human-initiated deprecation goes through the same review step
    * (Auto Terminologist Activity's "Needs Your Review" → Approve/Dismiss)
    * as an automated one, with the same audit trail. The demand pass picks
-   * this up on its next 10-minute cycle and flags the target
+   * this up on its next sweep (06:00 or 18:00 Irish time) and flags the target
    * "deprecation-suggested"; nothing here touches custom_value_sets.
    */
   const requestDeprecation = async (row: ValueSet) => {
