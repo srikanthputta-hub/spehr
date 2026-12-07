@@ -11,6 +11,7 @@ import {
   getPacketBySlug,
   isQuestionDecided,
   packetMode,
+  requirementOf,
   revisionOf,
   ruleCodeSystem,
   ruleOf,
@@ -19,7 +20,12 @@ import {
   withVsacSafeText,
   type VsacPacket,
 } from "@/lib/vsac-packets";
-import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib/vsac-chrome-guide";
+import {
+  ENTRY_RULE_LINES,
+  REQUIREMENT_RULE_LINES,
+  intensionalRuleLines,
+  revisionRuleLines,
+} from "@/lib/vsac-chrome-guide";
 import {
   AttentionLink,
   BoardLink,
@@ -141,13 +147,20 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
   // What is shown and copied is what gets typed into VSAC: always VSAC-safe, even if the stored text is not.
   const p = withVsacSafeText(stored);
   const [showMarkdown, setShowMarkdown] = useState(false);
-  const steps = buildEntrySteps(p);
+  const req = requirementOf(p);
+  const steps = req && p.entry_checklist.length > 0 ? p.entry_checklist : buildEntrySteps(p);
   const markdown = entrySpecToMarkdown(p);
   const grouping = p.definition_type === "grouping";
   const rev = revisionOf(p);
   // An intensional packet whose rule the engine recorded is entered as a RULE, not as a code table.
   const rule = rev ? null : ruleOf(p);
-  const ruleLines = rev ? revisionRuleLines(rev) : rule ? intensionalRuleLines() : ENTRY_RULE_LINES;
+  const ruleLines = req
+    ? REQUIREMENT_RULE_LINES
+    : rev
+      ? revisionRuleLines(rev)
+      : rule
+        ? intensionalRuleLines()
+        : ENTRY_RULE_LINES;
   const codesHeading = rev ? "Codes to add" : "Codes";
 
   return (
@@ -155,7 +168,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
       aria-labelledby="packet-title"
       data-testid="packet-view"
       data-mode="to_author"
-      data-kind={rev ? "revision" : "new"}
+      data-kind={req ? "requirement" : rev ? "revision" : "new"}
       data-slug={p.slug}
       data-status={p.status}
       className="space-y-4"
@@ -277,7 +290,42 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
           </>
         )}
 
-        {rule ? (
+        {req ? (
+          <FieldSection
+            field="requirement"
+            label="Why spehr needs it"
+            copy={`${req.consumer}${req.purpose ? `: ${req.purpose}` : ""}`}
+            copyLabel="Copy"
+            copyWhat="the requirement"
+          >
+            <dl className="space-y-1 text-sm text-slate-900" data-testid="requirement-spec">
+              <div>
+                <dt className="inline font-semibold">Read by: </dt>
+                <dd className="inline">{req.consumer || "spehr"}</dd>
+              </div>
+              {req.purpose && (
+                <div>
+                  <dt className="inline font-semibold">For: </dt>
+                  <dd className="inline">{req.purpose}</dd>
+                </div>
+              )}
+              <div>
+                <dt className="inline font-semibold">Needed: </dt>
+                <dd className="inline">{req.required ? "Required" : "Optional"}</dd>
+              </div>
+              {p.code_system && (
+                <div>
+                  <dt className="inline font-semibold">Likely vocabulary: </dt>
+                  <dd className="inline">{p.code_system}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="mt-2 text-sm text-slate-700">
+              No codes are listed: decide the content in VSAC. Search for an existing published
+              value set first and record its OID; author a new one only if none fits.
+            </p>
+          </FieldSection>
+        ) : rule ? (
           <FieldSection
             field="rule"
             label="Rule"

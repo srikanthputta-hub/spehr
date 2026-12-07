@@ -4,6 +4,7 @@ import { Loader2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
+import { ISOLATION_SET, withAttributes } from "@/lib/value-set-attributes";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 
@@ -145,7 +146,8 @@ export function BedManagementBoard({
           const pmap: PrecautionMap = {};
           for (const c of conds ?? []) {
             const hit = codeMap.get(String(c.snomed_code));
-            if (hit && !pmap[c.mrn]) pmap[c.mrn] = hit.precaution_type ?? "Contact";
+            if (hit && !pmap[c.mrn])
+              pmap[c.mrn] = withAttributes(ISOLATION_SET, hit).precaution_type ?? "Contact";
           }
           if (!cancelledRef.current) setPrecautions(pmap);
         }

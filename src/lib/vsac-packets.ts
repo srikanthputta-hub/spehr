@@ -157,6 +157,8 @@ export type ConsumerRef = {
   revises?: PacketRevises;
   rule?: PacketRule;
   promotion?: PacketPromotion;
+  /** A requirement brief: the consumer in spehr that waits for this value set (see `requirementOf`). */
+  requirement?: PacketRequirement;
 };
 
 export type VsacPacket = {
@@ -741,11 +743,40 @@ export function ruleText(rule: Pick<PacketRule, "code" | "display">): string {
 }
 
 /** A packet either orders a new value set or is a new version of one that already exists. */
-export type PacketKind = "new" | "revision";
+export type PacketKind = "new" | "revision" | "requirement";
 
-/** 'revision' when `consumer_ref.revises.oid` is a non-empty string, else 'new'. */
+/** 'requirement' for a brief that spehr needs, 'revision' when `consumer_ref.revises.oid` is set, else 'new'. */
 export function packetKind(p: Pick<VsacPacket, "consumer_ref">): PacketKind {
+  if (requirementOf(p)) return "requirement";
   return revisionOf(p) ? "revision" : "new";
+}
+
+export type PacketRequirement = {
+  dependency_id: string;
+  consumer: string;
+  consumer_file: string | null;
+  lookup_mode: string | null;
+  required: boolean;
+  purpose: string | null;
+};
+
+/**
+ * The consumer a requirement packet serves, or null. A requirement packet is a brief for a value set that code in spehr
+ * asks for by name: it carries no codes, the author finds or authors the set in VSAC. Mirrors `readRequirement` in
+ * supabase/functions/_shared/requirement-packets.ts.
+ */
+export function requirementOf(p: Pick<VsacPacket, "consumer_ref">): PacketRequirement | null {
+  const r = p.consumer_ref?.requirement as unknown as Record<string, unknown> | undefined;
+  const id = typeof r?.dependency_id === "string" ? r.dependency_id.trim() : "";
+  if (!r || !id) return null;
+  return {
+    dependency_id: id,
+    consumer: typeof r.consumer === "string" ? r.consumer : "",
+    consumer_file: typeof r.consumer_file === "string" ? r.consumer_file : null,
+    lookup_mode: typeof r.lookup_mode === "string" ? r.lookup_mode : null,
+    required: r.required === true,
+    purpose: typeof r.purpose === "string" ? r.purpose : null,
+  };
 }
 
 /** The existing value set a revision packet changes (name falls back to the packet title), or null. */
@@ -787,6 +818,9 @@ export function normalizePacket(raw: unknown): VsacPacket {
       ...normalizeRevises(ref.revises),
       ...normalizeRule(ref.rule),
       ...normalizePromotion(ref.promotion),
+      ...(ref.requirement && typeof ref.requirement === "object"
+        ? { requirement: ref.requirement as PacketRequirement }
+        : {}),
     },
     purpose: {
       clinical_focus: str(purpose.clinical_focus),

@@ -35,6 +35,7 @@
  * mocked `fetch` and runs unchanged in Deno (edge function) and Node (vitest).
  */
 
+import { readRequirement } from "./requirement-packets.ts";
 import { describeUnpublishablePurpose } from "./vsac-purpose-text.ts";
 import { describeVsacUnsafeText } from "./vsac-safe-text.ts";
 
@@ -1331,6 +1332,46 @@ export async function verifyPacket(
     checks.push({ name, ok: false, severity: "warning", detail });
     warnings.push(detail);
   };
+
+  /* -- a requirement brief (no codes: the author decides the content in VSAC) -- */
+  const requirement = readRequirement(packet.consumer_ref);
+  if (requirement) {
+    const missingBrief: string[] = [];
+    if (!s(packet.title)) missingBrief.push("title");
+    const briefPurpose = isRec(packet.purpose) ? packet.purpose : {};
+    for (const f of PURPOSE_FIELDS) if (!s(briefPurpose[f])) missingBrief.push(`purpose.${f}`);
+    if (missingBrief.length)
+      error("required_fields", `Missing required field(s): ${missingBrief.join(", ")}.`);
+    else okCheck("required_fields", "Title and all four purpose fields are present.");
+    const unsafeBrief = describeVsacUnsafeText(packet);
+    if (unsafeBrief.length) error("vsac_text_safe", unsafeBrief.join(" "));
+    else
+      okCheck("vsac_text_safe", "Title and purpose fields contain only characters VSAC accepts.");
+    const placeholdersBrief = describeUnpublishablePurpose(packet);
+    if (placeholdersBrief.length) error("purpose_publishable", placeholdersBrief.join(" "));
+    else okCheck("purpose_publishable", "Title and purpose fields contain no placeholder text.");
+    const waiting = await ctx.lookupDependencies([requirement.dependency_id]);
+    if (!waiting.ok) return { kind: "inconclusive", error: waiting.error, checks };
+    if (!waiting.found.includes(requirement.dependency_id))
+      error(
+        "consumer_waiting",
+        `The consumer dependency ${requirement.dependency_id} no longer exists.`,
+      );
+    else
+      okCheck(
+        "consumer_waiting",
+        `${requirement.consumer || "A consumer"} waits for this value set (dependency ${requirement.dependency_id}).`,
+      );
+    const verification: Verification = {
+      checked_at: ctx.nowIso(),
+      versions,
+      sources,
+      checks,
+      failures,
+      warnings,
+    };
+    return { kind: failures.length ? "failed" : "passed", verification };
+  }
 
   const kind = classifyCodeSystem(packet.code_system);
   const definitionType = s(packet.definition_type);

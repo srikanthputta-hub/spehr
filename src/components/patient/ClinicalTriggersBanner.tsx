@@ -11,6 +11,7 @@
  *
  * Purely additive — never replaces existing routing / admission logic.
  */
+import { CONSULT_SET, ISOLATION_SET, withAttributes } from "@/lib/value-set-attributes";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert, Stethoscope, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -114,11 +115,17 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   }, [mrn]);
 
   const consultHits = useMemo<CodeEntry[]>(
-    () => (specialist?.codes ?? []).filter((c) => dxCodes.has(c.code)),
+    () =>
+      (specialist?.codes ?? [])
+        .filter((c) => dxCodes.has(c.code))
+        .map((c) => withAttributes(CONSULT_SET, c)),
     [specialist, dxCodes],
   );
   const isolationHits = useMemo<CodeEntry[]>(
-    () => (isolation?.codes ?? []).filter((c) => dxCodes.has(c.code)),
+    () =>
+      (isolation?.codes ?? [])
+        .filter((c) => dxCodes.has(c.code))
+        .map((c) => withAttributes(ISOLATION_SET, c)),
     [isolation, dxCodes],
   );
   const inpatientHits = useMemo<CodeEntry[]>(
