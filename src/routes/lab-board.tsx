@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { attendingFor } from "@/lib/medical-staff";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, FlaskConical, Sparkles, CheckCircle2 } from "lucide-react";
@@ -358,7 +359,7 @@ function LabBoard() {
               })()
             : null),
         status: "Reported",
-        physician: o.requested_by || "Dr. Ghost",
+        physician: o.requested_by || attendingFor(o.facility_name, o.patient_mrn ?? o.id).name,
         hasCritical,
       });
     }

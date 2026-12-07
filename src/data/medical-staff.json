@@ -1,0 +1,642 @@
+{
+  "_comment": "Fictional medical staff for the five facilities (no real people). Source of truth for the staff_roster seed in migration 20261207140000_medical_staff.sql; src/lib/medical-staff.test.ts keeps them in step.",
+  "facilities": {
+    "Memorial Hospital": [
+      {
+        "name": "Dr. Wendy Ingram, MD",
+        "role": "physician",
+        "specialty": "Emergency Medicine",
+        "department": "Emergency Department",
+        "credentials": "MD",
+        "title": "Chief of Emergency Medicine",
+        "consultant": false,
+        "network": false,
+        "extension": "x1100"
+      },
+      {
+        "name": "Dr. Daniel Okafor, MD",
+        "role": "physician",
+        "specialty": "Emergency Medicine",
+        "department": "Emergency Department",
+        "credentials": "MD",
+        "title": "Attending Physician",
+        "consultant": false,
+        "network": false,
+        "extension": "x1101"
+      },
+      {
+        "name": "Dr. Adrian Haddad, DO",
+        "role": "physician",
+        "specialty": "Emergency Medicine",
+        "department": "Emergency Department",
+        "credentials": "DO",
+        "title": "Attending Physician",
+        "consultant": false,
+        "network": false,
+        "extension": "x1102"
+      },
+      {
+        "name": "Dr. Julia Dunmore, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Director, Hospital Medicine",
+        "consultant": false,
+        "network": false,
+        "extension": "x1103"
+      },
+      {
+        "name": "Dr. Quentin Pellegrino, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x1104"
+      },
+      {
+        "name": "Dr. Hiroshi Iyer, DO",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "DO",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x1105"
+      },
+      {
+        "name": "Dr. Victor Alvarado, MD",
+        "role": "physician",
+        "specialty": "Family Medicine",
+        "department": "Family Medicine",
+        "credentials": "MD",
+        "title": "Attending Physician",
+        "consultant": false,
+        "network": false,
+        "extension": "x1106"
+      },
+      {
+        "name": "Dr. Ximena Tran, MD",
+        "role": "physician",
+        "specialty": "Critical Care Medicine",
+        "department": "Intensive Care Unit",
+        "credentials": "MD",
+        "title": "Intensivist",
+        "consultant": true,
+        "network": false,
+        "extension": "x1107"
+      },
+      {
+        "name": "Dr. Camille Xu, MD",
+        "role": "physician",
+        "specialty": "Neurology",
+        "department": "Neurology",
+        "credentials": "MD",
+        "title": "Consulting Neurologist",
+        "consultant": true,
+        "network": true,
+        "extension": "x1108"
+      },
+      {
+        "name": "Dr. Leon Novak, MD",
+        "role": "physician",
+        "specialty": "General Surgery",
+        "department": "General Surgery",
+        "credentials": "MD",
+        "title": "Consulting Surgeon",
+        "consultant": true,
+        "network": false,
+        "extension": "x1109"
+      },
+      {
+        "name": "Dr. Rachel Cheng, MD",
+        "role": "radiologist",
+        "specialty": "Diagnostic Radiology",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Chief of Radiology",
+        "consultant": false,
+        "network": false,
+        "extension": "x1110"
+      },
+      {
+        "name": "Dr. Wei Brennan, MD",
+        "role": "radiologist",
+        "specialty": "Diagnostic Radiology",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Staff Radiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x1111"
+      },
+      {
+        "name": "Dr. Nadia Gutierrez, MD",
+        "role": "pathologist",
+        "specialty": "Anatomic and Clinical Pathology",
+        "department": "Pathology",
+        "credentials": "MD",
+        "title": "Laboratory Medical Director",
+        "consultant": false,
+        "network": true,
+        "extension": "x1112"
+      }
+    ],
+    "City General Infirmary": [
+      {
+        "name": "Dr. Gabriel Nakamura, MD",
+        "role": "physician",
+        "specialty": "Cardiology",
+        "department": "Cardiology",
+        "credentials": "MD",
+        "title": "Chief of Cardiology",
+        "consultant": false,
+        "network": false,
+        "extension": "x2100"
+      },
+      {
+        "name": "Dr. Katherine Delacroix, MD",
+        "role": "physician",
+        "specialty": "Cardiology",
+        "department": "Cardiology",
+        "credentials": "MD",
+        "title": "Attending Cardiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2101"
+      },
+      {
+        "name": "Dr. Andre Lombardi, DO",
+        "role": "physician",
+        "specialty": "Cardiology",
+        "department": "Cardiology",
+        "credentials": "DO",
+        "title": "Attending Cardiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2102"
+      },
+      {
+        "name": "Dr. Samuel Jovanovic, MD",
+        "role": "physician",
+        "specialty": "Interventional Cardiology",
+        "department": "Cardiology",
+        "credentials": "MD",
+        "title": "Director, Cardiac Catheterization Laboratory",
+        "consultant": false,
+        "network": false,
+        "extension": "x2103"
+      },
+      {
+        "name": "Dr. Rohan Jennings, MD",
+        "role": "physician",
+        "specialty": "Cardiac Electrophysiology",
+        "department": "Cardiology",
+        "credentials": "MD",
+        "title": "Electrophysiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2104"
+      },
+      {
+        "name": "Dr. Emmanuel Mbeki, MD",
+        "role": "physician",
+        "specialty": "Cardiothoracic Surgery",
+        "department": "Cardiothoracic Surgery",
+        "credentials": "MD",
+        "title": "Chief of Cardiac Surgery",
+        "consultant": true,
+        "network": false,
+        "extension": "x2105"
+      },
+      {
+        "name": "Dr. Elena Whitlock, MD",
+        "role": "physician",
+        "specialty": "Vascular Surgery",
+        "department": "General Surgery",
+        "credentials": "MD",
+        "title": "Consulting Vascular Surgeon",
+        "consultant": true,
+        "network": false,
+        "extension": "x2106"
+      },
+      {
+        "name": "Dr. Ethan Ibarra, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2107"
+      },
+      {
+        "name": "Dr. Owen Archer, DO",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "DO",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2108"
+      },
+      {
+        "name": "Dr. Yusuf Castellanos, MD",
+        "role": "physician",
+        "specialty": "Nephrology",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Consulting Nephrologist",
+        "consultant": true,
+        "network": true,
+        "extension": "x2109"
+      },
+      {
+        "name": "Dr. Deepa Zielinski, MD",
+        "role": "radiologist",
+        "specialty": "Cardiothoracic Radiology",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Staff Radiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x2110"
+      }
+    ],
+    "St. Jude Medical Center": [
+      {
+        "name": "Dr. Fatima Vasquez, MD",
+        "role": "physician",
+        "specialty": "Medical Oncology",
+        "department": "Oncology",
+        "credentials": "MD",
+        "title": "Chief of Oncology",
+        "consultant": false,
+        "network": false,
+        "extension": "x3100"
+      },
+      {
+        "name": "Dr. Kwame Kaplan, MD",
+        "role": "physician",
+        "specialty": "Medical Oncology",
+        "department": "Oncology",
+        "credentials": "MD",
+        "title": "Attending Oncologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3101"
+      },
+      {
+        "name": "Dr. Carlos Eriksen, DO",
+        "role": "physician",
+        "specialty": "Medical Oncology",
+        "department": "Oncology",
+        "credentials": "DO",
+        "title": "Attending Oncologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3102"
+      },
+      {
+        "name": "Dr. Ivan Hawthorne, MD",
+        "role": "physician",
+        "specialty": "Hematology",
+        "department": "Oncology",
+        "credentials": "MD",
+        "title": "Attending Hematologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3103"
+      },
+      {
+        "name": "Dr. Kenji Bianchi, MD",
+        "role": "physician",
+        "specialty": "Radiation Oncology",
+        "department": "Oncology",
+        "credentials": "MD",
+        "title": "Radiation Oncologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3104"
+      },
+      {
+        "name": "Dr. Jasmine Ramaswamy, MD",
+        "role": "physician",
+        "specialty": "Surgical Oncology",
+        "department": "General Surgery",
+        "credentials": "MD",
+        "title": "Surgical Oncologist",
+        "consultant": true,
+        "network": false,
+        "extension": "x3105"
+      },
+      {
+        "name": "Dr. Uma Sorensen, MD",
+        "role": "physician",
+        "specialty": "Palliative Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Palliative Care Consultant",
+        "consultant": true,
+        "network": true,
+        "extension": "x3106"
+      },
+      {
+        "name": "Dr. Priya Quinn, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3107"
+      },
+      {
+        "name": "Dr. Hannah Donovan, MD",
+        "role": "physician",
+        "specialty": "Infectious Diseases",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Consulting Infectious Diseases Physician",
+        "consultant": true,
+        "network": true,
+        "extension": "x3108"
+      },
+      {
+        "name": "Dr. Nathan Yamamoto, MD",
+        "role": "radiologist",
+        "specialty": "Oncologic Imaging",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Staff Radiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3109"
+      },
+      {
+        "name": "Dr. Imani Jablonski, MD",
+        "role": "pathologist",
+        "specialty": "Hematopathology",
+        "department": "Pathology",
+        "credentials": "MD",
+        "title": "Staff Pathologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x3110"
+      }
+    ],
+    "County Health Pavilion": [
+      {
+        "name": "Dr. Beatrice Holloway, MD",
+        "role": "physician",
+        "specialty": "Pulmonary Medicine",
+        "department": "Pulmonology",
+        "credentials": "MD",
+        "title": "Chief of Pulmonary Medicine",
+        "consultant": false,
+        "network": false,
+        "extension": "x4100"
+      },
+      {
+        "name": "Dr. Zoe Mahoney, MD",
+        "role": "physician",
+        "specialty": "Pulmonary Medicine",
+        "department": "Pulmonology",
+        "credentials": "MD",
+        "title": "Attending Pulmonologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4101"
+      },
+      {
+        "name": "Dr. Mei Verma, DO",
+        "role": "physician",
+        "specialty": "Pulmonary Medicine",
+        "department": "Pulmonology",
+        "credentials": "DO",
+        "title": "Attending Pulmonologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4102"
+      },
+      {
+        "name": "Dr. Amara Underwood, MD",
+        "role": "physician",
+        "specialty": "Critical Care Medicine",
+        "department": "Intensive Care Unit",
+        "credentials": "MD",
+        "title": "Medical Director, Intensive Care Unit",
+        "consultant": false,
+        "network": false,
+        "extension": "x4103"
+      },
+      {
+        "name": "Dr. Olivia Abara, MD",
+        "role": "physician",
+        "specialty": "Critical Care Medicine",
+        "department": "Intensive Care Unit",
+        "credentials": "MD",
+        "title": "Intensivist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4104"
+      },
+      {
+        "name": "Dr. Sofia Lindqvist, DO",
+        "role": "physician",
+        "specialty": "Critical Care Medicine",
+        "department": "Intensive Care Unit",
+        "credentials": "DO",
+        "title": "Intensivist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4105"
+      },
+      {
+        "name": "Dr. Isaac Greaves, MD",
+        "role": "physician",
+        "specialty": "Thoracic Surgery",
+        "department": "Cardiothoracic Surgery",
+        "credentials": "MD",
+        "title": "Consulting Thoracic Surgeon",
+        "consultant": true,
+        "network": false,
+        "extension": "x4106"
+      },
+      {
+        "name": "Dr. Gideon Petrov, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4107"
+      },
+      {
+        "name": "Dr. Freya Ustinov, MD",
+        "role": "radiologist",
+        "specialty": "Thoracic Radiology",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Staff Radiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x4108"
+      }
+    ],
+    "Srik Health Clinic": [
+      {
+        "name": "Dr. Umar Fontaine, MD",
+        "role": "physician",
+        "specialty": "Orthopedic Surgery",
+        "department": "Orthopedic Surgery",
+        "credentials": "MD",
+        "title": "Chief of Orthopedic Surgery",
+        "consultant": false,
+        "network": false,
+        "extension": "x5100"
+      },
+      {
+        "name": "Dr. Lena Bellamy, MD",
+        "role": "physician",
+        "specialty": "Orthopedic Surgery (Joint Reconstruction)",
+        "department": "Orthopedic Surgery",
+        "credentials": "MD",
+        "title": "Attending Surgeon",
+        "consultant": false,
+        "network": false,
+        "extension": "x5101"
+      },
+      {
+        "name": "Dr. Marcus Thackeray, MD",
+        "role": "physician",
+        "specialty": "Orthopedic Trauma",
+        "department": "Orthopedic Surgery",
+        "credentials": "MD",
+        "title": "Attending Surgeon",
+        "consultant": false,
+        "network": false,
+        "extension": "x5102"
+      },
+      {
+        "name": "Dr. Bianca Goldberg, DO",
+        "role": "physician",
+        "specialty": "Sports Medicine",
+        "department": "Orthopedic Surgery",
+        "credentials": "DO",
+        "title": "Attending Surgeon",
+        "consultant": false,
+        "network": false,
+        "extension": "x5103"
+      },
+      {
+        "name": "Dr. Benjamin Fitzgerald, MD",
+        "role": "physician",
+        "specialty": "Orthopedic Spine Surgery",
+        "department": "Orthopedic Surgery",
+        "credentials": "MD",
+        "title": "Spine Surgeon",
+        "consultant": false,
+        "network": false,
+        "extension": "x5104"
+      },
+      {
+        "name": "Dr. Farid Kowalski, MD",
+        "role": "physician",
+        "specialty": "General Surgery",
+        "department": "General Surgery",
+        "credentials": "MD",
+        "title": "Chief of General Surgery",
+        "consultant": false,
+        "network": false,
+        "extension": "x5105"
+      },
+      {
+        "name": "Dr. Dana Ellison, MD",
+        "role": "physician",
+        "specialty": "General Surgery",
+        "department": "General Surgery",
+        "credentials": "MD",
+        "title": "Attending Surgeon",
+        "consultant": false,
+        "network": false,
+        "extension": "x5106"
+      },
+      {
+        "name": "Dr. Tamara Rasmussen, MD",
+        "role": "physician",
+        "specialty": "Anesthesiology",
+        "department": "Anesthesiology",
+        "credentials": "MD",
+        "title": "Chief of Anesthesiology",
+        "consultant": false,
+        "network": false,
+        "extension": "x5107"
+      },
+      {
+        "name": "Dr. Valerie Zimmerman, DO",
+        "role": "physician",
+        "specialty": "Anesthesiology",
+        "department": "Anesthesiology",
+        "credentials": "DO",
+        "title": "Attending Anesthesiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x5108"
+      },
+      {
+        "name": "Dr. Paula Ortega, MD",
+        "role": "physician",
+        "specialty": "Physical Medicine and Rehabilitation",
+        "department": "Orthopedic Surgery",
+        "credentials": "MD",
+        "title": "Consulting Physiatrist",
+        "consultant": true,
+        "network": false,
+        "extension": "x5109"
+      },
+      {
+        "name": "Dr. Helen Caldwell, MD",
+        "role": "physician",
+        "specialty": "Hospital Medicine",
+        "department": "Internal Medicine",
+        "credentials": "MD",
+        "title": "Perioperative Hospitalist",
+        "consultant": false,
+        "network": false,
+        "extension": "x5110"
+      },
+      {
+        "name": "Dr. Laila Everett, MD",
+        "role": "physician",
+        "specialty": "Endocrinology",
+        "department": "Endocrinology",
+        "credentials": "MD",
+        "title": "Consulting Endocrinologist",
+        "consultant": true,
+        "network": true,
+        "extension": "x5111"
+      },
+      {
+        "name": "Dr. Theo Santoro, MD",
+        "role": "radiologist",
+        "specialty": "Musculoskeletal Radiology",
+        "department": "Radiology",
+        "credentials": "MD",
+        "title": "Staff Radiologist",
+        "consultant": false,
+        "network": false,
+        "extension": "x5112"
+      }
+    ]
+  }
+}

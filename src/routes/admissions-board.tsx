@@ -22,6 +22,7 @@ import { BoardHeader } from "@/components/BoardShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
+import { physiciansFor } from "@/lib/medical-staff";
 import { admitPatient, type AdmitInput } from "@/lib/admit-patient";
 import { AdmitPatientModal } from "@/components/admissions/AdmitPatientModal";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
@@ -1034,13 +1035,8 @@ function BookAppointmentModal({
   // user edits any of those auto-filled fields themselves.
   const [autoFilled, setAutoFilled] = useState(false);
 
-  const PRACTITIONERS = [
-    "Dr. Robert Patel, MD",
-    "Dr. Priya Shah, DO",
-    "Dr. Alan Reyes, MD",
-    "Dr. Marcus Lee, MD",
-    "Dr. Elena Park, MD",
-  ];
+  // The facility's own physicians plus consultants who serve the whole network.
+  const PRACTITIONERS = physiciansFor(facility).map((s) => s.name);
   const SERVICE_TYPES = [
     "Outpatient Visit",
     "Follow-up Consultation",

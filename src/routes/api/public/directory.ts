@@ -42,14 +42,19 @@ export const Route = createFileRoute("/api/public/directory")({
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { data, error } = await supabaseAdmin
             .from("staff_roster")
-            .select("name, facility, role, active")
+            .select("name, facility, role, active, specialty, title, credentials")
             .eq("role", "physician")
             .order("facility")
             .order("name");
           if (error) throw error;
           const providers = (data ?? [])
             .filter((r) => r.active !== false)
-            .map((r) => ({ name: r.name, facility: r.facility }));
+            .map((r) => ({
+              name: r.name,
+              facility: r.facility,
+              specialty: (r as { specialty?: string | null }).specialty ?? null,
+              title: (r as { title?: string | null }).title ?? null,
+            }));
           return new Response(
             JSON.stringify({
               facilities: FACILITIES,

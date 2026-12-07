@@ -12,6 +12,7 @@ import {
 } from "@/lib/value-set-registry";
 import { templateForDepartment, type ConditionTemplate } from "./auto-doc-catalog";
 import { routeDepartment, type Department } from "./chief-complaints";
+import { attendingFor } from "./medical-staff";
 import { buildAdmissionTransactionBundle, type AdmissionPatient } from "./fhir-admission-discharge";
 import {
   buildChargeItemResource,
@@ -1072,7 +1073,7 @@ async function orderImagingForMrn(
         patient_mrn: mrn,
         patient_name: patientName,
         facility_name: p?.facility_name ?? null,
-        requested_by: "Auto Doc",
+        requested_by: attendingFor(p?.facility_name, mrn, p?.assigned_department).name,
         exam_type: img.examType,
         modality: modalityFor(img.examType),
         body_part: bodyPartFor(img.examType),
