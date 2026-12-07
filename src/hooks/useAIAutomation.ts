@@ -5,7 +5,7 @@ import { getAutomationEnabled, useAutomationEnabled } from "@/hooks/useAutomatio
 import { ensureNlpRulesHydrated } from "@/lib/safety-conflicts";
 import { autoFillIntake, intakeToSoap, loadIntake, saveIntake } from "@/lib/intake-record";
 import { routeDepartment } from "@/lib/chief-complaints";
-import { templateForDepartment, findLabTemplateByName } from "@/lib/auto-doc-catalog";
+import { templateForPresentation, findLabTemplateByName } from "@/lib/auto-doc-catalog";
 import { attendingFor } from "@/lib/medical-staff";
 import { lookupLabLoinc } from "@/lib/lab-loinc-map";
 import { runAutoDoc } from "@/lib/auto-doc.functions";
@@ -777,7 +777,7 @@ export async function seedAdmission(
   // see the live ORDERED → … → ADMINISTERED / REPORTED transitions.
   // ------------------------------------------------------------------
   const department = routeDepartment(p.chief_complaint ?? "");
-  const tpl = templateForDepartment(department);
+  const tpl = templateForPresentation(p.chief_complaint, department);
   // The attending of record signs the orders (display only; `ordered_by` stays the automation marker the
   // realtime handlers use to avoid cascading these orders twice).
   const attending = attendingFor(p.facility_name, mrn, department).name;
@@ -817,7 +817,7 @@ export async function seedAdmission(
   // so it doesn't delay the staged orders cascade below.
   runAutoDoc({ data: { mrn } }).catch((e) => console.warn("[seedAdmission] runAutoDoc failed", e));
 
-  // First 3 meds, first 2 labs — same shape as the legacy cascade.
+  // Up to 4 meds and 5 labs — the diagnosis-specific work-up (department templates are shorter, so they are unchanged).
   // Automation-only invariant: every ordered med MUST carry an RxNorm code at
   // insert time so the Safety Alerts Engine (which reads `rxnorm_code` on the
   // realtime INSERT event) can evaluate Rule 1 without waiting for async
@@ -825,8 +825,8 @@ export async function seedAdmission(
   const finalMeds = tpl.meds
     .filter((m) => !existingMedNames.has(norm(m.name)))
     .filter((m) => !!m.rxnorm)
-    .slice(0, 3);
-  const finalLabs = tpl.labs.filter((l) => !existingLabNames.has(norm(l.name))).slice(0, 2);
+    .slice(0, 4);
+  const finalLabs = tpl.labs.filter((l) => !existingLabNames.has(norm(l.name))).slice(0, 5);
 
   finalMeds.forEach((m, i) => {
     const t = MED_FIRST_ORDER_DELAY_MS + i * MED_ORDER_GAP_MS;
