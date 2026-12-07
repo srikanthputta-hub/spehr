@@ -1132,6 +1132,105 @@ export async function expandSnomedDescendantsTotal(
   return { outcome: "inconclusive", error: `SNOMED expansion: ${last}` };
 }
 
+/* ------------------------------------------------------------------ */
+/*  Expected expansion (what VSAC should report for a rule)            */
+/* ------------------------------------------------------------------ */
+
+/** The SNOMED CT US Edition module. VSAC expands "SNOMEDCT" against this edition. */
+export const SNOMED_US_MODULE = "731000124108";
+/** Code lists are kept on the packet only up to this size; a larger rule keeps its total only. */
+export const EXPECTED_EXPANSION_LIST_MAX = 200;
+
+export type ExpectedExpansionSide = {
+  /** Human label of the release, e.g. "SNOMED CT International 20260701". */
+  edition: string;
+  total: number;
+  /** Present only when total <= EXPECTED_EXPANSION_LIST_MAX. */
+  codes?: Array<{ code: string; display: string }>;
+};
+/**
+ * What an authoring person (or browser agent) should see. `international` is what this engine verified.
+ * `us` is what VSAC reports for the same rule, because VSAC's SNOMEDCT is the US Edition: it holds every
+ * International concept plus US-extension concepts, so its count can be larger. `us_only` lists the
+ * concepts the US Edition adds (when both lists are present).
+ */
+export type ExpectedExpansion = {
+  international: ExpectedExpansionSide;
+  us: ExpectedExpansionSide | null;
+  us_only?: Array<{ code: string; display: string }>;
+};
+
+function readExpansionSide(body: unknown, fallbackEdition: string): ExpectedExpansionSide | null {
+  const ex =
+    isRec(body) && body.resourceType === "ValueSet" && isRec(body.expansion)
+      ? body.expansion
+      : null;
+  if (!ex) return null;
+  const total = ex.total;
+  if (typeof total !== "number" || !Number.isInteger(total) || total < 0) return null;
+  const contains = Array.isArray(ex.contains) ? ex.contains : [];
+  const codes = contains
+    .filter(isRec)
+    .map((c) => ({ code: s(c.code), display: s(c.display) }))
+    .filter((c) => c.code);
+  let edition = fallbackEdition;
+  const params = Array.isArray(ex.parameter) ? ex.parameter : [];
+  for (const p of params) {
+    if (!isRec(p) || p.name !== "used-codesystem") continue;
+    const uri = s(p.valueUri);
+    const m = /\/sct\/(\d+)\/version\/(\d{8})/.exec(uri);
+    if (m)
+      edition = `${m[1] === SNOMED_US_MODULE ? "SNOMED CT US Edition" : fallbackEdition.replace(/ \d{8}$/, "")} ${m[2]}`;
+  }
+  // A truncated or partial list must never pass for the whole set.
+  const complete = total <= EXPECTED_EXPANSION_LIST_MAX && codes.length === total;
+  return { edition, total, ...(complete ? { codes } : {}) };
+}
+
+/**
+ * Best effort: expand the rule on the International release this engine verified AND on the US Edition,
+ * and keep totals (and code lists for small rules) so an author knows what VSAC should show. Anything
+ * unreadable returns null for that side; this function never throws and never blocks a promotion.
+ */
+export async function expandSnomedRuleReference(
+  source: SnomedSource,
+  root: string,
+  internationalLabel: string,
+  env: HttpEnv,
+): Promise<ExpectedExpansion | null> {
+  try {
+    if (!source.base || !SCTID_RE.test(root)) return null;
+    const v = parseSnomedVersionUri(source.version);
+    if (!v) return null;
+    const get = async (vs: string) => {
+      const r = await httpJson(
+        `${source.base}/ValueSet/$expand?url=${encodeURIComponent(vs)}&count=${EXPECTED_EXPANSION_LIST_MAX + 1}`,
+        env,
+        { Accept: "application/fhir+json" },
+      );
+      return r.kind === "ok" ? r.body : null;
+    };
+    const intl = readExpansionSide(
+      await get(`http://snomed.info/sct/${v.module}/version/${v.date}?fhir_vs=isa/${root}`),
+      internationalLabel,
+    );
+    if (!intl) return null;
+    const us = readExpansionSide(
+      await get(`http://snomed.info/sct/${SNOMED_US_MODULE}?fhir_vs=isa/${root}`),
+      "SNOMED CT US Edition",
+    );
+    const out: ExpectedExpansion = { international: intl, us };
+    if (us?.codes && intl.codes) {
+      const have = new Set(intl.codes.map((c) => c.code));
+      const extra = us.codes.filter((c) => !have.has(c.code));
+      if (extra.length > 0) out.us_only = extra;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 /** `consumer_ref.rule` of a packet that is "descendants and self of ONE SNOMED CT concept". */
 export type DescendantRule = {
   type: "descendant-or-self";

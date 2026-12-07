@@ -856,6 +856,82 @@ describe("promotion fields on a packet (consumer_ref.promotion / rule / dependen
     expect(attentionReason(promoted).headline).toBe("Draft: not yet moved to Ready to author.");
   });
 
+  it("a rule packet carries what VSAC should report: the US Edition total, the difference, and a list", () => {
+    const expected = {
+      international: {
+        edition: "SNOMED CT International 20260701",
+        total: 2,
+        codes: [
+          { code: "235595009", display: "Gastroesophageal reflux disease" },
+          { code: "230314007", display: "Sandifer syndrome" },
+        ],
+      },
+      us: {
+        edition: "SNOMED CT US Edition 20260901",
+        total: 3,
+        codes: [
+          { code: "235595009", display: "Gastroesophageal reflux disease" },
+          { code: "230314007", display: "Sandifer syndrome" },
+          {
+            code: "15926471000119109",
+            display: "Diaphragmatic hernia with gastroesophageal reflux disease",
+          },
+        ],
+      },
+      us_only: [
+        {
+          code: "15926471000119109",
+          display: "Diaphragmatic hernia with gastroesophageal reflux disease",
+        },
+      ],
+    };
+    const p = rulePacket({
+      consumer_ref: { dependency_ids: ["d1"], rule: { ...RULE, expected } },
+    });
+    expect(p.consumer_ref.rule?.expected).toEqual(expected);
+    // the step names the VSAC number, the difference and the stop condition
+    const step = buildEntrySteps(p).find((x) => x.includes("Trial Expansion")) ?? "";
+    expect(step).toContain("VSAC should report 3 concepts");
+    expect(step).toContain("US Edition adds 1: 15926471000119109");
+    expect(step).toContain("If the count differs, stop and report it.");
+    // printable ASCII only, so the agent can read it into any field
+    expect(/^[\x20-\x7e]*$/.test(step)).toBe(true);
+    // and the markdown page lists the codes to compare with
+    const md = entrySpecToMarkdown(p);
+    expect(md).toContain("Expected expansion");
+    expect(md).toContain("15926471000119109");
+    expect(md).not.toContain("NOT VALIDATED");
+  });
+
+  it("a rule packet without a recorded expansion keeps the old wording and no Trial Expansion step", () => {
+    const p = rulePacket();
+    expect(p.consumer_ref.rule?.expected).toBeUndefined();
+    const step = buildEntrySteps(p).find((x) => x.includes("Trial Expansion")) ?? "";
+    expect(step).toContain("The rule expanded to 2105 concept(s) when it was checked.");
+  });
+
+  it("junk in the expected expansion is dropped, a partial code list is never trusted", () => {
+    const p = rulePacket({
+      consumer_ref: {
+        rule: {
+          ...RULE,
+          expected: {
+            international: { edition: "x", total: 3, codes: [{ code: "1", display: "a" }] },
+            us: { edition: "y", total: -1 },
+          },
+        },
+      },
+    });
+    const e = p.consumer_ref.rule?.expected;
+    expect(e?.international.total).toBe(3);
+    expect(e?.international.codes).toBeUndefined(); // 1 listed, 3 claimed: not a complete list
+    expect(e?.us).toBeNull();
+    expect(
+      normalizePacket({ ...makePacket(), consumer_ref: { rule: { ...RULE, expected: "nope" } } })
+        .consumer_ref.rule?.expected,
+    ).toBeUndefined();
+  });
+
   it("ruleOf only applies to an intensional packet", () => {
     expect(ruleOf(rulePacket())).toEqual(RULE);
     expect(ruleOf(rulePacket({ definition_type: "extensional" }))).toBeNull();
@@ -872,7 +948,9 @@ describe("promotion fields on a packet (consumer_ref.promotion / rule / dependen
     );
     expect(text).not.toMatch(/No codes are listed|Add the \d+ code/);
     expect(steps[0]).toBe("Open the VSAC Authoring Tool and create a new value set.");
-    expect(steps.at(-2)).toContain("Save the value set in VSAC as a draft");
+    // save as draft, then (when the page records an expansion) check it with Trial Expansion, then mark
+    expect(steps.at(-3)).toContain("Save the value set in VSAC as a draft");
+    expect(steps.at(-2)).toContain("Trial Expansion");
     expect(steps.at(-1)).toBe('Click "Mark as authored" on this page.');
     // an extensional packet is unchanged
     expect(buildEntrySteps(eligible()).join("\n")).not.toContain("Intensional definition");
