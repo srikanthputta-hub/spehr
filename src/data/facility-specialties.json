@@ -3,23 +3,28 @@
   "specialties": [
     {
       "key": "ed_general",
-      "label": "Emergency and general medicine"
+      "label": "Emergency and general medicine",
+      "short": "Emergency / General"
     },
     {
       "key": "cardiology",
-      "label": "Cardiology and cardiac surgery"
+      "label": "Cardiology and cardiac surgery",
+      "short": "Cardiology"
     },
     {
       "key": "oncology",
-      "label": "Oncology (cancer care)"
+      "label": "Oncology (cancer care)",
+      "short": "Oncology"
     },
     {
       "key": "pulm_critical",
-      "label": "Pulmonary and critical care"
+      "label": "Pulmonary and critical care",
+      "short": "Pulm / Critical Care"
     },
     {
       "key": "ortho_surgery",
-      "label": "Surgery and orthopedics"
+      "label": "Surgery and orthopedics",
+      "short": "Surgery / Ortho"
     }
   ],
   "facilities": [
