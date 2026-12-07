@@ -104,6 +104,10 @@ function makeDb(packets: Row[], extra: Record<string, Row[]> = {}) {
       { id: DEP2, value_set_name: "apixaban", value_set_id: null },
       { id: DEP_BOUND, value_set_name: "Apixaban", value_set_id: "already-bound" },
       { id: "dep-other", value_set_name: "Heart failure", value_set_id: null },
+      // consumers waiting for the sets the advance tests build (a packet nothing waits for is held)
+      { id: "dep-htn", value_set_name: "Hypertension", value_set_id: null },
+      { id: "dep-t2d", value_set_name: "Type 2 Diabetes", value_set_id: null },
+      { id: "dep-t2d-test", value_set_name: "Type 2 Diabetes, test", value_set_id: null },
     ],
     custom_value_sets: [{ name: "Sepsis", status: "published", oid: "1.2.3" }],
     ...extra,
@@ -1070,6 +1074,20 @@ describe("promotion: extensional ICD-10-CM via UMLS", () => {
     expect(f.conceptCalls()[0]).toContain("/source/ICD10CM/E11.9?");
     expect(logs(db, "packet_promoted")).toHaveLength(1);
     noKeyAnywhere(db, rpc);
+  });
+
+  it("holds a verified packet that nothing in spehr waits for: it stays a draft and the hold is logged", async () => {
+    // "Hypertension" is waited for (dep-htn); a differently named set is not
+    const { db } = makeDb([hypertension({ title: "High blood pressure" })]);
+    const clock = { t: T0 };
+    const f = mockFetch({ expand: { "38341003": 2105 } });
+    await promote(db, f, clock);
+    clock.t = T0 + MIN;
+    expect(await verify(db, f, clock)).toMatchObject({ passed: 1, failed: 0 });
+    clock.t = T0 + 2 * MIN;
+    expect(await promote(db, f, clock)).toMatchObject({ advanced: 0, heldNoUse: 1 });
+    expect(pk(db)[0].status).toBe("draft");
+    expect(logs(db, "packet_held_no_use")).toHaveLength(1);
   });
 
   it("takes an ICD-10 packet all the way: promoted -> verified -> advanced to Ready to author", async () => {

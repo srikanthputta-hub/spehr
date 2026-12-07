@@ -97,6 +97,7 @@ describe("draft pass: concept-level coverage", () => {
     vsac_oid: null,
     codes: [],
     consumer_ref: {
+      dependency_ids: ["dep-1"],
       rule: { type: "descendant-or-self", code: root, display: title, expansion_total: 12 },
     },
     ...over,
@@ -420,7 +421,7 @@ function ruleDraft(code: string, title: string, over: Row = {}): Row {
     request_id: rid(100 + packetSeq),
     title,
     patient_impact: 57,
-    consumer_ref: { dependency_names: [], files: [] },
+    consumer_ref: { dependency_names: [], dependency_ids: ["dep-1"], files: [] },
     purpose: CONDITION_PURPOSE(title, code),
     code_system: SNOMED,
     code_system_version: null,
@@ -463,8 +464,11 @@ const existing = (title: string, root: string | null, over: Row = {}): Row => ({
   vsac_oid: null,
   codes: [],
   consumer_ref: root
-    ? { rule: { type: "descendant-or-self", code: root, display: title, expansion_total: 12 } }
-    : {},
+    ? {
+        dependency_ids: ["dep-1"],
+        rule: { type: "descendant-or-self", code: root, display: title, expansion_total: 12 },
+      }
+    : { dependency_ids: ["dep-1"] },
   ...over,
 });
 

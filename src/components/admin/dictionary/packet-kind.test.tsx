@@ -32,7 +32,7 @@ const newOne = (over: Record<string, unknown> = {}) =>
     id: "33333333-3333-3333-3333-333333333333",
     slug: "asthma-33333333",
     title: "Asthma",
-    consumer_ref: { dependency_names: [], files: [] },
+    consumer_ref: { dependency_names: [], dependency_ids: ["dep-1"], files: [] },
     ...over,
   });
 const html = (n: ReactNode) => renderToStaticMarkup(<>{n}</>);
