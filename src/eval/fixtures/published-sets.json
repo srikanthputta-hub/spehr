@@ -1,0 +1,24 @@
+{
+  "_comment": "Frozen snapshot (2026-12-07) of the 19 sets SPEHR has Published in VSAC, as the engine's coverage list sees them. Codes only. Rule-based sets have no codes and a rule root. Edit by re-exporting, never by hand.",
+  "sets": [
+    { "oid": "2.16.840.1.113762.1.4.1300.8", "title": "Anticoagulants", "system": "RxNorm", "type": "extensional", "rule_root": null, "codes": ["1364430","1114195","1037042","1037041","1599538","1599564","11289","114194","82118","5224","9877","20044","235473","314659","1856273","236025","67108","221095","67109","82137","69646","104466","235995","321208","322154","15202","1546207","60819","2380556","114934"] },
+    { "oid": "2.16.840.1.113762.1.4.1300.9", "title": "NSAIDs", "system": "RxNorm", "type": "extensional", "rule_root": null, "codes": ["5640","1429044","36761","7258","142442","35827","28200","3355","203214","81997","140587","41493","5781","1294612","258329","6142","28199","24605","31448","8356","10237","32613","660767","4502","91351","3393","4331","267171","257844","6693","10636","42935","588003","6677","1191","314293"] },
+    { "oid": "2.16.840.1.113762.1.4.1300.10", "title": "Penicillin Class Drugs", "system": "RxNorm", "type": "extensional", "rule_root": null, "codes": ["723","733","7980","7984","8339","7233","7773","3356","10591","2015","1297882","133008","267360","203115","221058","81953","1299048","203133","7982","7983","9900","18926","203195","236517","1546000","203134","9893","485026","9898","267257","142447","258332","56461","42580","19711","1009148","74169","113931","562508"] },
+    { "oid": "2.16.840.1.113762.1.4.1300.11", "title": "Sepsis Indicators", "system": "SNOMED CT", "type": "extensional", "rule_root": null, "codes": ["91302008","76571007","10001005","447931005","238150007","449082003"] },
+    { "oid": "2.16.840.1.113762.1.4.1300.12", "title": "High-Acuity ED Presentations", "system": "SNOMED CT", "type": "extensional", "rule_root": null, "codes": ["410429000","57054005","394659003","230690007","422504002","274100004","27942005","76571007","39579001","65710008","19242006","230456007","371632003","59282003","308546005","74474003","420422005"] },
+    { "oid": "2.16.840.1.113762.1.4.1300.13", "title": "Hypertension", "system": "SNOMED CT", "type": "intensional", "rule_root": "38341003", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.14", "title": "COPD", "system": "SNOMED CT", "type": "intensional", "rule_root": "13645005", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.15", "title": "Chest pain", "system": "SNOMED CT", "type": "intensional", "rule_root": "29857009", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.16", "title": "Fever", "system": "SNOMED CT", "type": "intensional", "rule_root": "386661006", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.18", "title": "Coronary arteriosclerosis", "system": "SNOMED CT", "type": "intensional", "rule_root": "53741008", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.19", "title": "Dyspnea", "system": "SNOMED CT", "type": "intensional", "rule_root": "267036007", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.23", "title": "Type 2 diabetes mellitus", "system": "SNOMED CT", "type": "intensional", "rule_root": "44054006", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.24", "title": "Weakness of face muscles", "system": "SNOMED CT", "type": "intensional", "rule_root": "95666008", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.26", "title": "Slurred speech", "system": "SNOMED CT", "type": "intensional", "rule_root": "289195008", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.33", "title": "Fall", "system": "SNOMED CT", "type": "intensional", "rule_root": "1912002", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.38", "title": "Confusional state", "system": "SNOMED CT", "type": "intensional", "rule_root": "286933003", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.42", "title": "Backache", "system": "SNOMED CT", "type": "intensional", "rule_root": "161891005", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.47", "title": "Abdominal pain", "system": "SNOMED CT", "type": "intensional", "rule_root": "21522001", "codes": [] },
+    { "oid": "2.16.840.1.113762.1.4.1300.48", "title": "Atrial Fibrillation", "system": "SNOMED CT", "type": "intensional", "rule_root": "49436004", "codes": [] }
+  ]
+}
