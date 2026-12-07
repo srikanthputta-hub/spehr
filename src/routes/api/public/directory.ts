@@ -1,13 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { corsHeadersFor, rejectDisallowedOrigin } from "@/lib/cors-allowlist";
+import { FACILITY_NAMES, FACILITY_SPECIALTIES } from "@/lib/facility-specialties";
 
-const FACILITIES = [
-  "Memorial Hospital",
-  "St. Jude Medical Center",
-  "City General Infirmary",
-  "County Health Pavilion",
-  "Srik Health Clinic",
-];
+// The facility list is unchanged (MySPEHR depends on it); the specialty each one serves is added alongside.
+const FACILITIES: string[] = FACILITY_NAMES;
 
 function corsFor(request: Request) {
   return {
@@ -54,9 +50,19 @@ export const Route = createFileRoute("/api/public/directory")({
           const providers = (data ?? [])
             .filter((r) => r.active !== false)
             .map((r) => ({ name: r.name, facility: r.facility }));
-          return new Response(JSON.stringify({ facilities: FACILITIES, providers }), {
-            headers: cors,
-          });
+          return new Response(
+            JSON.stringify({
+              facilities: FACILITIES,
+              specialties: FACILITY_SPECIALTIES.map((f) => ({
+                facility: f.facility,
+                specialty: f.label,
+              })),
+              providers,
+            }),
+            {
+              headers: cors,
+            },
+          );
         } catch (e) {
           return new Response(JSON.stringify({ error: (e as Error).message }), {
             status: 500,

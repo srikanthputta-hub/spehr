@@ -16,6 +16,7 @@ import {
   type Facility,
 } from "@/lib/facility-context";
 import spehrLogo from "@/assets/spehr-logo.png";
+import { facilityOptionLabel, facilitySpecialty } from "@/lib/facility-specialties";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -209,10 +210,17 @@ function LoginScreen() {
                 >
                   {FACILITIES.map((f) => (
                     <option key={f} value={f} className="text-slate-900">
-                      {f}
+                      {facilityOptionLabel(f)}
                     </option>
                   ))}
                 </select>
+                {facilitySpecialty(facility) && (
+                  <p className="text-[11px] text-slate-400" data-testid="facility-specialty">
+                    {facilitySpecialty(facility)!.label}: this facility mainly admits{" "}
+                    {Math.round(facilitySpecialty(facility)!.ownShare * 100)}% of its own specialty,
+                    the rest general cases.
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
                   <span className="text-slate-400">Signing in as</span>
                   <span className="font-medium text-[#5cbdb9]">

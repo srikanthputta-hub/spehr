@@ -44,6 +44,7 @@ import {
   Lock,
 } from "lucide-react";
 import { FACILITIES, useActiveStaff, type Facility } from "@/lib/facility-context";
+import { facilityOptionLabel } from "@/lib/facility-specialties";
 import {
   Dialog,
   DialogContent,
@@ -1016,7 +1017,7 @@ function SystemAdminPage() {
               >
                 {FACILITIES.map((f) => (
                   <option key={f} value={f}>
-                    {f}
+                    {facilityOptionLabel(f)}
                   </option>
                 ))}
               </select>

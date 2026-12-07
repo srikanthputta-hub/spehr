@@ -672,3 +672,13 @@ one finishes (goes to \`idle\`) or the shared \`pipeline_name\` is cleared. Boss
 warranted, same as it decides role and model tier — don't pipeline-tag unrelated parallel work just to make Office
 
 look busier; the grouping should mean the two roles are actually reasoning about the same problem at the same time.
+
+## Facility specialties and the ghost-admission generator
+
+Each of the five facilities serves one adult clinical stream: Memorial Hospital = emergency and general medicine, City General Infirmary = cardiology and cardiac surgery, St. Jude Medical Center = oncology, County Health Pavilion = pulmonary and critical care, Srik Health Clinic = surgery and orthopedics. A specialty facility draws \`own_share\` (0.7) of its admissions from its own stream and the rest from the general stream.
+
+\`auto_admit_ghost_patient()\` (pg_cron job 4, every 5 minutes) reads three tables instead of hard-coded arrays: \`facility_profiles\` (facility, specialty, own\_share, enabled), \`ghost\_case\_templates\` (complaint, hpi location, chronic condition keys, weight, age range, sex, department) and \`ghost\_conditions\` (coded problem-list entries and the one medication each carries). The previous generator is kept as \`auto\_admit\_ghost\_patient\_legacy()\`; the new one calls it whenever there are no enabled profiles or templates. Roll back with \`UPDATE facility\_profiles SET enabled = false\`.
+
+The seed data lives in \`src/data/facility-specialties.json\` and is the source of \`supabase/migrations/20261207120000\_facility\_specialties.sql\`. \`src/lib/facility-specialties.test.ts\` keeps them in step, checks every template routes to its declared department with \`routeDepartment()\`, and that every SNOMED CT / ICD-10-CM / RxNorm code is well formed (all were verified active on 2026-12-07). Add a case by adding a template to the JSON, regenerating the SQL, and applying it; never edit the pools inside the function. The dashboards (analytics "Network Streams", the facility selectors) read \`src/lib/facility-specialties.ts\`.
+
+The appointment path (\`admit\_patient\_from\_appointment\`) and the recall path still use their own pools and are NOT yet specialty-aware.

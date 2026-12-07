@@ -4,14 +4,9 @@ import { Loader2, Download, Activity } from "lucide-react";
 import { runPopulationQuery, getCodedKeywordSuggestions } from "@/lib/auto-api.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { InfoHint } from "@/components/ui/info-hint";
+import { FACILITY_NAMES, facilityOptionLabel } from "@/lib/facility-specialties";
 
-const FACILITIES = [
-  "Memorial Hospital",
-  "St. Jude Medical Center",
-  "City General Infirmary",
-  "County Health Pavilion",
-  "Srik Health Clinic",
-];
+const FACILITIES = FACILITY_NAMES;
 
 const WINDOWS = [
   { label: "Last 6h", hours: 6 },
@@ -283,6 +278,7 @@ export function PopulationHealth() {
                 key={f}
                 type="button"
                 onClick={() => toggleFac(f)}
+                title={facilityOptionLabel(f)}
                 className={`text-[11px] px-2 py-1 rounded border ${facilities.includes(f) ? "bg-[#0c2340] text-white border-[#0c2340]" : "bg-white text-slate-700 border-slate-300"}`}
               >
                 {f}
