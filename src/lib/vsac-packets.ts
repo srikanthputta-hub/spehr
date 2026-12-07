@@ -127,6 +127,18 @@ export type PacketRule = {
   code: string;
   display: string;
   expansion_total: number | null;
+  /** What the rule should expand to: as verified (International) and as VSAC reports it (US Edition). */
+  expected?: PacketExpectedExpansion;
+};
+export type PacketExpectedSide = {
+  edition: string;
+  total: number;
+  codes?: Array<{ code: string; display: string }>;
+};
+export type PacketExpectedExpansion = {
+  international: PacketExpectedSide;
+  us: PacketExpectedSide | null;
+  us_only?: Array<{ code: string; display: string }>;
 };
 /**
  * Where the promotion pass left a draft: 'promoted' (codes or rule checked against the authority, now
@@ -579,6 +591,7 @@ function normalizeRule(raw: unknown): { rule?: PacketRule } {
   const r = raw as Record<string, unknown>;
   const code = (str(r.code) ?? "").trim();
   if (r.type !== "descendant-or-self" || !code) return {};
+  const expected = normalizeExpected(r.expected);
   return {
     rule: {
       type: "descendant-or-self",
@@ -588,8 +601,73 @@ function normalizeRule(raw: unknown): { rule?: PacketRule } {
         typeof r.expansion_total === "number" && Number.isFinite(r.expansion_total)
           ? r.expansion_total
           : null,
+      ...(expected ? { expected } : {}),
     },
   };
+}
+
+function normalizeExpectedSide(raw: unknown): PacketExpectedSide | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const total = r.total;
+  if (typeof total !== "number" || !Number.isInteger(total) || total < 0) return null;
+  const codes = normalizeCodePairs(r.codes);
+  return {
+    edition: (str(r.edition) ?? "").trim(),
+    total,
+    ...(codes && codes.length === total ? { codes } : {}),
+  };
+}
+
+function normalizeCodePairs(raw: unknown): Array<{ code: string; display: string }> | null {
+  if (!Array.isArray(raw)) return null;
+  return raw
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
+    .map((c) => ({ code: (str(c.code) ?? "").trim(), display: (str(c.display) ?? "").trim() }))
+    .filter((c) => c.code);
+}
+
+function normalizeExpected(raw: unknown): PacketExpectedExpansion | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const international = normalizeExpectedSide(r.international);
+  if (!international) return null;
+  const usOnly = normalizeCodePairs(r.us_only);
+  return {
+    international,
+    us: normalizeExpectedSide(r.us),
+    ...(usOnly && usOnly.length > 0 ? { us_only: usOnly } : {}),
+  };
+}
+
+/**
+ * What VSAC should report for a rule packet: the US Edition total when known (VSAC's SNOMEDCT is the US
+ * Edition), else the verified International total. Null when the packet records neither.
+ */
+export function expectedVsacTotal(rule: PacketRule): number | null {
+  return rule.expected?.us?.total ?? rule.expected?.international.total ?? rule.expansion_total;
+}
+
+/** Plain sentences telling an author what the Trial Expansion should show. Printable ASCII only. */
+export function expectedExpansionLines(rule: PacketRule): string[] {
+  const e = rule.expected;
+  if (!e) {
+    return rule.expansion_total !== null
+      ? [`The rule expanded to ${rule.expansion_total} concept(s) when it was checked.`]
+      : [];
+  }
+  const lines: string[] = [];
+  const vsac = e.us ?? e.international;
+  lines.push(
+    `VSAC should report ${vsac.total} concept${vsac.total === 1 ? "" : "s"} for this rule (${vsac.edition || "SNOMED CT"}).`,
+  );
+  if (e.us && e.us.total !== e.international.total) {
+    const extra = (e.us_only ?? []).map((c) => vsacSafeText(`${c.code} ${c.display}`.trim()));
+    lines.push(
+      `The International edition checked by SPEHR has ${e.international.total}; the US Edition adds ${e.us.total - e.international.total}${extra.length > 0 ? `: ${extra.join("; ")}` : ""}. That difference is expected.`,
+    );
+  }
+  return lines;
 }
 
 function normalizePromotion(raw: unknown): { promotion?: PacketPromotion } {
@@ -852,6 +930,12 @@ export function buildEntrySteps(
       `Add this rule: ${ruleText(rule)}. Enter the rule only. Do not add individual codes.`,
     );
     steps.push("Save the value set in VSAC as a draft. Do not submit it or publish it.");
+    const exp = expectedExpansionLines(rule);
+    if (exp.length > 0) {
+      steps.push(
+        `On the Definition tab run Trial Expansion (it saves nothing) and compare it with this page. ${exp.join(" ")} If the count differs, stop and report it.`,
+      );
+    }
     steps.push('Click "Mark as authored" on this page.');
     return steps;
   }
@@ -983,6 +1067,17 @@ export function entrySpecToMarkdown(p: VsacPacket): string {
     out.push(`- Code system: ${ruleCodeSystem(p.code_system)}`);
     out.push(`- Rule: ${ruleText(rule)}`);
     if (rule.expansion_total !== null) out.push(`- Concepts in the rule: ${rule.expansion_total}`);
+    for (const line of expectedExpansionLines(rule)) out.push(`- Expected: ${line}`);
+    const list = rule.expected?.us?.codes ?? rule.expected?.international.codes;
+    if (list && list.length > 0) {
+      out.push("");
+      out.push("### Expected expansion (what Trial Expansion should list)");
+      out.push(
+        codesToMarkdownTable(
+          list.map((c) => ({ code: c.code, display: vsacSafeText(c.display), validated: true })),
+        ),
+      );
+    }
   } else {
     out.push(`## 5. Codes (${p.codes.length})`);
     out.push(codesToMarkdownTable(p.codes));

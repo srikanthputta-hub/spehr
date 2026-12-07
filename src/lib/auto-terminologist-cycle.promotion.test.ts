@@ -554,6 +554,11 @@ describe("promotion: intensional descendant-or-self rule", () => {
       code: "38341003",
       display: "Hypertension",
       expansion_total: 2105,
+      // what the author should see in VSAC (US Edition) next to what was verified (International)
+      expected: {
+        international: { edition: "SNOMED CT International 20260701", total: 2105 },
+        us: { edition: "SNOMED CT US Edition", total: 2105 },
+      },
     });
     expect(p.definition_type).toBe("intensional");
     expect(p.codes).toEqual([]);
@@ -636,7 +641,12 @@ describe("promotion: intensional descendant-or-self rule", () => {
     const out = await promote(db, f, { t: T0 });
     expect(out.promoted).toBe(1);
     expect(pk(db)[0].consumer_ref.rule.expansion_total).toBe(77);
-    expect(f.expandCalls().map((u) => new URL(u).searchParams.get("count"))).toEqual(["0", "1"]);
+    // the verification totals first (count 0, then 1), then the two reference expansions
+    expect(f.expandCalls().map((u) => new URL(u).searchParams.get("count"))).toEqual([
+      "0",
+      "1",
+      "201",
+    ]);
   });
 
   it.each([
@@ -1868,5 +1878,94 @@ describe("promotion: UMLS systems use the same purpose templates and text saniti
     expect(JSON.stringify(db.tables.vsac_authoring_packets[0].verification.failures)).toMatch(
       /placeholder text/,
     );
+  });
+});
+
+/* ================== expected expansion (what VSAC should report) ================== */
+
+import {
+  expandSnomedRuleReference,
+  makeHttpEnv,
+} from "../../supabase/functions/_shared/vsac-packet-verification";
+
+describe("expandSnomedRuleReference", () => {
+  const source = {
+    base: TX,
+    version: "http://snomed.info/sct/900000000000207008/version/20260701",
+  } as unknown as Parameters<typeof expandSnomedRuleReference>[0];
+  const respond = (byEdition: Record<string, unknown>) => async (url: string) => {
+    const vs = decodeURIComponent(new URL(url).searchParams.get("url") ?? "");
+    const key = vs.includes("731000124108") ? "us" : "intl";
+    const body = byEdition[key];
+    return body === undefined
+      ? new Response("no", { status: 500 })
+      : new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+  };
+  const vsBody = (codes: string[], total = codes.length) => ({
+    resourceType: "ValueSet",
+    expansion: { total, contains: codes.map((c) => ({ code: c, display: `Display ${c}` })) },
+  });
+  const env = (f: (u: string) => Promise<Response>) =>
+    makeHttpEnv({ fetchImpl: f as never, sleep: async () => {}, rateGapMs: 0 });
+
+  it("returns both editions, the lists, and the concepts only the US Edition adds", async () => {
+    const out = await expandSnomedRuleReference(
+      source,
+      "235595009",
+      "SNOMED CT International 20260701",
+      env(respond({ intl: vsBody(["1", "2"]), us: vsBody(["1", "2", "3"]) })),
+    );
+    expect(out?.international).toMatchObject({
+      total: 2,
+      edition: "SNOMED CT International 20260701",
+    });
+    expect(out?.us?.total).toBe(3);
+    expect(out?.us_only).toEqual([{ code: "3", display: "Display 3" }]);
+  });
+
+  it("keeps the total only, never a partial list, when the rule is larger than the list cap", async () => {
+    const out = await expandSnomedRuleReference(
+      source,
+      "235595009",
+      "SNOMED CT International 20260701",
+      env(respond({ intl: vsBody(["1", "2"], 500), us: vsBody(["1", "2"], 501) })),
+    );
+    expect(out?.international.total).toBe(500);
+    expect(out?.international.codes).toBeUndefined();
+    expect(out?.us?.codes).toBeUndefined();
+    expect(out?.us_only).toBeUndefined();
+  });
+
+  it("is best effort: the US Edition failing keeps the International side; both failing is null; it never throws", async () => {
+    const intlOnly = await expandSnomedRuleReference(
+      source,
+      "235595009",
+      "SNOMED CT International 20260701",
+      env(respond({ intl: vsBody(["1"]) })),
+    );
+    expect(intlOnly?.international.total).toBe(1);
+    expect(intlOnly?.us).toBeNull();
+    const none = await expandSnomedRuleReference(
+      source,
+      "235595009",
+      "SNOMED CT International 20260701",
+      env(respond({})),
+    );
+    expect(none).toBeNull();
+    const boom = await expandSnomedRuleReference(
+      source,
+      "235595009",
+      "x",
+      env(async () => {
+        throw new Error("network down");
+      }),
+    );
+    expect(boom).toBeNull();
+    expect(
+      await expandSnomedRuleReference({ ...source, base: "" }, "235595009", "x", env(respond({}))),
+    ).toBeNull();
   });
 });

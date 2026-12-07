@@ -15,6 +15,7 @@ import {
   ruleCodeSystem,
   ruleOf,
   ruleText,
+  expectedExpansionLines,
   withVsacSafeText,
   type VsacPacket,
 } from "@/lib/vsac-packets";
@@ -301,6 +302,12 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                   <dd className="inline">{rule.expansion_total}</dd>
                 </div>
               )}
+              {expectedExpansionLines(rule).map((line) => (
+                <div key={line} data-testid="rule-expected">
+                  <dt className="inline font-semibold">Expected in VSAC: </dt>
+                  <dd className="inline">{line}</dd>
+                </div>
+              ))}
             </dl>
           </FieldSection>
         ) : (

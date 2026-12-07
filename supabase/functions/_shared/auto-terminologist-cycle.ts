@@ -126,6 +126,7 @@ import {
   createSnomedResolver,
   createUmlsResolver,
   expandSnomedDescendantsTotal,
+  expandSnomedRuleReference,
   INTENSIONAL_EXPANSION_MAX,
   INTENSIONAL_EXPANSION_MIN,
   lookupRxNormRelease,
@@ -3943,11 +3944,19 @@ async function decidePacketPromotion(
     });
     if (guard.stop) return guard.stop;
     overlaps = guard.overlaps;
+    // What VSAC should show (US Edition) next to what was verified (International): best effort, never blocks.
+    const expected = await expandSnomedRuleReference(
+      source.source,
+      parsed.code,
+      versionLabel,
+      ctx.env,
+    );
     rule = {
       type: "descendant-or-self",
       code: parsed.code,
       display: root.display ?? "",
       expansion_total: ex.total,
+      ...(expected ? { expected } : {}),
     };
     // The root seed is now represented by the rule; any other seed stays as a suggestion, untouched.
     unverified = [
