@@ -29,7 +29,7 @@ import {
  * 2026-11-16 14:28 -> 2026-11-17 19:11) whenever nobody had a browser tab
  * open — the "Loop active · 10 min cadence" badge was misleading. The
  * real fix is the `auto-terminologist-cycle` edge function, scheduled via
- * `pg_cron` every 10 minutes independent of any open tab; this hook and
+ * `pg_cron` at 06:00 and 18:00 Irish time independent of any open tab; this hook and
  * that edge function race for the SAME lease (keyed by a different
  * `holder` id each) so they can never double-run a cycle, and either one
  * running satisfies the cadence.
