@@ -2703,8 +2703,7 @@
       {
        "p": 0.5,
        "findings": "There is an irregular hypoechoic mass with angular margins and posterior acoustic shadowing measuring 1.9 cm in the upper outer quadrant. A prominent ipsilateral axillary lymph node with cortical thickening is seen.",
-       "impression": "Suspicious mass, BI-RADS category 5. Image-guided core needle biopsy is recommended.",
-       "critical": true
+       "impression": "Suspicious mass, BI-RADS category 5. Image-guided core needle biopsy is recommended."
       },
       {
        "p": 0.3,
@@ -2953,14 +2952,12 @@
       {
        "p": 0.4,
        "findings": "Multiple enlarged level II and III cervical lymph nodes, the largest measuring 3.4 cm with central necrosis and extracapsular extension. No discrete primary mass identified on this study.",
-       "impression": "Necrotic cervical adenopathy, suspicious for metastatic nodal disease. Tissue sampling and dedicated head and neck evaluation are recommended.",
-       "critical": true
+       "impression": "Necrotic cervical adenopathy, suspicious for metastatic nodal disease. Tissue sampling and dedicated head and neck evaluation are recommended."
       },
       {
        "p": 0.35,
        "findings": "Multiple bilateral enlarged, homogeneously enhancing cervical and supraclavicular lymph nodes without necrosis, the largest measuring 2.6 cm.",
-       "impression": "Bilateral homogeneous adenopathy; lymphoproliferative disorder is a consideration. Excisional biopsy and body imaging for staging are suggested.",
-       "critical": true
+       "impression": "Bilateral homogeneous adenopathy; lymphoproliferative disorder is a consideration. Excisional biopsy and body imaging for staging are suggested."
       },
       {
        "p": 0.25,
@@ -4275,14 +4272,12 @@
       {
        "p": 0.55,
        "findings": "There is a displaced subcapital fracture of the femoral neck with varus angulation and proximal migration of the femoral shaft. The acetabulum and pubic rami are intact.",
-       "impression": "Displaced femoral neck fracture.",
-       "critical": true
+       "impression": "Displaced femoral neck fracture."
       },
       {
        "p": 0.3,
        "findings": "There is a comminuted intertrochanteric fracture of the proximal femur with varus angulation. The femoral head is seated in the acetabulum.",
-       "impression": "Intertrochanteric proximal femur fracture.",
-       "critical": true
+       "impression": "Intertrochanteric proximal femur fracture."
       },
       {
        "p": 0.15,
