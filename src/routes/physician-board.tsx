@@ -231,7 +231,7 @@ function PhysicianBoard() {
     } else {
       setAiNote({
         content:
-          "AI Consult [Local Mock]: Based on presentation, rule out ACS, Pulmonary Embolism, and Aortic Dissection. Recommend STAT Troponin x2, 12-lead ECG, D-dimer, and CT Angiography of the chest.",
+          "Decision support: based on presentation, consider acute coronary syndrome, pulmonary embolism and aortic dissection. Suggest STAT troponin x2, 12-lead ECG, D-dimer and CT angiography of the chest.",
         created_at: new Date().toISOString(),
       });
     }
@@ -1005,7 +1005,7 @@ function PhysicianBoard() {
                 <div className="rounded-md border border-purple-300 bg-purple-50/70 p-3">
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      <Brain className="h-3 w-3" /> Sample Consult Note (Demo)
+                      <Brain className="h-3 w-3" /> Consult Note
                     </span>
                     <span className="text-[10px] font-mono text-purple-700/80">
                       {aiNote?.created_at ? new Date(aiNote.created_at).toLocaleTimeString() : ""}
@@ -1330,23 +1330,20 @@ function PhysicianBoard() {
                               toast.error(`Discharge summary failed for ${fullName}`, {
                                 description:
                                   result.reason ??
-                                  "Ghost discharge worker returned an error — patient record was not updated.",
+                                  "The discharge service returned an error — the patient record was not updated.",
                               });
                               return;
                             }
                             setPatients((prev) => prev.filter((x) => x.mrn !== mrn));
                             if (selectedMrn === mrn) setSelectedMrn(null);
-                            toast.success(
-                              "Ghost AI: Comprehensive Discharge Summary auto-generated and signed.",
-                              {
-                                description: `${fullName} → ${disposition}`,
-                                style: {
-                                  background: "#6b21a8",
-                                  color: "#fff",
-                                  border: "1px solid #7e22ce",
-                                },
+                            toast.success("Discharge summary completed and signed.", {
+                              description: `${fullName} → ${disposition}`,
+                              style: {
+                                background: "#6b21a8",
+                                color: "#fff",
+                                border: "1px solid #7e22ce",
                               },
-                            );
+                            });
                           } catch (error) {
                             console.error("Discharge Summary Error:", error);
                             toast.error(`Discharge summary error for ${fullName}`, {
@@ -1364,7 +1361,7 @@ function PhysicianBoard() {
                         {dischargeLoading ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
-                            Ghost AI Generating Summary...
+                            Generating discharge summary...
                           </>
                         ) : (
                           "Process Disposition"

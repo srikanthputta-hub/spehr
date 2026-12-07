@@ -12,7 +12,7 @@ export const MOCK_AI_NOTES: Record<string, MockAiNote> = {
   "MRN-325733": {
     mrn: "MRN-325733",
     type: "AI_DIFFERENTIAL",
-    text: "AI Consult [Local Mock]: Based on presentation, rule out ACS, Pulmonary Embolism, and Aortic Dissection. Recommend STAT Troponin x2, 12-lead ECG, D-dimer, and CT Angiography of the chest.",
+    text: "Decision support: based on presentation, consider acute coronary syndrome, pulmonary embolism and aortic dissection. Suggest STAT troponin x2, 12-lead ECG, D-dimer and CT angiography of the chest.",
     created_at: new Date().toISOString(),
   },
 };

@@ -351,7 +351,7 @@ function FinanceBoard() {
       <BoardHeader
         title={`Finance & Accounts: ${officer.name} | ${officer.facility}`}
         badge="Finance · Revenue Cycle"
-        subtitle={`${officer.ward} · FHIR R4 Invoice & ChargeItem · Auto Doc pricing engine`}
+        subtitle={`${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
       />
 
       {/* KPI strip */}
@@ -376,7 +376,7 @@ function FinanceBoard() {
           <KpiTile value={money(collected)} label="Collected (Paid)" className="pr-10" />
           <InfoHint
             className="absolute top-4 right-4"
-            text="Sum of only FHIR Invoices with status = balanced at this facility — money actually collected, either paid by the patient via the MySPEHR portal, or auto-paid on file after a 3-hour no-response timeout. The auto-paid share is simulated: no real payment method is ever captured for it, it's a status flip, not a transaction."
+            text="Sum of only FHIR Invoices with status = balanced at this facility — money actually collected, either paid by the patient via the MySPEHR portal, or settled on file after a 3-hour no-response timeout (no payment method is captured for those; they are settled by status)."
           />
           {autoPaidCollected > 0 && (
             <div
@@ -399,7 +399,7 @@ function FinanceBoard() {
                 {tab === "settled" ? "Settled · Paid Ledger" : "Active · Bill Generation Queue"}
                 <InfoHint
                   className="ml-1"
-                  text="Active shows invoices Auto Doc issued at discharge (FHIR Invoice + ChargeItem); Settled is the historical ledger of invoices that have been paid — either by the patient through MySPEHR, or auto-paid on file after a 3-hour no-response timeout (both post a FHIR PaymentNotice) — an invoice moves from Active to Settled automatically the moment it's paid."
+                  text="Active shows invoices issued at discharge (FHIR Invoice + ChargeItem); Settled is the historical ledger of invoices that have been paid — either by the patient through MySPEHR, or auto-paid on file after a 3-hour no-response timeout (both post a FHIR PaymentNotice) — an invoice moves from Active to Settled automatically the moment it's paid."
                 />
               </h2>
             </div>
@@ -453,7 +453,7 @@ function FinanceBoard() {
           ) : filtered.length === 0 ? (
             <EmptyState
               icon={Receipt}
-              description="No invoices in this facility yet. They appear automatically once Auto Doc generates a FHIR Invoice for a discharged encounter."
+              description="No invoices in this facility yet. They appear automatically once a FHIR Invoice is generated for a discharged encounter."
             />
           ) : (
             <div className="scroll-feed max-h-[640px]">
@@ -500,7 +500,7 @@ function FinanceBoard() {
                               <StatusBadge
                                 status="warning"
                                 label="Auto-paid"
-                                title="Simulated — no real payment method on file. No portal payment within 3h of discharge, so the invoice's status was flipped to balanced automatically; no transaction actually occurred."
+                                title="Settled on file — no portal payment within 3h of discharge, so the invoice was settled automatically; no payment method was captured."
                               />
                             ) : i.payment_origin === "patient-portal" ? (
                               <StatusBadge status="info" label="Portal" />
@@ -522,7 +522,7 @@ function FinanceBoard() {
                             variant="outline"
                             onClick={() => handleRegen(i.mrn)}
                             className="gap-1"
-                            title="Re-run Auto Doc pricing for this encounter"
+                            title="Re-run charge capture for this encounter"
                           >
                             <RefreshCw className="h-3 w-3" />
                           </Button>

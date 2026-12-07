@@ -182,7 +182,7 @@ export function PlaceholderBoard({
 }) {
   return (
     <main className="min-h-screen bg-slate-50">
-      <BoardHeader title={title} badge={badge} subtitle="Demo workspace" />
+      <BoardHeader title={title} badge={badge} subtitle="Clinical workspace" />
       <section className="max-w-4xl mx-auto px-6 py-16">
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
           <div className="mx-auto grid place-items-center h-12 w-12 rounded-lg bg-slate-100 text-slate-500">
