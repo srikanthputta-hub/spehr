@@ -6,6 +6,7 @@ import { ensureNlpRulesHydrated } from "@/lib/safety-conflicts";
 import { autoFillIntake, intakeToSoap, loadIntake, saveIntake } from "@/lib/intake-record";
 import { routeDepartment } from "@/lib/chief-complaints";
 import { templateForDepartment, findLabTemplateByName } from "@/lib/auto-doc-catalog";
+import { attendingFor } from "@/lib/medical-staff";
 import { lookupLabLoinc } from "@/lib/lab-loinc-map";
 import { runAutoDoc } from "@/lib/auto-doc.functions";
 import { autoCodeMedication } from "@/lib/auto-code";
@@ -777,6 +778,9 @@ export async function seedAdmission(
   // ------------------------------------------------------------------
   const department = routeDepartment(p.chief_complaint ?? "");
   const tpl = templateForDepartment(department);
+  // The attending of record signs the orders (display only; `ordered_by` stays the automation marker the
+  // realtime handlers use to avoid cascading these orders twice).
+  const attending = attendingFor(p.facility_name, mrn, department).name;
 
   const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
   const [{ data: existingMeds }, { data: existingLabs }] = await Promise.all([
@@ -848,6 +852,7 @@ export async function seedAdmission(
           coded_at: new Date().toISOString(),
           status: "Ordered",
           ordered_by: "Auto Doc",
+          ordering_physician: attending,
         })
         .select("id")
         .single();
@@ -891,7 +896,7 @@ export async function seedAdmission(
           patient_mrn: mrn,
           patient_name: patientName,
           facility_name: p.facility_name ?? "Memorial Hospital",
-          requested_by: "Auto Doc",
+          requested_by: attending,
           test_type: l.name,
           clinical_condition: tpl.condition,
           status: "Ordered",

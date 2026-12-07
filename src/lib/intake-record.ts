@@ -7,6 +7,7 @@
  * migration. Mirrors the linguistic structure of a real EHR intake form
  * (Demographics, CC, HPI, PMH/PSH, Allergies/Meds, Family Hx).
  */
+import { ALL_STAFF } from "@/lib/medical-staff";
 
 export const CHRONIC_OPTIONS = [
   "Hypertension",
@@ -298,13 +299,12 @@ const INSURERS = [
   "Medicare",
   "Medicaid",
 ];
-const PCPS = [
-  "Dr. Alan Reyes, MD",
-  "Dr. Priya Shah, DO",
-  "Dr. Marcus Lee, MD",
-  "Dr. Elena Park, MD",
-  "Dr. James O'Connor, MD",
-];
+// Primary-care physicians of the network (family and hospital medicine), from the medical staff roster.
+const PCPS = ALL_STAFF.filter(
+  (s) =>
+    s.role === "physician" &&
+    (s.specialty === "Family Medicine" || s.specialty === "Hospital Medicine"),
+).map((s) => s.name);
 
 function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
