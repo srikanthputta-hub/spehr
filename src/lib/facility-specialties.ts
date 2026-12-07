@@ -24,6 +24,11 @@ export const SPECIALTY_LABELS: Record<string, string> = Object.fromEntries(
   data.specialties.map((s) => [s.key, s.label]),
 );
 
+/** Short stream names for tight places such as the header switcher. */
+export const SPECIALTY_SHORT: Record<string, string> = Object.fromEntries(
+  data.specialties.map((s) => [s.key, s.short]),
+);
+
 export const FACILITY_SPECIALTIES: FacilitySpecialty[] = [...data.facilities]
   .sort((a, b) => a.sort - b.sort)
   .map((f) => ({
@@ -44,6 +49,12 @@ export function facilitySpecialty(facility: string | null | undefined): Facility
 export function facilityOptionLabel(facility: string): string {
   const s = facilitySpecialty(facility);
   return s ? `${facility} · ${s.label}` : facility;
+}
+
+/** "Memorial Hospital · Emergency / General": the compact form for the header facility switcher. */
+export function facilityShortLabel(facility: string): string {
+  const s = facilitySpecialty(facility);
+  return s ? `${facility} · ${SPECIALTY_SHORT[s.key] ?? s.label}` : facility;
 }
 
 export type DepartmentCount = { department: string; count: number };

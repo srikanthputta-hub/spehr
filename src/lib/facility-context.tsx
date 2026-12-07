@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { facilityShortLabel } from "@/lib/facility-specialties";
 
 export const FACILITIES = [
   "Memorial Hospital",
@@ -458,7 +459,7 @@ export function FacilitySwitcher({
       >
         {FACILITIES.map((f) => (
           <option key={f} value={f} className="text-slate-900">
-            {f}
+            {facilityShortLabel(f)}
           </option>
         ))}
       </select>

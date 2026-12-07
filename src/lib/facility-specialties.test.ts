@@ -13,6 +13,7 @@ import {
   SPECIALTY_LABELS,
   caseMixByFacility,
   facilityOptionLabel,
+  facilityShortLabel,
   facilitySpecialty,
 } from "@/lib/facility-specialties";
 
@@ -46,6 +47,10 @@ describe("facilities", () => {
       "Memorial Hospital · Emergency and general medicine",
     );
     expect(facilityOptionLabel("Nowhere")).toBe("Nowhere");
+    // the header switcher uses a compact form so it fits beside Switch Role
+    expect(facilityShortLabel("Srik Health Clinic")).toBe("Srik Health Clinic · Surgery / Ortho");
+    expect(facilityShortLabel("Nowhere")).toBe("Nowhere");
+    for (const f of FACILITY_NAMES) expect(facilityShortLabel(f).length).toBeLessThan(50);
   });
 });
 

@@ -1559,7 +1559,7 @@ function UserDirectory() {
                     <SelectContent>
                       {FACILITIES.map((f) => (
                         <SelectItem key={f} value={f}>
-                          {f}
+                          {facilityOptionLabel(f)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -3641,7 +3641,7 @@ function FhirInteropTopLevel() {
             <option value="all">All Facilities</option>
             {FACILITIES.map((f) => (
               <option key={f} value={f}>
-                {f}
+                {facilityOptionLabel(f)}
               </option>
             ))}
           </select>
@@ -5756,7 +5756,7 @@ function MedicalDictionary({
                 <option value="all">All Facilities</option>
                 {FACILITIES.map((f) => (
                   <option key={f} value={f}>
-                    {f}
+                    {facilityOptionLabel(f)}
                   </option>
                 ))}
               </select>
