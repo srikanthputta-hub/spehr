@@ -401,7 +401,31 @@ export function isToAuthor(p: VsacPacket): boolean {
   return (
     p.status === "ready_to_author" &&
     p.verification_status === "passed" &&
-    undecidedQuestions(p).length === 0
+    undecidedQuestions(p).length === 0 &&
+    packetHasUse(p)
+  );
+}
+
+/**
+ * A value set is authored to be used, not to fill the library. A packet has a use when something in spehr is waiting for
+ * it (a consumer dependency matched to it, `consumer_ref.dependency_ids`) or when it revises a set that already exists.
+ * Mirrored in supabase/functions/_shared/auto-terminologist-cycle.ts (`packetHasUse`), which holds a packet back from
+ * Ready to author for the same reason.
+ */
+export function packetHasUse(p: Pick<VsacPacket, "consumer_ref">): boolean {
+  const ref = p.consumer_ref;
+  if (!ref) return false;
+  if (Array.isArray(ref.dependency_ids) && ref.dependency_ids.length > 0) return true;
+  return !!ref.revises;
+}
+
+/** Verified and ready, but nothing in spehr is waiting for it: held back until a consumer is declared. */
+export function isWaitingForUse(p: VsacPacket): boolean {
+  return (
+    p.status === "ready_to_author" &&
+    p.verification_status === "passed" &&
+    undecidedQuestions(p).length === 0 &&
+    !packetHasUse(p)
   );
 }
 
@@ -481,6 +505,15 @@ export function attentionReason(p: VsacPacket): AttentionReason {
         headline: "Verification failed.",
         details:
           p.verification.failures.length > 0 ? p.verification.failures : ["No reason recorded."],
+      };
+    }
+    if (isWaitingForUse(p)) {
+      return {
+        headline: "Held: nothing in spehr will use this value set yet.",
+        details: [
+          "Value sets are authored to be used, not to fill the library.",
+          `Declare the consumer first: add a waiting dependency named "${p.title}" for the feature that will read it. It moves to To author on the next sweep.`,
+        ],
       };
     }
     if (p.verification_status === "pending") {

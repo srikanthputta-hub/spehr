@@ -2194,6 +2194,17 @@ export type PacketCandidate = {
   reuseCandidates?: TriageReuseCandidate[];
 };
 
+/**
+ * A value set is authored to be used, not to fill the library: a packet has a use when something in spehr waits for it
+ * (a consumer dependency matched to it) or when it revises a set that already exists. A verified packet without one is
+ * held back from Ready to author. Mirrored in src/lib/vsac-packets.ts (`packetHasUse`).
+ */
+export function packetHasUse(consumerRef: unknown): boolean {
+  const ref = (consumerRef ?? {}) as AnyRow;
+  if (Array.isArray(ref.dependency_ids) && ref.dependency_ids.length > 0) return true;
+  return !!ref.revises;
+}
+
 export function isProactiveSweepConsumer(consumer: unknown): boolean {
   return String(consumer ?? "")
     .toLowerCase()
@@ -3460,6 +3471,8 @@ export type PacketPromotionResult = {
   promoted: number;
   /** Packets moved Draft -> Ready to author after passing verification. */
   advanced: number;
+  /** Verified packets held back because nothing in spehr is waiting for them. */
+  heldNoUse: number;
   /**
    * True when verified packets were ready to advance but the steward's publish backlog is at
    * PACKET_BACKLOG_CAP: nothing advanced this cycle.
@@ -3480,6 +3493,7 @@ const EMPTY_PROMOTION_RESULT: PacketPromotionResult = {
   attempted: 0,
   promoted: 0,
   advanced: 0,
+  heldNoUse: 0,
   backlogPaused: false,
   awaitingSteward: 0,
   blocked: 0,
@@ -4359,6 +4373,16 @@ export async function runPacketPromotionPass(
           if (setup) return stop(setup);
           continue;
         }
+      }
+      // Use-first: a verified packet that nothing in spehr is waiting for is held, not authored.
+      if (!packetHasUse(row.consumer_ref)) {
+        result.heldNoUse += 1;
+        await logActivity(client, {
+          action: "packet_held_no_use",
+          message: `${time()} — "${str(row.title)}" passed verification but nothing in spehr is waiting for it, so it is held (not Ready to author). Declare a consumer for it to release it.`,
+          theme: str(row.title) || null,
+        });
+        continue;
       }
       const moved = await callPacketRpc(client, "packet_transition", {
         p_packet_id: row.id,

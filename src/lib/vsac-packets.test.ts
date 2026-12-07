@@ -48,7 +48,11 @@ function makePacket(over: Partial<VsacPacket> = {}): VsacPacket {
     patient_impact: 12,
     title: "Anticoagulants (ingredient level)",
     consumer: "Safety Rule 2",
-    consumer_ref: { dependency_names: ["Anticoagulants"], files: ["safety-alerts-engine.ts"] },
+    consumer_ref: {
+      dependency_names: ["Anticoagulants"],
+      dependency_ids: ["dep-1"],
+      files: ["safety-alerts-engine.ts"],
+    },
     purpose: {
       clinical_focus: "Drugs that thin the blood",
       data_element_scope: "Medication ingredient",
