@@ -3,6 +3,7 @@ import {
   authoredStatusLabel,
   beingVerified,
   needsAttention,
+  requirementOf,
   toAuthor,
   type VsacPacket,
 } from "@/lib/vsac-packets";
@@ -24,6 +25,27 @@ function sizeLabel(p: VsacPacket): string {
   }
   const n = p.codes.length;
   return `${n} code${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * The line under a To-author title. A requirement brief has no codes on purpose (the author decides the content in VSAC),
+ * so it says who needs the set instead of "0 codes".
+ */
+export function captionFor(p: VsacPacket): string {
+  const req = requirementOf(p);
+  if (req) {
+    const who = req.consumer ? `Needed by ${req.consumer}` : "Needed by spehr";
+    return `${who} · ${req.required ? "required" : "optional"}${p.code_system ? ` · likely ${p.code_system}` : ""}`;
+  }
+  return `${p.code_system ?? "code system not set"} · ${sizeLabel(p)}`;
+}
+
+/** For a requirement brief: the published VSAC set the Auto Terminologist found for it, if any. */
+export function vsacFindingFor(p: VsacPacket): string | null {
+  if (!requirementOf(p)) return null;
+  const hit = p.reuse_candidates.find((c) => c.fit !== "not_a_fit" && c.oid);
+  if (!hit) return null;
+  return `Already in VSAC: ${hit.name} (${hit.oid}). Import it instead of authoring a new set.`;
 }
 
 function formatDay(iso: string | null): string {
@@ -104,9 +126,17 @@ export function BoardLists({ packets }: { packets: VsacPacket[] }) {
                     {p.title}
                   </div>
                   <RevisesLine p={p} />
-                  <div className="text-xs text-slate-600">
-                    {p.code_system ?? "code system not set"} · {sizeLabel(p)}
+                  <div className="text-xs text-slate-600" data-testid="row-caption">
+                    {captionFor(p)}
                   </div>
+                  {vsacFindingFor(p) && (
+                    <div
+                      className="text-xs font-medium text-emerald-800"
+                      data-testid="row-vsac-finding"
+                    >
+                      {vsacFindingFor(p)}
+                    </div>
+                  )}
                 </div>
                 <PacketLink slug={p.slug} title={p.title} />
               </li>

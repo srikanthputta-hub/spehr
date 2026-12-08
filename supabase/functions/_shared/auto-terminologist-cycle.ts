@@ -4733,6 +4733,7 @@ export async function runAutoTerminologistCycle(
       try {
         const r = await runRequirementPacketPass(client, {
           isHandledElsewhere: (name) => !!allergenClassForRequest(name),
+          vsac: deps.vsac ?? null,
         });
         requirementCreated += r.created;
         requirementAdvanced += r.advanced;

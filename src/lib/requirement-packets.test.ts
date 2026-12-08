@@ -7,6 +7,7 @@ import {
   dependenciesNeedingPackets,
   readRequirement,
   runRequirementPacketPass,
+  vsacReuseCandidates,
 } from "../../supabase/functions/_shared/requirement-packets";
 import { verifyPacket } from "../../supabase/functions/_shared/vsac-packet-verification";
 import { isToAuthor, normalizePacket, packetKind, requirementOf } from "./vsac-packets";
@@ -105,21 +106,186 @@ describe("verification of a brief", () => {
   });
 });
 
-describe("the pass", () => {
-  it("creates a packet per waiting consumer and moves verified briefs to Ready to author", async () => {
+describe("one pipeline: the pass files requests, adopts existing ones and asks VSAC first", () => {
+  const vsacHit = (title: string, oid = "2.16.840.1.113762.1.4.1078.1244") => ({
+    oid,
+    name: title,
+    title,
+    publisher: "AHA",
+    status: "active",
+    version: "20260101",
+  });
+  const gateway = (hits: ReturnType<typeof vsacHit>[]) =>
+    ({ search: async () => hits, retrieve: async () => ({}), stats: () => ({}) }) as never;
+
+  it("files a request and a brief for a waiting consumer, once", async () => {
     const db = makeFakeDb({
       value_set_dependencies: [
         dep(),
         dep({ id: "other", value_set_name: "Hypertension", value_set_id: "x" }),
       ],
       vsac_authoring_packets: [],
+      terminology_requests: [],
       custom_value_sets: [],
     });
     const first = await runRequirementPacketPass(db as never);
-    expect(first.created).toBe(1);
-    expect(db.tables.vsac_authoring_packets).toHaveLength(1);
+    expect(first).toMatchObject({ created: 1, requestsCreated: 1 });
+    const [req] = db.tables.terminology_requests;
+    expect(req).toMatchObject({
+      requested_name: "Isolation Precaution Diagnoses",
+      status: "awaiting_steward",
+      priority: "high",
+    });
+    expect(req.justification).toMatch(/^Required by spehr:/);
+    const [pk] = db.tables.vsac_authoring_packets;
+    expect(pk.request_id).toBe(req.id);
     // a second cycle creates nothing more
-    expect((await runRequirementPacketPass(db as never)).created).toBe(0);
+    expect(await runRequirementPacketPass(db as never)).toMatchObject({
+      created: 0,
+      requestsCreated: 0,
+    });
+  });
+
+  it("adopts an open request for the same name instead of filing a second one", async () => {
+    const db = makeFakeDb({
+      value_set_dependencies: [
+        dep({
+          value_set_name: "Cephalosporin Allergens",
+          consumer: "Safety Alerts Engine · Drug-Allergy",
+        }),
+      ],
+      vsac_authoring_packets: [],
+      terminology_requests: [
+        {
+          id: "r-old",
+          requesting_consumer: "Safety Alerts Engine · Drug-Allergy",
+          requested_name: "Cephalosporin Allergens",
+          request_type: "create",
+          status: "clarification_needed",
+          priority: "normal",
+          umls_candidates: null,
+        },
+      ],
+      custom_value_sets: [],
+    });
+    const out = await runRequirementPacketPass(db as never);
+    expect(out.requestsCreated).toBe(0);
+    expect(db.tables.terminology_requests).toHaveLength(1);
+    expect(db.tables.terminology_requests[0]).toMatchObject({
+      status: "awaiting_steward",
+      priority: "high",
+    });
+    expect(db.tables.terminology_requests[0].umls_candidates).toBeTruthy();
+    expect(db.tables.vsac_authoring_packets[0].request_id).toBe("r-old");
+  });
+
+  it("links a brief made before requests were part of this to its request", async () => {
+    const brief = {
+      id: "pk1",
+      slug: "req-x",
+      status: "ready_to_author",
+      verification_status: "passed",
+      title: "Isolation Precaution Diagnoses",
+      request_id: null,
+      consumer_ref: buildRequirementPacketRow(dep()).consumer_ref,
+      reuse_candidates: [],
+    };
+    const db = makeFakeDb({
+      value_set_dependencies: [dep()],
+      vsac_authoring_packets: [brief],
+      terminology_requests: [],
+      custom_value_sets: [],
+    });
+    const out = await runRequirementPacketPass(db as never);
+    expect(out).toMatchObject({ adopted: 1, requestsCreated: 1, created: 0 });
+    expect(db.tables.vsac_authoring_packets[0].request_id).toBe(
+      db.tables.terminology_requests[0].id,
+    );
+  });
+
+  it("checks VSAC before anything is authored and records what it already has", async () => {
+    const db = makeFakeDb({
+      value_set_dependencies: [dep({ value_set_name: "CT Abdomen and Pelvis" })],
+      vsac_authoring_packets: [],
+      terminology_requests: [],
+      custom_value_sets: [],
+    });
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    (db as unknown as { rpc: unknown }).rpc = rpc;
+    const out = await runRequirementPacketPass(db as never, {
+      vsac: gateway([vsacHit("CT Abdomen and Pelvis"), vsacHit("Unrelated knee study", "1.2.3")]),
+    });
+    expect(out).toMatchObject({ vsacChecked: 1, vsacFound: 1 });
+    const patch = (
+      rpc.mock.calls as unknown as Array<
+        [string, { p_patch: { reuse_candidates: Array<{ oid: string }> } }]
+      >
+    )[0][1].p_patch;
+    expect(patch.reuse_candidates.map((c) => c.oid)).toEqual(["2.16.840.1.113762.1.4.1078.1244"]);
+  });
+
+  it("does not search VSAC again within a week", async () => {
+    const row = buildRequirementPacketRow(dep());
+    row.consumer_ref.requirement.vsac_checked_at = new Date().toISOString();
+    const db = makeFakeDb({
+      value_set_dependencies: [dep()],
+      vsac_authoring_packets: [
+        {
+          id: "pk1",
+          status: "draft",
+          verification_status: "pending",
+          request_id: "r1",
+          reuse_candidates: [],
+          ...row,
+        },
+      ],
+      terminology_requests: [
+        {
+          id: "r1",
+          requested_name: row.title,
+          request_type: "create",
+          status: "awaiting_steward",
+          priority: "high",
+          umls_candidates: {},
+        },
+      ],
+      custom_value_sets: [],
+    });
+    const search = vi.fn(async () => []);
+    const out = await runRequirementPacketPass(db as never, { vsac: { search } as never });
+    expect(out.vsacChecked).toBe(0);
+    expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("what VSAC already has", () => {
+  it("keeps only active published sets whose title carries the requested name", () => {
+    const found = vsacReuseCandidates("CT Abdomen and Pelvis", [
+      {
+        oid: "2.16.1",
+        name: "CT Abdomen and Pelvis",
+        title: "CT Abdomen and Pelvis",
+        publisher: "CMS",
+        status: "active",
+      },
+      {
+        oid: "2.16.2",
+        name: "Retired CT",
+        title: "CT Abdomen and Pelvis",
+        publisher: "CMS",
+        status: "retired",
+      },
+      { oid: "2.16.3", name: "Knee", title: "Knee MRI", publisher: "X", status: "active" },
+      {
+        oid: "bad oid",
+        name: "CT Abdomen and Pelvis",
+        title: "CT Abdomen and Pelvis",
+        publisher: "X",
+        status: "active",
+      },
+    ]);
+    expect(found.map((c) => c.oid)).toEqual(["2.16.1"]);
+    expect(found[0].fit).toBe("candidate");
   });
 });
 

@@ -1,18 +1,20 @@
 /**
- * Requirement packets: the value sets spehr REQUIRES, as work for the author.
+ * Requirement packets: the value sets spehr REQUIRES, as work for the author, through the SAME pipeline as every other need.
  *
  * Code in spehr asks for a value set by name (a `value_set_dependencies` row with no `value_set_id`: a consumer is
- * waiting). The Auto Terminologist turns each waiting consumer that has no packet into a requirement packet: a brief that
- * says what the set is for, who reads it and what to do. It is verified (the consumer still waits, the text is VSAC-safe),
- * moved to Ready to author and shown in To author, so the vs agent finds or authors the set in VSAC. After it is published
- * the set is imported by OID, verified and bound to the waiting consumer.
+ * waiting). That is a need like any other, so it enters as a terminology REQUEST (an existing request for the same name
+ * is adopted, never duplicated). The Auto Terminologist then does what a terminologist does before anything is authored:
+ * it searches VSAC for a published set that already fits (reuse-before-author) and records what it finds. The packet that
+ * results is a brief (consumer, purpose, what VSAC already has); it is verified, moved to Ready to author and shown in
+ * To author. After the set is published the vs agent imports it, publishes it in the library and binds the consumer.
  *
- * The brief carries no codes: the vs agent decides the content in VSAC (reuse an existing published set first).
- * Pure helpers plus one pass; no LLM.
+ * The brief carries no codes: the vs agent decides the content in VSAC. Pure helpers plus one pass; no LLM.
  */
 
 import { vsacSafeText } from "./vsac-safe-text.ts";
 import type { MinimalUmlsClient } from "./value-set-registry.ts";
+import type { VsacGateway } from "./vsac-client.ts";
+import { nameScore, significantTokens } from "./vsac-discovery.ts";
 
 type AnyRow = Record<string, any>;
 
@@ -175,20 +177,118 @@ export function dependenciesNeedingPackets(
 
 export type RequirementPassResult = {
   created: number;
+  adopted: number;
+  requestsCreated: number;
+  vsacChecked: number;
+  vsacFound: number;
   advanced: number;
   errors: number;
   skipped?: string;
 };
 
+/** VSAC searches per cycle for requirement briefs (the catalog is rate-limited). */
+const MAX_VSAC_CHECKS_PER_CYCLE = 5;
+/** A VSAC check is repeated after this long, in case a set was published since. */
+const VSAC_RECHECK_MS = 7 * 24 * 60 * 60_000;
+/** Candidate title must carry this share of the requested name's words. */
+const MIN_NAME_MATCH = 0.75;
+const OPEN_REQUEST_STATUSES = ["pending", "awaiting_steward", "clarification_needed"];
+const OID_SHAPE = /^[0-9]+(\.[0-9]+)+$/;
+
+/** An existing open request for the same set name, whoever filed it. Pure. */
+export function findOpenRequest(requests: AnyRow[], name: string): AnyRow | null {
+  const n = norm(name);
+  return (
+    requests.find(
+      (r) =>
+        norm(r.requested_name) === n &&
+        String(r.request_type ?? "create") === "create" &&
+        OPEN_REQUEST_STATUSES.includes(String(r.status)),
+    ) ?? null
+  );
+}
+
+/** What VSAC already has for this need: active, published sets whose title carries the requested name. Pure. */
+export function vsacReuseCandidates(
+  name: string,
+  hits: Array<{
+    oid: string;
+    name: string | null;
+    title: string | null;
+    publisher: string | null;
+    status: string | null;
+  }>,
+): AnyRow[] {
+  const tokens = significantTokens(name);
+  const out: AnyRow[] = [];
+  const seen = new Set<string>();
+  for (const h of hits) {
+    if (!OID_SHAPE.test(h.oid) || seen.has(h.oid)) continue;
+    if (h.status && h.status.toLowerCase() !== "active") continue;
+    const text = `${h.title ?? ""} ${h.name ?? ""}`;
+    const score = nameScore(tokens, text);
+    if (score < MIN_NAME_MATCH) continue;
+    seen.add(h.oid);
+    out.push({
+      oid: h.oid,
+      name: vsacSafeText(String(h.title || h.name || h.oid)).slice(0, 200),
+      ...(h.publisher ? { steward: vsacSafeText(h.publisher).slice(0, 120) } : {}),
+      fit: score >= 0.99 ? "candidate" : "check_in_vsac",
+      note: `Found in VSAC by title (${Math.round(score * 100)}% of the name). Check it is the right content, then import it instead of authoring a new set.`,
+    });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+/** The request row for a waiting consumer. Pure. */
+export function buildRequirementRequest(dep: AnyRow, nowIso: string): AnyRow {
+  const name = String(dep.value_set_name ?? "").trim();
+  const consumer = String(dep.consumer ?? "spehr");
+  const purpose = String(dep.purpose ?? "").trim();
+  return {
+    requesting_consumer: consumer,
+    requested_name: name,
+    justification: `Required by spehr: ${consumer} waits for "${name}"${purpose ? ` (${purpose})` : ""}${dep.consumer_file ? `, read in ${dep.consumer_file}` : ""}.`,
+    priority: dep.required === true ? "high" : "normal",
+    request_type: "create",
+    status: "awaiting_steward",
+    vocabulary: vocabularyHint(dep),
+    seed_codes: [],
+    clinical_application: purpose || null,
+    quality_gate_notes: `Required by ${consumer}. No codes yet: the author decides the content in VSAC; the Auto Terminologist checks VSAC for an existing set first.`,
+    // a request already examined for candidates is not re-gated for missing seed codes by the demand pass
+    umls_candidates: { source: "requirement", keyword: name, hits: [] },
+    requested_at: nowIso,
+    created_by_type: "automation",
+  };
+}
+
 /**
- * Create requirement packets for waiting consumers, and move verified ones to Ready to author. Never touches a
- * packet a person is working on. A failed lookup writes nothing.
+ * One pipeline for every need. For each consumer waiting for a value set: make sure a terminology request exists (adopt
+ * an open one for the same name), make sure a requirement brief exists for it, record what VSAC already has, and move
+ * verified briefs to Ready to author. Never touches a packet a person is working on. A failed lookup writes nothing.
  */
 export async function runRequirementPacketPass(
   client: MinimalUmlsClient,
-  opts: { isHandledElsewhere?: (name: string) => boolean } = {},
+  opts: {
+    isHandledElsewhere?: (name: string) => boolean;
+    vsac?: VsacGateway | null;
+    now?: () => number;
+  } = {},
 ): Promise<RequirementPassResult> {
-  const result: RequirementPassResult = { created: 0, advanced: 0, errors: 0 };
+  const result: RequirementPassResult = {
+    created: 0,
+    adopted: 0,
+    requestsCreated: 0,
+    vsacChecked: 0,
+    vsacFound: 0,
+    advanced: 0,
+    errors: 0,
+  };
+  const now = opts.now ?? (() => Date.now());
+  const nowIso = () => new Date(now()).toISOString();
+
   const { data: deps, error: depErr } = await client
     .from("value_set_dependencies")
     .select(
@@ -198,15 +298,78 @@ export async function runRequirementPacketPass(
   if (depErr || !Array.isArray(deps)) return { ...result, skipped: "dependency-lookup-failed" };
   const { data: packets, error: pkErr } = await client
     .from("vsac_authoring_packets")
-    .select("id, slug, title, status, verification_status, consumer_ref");
+    .select(
+      "id, slug, title, status, verification_status, consumer_ref, request_id, reuse_candidates",
+    );
   if (pkErr || !Array.isArray(packets)) return { ...result, skipped: "packet-lookup-failed" };
   const { data: sets, error: setErr } = await client
     .from("custom_value_sets")
     .select("name")
     .eq("status", "published");
   if (setErr || !Array.isArray(sets)) return { ...result, skipped: "value-set-lookup-failed" };
+  const { data: reqs, error: reqErr } = await client
+    .from("terminology_requests")
+    .select(
+      "id, requesting_consumer, requested_name, request_type, status, priority, umls_candidates",
+    )
+    .in("status", OPEN_REQUEST_STATUSES);
+  if (reqErr || !Array.isArray(reqs)) return { ...result, skipped: "request-lookup-failed" };
   const publishedNames = new Set((sets as AnyRow[]).map((s) => norm(s.name)));
+  const openRequests = reqs as AnyRow[];
 
+  /** The request that stands for this need: adopt an open one for the same name, else file one. */
+  const ensureRequest = async (dep: AnyRow): Promise<string | null> => {
+    const found = findOpenRequest(openRequests, String(dep.value_set_name));
+    if (found) {
+      const patch: AnyRow = { updated_at: nowIso() };
+      if (
+        dep.required === true &&
+        String(found.priority) !== "high" &&
+        String(found.priority) !== "urgent"
+      )
+        patch.priority = "high";
+      if (String(found.status) !== "awaiting_steward") patch.status = "awaiting_steward";
+      if (found.umls_candidates == null)
+        patch.umls_candidates = {
+          source: "requirement",
+          keyword: String(dep.value_set_name),
+          hits: [],
+        };
+      if (Object.keys(patch).length > 1) {
+        const { error } = await client
+          .from("terminology_requests")
+          .update(patch)
+          .eq("id", found.id);
+        if (error) {
+          result.errors += 1;
+          console.warn("[auto-term] requirement: could not adopt request", found.id, error.message);
+        } else {
+          Object.assign(found, patch);
+        }
+      }
+      return String(found.id);
+    }
+    const { data, error } = await client
+      .from("terminology_requests")
+      .insert(buildRequirementRequest(dep, nowIso()))
+      .select("id")
+      .single();
+    if (error || !data) {
+      if (error?.code !== "23505") {
+        result.errors += 1;
+        console.warn(
+          "[auto-term] requirement: request insert failed",
+          dep.value_set_name,
+          error?.message,
+        );
+      }
+      return null;
+    }
+    result.requestsCreated += 1;
+    return String((data as AnyRow).id);
+  };
+
+  // 1. new needs: a request and a brief
   const need = dependenciesNeedingPackets(
     deps as AnyRow[],
     packets as AnyRow[],
@@ -214,10 +377,15 @@ export async function runRequirementPacketPass(
     opts.isHandledElsewhere,
   ).slice(0, MAX_CREATE_PER_CYCLE);
   for (const dep of need) {
-    const row = buildRequirementPacketRow(dep);
-    const { error } = await client.from("vsac_authoring_packets").insert(row);
+    const requestId = await ensureRequest(dep);
+    const row = { ...buildRequirementPacketRow(dep), request_id: requestId };
+    const { data: inserted, error } = await client
+      .from("vsac_authoring_packets")
+      .insert(row)
+      .select("id")
+      .single();
     if (error) {
-      if (error.code === "23505") continue; // appeared meanwhile
+      if (error.code === "23505") continue; // appeared meanwhile, or the request already has a packet
       result.errors += 1;
       console.warn(
         "[auto-term] requirement packet insert failed",
@@ -228,9 +396,90 @@ export async function runRequirementPacketPass(
       continue;
     }
     result.created += 1;
+    (packets as AnyRow[]).push({
+      ...row,
+      id: (inserted as AnyRow | null)?.id,
+      verification_status: "pending",
+    });
   }
 
-  // Verified requirement briefs go to Ready to author (they carry no clinical questions).
+  // 2. briefs made before requests were part of this: adopt them into the pipeline
+  const byDepId = new Map((deps as AnyRow[]).map((d) => [String(d.id), d]));
+  for (const p of packets as AnyRow[]) {
+    const req = readRequirement(p.consumer_ref);
+    if (!req || p.request_id || ["withdrawn", "rejected"].includes(String(p.status))) continue;
+    const dep = byDepId.get(req.dependency_id);
+    if (!dep) continue;
+    const requestId = await ensureRequest(dep);
+    if (!requestId) continue;
+    const { error } = await client
+      .from("vsac_authoring_packets")
+      .update({ request_id: requestId })
+      .eq("id", p.id);
+    if (error) {
+      if (error.code !== "23505") {
+        result.errors += 1;
+        console.warn(
+          "[auto-term] requirement: could not link brief to its request",
+          p.slug,
+          error.message,
+        );
+      }
+      continue;
+    }
+    p.request_id = requestId;
+    result.adopted += 1;
+  }
+
+  // 3. reuse-before-author: what does VSAC already have for each brief?
+  if (opts.vsac) {
+    let budget = MAX_VSAC_CHECKS_PER_CYCLE;
+    for (const p of packets as AnyRow[]) {
+      if (budget <= 0) break;
+      const req = readRequirement(p.consumer_ref);
+      if (!req || !["draft", "ready_to_author"].includes(String(p.status))) continue;
+      const checkedAt = Date.parse(
+        String((p.consumer_ref as AnyRow)?.requirement?.vsac_checked_at ?? ""),
+      );
+      if (Number.isFinite(checkedAt) && now() - checkedAt < VSAC_RECHECK_MS) continue;
+      budget -= 1;
+      let hits;
+      try {
+        hits = await opts.vsac.search(String(p.title), 10);
+      } catch (e) {
+        console.warn(
+          "[auto-term] requirement: VSAC search stopped",
+          e instanceof Error ? e.message : e,
+        );
+        break; // VSAC is unavailable or rate-limiting: try again next cycle
+      }
+      result.vsacChecked += 1;
+      const found = vsacReuseCandidates(String(p.title), hits);
+      if (found.length > 0) result.vsacFound += 1;
+      const cref = { ...(p.consumer_ref as AnyRow) };
+      cref.requirement = { ...(cref.requirement as AnyRow), vsac_checked_at: nowIso() };
+      const wrote = await client.rpc!("packet_update_fields", {
+        p_packet_id: p.id,
+        p_patch: { reuse_candidates: found, consumer_ref: cref },
+        p_actor: ACTOR,
+      });
+      if (wrote?.error) {
+        result.errors += 1;
+        console.warn(
+          "[auto-term] requirement: could not record VSAC result",
+          p.slug,
+          wrote.error.message,
+        );
+      } else {
+        // content changed: the packet is verified again before it is offered
+        p.verification_status = "pending";
+        p.reuse_candidates = found;
+        p.consumer_ref = cref;
+      }
+    }
+  }
+
+  // 4. verified requirement briefs go to Ready to author (they carry no clinical questions)
   for (const p of packets as AnyRow[]) {
     if (!readRequirement(p.consumer_ref)) continue;
     if (p.status !== "draft" || p.verification_status !== "passed") continue;
