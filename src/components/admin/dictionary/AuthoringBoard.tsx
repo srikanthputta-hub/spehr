@@ -3,6 +3,7 @@ import {
   authoredStatusLabel,
   beingVerified,
   needsAttention,
+  requirementOf,
   toAuthor,
   type VsacPacket,
 } from "@/lib/vsac-packets";
@@ -24,6 +25,19 @@ function sizeLabel(p: VsacPacket): string {
   }
   const n = p.codes.length;
   return `${n} code${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * The line under a To-author title. A requirement brief has no codes on purpose (the author decides the content in VSAC),
+ * so it says who needs the set instead of "0 codes".
+ */
+export function captionFor(p: VsacPacket): string {
+  const req = requirementOf(p);
+  if (req) {
+    const who = req.consumer ? `Needed by ${req.consumer}` : "Needed by spehr";
+    return `${who} · ${req.required ? "required" : "optional"}${p.code_system ? ` · likely ${p.code_system}` : ""}`;
+  }
+  return `${p.code_system ?? "code system not set"} · ${sizeLabel(p)}`;
 }
 
 function formatDay(iso: string | null): string {
@@ -104,8 +118,8 @@ export function BoardLists({ packets }: { packets: VsacPacket[] }) {
                     {p.title}
                   </div>
                   <RevisesLine p={p} />
-                  <div className="text-xs text-slate-600">
-                    {p.code_system ?? "code system not set"} · {sizeLabel(p)}
+                  <div className="text-xs text-slate-600" data-testid="row-caption">
+                    {captionFor(p)}
                   </div>
                 </div>
                 <PacketLink slug={p.slug} title={p.title} />
