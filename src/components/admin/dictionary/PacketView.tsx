@@ -320,10 +320,30 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                 </div>
               )}
             </dl>
-            <p className="mt-2 text-sm text-slate-700">
-              No codes are listed: decide the content in VSAC. Search for an existing published
-              value set first and record its OID; author a new one only if none fits.
-            </p>
+            {p.reuse_candidates.some((c) => c.fit !== "not_a_fit") ? (
+              <div className="mt-2 text-sm text-emerald-900" data-testid="vsac-finding">
+                <p className="font-semibold">
+                  VSAC already has a published set for this. Import it instead of authoring a new
+                  one:
+                </p>
+                <ul className="list-disc pl-5">
+                  {p.reuse_candidates
+                    .filter((c) => c.fit !== "not_a_fit")
+                    .map((c) => (
+                      <li key={c.oid} className="break-words">
+                        {c.name} <span className="font-mono">{c.oid}</span>
+                        {c.steward ? ` · ${c.steward}` : ""}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-slate-700">
+                No codes are listed: decide the content in VSAC. The Auto Terminologist found no
+                matching published set by title, so search VSAC once more yourself; author a new one
+                only if none fits.
+              </p>
+            )}
           </FieldSection>
         ) : rule ? (
           <FieldSection
