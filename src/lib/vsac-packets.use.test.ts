@@ -5,12 +5,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   attentionReason,
+  hasSingleOperatorNote,
   isToAuthor,
   isWaitingForUse,
   needsAttention,
   normalizePacket,
   packetHasUse,
   toAuthor,
+  transitionBlockers,
   type VsacPacket,
 } from "./vsac-packets";
 import { packetHasUse as engineHasUse } from "../../supabase/functions/_shared/auto-terminologist-cycle";
@@ -72,5 +74,38 @@ describe("a value set needs a use", () => {
     expect(isToAuthor(used)).toBe(true);
     expect(isWaitingForUse(used)).toBe(false);
     expect(toAuthor([used])).toHaveLength(1);
+  });
+});
+
+describe("single-operator exception (test phase)", () => {
+  const base = {
+    status: "submitted_for_steward" as const,
+    clinical_questions: [],
+    vsac_oid: "2.16.840.1.113762.1.4.1300.53",
+    vsac_steward: "A. Person",
+    authored_by: "a. person",
+    custom_value_set_id: null,
+    bound_dependency_ids: [],
+    notes: null,
+    verification_status: "passed" as const,
+  };
+
+  it("blocks the same name for author and steward", () => {
+    expect(transitionBlockers(base, "published").join(" ")).toMatch(/same name/);
+  });
+
+  it("allows it when the packet or the status note records a single operator", () => {
+    expect(
+      transitionBlockers(base, "published", "single operator: one person runs this test system"),
+    ).toEqual([]);
+    expect(
+      transitionBlockers({ ...base, notes: "x\nsingle operator: test phase" }, "published"),
+    ).toEqual([]);
+    expect(hasSingleOperatorNote("single operator:")).toBe(false);
+    expect(hasSingleOperatorNote("note\nSingle operator: test phase")).toBe(true);
+  });
+
+  it("different people never need the exception", () => {
+    expect(transitionBlockers({ ...base, authored_by: "B. Other" }, "published")).toEqual([]);
   });
 });

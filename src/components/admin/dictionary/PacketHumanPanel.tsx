@@ -8,6 +8,7 @@ import {
   STATUS_LABELS,
   TRANSITION_BUTTON_LABELS,
   hasNoConsumerNote,
+  hasSingleOperatorNote,
   isQuestionDecided,
   isTerminalStatus,
   listBindableDependencies,
@@ -367,7 +368,7 @@ function StatusSection({ packet, actor, busy, run }: SectionProps) {
   const others = PACKET_STATUSES.filter((s) => s !== packet.status && !forward.includes(s));
 
   const rowFor = (to: PacketStatus) => {
-    const blockers = transitionBlockers(packet, to);
+    const blockers = transitionBlockers(packet, to, note);
     const needsNote = NEEDS_NOTE.includes(to) && blockers.length === 0 && note.trim() === "";
     const disabled = blockers.length > 0 || needsNote || busy !== null;
     const reason =
@@ -429,9 +430,17 @@ function StatusSection({ packet, actor, busy, run }: SectionProps) {
       intro={
         <>
           Current status:{" "}
-          <strong data-testid="current-status">{STATUS_LABELS[packet.status]}</strong>. Moves follow
-          a fixed order and the database checks every one again. A move that is not allowed, or
-          whose requirements are not met, is disabled and says why.
+          <strong data-testid="current-status">{STATUS_LABELS[packet.status]}</strong>
+          {hasSingleOperatorNote(packet.notes) && (
+            <span
+              data-testid="single-operator-tag"
+              className="ml-2 rounded-full border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+            >
+              Single operator (test phase)
+            </span>
+          )}
+          . Moves follow a fixed order and the database checks every one again. A move that is not
+          allowed, or whose requirements are not met, is disabled and says why.
         </>
       }
     >
@@ -573,8 +582,9 @@ function VsacResultSection({ packet, actor, busy, run }: SectionProps) {
           className="text-xs font-semibold text-red-700"
           data-testid="same-person-warning"
         >
-          Author and steward are the same name. VSAC requires a different person to approve, and the
-          packet cannot be marked published until they differ.
+          Author and steward are the same name. VSAC requires a different person to approve, so the
+          packet cannot be marked published until they differ, unless a single operator does both in
+          the test phase: then put a note starting &quot;single operator:&quot; in the status note.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

@@ -283,6 +283,14 @@ export function undecidedQuestions(p: Pick<VsacPacket, "clinical_questions">): C
 }
 
 const NO_CONSUMER_RE = /^\s*no consumer:/i;
+const SINGLE_OPERATOR_RE = /(^|\n)\s*single operator:\s*\S/i;
+/**
+ * Test-phase exception: one person may be both author and steward when the packet records why in a line starting
+ * "single operator:". The database also requires the system setting `allow_single_operator_publish` to be on.
+ */
+export function hasSingleOperatorNote(notes: string | null | undefined): boolean {
+  return !!notes && SINGLE_OPERATOR_RE.test(notes);
+}
 export function hasNoConsumerNote(notes: string | null | undefined): boolean {
   return !!notes && NO_CONSUMER_RE.test(notes);
 }
@@ -306,6 +314,7 @@ export function transitionBlockers(
     | "verification_status"
   >,
   to: PacketStatus,
+  note?: string | null,
 ): string[] {
   if (p.status === to) return [`The packet is already ${STATUS_LABELS[to]}.`];
   if (isTerminalStatus(p.status)) {
@@ -346,10 +355,12 @@ export function transitionBlockers(
     if (
       p.vsac_steward &&
       p.authored_by &&
-      p.vsac_steward.trim().toLowerCase() === p.authored_by.trim().toLowerCase()
+      p.vsac_steward.trim().toLowerCase() === p.authored_by.trim().toLowerCase() &&
+      !hasSingleOperatorNote(p.notes) &&
+      !hasSingleOperatorNote(note)
     ) {
       out.push(
-        "The VSAC steward and the author are the same name. VSAC requires a different person to approve.",
+        'The VSAC steward and the author are the same name. VSAC requires a different person to approve. For a single operator in the test phase, put a note starting "single operator:" in the status note.',
       );
     }
   }
