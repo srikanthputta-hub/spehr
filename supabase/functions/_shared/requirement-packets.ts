@@ -189,6 +189,7 @@ export type RequirementPassResult = {
 /** VSAC searches per cycle for requirement briefs (the catalog is rate-limited). */
 const MAX_VSAC_CHECKS_PER_CYCLE = 5;
 /** A VSAC check is repeated after this long, in case a set was published since. */
+const VSAC_CHECK_VERSION = 2;
 const VSAC_RECHECK_MS = 7 * 24 * 60 * 60_000;
 /** Candidate title must carry this share of the requested name's words. */
 const MIN_NAME_MATCH = 0.75;
@@ -222,7 +223,10 @@ export function vsacReuseCandidates(
   const tokens = significantTokens(name);
   const out: AnyRow[] = [];
   const seen = new Set<string>();
-  for (const h of hits) {
+  for (const hit of hits) {
+    // VSAC's catalog returns the OID with the version appended ("2.16.840.1.113762.1.4.1264.24-20241214")
+    const oid = String(hit.oid ?? "").replace(/-\d{6,8}$/, "");
+    const h = { ...hit, oid };
     if (!OID_SHAPE.test(h.oid) || seen.has(h.oid)) continue;
     if (h.status && h.status.toLowerCase() !== "active") continue;
     const text = `${h.title ?? ""} ${h.name ?? ""}`;
@@ -438,10 +442,15 @@ export async function runRequirementPacketPass(
       if (budget <= 0) break;
       const req = readRequirement(p.consumer_ref);
       if (!req || !["draft", "ready_to_author"].includes(String(p.status))) continue;
-      const checkedAt = Date.parse(
-        String((p.consumer_ref as AnyRow)?.requirement?.vsac_checked_at ?? ""),
-      );
-      if (Number.isFinite(checkedAt) && now() - checkedAt < VSAC_RECHECK_MS) continue;
+      const mark = (p.consumer_ref as AnyRow)?.requirement as AnyRow | undefined;
+      const checkedAt = Date.parse(String(mark?.vsac_checked_at ?? ""));
+      // a check made before the OID-version fix (check version below 2) is repeated
+      if (
+        mark?.vsac_check_v === VSAC_CHECK_VERSION &&
+        Number.isFinite(checkedAt) &&
+        now() - checkedAt < VSAC_RECHECK_MS
+      )
+        continue;
       budget -= 1;
       let hits;
       try {
@@ -457,7 +466,11 @@ export async function runRequirementPacketPass(
       const found = vsacReuseCandidates(String(p.title), hits);
       if (found.length > 0) result.vsacFound += 1;
       const cref = { ...(p.consumer_ref as AnyRow) };
-      cref.requirement = { ...(cref.requirement as AnyRow), vsac_checked_at: nowIso() };
+      cref.requirement = {
+        ...(cref.requirement as AnyRow),
+        vsac_checked_at: nowIso(),
+        vsac_check_v: VSAC_CHECK_VERSION,
+      };
       const wrote = await client.rpc!("packet_update_fields", {
         p_packet_id: p.id,
         p_patch: { reuse_candidates: found, consumer_ref: cref },
