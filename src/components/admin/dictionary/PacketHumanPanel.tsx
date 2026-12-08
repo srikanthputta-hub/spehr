@@ -94,6 +94,9 @@ function Field({ label, children }: { label: string; children: (id: string) => R
 
 // ---------------------------------------------------------------------------
 
+/** The name the vs agent's records are filed under (a claimed identity, like the staff names). */
+export const VS_AGENT_ACTOR = "vs agent (Claude)";
+
 export function PacketHumanPanel({
   packet,
   onPacket,
@@ -102,7 +105,10 @@ export function PacketHumanPanel({
   onPacket: (next: VsacPacket) => void;
 }) {
   const admin = useActiveStaff("Admin");
-  const actor = admin.name;
+  // Who the records are filed under. The vs agent (the owner's VSAC agent) may record the VSAC steps itself and files
+  // them under its own name, so the audit trail says who did it. Clinical decisions stay with a person.
+  const [recordAs, setRecordAs] = useState<"person" | "agent">("person");
+  const actor = recordAs === "agent" ? VS_AGENT_ACTOR : admin.name;
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
@@ -136,17 +142,40 @@ export function PacketHumanPanel({
     >
       <div>
         <h3 id="human-panel-heading" className="text-base font-semibold text-slate-900">
-          Your decisions (human only)
+          Decisions and records
         </h3>
         <p className="mt-1 text-sm text-amber-900" data-testid="human-panel-warning">
-          <strong>Claude in Chrome: do not use anything in this panel.</strong> These controls
-          record clinical decisions and identity-bound steps under a person&apos;s name. Stop here
-          and ask the human.
+          <strong>Clinical decisions (section 1) are for a person.</strong> The authoring-only
+          Claude in Chrome agent must not use this panel. The vs agent may record the VSAC steps
+          (sections 2 to 5: status, VSAC result, import, binding); choose &quot;vs agent&quot; below
+          so each record says who made it.
         </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-700">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name="record-as"
+              checked={recordAs === "person"}
+              onChange={() => setRecordAs("person")}
+              data-testid="record-as-person"
+            />
+            Record as {admin.name}
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name="record-as"
+              checked={recordAs === "agent"}
+              onChange={() => setRecordAs("agent")}
+              data-testid="record-as-agent"
+            />
+            Record as {VS_AGENT_ACTOR}
+          </label>
+        </div>
         <p className="mt-1 text-xs text-slate-600" data-testid="human-actor">
-          Recording as <strong>{actor}</strong>. This is the staff name selected on this device.
-          This app has no sign-in, so it is a claimed identity, not a verified one. Publishing and
-          steward approval happen in VSAC, by a person. Nothing here publishes anything.
+          Recording as <strong>{actor}</strong>. This app has no sign-in, so the name is a claimed
+          identity, not a verified one. Publishing and steward approval happen in VSAC; nothing here
+          publishes anything, it only records what VSAC shows.
         </p>
       </div>
 
@@ -165,7 +194,18 @@ export function PacketHumanPanel({
         </div>
       )}
 
-      <DecisionsSection packet={packet} actor={actor} busy={busy} run={run} />
+      <fieldset
+        disabled={recordAs === "agent"}
+        className="min-w-0 border-0 p-0"
+        data-testid="decisions-fieldset"
+      >
+        {recordAs === "agent" && (
+          <p className="mb-2 text-xs font-semibold text-amber-900" data-testid="decisions-locked">
+            Clinical decisions are for a person: switch to {admin.name} to record them.
+          </p>
+        )}
+        <DecisionsSection packet={packet} actor={admin.name} busy={busy} run={run} />
+      </fieldset>
       <StatusSection packet={packet} actor={actor} busy={busy} run={run} />
       <VsacResultSection packet={packet} actor={actor} busy={busy} run={run} />
       <ImportSection packet={packet} actor={actor} busy={busy} run={run} />
