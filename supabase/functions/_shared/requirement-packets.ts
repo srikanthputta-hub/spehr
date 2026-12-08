@@ -19,6 +19,8 @@ import { nameScore, significantTokens } from "./vsac-discovery.ts";
 type AnyRow = Record<string, any>;
 
 const ACTOR = "auto-terminologist";
+/** Version of the brief's wording. Briefs written with an older wording are rewritten in place. */
+const BRIEF_VERSION = 2;
 const MAX_CREATE_PER_CYCLE = 25;
 
 /** What a requirement packet remembers about the consumer it serves (`consumer_ref.requirement`). */
@@ -96,16 +98,16 @@ export function buildRequirementPacketRow(dep: AnyRow): AnyRow {
       `Concepts that ${consumer} looks up by the name "${name}"${vocab ? `; ${vocab} unless the consumer needs another vocabulary` : ""}.`,
     ),
     inclusion_criteria: vsacSafeText(
-      `Every concept the consumer should treat as a member, as a clinician would define "${name}". Reuse an existing published VSAC value set when one fits.`,
+      `Every concept the consumer should treat as a member, as a clinician would define "${name}".`,
     ),
     exclusion_criteria: vsacSafeText(
       `Concepts outside what "${name}" means to the consumer. Record anything excluded on purpose.`,
     ),
   };
   const checklist = [
-    `Search VSAC for a published value set that already is "${name}" (or a close match). If one fits, do not author a new one: record its OID.`,
-    `If none fits, author "${name}" in VSAC with the purpose text above, then publish it.`,
-    `Tell the dashboard the OID once it is published. spehr imports it by OID, verifies it and binds it to ${consumer}.`,
+    `Author "${name}" in VSAC with our own definition, using the purpose text above. Sets published by others are reference only: spehr uses only sets it authored.`,
+    `Save it as a draft; do not submit or publish. Then click Mark as authored.`,
+    `Once it is published in VSAC, spehr imports it by OID, publishes it in the library and binds it to ${consumer}.`,
   ];
   return {
     slug: `req-${slugify(name) || "value-set"}-${id.replace(/-/g, "").slice(0, 8)}`,
@@ -117,7 +119,7 @@ export function buildRequirementPacketRow(dep: AnyRow): AnyRow {
     title: name,
     consumer: String(dep.consumer ?? "") || null,
     consumer_ref: {
-      requirement,
+      requirement: { ...requirement, brief_v: BRIEF_VERSION },
       dependency_ids: [id],
       dependency_names: [String(dep.value_set_name ?? "")],
       files: dep.consumer_file ? [String(dep.consumer_file)] : [],
@@ -210,9 +212,9 @@ export function findOpenRequest(requests: AnyRow[], name: string): AnyRow | null
 }
 
 /**
- * What VSAC already has for this need: active published sets whose title carries the requested name. A title with exactly
- * the requested words is "candidate" (VSAC already has this set: import it); a title that merely contains them
- * ("Acute Ischemic Stroke Maintenance Medications" for "Ischemic Stroke") is only "check_in_vsac". Exact matches first.
+ * Similar sets published in VSAC by others, for the author's REFERENCE only: spehr imports only value sets it authored.
+ * Active sets whose title carries the requested name; an exact title is "candidate", a longer one is "check_in_vsac".
+ * Exact matches first.
  * Pure.
  */
 export function vsacReuseCandidates(
@@ -248,8 +250,8 @@ export function vsacReuseCandidates(
       ...(h.publisher ? { steward: vsacSafeText(h.publisher).slice(0, 120) } : {}),
       fit: exact ? "candidate" : "check_in_vsac",
       note: exact
-        ? "VSAC already has a published set with this title. Check it is the right content, then import it instead of authoring a new one."
-        : `Possible match: the title also has ${extra} other word${extra === 1 ? "" : "s"}. Check whether it is the same content.`,
+        ? "A set with this title is published in VSAC by someone else. Reference only: spehr authors and imports its own."
+        : `A similar set is published in VSAC by someone else (its title has ${extra} other word${extra === 1 ? "" : "s"}). Reference only.`,
       _extra: extra,
     });
   }
@@ -447,6 +449,40 @@ export async function runRequirementPacketPass(
     }
     p.request_id = requestId;
     result.adopted += 1;
+  }
+
+  // 2b. briefs written with an older wording are rewritten in place (only while nobody is authoring them)
+  for (const p of packets as AnyRow[]) {
+    const req = readRequirement(p.consumer_ref);
+    if (!req || !["draft", "ready_to_author"].includes(String(p.status))) continue;
+    const have = Number((p.consumer_ref as AnyRow)?.requirement?.brief_v ?? 1);
+    if (have >= BRIEF_VERSION) continue;
+    const dep = byDepId.get(req.dependency_id);
+    if (!dep) continue;
+    const fresh = buildRequirementPacketRow(dep);
+    const cref = {
+      ...(p.consumer_ref as AnyRow),
+      requirement: {
+        ...((p.consumer_ref as AnyRow).requirement as AnyRow),
+        brief_v: BRIEF_VERSION,
+      },
+    };
+    const wrote = await client.rpc!("packet_update_fields", {
+      p_packet_id: p.id,
+      p_patch: {
+        purpose: fresh.purpose,
+        entry_checklist: fresh.entry_checklist,
+        consumer_ref: cref,
+      },
+      p_actor: ACTOR,
+    });
+    if (wrote?.error) {
+      result.errors += 1;
+      console.warn("[auto-term] requirement: could not rewrite brief", p.slug, wrote.error.message);
+      continue;
+    }
+    p.consumer_ref = cref;
+    p.verification_status = "pending"; // content changed: verified again before it is offered
   }
 
   // 3. reuse-before-author: what does VSAC already have for each brief?
