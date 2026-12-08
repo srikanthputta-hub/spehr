@@ -320,15 +320,15 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                 </div>
               )}
             </dl>
-            {p.reuse_candidates.some((c) => c.fit !== "not_a_fit") ? (
+            {p.reuse_candidates.some((c) => c.fit === "candidate") && (
               <div className="mt-2 text-sm text-emerald-900" data-testid="vsac-finding">
                 <p className="font-semibold">
-                  VSAC already has a published set for this. Import it instead of authoring a new
-                  one:
+                  VSAC already has a published set with this title. Import it instead of authoring a
+                  new one:
                 </p>
                 <ul className="list-disc pl-5">
                   {p.reuse_candidates
-                    .filter((c) => c.fit !== "not_a_fit")
+                    .filter((c) => c.fit === "candidate")
                     .map((c) => (
                       <li key={c.oid} className="break-words">
                         {c.name} <span className="font-mono">{c.oid}</span>
@@ -337,11 +337,29 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                     ))}
                 </ul>
               </div>
-            ) : (
+            )}
+            {p.reuse_candidates.some((c) => c.fit === "check_in_vsac") && (
+              <div className="mt-2 text-sm text-amber-900" data-testid="vsac-possible">
+                <p className="font-semibold">
+                  Possible matches in VSAC (check they are the same content):
+                </p>
+                <ul className="list-disc pl-5">
+                  {p.reuse_candidates
+                    .filter((c) => c.fit === "check_in_vsac")
+                    .map((c) => (
+                      <li key={c.oid} className="break-words">
+                        {c.name} <span className="font-mono">{c.oid}</span>
+                        {c.steward ? ` · ${c.steward}` : ""}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+            {!p.reuse_candidates.some((c) => c.fit === "candidate") && (
               <p className="mt-2 text-sm text-slate-700">
                 No codes are listed: decide the content in VSAC. The Auto Terminologist found no
-                matching published set by title, so search VSAC once more yourself; author a new one
-                only if none fits.
+                published set with this exact title, so search VSAC once more yourself; author a new
+                one only if none fits.
               </p>
             )}
           </FieldSection>
