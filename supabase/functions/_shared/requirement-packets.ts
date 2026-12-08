@@ -189,7 +189,7 @@ export type RequirementPassResult = {
 /** VSAC searches per cycle for requirement briefs (the catalog is rate-limited). */
 const MAX_VSAC_CHECKS_PER_CYCLE = 5;
 /** A VSAC check is repeated after this long, in case a set was published since. */
-const VSAC_CHECK_VERSION = 2;
+const VSAC_CHECK_VERSION = 3;
 const VSAC_RECHECK_MS = 7 * 24 * 60 * 60_000;
 /** Candidate title must carry this share of the requested name's words. */
 const MIN_NAME_MATCH = 0.75;
@@ -209,7 +209,12 @@ export function findOpenRequest(requests: AnyRow[], name: string): AnyRow | null
   );
 }
 
-/** What VSAC already has for this need: active, published sets whose title carries the requested name. Pure. */
+/**
+ * What VSAC already has for this need: active published sets whose title carries the requested name. A title with exactly
+ * the requested words is "candidate" (VSAC already has this set: import it); a title that merely contains them
+ * ("Acute Ischemic Stroke Maintenance Medications" for "Ischemic Stroke") is only "check_in_vsac". Exact matches first.
+ * Pure.
+ */
 export function vsacReuseCandidates(
   name: string,
   hits: Array<{
@@ -221,7 +226,8 @@ export function vsacReuseCandidates(
   }>,
 ): AnyRow[] {
   const tokens = significantTokens(name);
-  const out: AnyRow[] = [];
+  const want = new Set(tokens);
+  const out: Array<AnyRow & { _extra: number }> = [];
   const seen = new Set<string>();
   for (const hit of hits) {
     // VSAC's catalog returns the OID with the version appended ("2.16.840.1.113762.1.4.1264.24-20241214")
@@ -229,20 +235,28 @@ export function vsacReuseCandidates(
     const h = { ...hit, oid };
     if (!OID_SHAPE.test(h.oid) || seen.has(h.oid)) continue;
     if (h.status && h.status.toLowerCase() !== "active") continue;
-    const text = `${h.title ?? ""} ${h.name ?? ""}`;
-    const score = nameScore(tokens, text);
+    const title = String(h.title || h.name || "");
+    const score = nameScore(tokens, title);
     if (score < MIN_NAME_MATCH) continue;
+    const have = significantTokens(title);
+    const extra = have.filter((t) => !want.has(t)).length;
+    const exact = score >= 0.99 && extra === 0;
     seen.add(h.oid);
     out.push({
       oid: h.oid,
-      name: vsacSafeText(String(h.title || h.name || h.oid)).slice(0, 200),
+      name: vsacSafeText(title || h.oid).slice(0, 200),
       ...(h.publisher ? { steward: vsacSafeText(h.publisher).slice(0, 120) } : {}),
-      fit: score >= 0.99 ? "candidate" : "check_in_vsac",
-      note: `Found in VSAC by title (${Math.round(score * 100)}% of the name). Check it is the right content, then import it instead of authoring a new set.`,
+      fit: exact ? "candidate" : "check_in_vsac",
+      note: exact
+        ? "VSAC already has a published set with this title. Check it is the right content, then import it instead of authoring a new one."
+        : `Possible match: the title also has ${extra} other word${extra === 1 ? "" : "s"}. Check whether it is the same content.`,
+      _extra: extra,
     });
-    if (out.length >= 5) break;
   }
-  return out;
+  out.sort(
+    (a, b) => Number(b.fit === "candidate") - Number(a.fit === "candidate") || a._extra - b._extra,
+  );
+  return out.slice(0, 5).map(({ _extra, ...rest }) => rest);
 }
 
 /** The request row for a waiting consumer. Pure. */

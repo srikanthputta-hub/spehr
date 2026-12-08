@@ -43,7 +43,7 @@ export function captionFor(p: VsacPacket): string {
 /** For a requirement brief: the published VSAC set the Auto Terminologist found for it, if any. */
 export function vsacFindingFor(p: VsacPacket): string | null {
   if (!requirementOf(p)) return null;
-  const hit = p.reuse_candidates.find((c) => c.fit !== "not_a_fit" && c.oid);
+  const hit = p.reuse_candidates.find((c) => c.fit === "candidate" && c.oid);
   if (!hit) return null;
   return `Already in VSAC: ${hit.name} (${hit.oid}). Import it instead of authoring a new set.`;
 }

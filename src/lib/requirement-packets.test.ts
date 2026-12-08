@@ -227,7 +227,7 @@ describe("one pipeline: the pass files requests, adopts existing ones and asks V
   it("does not search VSAC again within a week", async () => {
     const row = buildRequirementPacketRow(dep());
     row.consumer_ref.requirement.vsac_checked_at = new Date().toISOString();
-    row.consumer_ref.requirement.vsac_check_v = 2;
+    row.consumer_ref.requirement.vsac_check_v = 3;
     const db = makeFakeDb({
       value_set_dependencies: [dep()],
       vsac_authoring_packets: [
@@ -260,6 +260,29 @@ describe("one pipeline: the pass files requests, adopts existing ones and asks V
 });
 
 describe("what VSAC already has", () => {
+  it("calls only an exact title a candidate; a longer title is only a possible match, listed after", () => {
+    const found = vsacReuseCandidates("Ischemic Stroke", [
+      {
+        oid: "2.16.840.1.113762.1.4.1300.1-20260715",
+        name: "x",
+        title: "Acute Ischemic Stroke Maintenance Medications",
+        publisher: "Sim",
+        status: "active",
+      },
+      {
+        oid: "2.16.840.1.113883.3.117.1.7.1.247-20210220",
+        name: "x",
+        title: "Ischemic Stroke",
+        publisher: "Joint Commission",
+        status: "active",
+      },
+    ]);
+    expect(found.map((c) => [c.oid, c.fit])).toEqual([
+      ["2.16.840.1.113883.3.117.1.7.1.247", "candidate"],
+      ["2.16.840.1.113762.1.4.1300.1", "check_in_vsac"],
+    ]);
+  });
+
   it("strips the version VSAC appends to a catalog OID", () => {
     const found = vsacReuseCandidates("CAP Pneumonia Diagnostic", [
       {
