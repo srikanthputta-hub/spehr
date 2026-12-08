@@ -391,8 +391,13 @@ const CONFIRM: Partial<Record<PacketStatus, string>> = {
   withdrawn: "Withdraw this packet? This is final.",
   rejected: "Record that the VSAC steward rejected this value set? This is final.",
   published:
-    "Confirm that a VSAC steward (a different person from the author) has already approved and published this value set in VSAC?",
+    "Confirm that VSAC shows this value set as approved and published? (The steward is normally a different person from the author; a single-operator note covers the test phase.)",
 };
+/**
+ * Moves confirmed inside the page instead of a native dialog: a browser agent cannot see or answer a native dialog, and
+ * the page then hangs. Final moves (withdraw, reject) keep the native dialog on purpose: those are for a person.
+ */
+const INLINE_CONFIRM: readonly PacketStatus[] = ["published"];
 const MOVE_HELP: Partial<Record<PacketStatus, string>> = {
   authoring_in_vsac: "Use when someone has started the value set in the VSAC Authoring Tool.",
   submitted_for_steward: "Use after the author has submitted it for steward review in VSAC.",
@@ -404,6 +409,7 @@ const MOVE_HELP: Partial<Record<PacketStatus, string>> = {
 
 function StatusSection({ packet, actor, busy, run }: SectionProps) {
   const [note, setNote] = useState("");
+  const [confirming, setConfirming] = useState<PacketStatus | null>(null);
   const forward = PACKET_TRANSITIONS[packet.status];
   const others = PACKET_STATUSES.filter((s) => s !== packet.status && !forward.includes(s));
 
@@ -433,7 +439,13 @@ function StatusSection({ packet, actor, busy, run }: SectionProps) {
           aria-describedby={reasonId}
           onClick={() => {
             const msg = CONFIRM[to];
-            if (msg && !window.confirm(msg)) return;
+            if (msg && INLINE_CONFIRM.includes(to)) {
+              if (confirming !== to) {
+                setConfirming(to);
+                return;
+              }
+              setConfirming(null);
+            } else if (msg && !window.confirm(msg)) return;
             // For "bound" via a no-consumer note, pass the note along so the DB can see it.
             const sendNote =
               note.trim() ||
@@ -459,6 +471,45 @@ function StatusSection({ packet, actor, busy, run }: SectionProps) {
         >
           {reason}
         </span>
+        {confirming === to && (
+          <div
+            role="alertdialog"
+            aria-label="Confirm"
+            data-testid={`confirm-${to}`}
+            className="basis-full rounded-md border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900"
+          >
+            <p>{CONFIRM[to]}</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                data-testid={`confirm-${to}-yes`}
+                disabled={busy !== null}
+                onClick={() => {
+                  setConfirming(null);
+                  const sendNote = note.trim() || null;
+                  void run(
+                    key,
+                    () => packetTransition({ packetId: packet.id, to, actor, note: sendNote }),
+                    `Status is now ${STATUS_LABELS[to]}.`,
+                  ).then((ok) => {
+                    if (ok) setNote("");
+                  });
+                }}
+              >
+                Yes, VSAC shows it published
+              </button>
+              <button
+                type="button"
+                className={btnNeutral}
+                data-testid={`confirm-${to}-cancel`}
+                onClick={() => setConfirming(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </li>
     );
   };
