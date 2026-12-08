@@ -39,7 +39,10 @@ describe("requirement packet row", () => {
     expect(row.priority).toBe("high");
     expect(row.purpose.clinical_focus).toContain("Isolation Precaution Diagnoses");
     expect(JSON.stringify(row.purpose)).not.toMatch(/[^\x20-\x7e]/);
-    expect(row.entry_checklist.join(" ")).toMatch(/Search VSAC/);
+    expect(row.entry_checklist.join(" ")).toMatch(/our own definition/);
+    expect(row.entry_checklist.join(" ")).not.toMatch(/import (it|that)|record its OID/i);
+    expect(JSON.stringify(row.purpose)).not.toMatch(/Reuse an existing/);
+    expect(row.consumer_ref.requirement.brief_v).toBe(2);
     expect(row.consumer_ref.dependency_ids).toEqual([dep().id]);
     expect(readRequirement(row.consumer_ref)).toMatchObject({
       dependency_id: dep().id,
@@ -256,6 +259,58 @@ describe("one pipeline: the pass files requests, adopts existing ones and asks V
     const out = await runRequirementPacketPass(db as never, { vsac: { search } as never });
     expect(out.vsacChecked).toBe(0);
     expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("older briefs are rewritten, not left telling the author to import", () => {
+  it("rewrites the purpose and checklist of a brief written with the old wording, and asks for re-verification", async () => {
+    const old = buildRequirementPacketRow(dep());
+    old.consumer_ref.requirement.brief_v = undefined;
+    old.entry_checklist = [
+      "Search VSAC for a published value set that already is X. If one fits, do not author a new one: record its OID.",
+    ];
+    const db = makeFakeDb({
+      value_set_dependencies: [dep()],
+      vsac_authoring_packets: [
+        {
+          id: "pk1",
+          status: "ready_to_author",
+          verification_status: "passed",
+          request_id: "r1",
+          reuse_candidates: [],
+          ...old,
+        },
+      ],
+      terminology_requests: [
+        {
+          id: "r1",
+          requested_name: old.title,
+          request_type: "create",
+          status: "awaiting_steward",
+          priority: "high",
+          umls_candidates: {},
+        },
+      ],
+      custom_value_sets: [],
+    });
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    (db as unknown as { rpc: unknown }).rpc = rpc;
+    await runRequirementPacketPass(db as never);
+    const call = (
+      rpc.mock.calls as unknown as Array<
+        [
+          string,
+          {
+            p_patch: {
+              entry_checklist: string[];
+              consumer_ref: { requirement: { brief_v: number } };
+            };
+          },
+        ]
+      >
+    ).find((c) => c[0] === "packet_update_fields");
+    expect(call?.[1].p_patch.entry_checklist.join(" ")).toMatch(/our own definition/);
+    expect(call?.[1].p_patch.consumer_ref.requirement.brief_v).toBe(2);
   });
 });
 

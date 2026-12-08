@@ -40,14 +40,6 @@ export function captionFor(p: VsacPacket): string {
   return `${p.code_system ?? "code system not set"} · ${sizeLabel(p)}`;
 }
 
-/** For a requirement brief: the published VSAC set the Auto Terminologist found for it, if any. */
-export function vsacFindingFor(p: VsacPacket): string | null {
-  if (!requirementOf(p)) return null;
-  const hit = p.reuse_candidates.find((c) => c.fit === "candidate" && c.oid);
-  if (!hit) return null;
-  return `Already in VSAC: ${hit.name} (${hit.oid}). Import it instead of authoring a new set.`;
-}
-
 function formatDay(iso: string | null): string {
   if (!iso) return "date not recorded";
   const d = new Date(iso);
@@ -129,14 +121,6 @@ export function BoardLists({ packets }: { packets: VsacPacket[] }) {
                   <div className="text-xs text-slate-600" data-testid="row-caption">
                     {captionFor(p)}
                   </div>
-                  {vsacFindingFor(p) && (
-                    <div
-                      className="text-xs font-medium text-emerald-800"
-                      data-testid="row-vsac-finding"
-                    >
-                      {vsacFindingFor(p)}
-                    </div>
-                  )}
                 </div>
                 <PacketLink slug={p.slug} title={p.title} />
               </li>
