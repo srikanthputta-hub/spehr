@@ -127,7 +127,7 @@ import NlpApprovalTrail from "@/components/admin/dictionary/NlpApprovalTrail";
 import { QaGovernanceQueue } from "@/components/admin/QaGovernanceQueue";
 import { InfoHint } from "@/components/ui/info-hint";
 import { ValueSetBuilder } from "@/components/admin/ValueSetBuilder";
-import { ValueSetLibrary } from "@/components/admin/dictionary/ValueSetLibrary";
+import { LibraryTabs } from "@/components/admin/dictionary/LibraryTabs";
 import { CrossMapStudio } from "@/components/admin/dictionary/CrossMapStudio";
 import { TerminologyStatusStrip } from "@/components/admin/dictionary/TerminologyStatusStrip";
 import { VsacAuthoringWorkspace } from "@/components/admin/dictionary/VsacAuthoringWorkspace";
@@ -5841,7 +5841,7 @@ function MedicalDictionary({
         })}
       </div>
 
-      {subtab === "library" && <ValueSetLibrary />}
+      {subtab === "library" && <LibraryTabs />}
       {subtab === "crossmap" && <CrossMapStudio />}
       {subtab === "audits" && <NlpAuditLogsPanel />}
       {subtab === "audits" && <NlpApprovalTrail />}
