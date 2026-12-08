@@ -53,7 +53,7 @@ export function UsageHistoryPanel() {
         db
           .from("value_set_dependencies")
           .select(
-            "id, consumer, consumer_file, purpose, lookup_mode, value_set_name, value_set_id, updated_at, created_at, custom_value_sets:value_set_id ( id, name )",
+            "id, consumer, consumer_file, purpose, lookup_mode, value_set_name, value_set_id, updated_at, created_at",
           ),
         db
           .from("clinical_safety_alerts")
@@ -68,9 +68,18 @@ export function UsageHistoryPanel() {
         setError(String(failure.message ?? failure));
         return;
       }
+      // no foreign key links the two tables, so join by id here
+      const setRows = (sets.data ?? []) as UsageSetRow[];
+      const byId = new Map(setRows.map((r) => [r.id, r]));
+      const depRows = (
+        (deps.data ?? []) as (UsageDependencyRow & { value_set_id?: string | null })[]
+      ).map((d) => {
+        const hit = d.value_set_id ? byId.get(d.value_set_id) : undefined;
+        return { ...d, custom_value_sets: hit ? { id: hit.id, name: hit.name } : null };
+      });
       setData({
-        sets: (sets.data ?? []) as UsageSetRow[],
-        deps: (deps.data ?? []) as UsageDependencyRow[],
+        sets: setRows,
+        deps: depRows,
         alerts: (alerts.data ?? []) as UsageAlertRow[],
       });
     })().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
