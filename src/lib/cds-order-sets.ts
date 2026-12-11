@@ -96,7 +96,19 @@ export function setAcsCodes(codes: Iterable<string>): void {
 export function getAcsCodes(): ReadonlySet<string> {
   return ACS_CODES;
 }
-const INFECTION_CODES = new Set(["5758002", "91302008"]);
+// Always: infection and sepsis. The published "Fever" set (findings) is added by `setInfectionCodes()`.
+const BASE_INFECTION_CODES = ["5758002", "91302008"];
+const INFECTION_CODES: Set<string> = new Set<string>(BASE_INFECTION_CODES);
+
+/** Replace the extra infection-workup trigger codes (called from the CDS watcher hook); the base codes stay. */
+export function setInfectionCodes(codes: Iterable<string>): void {
+  INFECTION_CODES.clear();
+  for (const c of BASE_INFECTION_CODES) INFECTION_CODES.add(c);
+  for (const c of codes) {
+    const s = String(c ?? "").trim();
+    if (s) INFECTION_CODES.add(s);
+  }
+}
 const SEPTIC_SHOCK_CODE = "76571007";
 
 /** Best-effort display terms for codes we know about. */

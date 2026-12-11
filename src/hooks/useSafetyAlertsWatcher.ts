@@ -3,7 +3,8 @@
  *
  * Wires two trigger sources into the runtime safety-alerts engine:
  *   • realtime INSERT on `medication_orders`   → Rules 1 & 2
- *   • window `nlp:approved` event              → Rules 3 & 4
+ *   • realtime INSERT on `conditions`          → Rules 3, 4 & 5 (high acuity, sepsis, stroke warning signs)
+ *   • window `nlp:approved` event              → Rules 3, 4 & 5
  *
  * Mounted once from `src/routes/__root.tsx`.
  */
@@ -13,9 +14,13 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import {
   ensureValueSetsLoaded,
+  runConditionRules,
   runMedicationOrderRules,
   runNlpApprovalRules,
 } from "@/lib/safety-alerts-engine";
+import { processCdsForMrn } from "@/hooks/useCdsSuggestionsWatcher";
+
+const conditionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function useSafetyAlertsWatcher() {
   useEffect(() => {
@@ -43,6 +48,30 @@ export function useSafetyAlertsWatcher() {
           }).catch((e) => console.warn("[safety-alerts] med rule failed", e));
         },
       )
+      // A patient's conditions are recorded in a burst, so evaluate once, shortly after the last one.
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "conditions" },
+        (payload) => {
+          if (cancelled) return;
+          const mrn = String((payload?.new as { mrn?: string } | undefined)?.mrn ?? "").trim();
+          if (!mrn) return;
+          const pending = conditionTimers.get(mrn);
+          if (pending) clearTimeout(pending);
+          conditionTimers.set(
+            mrn,
+            setTimeout(() => {
+              conditionTimers.delete(mrn);
+              void runConditionRules(mrn).catch((e) =>
+                console.warn("[safety-alerts] condition rule failed", e),
+              );
+              void processCdsForMrn(mrn).catch((e) =>
+                console.warn("[cds] condition trigger failed", e),
+              );
+            }, 4000),
+          );
+        },
+      )
       .subscribe();
 
     const onApproved = async (e: Event) => {
@@ -67,6 +96,8 @@ export function useSafetyAlertsWatcher() {
 
     return () => {
       cancelled = true;
+      for (const t of conditionTimers.values()) clearTimeout(t);
+      conditionTimers.clear();
       supabase.removeChannel(channel);
       window.removeEventListener("nlp:approved", onApproved as EventListener);
     };

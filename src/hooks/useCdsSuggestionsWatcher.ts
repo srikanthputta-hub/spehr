@@ -20,30 +20,61 @@ import {
   firstTriggerCode,
   CODE_DISPLAY,
   setAcsCodes,
+  setInfectionCodes,
 } from "@/lib/cds-order-sets";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
 
-let acsHydrated = false;
-let acsHydratePromise: Promise<void> | null = null;
-async function hydrateAcsCodes(): Promise<void> {
-  if (acsHydrated) return;
-  if (acsHydratePromise) return acsHydratePromise;
-  acsHydratePromise = (async () => {
+/**
+ * Order-set trigger codes from published value sets, bound to the "CDS Order Sets" consumer:
+ *   - ACS: the "Chest pain" set (findings only: it also holds disorders such as breast pain) and, if one is ever
+ *     published, "Acute Coronary Syndrome Presentations".
+ *   - Infection workup: the "Fever" set (findings only).
+ * Only SNOMED "(finding)" concepts trigger a suggestion; a named disorder in the same set does not.
+ */
+let triggersHydratedAt = 0;
+let triggersHydratePromise: Promise<void> | null = null;
+const TRIGGER_TTL_MS = 5 * 60_000;
+
+function findingCodes(row: unknown): string[] {
+  const raw = (row as { codes?: unknown } | null)?.codes;
+  const out: string[] = [];
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    const code = String((c as { code?: unknown }).code ?? "").trim();
+    const display = String((c as { display?: unknown }).display ?? "");
+    if (code && /\(finding\)\s*$/i.test(display)) out.push(code);
+  }
+  return out;
+}
+
+async function hydrateTriggerCodes(): Promise<void> {
+  if (triggersHydratedAt && Date.now() - triggersHydratedAt < TRIGGER_TTL_MS) return;
+  if (triggersHydratePromise) return triggersHydratePromise;
+  triggersHydratePromise = (async () => {
     const hits = await loadPublishedValueSetsForConsumer({ consumer: "CDS Order Sets" });
-    const acs = hits.find((h) => h.value_set_name === "Acute Coronary Syndrome Presentations");
-    const codes: string[] = [];
-    const rawCodes = Array.isArray(acs?.row?.codes) ? acs.row.codes : [];
-    for (const c of rawCodes) {
-      const code =
-        c && typeof c === "object" && !Array.isArray(c) ? String(c.code ?? "").trim() : "";
-      if (code) codes.push(code);
+    const acs: string[] = [];
+    const infection: string[] = [];
+    for (const h of hits) {
+      if (h.value_set_name === "Acute Coronary Syndrome Presentations") {
+        const raw = Array.isArray(h.row?.codes) ? h.row.codes : [];
+        for (const c of raw) {
+          const code =
+            c && typeof c === "object" && !Array.isArray(c) ? String(c.code ?? "").trim() : "";
+          if (code) acs.push(code);
+        }
+      } else if (h.value_set_name === "Chest pain") {
+        acs.push(...findingCodes(h.row));
+      } else if (h.value_set_name === "Fever") {
+        infection.push(...findingCodes(h.row));
+      }
     }
-    setAcsCodes(codes);
-    acsHydrated = codes.length > 0;
+    if (acs.length > 0) setAcsCodes(acs);
+    if (infection.length > 0) setInfectionCodes(infection);
+    triggersHydratedAt = acs.length > 0 || infection.length > 0 ? Date.now() : 0;
   })().finally(() => {
-    acsHydratePromise = null;
+    triggersHydratePromise = null;
   });
-  return acsHydratePromise;
+  return triggersHydratePromise;
 }
 
 type StoredSuggestion = {
@@ -85,9 +116,14 @@ function writeStored(mrn: string, payload: StoredPayload) {
   }
 }
 
+/** Evaluate the order-set triggers for a patient from their approved NLP codes and current conditions. */
+export async function processCdsForMrn(mrn: string) {
+  return processMrn(mrn);
+}
+
 async function processMrn(mrn: string) {
   // 1. Value sets (cached in the safety-alerts engine).
-  await Promise.all([ensureValueSetsLoaded(), hydrateAcsCodes()]);
+  await Promise.all([ensureValueSetsLoaded(), hydrateTriggerCodes()]);
   const vs = await ensureValueSetsLoaded();
   const sepsis = new Set<string>();
   const highAcuity = new Set<string>();
@@ -116,6 +152,19 @@ async function processMrn(mrn: string) {
         ? soObj.snomed
         : [];
     for (const c of arr) if (typeof c === "string") codes.add(c.trim());
+  }
+
+  // 2b. The patient's current coded conditions (this encounter's diagnoses), which is where the app's real
+  // coding lives. The audit rows above use an older key shape and are usually still pending.
+  const { data: condRows } = await supabase
+    .from("conditions")
+    .select("snomed_code")
+    .eq("mrn", mrn)
+    .eq("category", "encounter-diagnosis")
+    .eq("clinical_status", "active");
+  for (const r of condRows ?? []) {
+    const c = String((r as { snomed_code?: string | null }).snomed_code ?? "").trim();
+    if (c) codes.add(c);
   }
   if (codes.size === 0) return;
 
@@ -167,7 +216,7 @@ async function processMrn(mrn: string) {
 export function useCdsSuggestionsWatcher() {
   useEffect(() => {
     void ensureValueSetsLoaded().catch(() => {});
-    void hydrateAcsCodes().catch(() => {});
+    void hydrateTriggerCodes().catch(() => {});
     const onApproved = (e: Event) => {
       const mrn = (e as CustomEvent).detail?.mrn;
       if (!mrn) return;

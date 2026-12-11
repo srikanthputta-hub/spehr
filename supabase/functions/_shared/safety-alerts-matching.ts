@@ -302,3 +302,77 @@ export function findBleedingConflict(args: {
   }
   return null;
 }
+
+/* ------------------------------------------------------------------ */
+/*  Condition rules 3, 4 and 5: high acuity, sepsis, stroke warning     */
+/* ------------------------------------------------------------------ */
+
+export type CodedFinding = { code: string; display: string };
+
+export type ConditionAlertDraft = {
+  ruleKey: "rule3-high-acuity" | "rule4-sepsis" | "rule5-stroke-signs";
+  message: string;
+  triggerCode: string;
+  triggerDisplay: string;
+  valueSetNames: string[];
+};
+
+/**
+ * Which acuity alerts a patient's CURRENT coded conditions earn: one draft per (rule, code), in rule order.
+ *   rule 3  a code in High Acuity ED Presentations
+ *   rule 4  a code in Sepsis Indicators
+ *   rule 5  a code in Slurred speech or Weakness of face muscles (a stroke warning sign: any one sign is enough,
+ *           as in the FAST screen)
+ * Callers pass only current conditions (this encounter's diagnoses), never past medical history: a history of
+ * stroke is not a stroke in progress.
+ */
+export function evaluateConditionAlerts(args: {
+  conditions: CodedFinding[];
+  highAcuity?: MatchableValueSet;
+  sepsis?: MatchableValueSet;
+  slurredSpeech?: MatchableValueSet;
+  faceWeakness?: MatchableValueSet;
+}): ConditionAlertDraft[] {
+  const out: ConditionAlertDraft[] = [];
+  const seen = new Set<string>();
+  const push = (d: ConditionAlertDraft) => {
+    const k = `${d.ruleKey}|${d.triggerCode}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(d);
+  };
+  for (const { code, display } of args.conditions) {
+    if (!code) continue;
+    if (extensionalContains(args.highAcuity, code)) {
+      push({
+        ruleKey: "rule3-high-acuity",
+        message: "🔴 High-Acuity Presentation — immediate physician review required",
+        triggerCode: code,
+        triggerDisplay: display,
+        valueSetNames: ["High-Acuity ED Presentations"],
+      });
+    }
+    if (extensionalContains(args.sepsis, code)) {
+      push({
+        ruleKey: "rule4-sepsis",
+        message: "🔴 Sepsis Indicator — initiate 3-hour bundle protocol",
+        triggerCode: code,
+        triggerDisplay: display,
+        valueSetNames: ["Sepsis Indicators"],
+      });
+    }
+    const slurred = extensionalContains(args.slurredSpeech, code);
+    const face = extensionalContains(args.faceWeakness, code);
+    if (slurred || face) {
+      push({
+        ruleKey: "rule5-stroke-signs",
+        message:
+          "🔴 Stroke Warning Sign — immediate neurological assessment, activate the stroke pathway",
+        triggerCode: code,
+        triggerDisplay: display,
+        valueSetNames: [slurred ? "Slurred speech" : "Weakness of face muscles"],
+      });
+    }
+  }
+  return out;
+}

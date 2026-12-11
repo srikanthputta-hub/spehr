@@ -1079,12 +1079,15 @@ describe("allergy-to-value-set matching by class aliases", () => {
       "Cephalosporin Drugs",
       "Sulfonamide Drugs",
       "Opioid Analgesics",
-      "NSAIDs",
       "Hypertension",
       "Sulfa Allergens",
       "",
     ])
       expect(classTokensWithAliases(name), name).toEqual(classTokens(name));
+    // "NSAIDs" is a class word, not a drug anyone is charted allergic to, so it carries class aliases.
+    expect(matches("Ibuprofen", "NSAIDs")).toBe(true);
+    expect(matches("Aspirin", "NSAIDs")).toBe(true);
+    expect(matches("Penicillin", "NSAIDs")).toBe(false);
     expect(matches("Codeine", "Opioid Analgesics")).toBe(false);
     expect(matches("Penicillin", "Penicillin Allergy RXNORM")).toBe(true);
   });
