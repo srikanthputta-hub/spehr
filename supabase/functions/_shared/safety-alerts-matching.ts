@@ -104,8 +104,28 @@ export function classTokensWithAliases(name: string): string[] {
   }));
   const key = tokenKey(base);
   const hit = registryTitleKeys.find((c) => c.key === key);
-  return hit ? [...new Set([...base, ...hit.terms])] : base;
+  const extra = EXTRA_CLASS_ALIASES[key];
+  if (hit) return [...new Set([...base, ...hit.terms])];
+  return extra ? [...new Set([...base, ...aliasSearchTerms(extra)])] : base;
 }
+
+/**
+ * Class value sets whose name is a class word, not a drug a patient would be charted allergic to ("NSAIDs"):
+ * a charted "Ibuprofen" or "Aspirin" allergy has to find that class. Keyed by the sorted token set of the name.
+ */
+const EXTRA_CLASS_ALIASES: Record<string, string[]> = {
+  nsaids: [
+    "nsaid",
+    "ibuprofen",
+    "naproxen",
+    "ketorolac",
+    "diclofenac",
+    "meloxicam",
+    "celecoxib",
+    "indomethacin",
+    "aspirin",
+  ],
+};
 
 export function substanceMatchesClass(substance: string, tokens: string[]): boolean {
   const s = substance.toLowerCase();
@@ -170,4 +190,115 @@ export function allergyMatchesValueSet(
   if (allergy.rxcui && extensionalContains(vs, allergy.rxcui)) return true;
   if (allergy.snomed && extensionalContains(vs, allergy.snomed)) return true;
   return false;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Allergen-set + drug-set pairs                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * An allergen value set (what a patient is allergic TO: substances, SNOMED) paired with a drug value set (the
+ * drugs that conflict, RxNorm) for one purpose, e.g. "penicillin". The pairing comes from
+ * value_set_dependencies ("Safety Alerts Engine · Drug-Allergy": same purpose, lookup mode allergen or drug).
+ */
+export type AllergyPair = {
+  purpose: string;
+  allergenSets: MatchableValueSet[];
+  drugSets: MatchableValueSet[];
+};
+
+export type AllergyPairMatch = {
+  purpose: string;
+  drugSet: MatchableValueSet;
+  allergenSet: MatchableValueSet;
+  allergy: CodedAllergy;
+};
+
+/** Is this charted allergy in the allergen set: by its own code, or its name appears in a code's display? */
+export function allergyInAllergenSet(allergy: CodedAllergy, set: MatchableValueSet): boolean {
+  if (allergy.snomed && extensionalContains(set, allergy.snomed)) return true;
+  if (allergy.rxcui && extensionalContains(set, allergy.rxcui)) return true;
+  const sub = allergy.substance.toLowerCase().trim();
+  if (sub.length < 4 || !Array.isArray(set.codes)) return false;
+  return set.codes.some((c) =>
+    String(c?.display ?? "")
+      .toLowerCase()
+      .includes(sub),
+  );
+}
+
+/**
+ * The first pair where the ordered drug is in the drug set and a charted allergy is in the allergen set.
+ * This is the path that lets an allergy documented only by its SNOMED substance code (how every penicillin
+ * allergy in this app is coded) conflict with an RxNorm drug order, with no word-matching on set names.
+ */
+export function pairAllergyMatch(
+  pairs: AllergyPair[],
+  allergies: CodedAllergy[],
+  drugCode: string,
+): AllergyPairMatch | null {
+  for (const p of pairs) {
+    const drugSet = p.drugSets.find((d) => extensionalContains(d, drugCode));
+    if (!drugSet) continue;
+    for (const allergenSet of p.allergenSets) {
+      const allergy = allergies.find((a) => allergyInAllergenSet(a, allergenSet));
+      if (allergy) return { purpose: p.purpose, drugSet, allergenSet, allergy };
+    }
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Rule 2: bleeding risk (anticoagulant + NSAID / anticoagulant)       */
+/* ------------------------------------------------------------------ */
+
+export type ActiveMedication = { code: string; name: string; status?: string | null };
+
+/** Orders that were rejected, cancelled or stopped do not count as the patient's current therapy. */
+export function isInactiveOrderStatus(status: string | null | undefined): boolean {
+  return /^(rejected|cancel|discontinu|denied|void|entered in error|stopped)/i.test(
+    String(status ?? "").trim(),
+  );
+}
+
+export type BleedingConflict = {
+  /** The other (existing) order. */
+  name: string;
+  code: string;
+  /** What the other order is. */
+  kind: "anticoag" | "nsaid";
+};
+
+/**
+ * Bleeding risk, symmetric: a new anticoagulant conflicts with another anticoagulant or an NSAID, and a new
+ * NSAID conflicts with an anticoagulant. Rejected / cancelled orders are ignored, and a second order of the
+ * SAME drug (same code, or the same name under a different code) is not a conflict.
+ */
+export function findBleedingConflict(args: {
+  code: string;
+  name: string;
+  anticoags: MatchableValueSet | undefined;
+  nsaids: MatchableValueSet | undefined;
+  meds: ActiveMedication[];
+}): BleedingConflict | null {
+  const { code, name, anticoags, nsaids, meds } = args;
+  const newIsAnticoag = extensionalContains(anticoags, code);
+  const newIsNsaid = extensionalContains(nsaids, code);
+  if (!newIsAnticoag && !newIsNsaid) return null;
+  const newName = name.trim().toLowerCase();
+  for (const m of meds) {
+    if (isInactiveOrderStatus(m.status)) continue;
+    const mCode = String(m.code ?? "").trim();
+    const mName = String(m.name ?? "").trim();
+    if (!mCode) continue;
+    if (mCode === code) continue;
+    if (newName && mName.toLowerCase() === newName) continue;
+    if (extensionalContains(anticoags, mCode)) {
+      return { name: mName || mCode, code: mCode, kind: "anticoag" };
+    }
+    if (newIsAnticoag && extensionalContains(nsaids, mCode)) {
+      return { name: mName || mCode, code: mCode, kind: "nsaid" };
+    }
+  }
+  return null;
 }

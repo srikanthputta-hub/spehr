@@ -23,6 +23,9 @@ import {
   allergyMatchesValueSet,
   classTokensWithAliases,
   extensionalContains,
+  findBleedingConflict,
+  pairAllergyMatch,
+  type AllergyPair,
   type CodedAllergy,
 } from "../../supabase/functions/_shared/safety-alerts-matching";
 
@@ -135,10 +138,6 @@ function firstContaining(sets: VsRow[], code: string): VsRow | null {
 /* ------------------------------------------------------------------ */
 /*  NSAID membership — governed via the published "NSAIDs" value set   */
 /* ------------------------------------------------------------------ */
-
-function codeIsNsaid(vs: Map<VsName, VsRow>, code: string): boolean {
-  return extensionalContains(vs.get("NSAIDs"), code);
-}
 
 /* ------------------------------------------------------------------ */
 /*  Dedup — once per patient per admission per triggering code         */
@@ -379,6 +378,45 @@ function riskScoreFor(
   return Math.max(1, Math.min(99, Math.round(base + adj + tie)));
 }
 
+/**
+ * Allergen-set + drug-set pairs for the drug-allergy rule, from the "Safety Alerts Engine · Drug-Allergy"
+ * dependencies: same purpose (e.g. "penicillin"), lookup mode "allergen" or "drug". Only sets that are bound and
+ * published count.
+ */
+let pairsCache: { at: number; pairs: AllergyPair[] } | null = null;
+async function loadAllergyPairs(publishedVs: VsRow[]): Promise<AllergyPair[]> {
+  if (pairsCache && Date.now() - pairsCache.at < VS_TTL_MS) return pairsCache.pairs;
+  // value_set_dependencies columns are read through an untyped handle (as elsewhere for these tables)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
+    .from("value_set_dependencies")
+    .select("value_set_id, lookup_mode, purpose")
+    .eq("consumer", "Safety Alerts Engine · Drug-Allergy")
+    .not("value_set_id", "is", null);
+  if (error || !data) {
+    console.warn("[safety-alerts] allergy pair lookup failed", error?.message);
+    return [];
+  }
+  const byId = new Map(publishedVs.map((v) => [v.id, v]));
+  const byPurpose = new Map<string, AllergyPair>();
+  for (const d of data as Array<{
+    value_set_id: string;
+    lookup_mode: string;
+    purpose: string | null;
+  }>) {
+    const set = byId.get(d.value_set_id);
+    const purpose = String(d.purpose ?? "").trim();
+    if (!set || !purpose) continue;
+    const pair = byPurpose.get(purpose) ?? { purpose, allergenSets: [], drugSets: [] };
+    if (d.lookup_mode === "allergen") pair.allergenSets.push(set);
+    else if (d.lookup_mode === "drug") pair.drugSets.push(set);
+    byPurpose.set(purpose, pair);
+  }
+  const pairs = [...byPurpose.values()];
+  if (publishedVs.length > 0) pairsCache = { at: Date.now(), pairs };
+  return pairs;
+}
+
 export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void> {
   const mrn = evt.mrn;
   if (!mrn) return;
@@ -449,6 +487,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
         vs: VsRow;
         allergyName: string;
         specificity: number; // smaller = more specific
+        allergenSetName?: string;
       };
       const matches: Match[] = [];
       for (const vsRow of publishedVs) {
@@ -462,6 +501,22 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
           allergyName: hit.substance,
           specificity: Array.isArray(vsRow.codes) ? vsRow.codes.length : Number.MAX_SAFE_INTEGER,
         });
+      }
+
+      // Allergen-set + drug-set pairs: an allergy coded only by its SNOMED substance (how every penicillin
+      // allergy here is coded) conflicts with an RxNorm drug in the paired drug set, with no name matching.
+      if (matches.length === 0) {
+        const pm = pairAllergyMatch(await loadAllergyPairs(publishedVs), chartAllergies, code);
+        if (pm) {
+          matches.push({
+            vs: pm.drugSet as VsRow,
+            allergyName: pm.allergy.substance,
+            specificity: Array.isArray(pm.drugSet.codes)
+              ? pm.drugSet.codes.length
+              : Number.MAX_SAFE_INTEGER,
+            allergenSetName: pm.allergenSet.name,
+          });
+        }
       }
 
       if (matches.length > 0) {
@@ -485,7 +540,9 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
             drug: name || code,
             allergy_name: best.allergyName,
             medication_order_id: evt.medication_order_id ?? null,
-            valueSetNames: [best.vs.name],
+            valueSetNames: best.allergenSetName
+              ? [best.vs.name, best.allergenSetName]
+              : [best.vs.name],
             matchSpecificity: best.specificity,
           });
         }
@@ -511,13 +568,17 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
     }
   }
 
-  /* ---- RULE 2: Anticoagulant Bleeding Risk ---- */
-  const isAnticoag = !!code && extensionalContains(anticoags, code);
-  if (isAnticoag) {
-    // NOTE: `medication_orders` has no `ordered_at` column (only `created_at`
-    // / `administered_at` / `approved_at` / `dispensed_at`) — selecting it
-    // made this query 400 on every call, so `activeMeds` was always `null`
-    // and Rule 2 never found a single concurrent anticoagulant/NSAID order.
+  /* ---- RULE 2: Bleeding Risk (anticoagulant with an anticoagulant or an NSAID, either order) ----
+   *
+   * Symmetric: it fires when the NEW order is an anticoagulant OR an NSAID, whichever the patient is already
+   * on. Rejected, cancelled and stopped orders are not current therapy and are ignored.
+   */
+  const nsaids = vs.get("NSAIDs");
+  const newIsAnticoag = !!code && extensionalContains(anticoags, code);
+  const newIsNsaid = !!code && extensionalContains(nsaids, code);
+  if (newIsAnticoag || newIsNsaid) {
+    // NOTE: `medication_orders` has no `ordered_at` column (only `created_at` / `administered_at` /
+    // `approved_at` / `dispensed_at`) — selecting it made this query 400 on every call.
     const { data: activeMeds, error: activeMedsErr } = await supabase
       .from("medication_orders")
       .select("rxnorm_code, medication_name, drug_name, status, created_at")
@@ -525,20 +586,17 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
     if (activeMedsErr) {
       console.warn("[safety-alerts] active meds lookup failed", activeMedsErr.message);
     }
-    let conflict: { name: string; code: string; kind: "anticoag" | "nsaid" } | null = null;
-    for (const m of (activeMeds ?? []) as any[]) {
-      const mCode = String(m?.rxnorm_code ?? "").trim();
-      const mName = String(m?.medication_name ?? m?.drug_name ?? "").trim();
-      if (mCode === code && (mName || "").toLowerCase() === (name || "").toLowerCase()) continue; // self
-      if (mCode && extensionalContains(anticoags, mCode) && mCode !== code) {
-        conflict = { name: mName || mCode, code: mCode, kind: "anticoag" };
-        break;
-      }
-      if (mCode && codeIsNsaid(vs, mCode)) {
-        conflict = { name: mName, code: mCode, kind: "nsaid" };
-        break;
-      }
-    }
+    const conflict = findBleedingConflict({
+      code,
+      name,
+      anticoags,
+      nsaids,
+      meds: ((activeMeds ?? []) as any[]).map((m) => ({
+        code: String(m?.rxnorm_code ?? "").trim(),
+        name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
+        status: m?.status ?? null,
+      })),
+    });
     if (conflict) {
       const ruleKey = "rule2-anticoag-bleed";
       if (!(await alreadyFired(mrn, ruleKey, code, sinceIso))) {
@@ -556,7 +614,9 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
           drug_b: conflict.name,
           medication_order_id: evt.medication_order_id ?? null,
           valueSetNames:
-            conflict.kind === "nsaid" ? ["Anticoagulants", "NSAIDs"] : ["Anticoagulants"],
+            conflict.kind === "nsaid" || newIsNsaid
+              ? ["Anticoagulants", "NSAIDs"]
+              : ["Anticoagulants"],
           conflictKind: conflict.kind,
         });
       }
