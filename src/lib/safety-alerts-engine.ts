@@ -22,6 +22,7 @@ import {
 import {
   allergyMatchesValueSet,
   classTokensWithAliases,
+  evaluateConditionAlerts,
   extensionalContains,
   findBleedingConflict,
   pairAllergyMatch,
@@ -48,6 +49,8 @@ const VS_NAMES = [
   "High-Acuity ED Presentations",
   "Sepsis Indicators",
   "NSAIDs",
+  "Slurred speech",
+  "Weakness of face muscles",
 ] as const;
 
 type VsName = (typeof VS_NAMES)[number];
@@ -666,24 +669,29 @@ function extractSnomedCodes(std: any): Array<{ code: string; display: string }> 
   return out;
 }
 
-export async function runNlpApprovalRules(auditRow: {
-  patient_mrn: string;
-  standardized_output: any;
-  status?: string | null;
-}): Promise<void> {
-  if (!auditRow?.patient_mrn) return;
-  if ((auditRow.status ?? "").toLowerCase() !== "approved") return;
-  const codes = extractSnomedCodes(auditRow.standardized_output);
-  if (codes.length === 0) return;
-
+/**
+ * Rules 3, 4 and 5 for a patient's current coded findings. Shared by every trigger (NLP approval, a condition being
+ * recorded, opening the chart) so they all fire the same alerts, once per patient per admission per code.
+ */
+async function fireConditionAlerts(
+  mrn: string,
+  findings: Array<{ code: string; display: string }>,
+): Promise<void> {
+  if (findings.length === 0) return;
   const vs = await ensureValueSetsLoaded();
-  const highAcuity = vs.get("High-Acuity ED Presentations");
-  const sepsis = vs.get("Sepsis Indicators");
+  const drafts = evaluateConditionAlerts({
+    conditions: findings,
+    highAcuity: vs.get("High-Acuity ED Presentations"),
+    sepsis: vs.get("Sepsis Indicators"),
+    slurredSpeech: vs.get("Slurred speech"),
+    faceWeakness: vs.get("Weakness of face muscles"),
+  });
+  if (drafts.length === 0) return;
 
   const { data: pRow } = await supabase
     .from("patients")
     .select("name, first_name, last_name, facility_name, admission_time")
-    .eq("mrn", auditRow.patient_mrn)
+    .eq("mrn", mrn)
     .maybeSingle();
   const patient_name =
     (pRow as any)?.name ??
@@ -692,42 +700,67 @@ export async function runNlpApprovalRules(auditRow: {
   const facility_name = (pRow as any)?.facility_name ?? null;
   const sinceIso = (pRow as any)?.admission_time ?? null;
 
-  for (const { code, display } of codes) {
-    if (extensionalContains(highAcuity, code)) {
-      const ruleKey = "rule3-high-acuity";
-      if (!(await alreadyFired(auditRow.patient_mrn, ruleKey, code, sinceIso))) {
-        await fireAlert({
-          mrn: auditRow.patient_mrn,
-          patient_name,
-          facility_name,
-          ruleKey,
-          kind: "Clinical-Acuity",
-          severity: "CRITICAL",
-          message: `🔴 High-Acuity Presentation — immediate physician review required`,
-          triggerCode: code,
-          triggerDisplay: display,
-          drug: display,
-          valueSetNames: ["High-Acuity ED Presentations"],
-        });
-      }
-    }
-    if (extensionalContains(sepsis, code)) {
-      const ruleKey = "rule4-sepsis";
-      if (!(await alreadyFired(auditRow.patient_mrn, ruleKey, code, sinceIso))) {
-        await fireAlert({
-          mrn: auditRow.patient_mrn,
-          patient_name,
-          facility_name,
-          ruleKey,
-          kind: "Clinical-Acuity",
-          severity: "CRITICAL",
-          message: `🔴 Sepsis Indicator — initiate 3-hour bundle protocol`,
-          triggerCode: code,
-          triggerDisplay: display,
-          drug: display,
-          valueSetNames: ["Sepsis Indicators"],
-        });
-      }
-    }
+  for (const d of drafts) {
+    if (await alreadyFired(mrn, d.ruleKey, d.triggerCode, sinceIso)) continue;
+    await fireAlert({
+      mrn,
+      patient_name,
+      facility_name,
+      ruleKey: d.ruleKey,
+      kind: "Clinical-Acuity",
+      severity: "CRITICAL",
+      message: d.message,
+      triggerCode: d.triggerCode,
+      triggerDisplay: d.triggerDisplay,
+      drug: d.triggerDisplay,
+      valueSetNames: d.valueSetNames,
+    });
   }
+}
+
+export async function runNlpApprovalRules(auditRow: {
+  patient_mrn: string;
+  standardized_output: any;
+  status?: string | null;
+}): Promise<void> {
+  if (!auditRow?.patient_mrn) return;
+  if ((auditRow.status ?? "").toLowerCase() !== "approved") return;
+  // Stream B is past medical history: a history of stroke or sepsis is not one in progress, so only the
+  // current-complaint stream (and the legacy flat keys) can raise an acuity alert.
+  const std = auditRow.standardized_output;
+  const current = std && typeof std === "object" ? { ...std, stream_b: undefined } : std;
+  await fireConditionAlerts(auditRow.patient_mrn, extractSnomedCodes(current));
+}
+
+/**
+ * Rules 3, 4 and 5 from the patient's CURRENT coded conditions (this encounter's diagnoses, active), for an
+ * admitted patient. Runs when a condition is recorded and when the chart is opened, so it works on the data the
+ * app actually holds, not only after an NLP approval.
+ */
+export async function runConditionRules(mrn: string): Promise<void> {
+  if (!mrn) return;
+  const { data: pat } = await supabase
+    .from("patients")
+    .select("status")
+    .eq("mrn", mrn)
+    .maybeSingle();
+  if (String((pat as any)?.status ?? "").toLowerCase() !== "admitted") return;
+  const { data: rows, error } = await supabase
+    .from("conditions")
+    .select("snomed_code, snomed_display, display_text, category, clinical_status")
+    .eq("mrn", mrn)
+    .eq("category", "encounter-diagnosis")
+    .eq("clinical_status", "active");
+  if (error) {
+    console.warn("[safety-alerts] condition lookup failed", error.message);
+    return;
+  }
+  const findings = ((rows ?? []) as any[])
+    .map((r) => ({
+      code: String(r?.snomed_code ?? "").trim(),
+      display: String(r?.snomed_display ?? r?.display_text ?? "").trim(),
+    }))
+    .filter((f) => f.code)
+    .map((f) => ({ code: f.code, display: f.display || f.code }));
+  await fireConditionAlerts(mrn, findings);
 }
