@@ -79,10 +79,13 @@ export async function loadPublishedValueSetsForConsumer(
   key: { consumer?: string; consumer_file?: string },
   client: MinimalUmlsClient,
   columns = "id, name, oid, vocabulary, type, codes, intensional_rule, status",
+  options: { recordReads?: boolean } = {},
 ): Promise<PublishedValueSetHit[]> {
+  // The row id is needed to record the read, whatever columns the caller asked for.
+  const cols = /(^|,)\s*id\s*(,|$)/.test(columns) ? columns : `id, ${columns}`;
   let q = client
     .from("value_set_dependencies")
-    .select(`value_set_name, custom_value_sets:value_set_id ( ${columns} )`);
+    .select(`value_set_name, custom_value_sets:value_set_id ( ${cols} )`);
   if (key.consumer) q = q.eq("consumer", key.consumer);
   if (key.consumer_file) q = q.eq("consumer_file", key.consumer_file);
 
@@ -120,7 +123,46 @@ export async function loadPublishedValueSetsForConsumer(
     if (!name) continue;
     out.push({ value_set_name: name, row });
   }
+  if (options.recordReads) {
+    recordValueSetReads(client, key.consumer ?? key.consumer_file ?? "unknown", out);
+  }
   return out;
+}
+
+/**
+ * Tells the database that a consumer loaded these value sets to do its job.
+ * The Auto Terminologist's dormancy sweep reads this to find sets nobody uses.
+ * At most one write per consumer and set every READ_RECORD_INTERVAL_MS, and it
+ * never blocks or fails the caller.
+ */
+const READ_RECORD_INTERVAL_MS = 10 * 60_000;
+const lastReadRecorded = new Map<string, number>();
+
+function recordValueSetReads(
+  client: MinimalUmlsClient,
+  consumer: string,
+  hits: PublishedValueSetHit[],
+): void {
+  try {
+    if (typeof client.rpc !== "function") return;
+    const now = Date.now();
+    const ids: string[] = [];
+    for (const h of hits) {
+      const id = (h.row as { id?: unknown } | null)?.id;
+      if (typeof id !== "string") continue;
+      const k = `${consumer}|${id}`;
+      if (now - (lastReadRecorded.get(k) ?? 0) < READ_RECORD_INTERVAL_MS) continue;
+      lastReadRecorded.set(k, now);
+      ids.push(id);
+    }
+    if (ids.length === 0) return;
+    client.rpc("record_value_set_reads", { p_consumer: consumer, p_ids: ids }).then(
+      () => undefined,
+      () => undefined,
+    );
+  } catch {
+    // recording a read must never affect the consumer
+  }
 }
 
 /**

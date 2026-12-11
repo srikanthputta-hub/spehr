@@ -202,11 +202,13 @@ const SWEEP_RECHECK_MS = 4 * 60 * 60_000;
 // existing "Re-sync from VSAC" action), never an auto-re-sync.
 const VALUE_SET_REVIEW_DUE_MS = 365 * 24 * 60 * 60_000;
 
-// A published value set with zero consumers is only called dormant after it
-// has sat unused this long. Kept at the 6-month grace the dormancy pass has
-// always used; it previously borrowed VALUE_SET_REVIEW_DUE_MS, so changing
-// the review clock to a year would silently have changed dormancy too.
-const VALUE_SET_DORMANCY_GRACE_MS = 183 * 24 * 60 * 60_000;
+// A published value set nobody uses is proposed for retirement after this
+// long: it must be at least this old, and (for a set that has a consumer
+// bound) read tracking must have been live this long without a single read.
+// Seven days is the owner's choice: published sets are meant to be used.
+const VALUE_SET_DORMANCY_GRACE_MS = 7 * 24 * 60 * 60_000;
+// After a steward chooses "Keep", the sweep leaves that set alone this long.
+const VALUE_SET_KEEP_SNOOZE_MS = 30 * 24 * 60 * 60_000;
 
 // Demand pass bounds. One cycle never reads more than DEMAND_SCAN_LIMIT
 // requests, never runs more than UMLS_SEARCHES_PER_CYCLE candidate searches,
@@ -745,27 +747,24 @@ export async function processPendingTerminologyRequests(
           continue;
         }
         if (tStatus === "review" || tStatus === "published") {
+          // A proposal changes nothing about the set: it stays as it is and keeps
+          // serving its consumers until a steward retires it (retire_value_set).
           const history = Array.isArray(tRow.change_history) ? tRow.change_history : [];
           const entry = {
             at: nowIso,
             actor: "Auto Terminologist",
             change:
-              `Deprecation suggested — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
+              `Retirement proposed — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
           };
           await client
             .from("custom_value_sets")
-            .update({
-              status: "deprecation-suggested",
-              change_history: [...history, entry],
-              updated_at: nowIso,
-            })
+            .update({ change_history: [...history, entry], updated_at: nowIso })
             .eq("id", tRow.id);
           await client
             .from("terminology_requests")
             .update({
-              status: "drafted",
+              status: "awaiting_steward",
               value_set_id: tRow.id,
-              resolved_at: nowIso,
               updated_at: nowIso,
               quality_gate_notes: null,
             })
@@ -773,7 +772,7 @@ export async function processPendingTerminologyRequests(
           await logActivity(client, {
             action: "deprecation-suggested",
             message:
-              `${timeLabel} — Deprecation suggested for '${tName}' (was ${tStatus}) — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
+              `${timeLabel} — Retirement proposed for '${tName}' (${tStatus}) — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
             theme: tName,
             value_set_id: tRow.id ?? null,
           });
@@ -781,7 +780,7 @@ export async function processPendingTerminologyRequests(
             client,
             "library",
             "deprecation-suggested",
-            `${timeLabel} — Deprecation suggested for '${tName}' (was ${tStatus}) — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
+            `${timeLabel} — Retirement proposed for '${tName}' (${tStatus}) — requested by ${req.requesting_consumer}: ${req.justification ?? ""}`.trim(),
             tRow.id ?? null,
           );
           result.deprecationSuggested += 1;
@@ -1974,47 +1973,24 @@ export async function runValueSetStalenessPass(
 }
 
 /* ------------------------------------------------------------------ */
-/*  NEW — Value-set dormancy (the automated deprecation producer)      */
-/*  The UI has always shown an "N deprecation(s) suggested" counter    */
-/*  and the demand pass above has always known how to ACT on a         */
-/*  `request_type: 'deprecate'` row — but nothing ever FILED one.      */
-/*  Every real insert into `terminology_requests` hardcoded "create",  */
-/*  and the only way to deprecate a value set was ValueSetLibrary.tsx's */
-/*  manual button, which bypassed the demand queue entirely (direct    */
-/*  `custom_value_sets.status` mutation, no review step, no audit      */
-/*  trail). This pass is the real producer: it detects published value */
-/*  sets that look genuinely dormant and files a governed deprecate    */
-/*  request for each one via the existing requestTerminologyUpdate()   */
-/*  (never a hand-rolled insert), so deprecation goes through the same */
-/*  propose-then-review workflow as creation.                         */
+/*  Value-set dormancy — propose retiring published sets nobody uses   */
 /*                                                                      */
-/*  Dormancy signal: zero `value_set_dependencies` rows reference the  */
-/*  value set (checked against the live schema — that table has no    */
-/*  soft-delete/active flag, so "a row exists pointing at this id" IS  */
-/*  "has an active consumer"; `required` only distinguishes a hard vs. */
-/*  soft binding, not whether the row itself is live) AND it's been    */
-/*  published for a SUSTAINED period (VALUE_SET_DORMANCY_GRACE_MS)      */
-/*  with that still true — not a single-cycle blip. A freshly-published */
-/*  value set legitimately has no consumers yet; only once it's been   */
-/*  sitting unused for a real governance cadence does that become a    */
-/*  genuine signal. The other candidate signal the task brief raised — */
-/*  "explicitly superseded by a newer VSAC OID/version" — isn't        */
-/*  something the live schema can express today (no                   */
-/*  superseded-by/replacement-OID column on custom_value_sets), so it's */
-/*  deliberately NOT implemented here rather than inventing a new      */
-/*  column speculatively; disuse alone is a legitimate, real-world-    */
-/*  plausible dormancy signal on its own.                               */
+/*  A published value set exists to be used. This pass proposes        */
+/*  retiring one (a governed `request_type: 'deprecate'` request, via  */
+/*  requestTerminologyUpdate) when, at least VALUE_SET_DORMANCY_GRACE_MS */
+/*  after it was published:                                            */
+/*    - no consumer is bound to it, or                                 */
+/*    - a consumer is bound but has never read it (value_set_reads),   */
+/*      judged only once read tracking has been live for that long,    */
+/*  and no safety alert has ever cited it by name (Safety Rule 1 reads */
+/*  the catalogue directly, so its alerts are its read record).        */
 /*                                                                      */
-/*  NEVER touches custom_value_sets — exactly like every other producer */
-/*  pass above, this only files the request; the demand pass is what   */
-/*  flags the target "deprecation-suggested" once a human reviews it,  */
-/*  and only an explicit Approve in AutoTerminologistActivity.tsx ever  */
-/*  flips it to "deprecated".                                          */
+/*  A proposal changes NOTHING about the set: it stays published and   */
+/*  keeps serving its consumers. It appears under "To retire" on the   */
+/*  Auto Terminologist board; the vs agent deletes the set in VSAC and  */
+/*  "Retire" (retire_value_set) marks it deprecated in SPEHR. "Keep"    */
+/*  closes the request and snoozes the set VALUE_SET_KEEP_SNOOZE_MS.    */
 /* ------------------------------------------------------------------ */
-
-// The grace period is VALUE_SET_DORMANCY_GRACE_MS (6 months, defined with the
-// other constants at the top of this file): a value set published less than
-// this long ago with zero consumers yet isn't "dormant," it's just new.
 
 const DORMANCY_CONSUMER = "Auto Terminologist · Dormancy Sweep";
 
@@ -2025,45 +2001,107 @@ export async function runValueSetDormancyPass(
   let dormancyFlagged = 0;
   if (publishedVs.length === 0) return { checked: 0, dormancyFlagged };
   try {
-    // One query for every published value set's consumer references,
-    // instead of one round-trip per row.
-    const { data: depRows, error } = await client
+    const now = Date.now();
+
+    // One query per signal, not one per value set.
+    const { data: depRows, error: depErr } = await client
       .from("value_set_dependencies")
-      .select("value_set_id")
+      .select("value_set_id, consumer")
       .not("value_set_id", "is", null);
-    if (error) {
-      console.warn("[auto-term] dormancy dependency lookup failed", error);
+    if (depErr) {
+      console.warn("[auto-term] dormancy dependency lookup failed", depErr);
       return { checked: publishedVs.length, dormancyFlagged };
     }
-    const referenced = new Set<string>();
-    for (const row of (depRows ?? []) as Array<{ value_set_id: string | null }>) {
-      if (row.value_set_id) referenced.add(row.value_set_id);
+    const consumersOf = new Map<string, string[]>();
+    for (const row of (depRows ?? []) as Array<{
+      value_set_id: string | null;
+      consumer?: string;
+    }>) {
+      if (!row.value_set_id) continue;
+      const list = consumersOf.get(row.value_set_id) ?? [];
+      list.push(String(row.consumer ?? "a consumer"));
+      consumersOf.set(row.value_set_id, list);
     }
 
-    const now = Date.now();
+    // Reads, alerts, tracking start and recent "Keep" decisions. If any signal
+    // cannot be read, do not guess: an unreadable signal means "do not propose".
+    const { data: readRows, error: readErr } = await client
+      .from("value_set_reads")
+      .select("value_set_id");
+    if (readErr) {
+      console.warn("[auto-term] dormancy read lookup failed", readErr);
+      return { checked: publishedVs.length, dormancyFlagged };
+    }
+    const hasRead = new Set<string>(
+      ((readRows ?? []) as Array<{ value_set_id: string }>).map((r) => r.value_set_id),
+    );
+
+    const { data: alertRows } = await client
+      .from("clinical_safety_alerts")
+      .select("family")
+      .ilike("family", "%Value Sets:%")
+      .limit(2000);
+    const alertText = ((alertRows ?? []) as Array<{ family?: string }>)
+      .map((r) => String(r.family ?? ""))
+      .join("\n")
+      .toLowerCase();
+
+    const { data: settingsRow } = await client
+      .from("system_settings")
+      .select("value_set_read_tracking_started_at")
+      .eq("id", 1)
+      .maybeSingle();
+    const trackingStartedRaw = (
+      settingsRow as { value_set_read_tracking_started_at?: string } | null
+    )?.value_set_read_tracking_started_at;
+    const trackingStarted = trackingStartedRaw ? new Date(trackingStartedRaw).getTime() : 0;
+    const trackingLongEnough =
+      trackingStarted > 0 && now - trackingStarted >= VALUE_SET_DORMANCY_GRACE_MS;
+
+    const { data: keptRows } = await client
+      .from("terminology_requests")
+      .select("target_value_set_id, resolved_at")
+      .eq("request_type", "deprecate")
+      .eq("status", "kept");
+    const keptRecently = new Set<string>();
+    for (const r of (keptRows ?? []) as Array<{
+      target_value_set_id: string | null;
+      resolved_at: string | null;
+    }>) {
+      const at = r.resolved_at ? new Date(r.resolved_at).getTime() : 0;
+      if (r.target_value_set_id && now - at < VALUE_SET_KEEP_SNOOZE_MS)
+        keptRecently.add(r.target_value_set_id);
+    }
+
     for (const vs of publishedVs) {
       try {
-        if (referenced.has(vs.id)) continue; // at least one registered consumer — not dormant
         const publishedAt = vs.published_at ? new Date(vs.published_at).getTime() : 0;
-        // No published_at at all means there's nothing to measure a
-        // "sustained period" against — skip rather than guess.
+        // No published_at means there is nothing to measure the grace period against.
         if (!publishedAt) continue;
-        if (now - publishedAt < VALUE_SET_DORMANCY_GRACE_MS) continue; // too new to call dormant
+        if (now - publishedAt < VALUE_SET_DORMANCY_GRACE_MS) continue; // too new
+        if (keptRecently.has(vs.id)) continue;
+        if (hasRead.has(vs.id)) continue;
+        if (vs.name && alertText.includes(String(vs.name).toLowerCase())) continue;
 
-        const months = Math.floor((now - publishedAt) / (30 * 24 * 60 * 60_000));
-        // requestTerminologyUpdate() (not a hand-rolled insert) owns the
-        // dedup check against this exact target_value_set_id — see
-        // fileDeprecationRequest() in value-set-registry.ts — so a value
-        // set that already has an open deprecate request just no-ops here
-        // every cycle until that request is resolved one way or the other.
+        const consumers = consumersOf.get(vs.id) ?? [];
+        let why: string;
+        if (consumers.length === 0) {
+          why = "No part of the system is bound to it.";
+        } else {
+          // Bound but never read: only a fair verdict once reads have been tracked for the grace period.
+          if (!trackingLongEnough) continue;
+          const names = Array.from(new Set(consumers)).join(", ");
+          why = `It is bound to ${names}, but none of them has ever read it.`;
+        }
+
+        const days = Math.floor((now - publishedAt) / (24 * 60 * 60_000));
+        // requestTerminologyUpdate() owns the dedup against an open request for this target, so a
+        // set that already has an open proposal no-ops here every cycle until it is resolved.
         await requestTerminologyUpdate(
           {
             requesting_consumer: DORMANCY_CONSUMER,
             requested_name: vs.name,
-            justification: `Published ~${months} month(s) ago and still has zero registered consumers in value_set_dependencies — no Safety Alerts/CDS/Billing/Population-Health rule has ever bound to it. Flagged by the dormancy sweep as a deprecation candidate rather than left indefinitely in the Published library with no consumer.`,
-            // Governance housekeeping, not a clinical coverage gap — lower
-            // default priority than the "normal" the create-path producers
-            // use for actual gaps found in patient data.
+            justification: `Published ${days} day(s) ago and unused. ${why} Proposed for retirement so the library only holds sets that are used.`,
             priority: "low",
             seed_codes: [],
             clinical_application: "Terminology Governance",

@@ -2,62 +2,106 @@ import { describe, expect, it, vi } from "vitest";
 import { runValueSetDormancyPass } from "./auto-terminologist-cycle";
 
 /**
- * Tests for runValueSetDormancyPass() — the real automated deprecation
- * producer (auto-terminologist-cycle.ts): detects published value sets
- * with zero registered value_set_dependencies consumers, sustained over a
- * real governance grace period (mirrors the staleness pass's 6-month
- * cadence), and files a `request_type: 'deprecate'` terminology_requests
- * row for each one via requestTerminologyUpdate() — never a hand-rolled
- * insert, and never a direct custom_value_sets write.
+ * runValueSetDormancyPass() proposes retiring published value sets nobody uses:
+ * published for at least 7 days, and either no consumer is bound or a bound consumer
+ * has never read it (judged once read tracking has been live for 7 days), with no
+ * safety alert ever citing it. It files a `request_type: 'deprecate'` request via
+ * requestTerminologyUpdate() and never touches custom_value_sets.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SIX_MONTHS_MS = 183 * DAY_MS;
 
-type DepRow = { value_set_id: string | null };
-
-function makeClient(opts: {
-  depRows: DepRow[];
-  openDeprecateRequests?: Set<string>; // target_value_set_ids that already have an open request
+type Opts = {
+  deps?: Array<{ value_set_id: string; consumer: string }>;
+  reads?: string[];
+  alertFamilies?: string[];
+  trackingStartedDaysAgo?: number | null;
+  kept?: Array<{ target_value_set_id: string; daysAgo: number }>;
+  openDeprecateRequests?: Set<string>;
   insertCalls: Array<Record<string, unknown>>;
-}) {
-  const open = opts.openDeprecateRequests ?? new Set<string>();
+};
+
+function makeClient(o: Opts) {
+  const open = o.openDeprecateRequests ?? new Set<string>();
+  const trackingStarted =
+    o.trackingStartedDaysAgo === null
+      ? null
+      : new Date(Date.now() - (o.trackingStartedDaysAgo ?? 30) * DAY_MS).toISOString();
   return {
-    functions: {
-      invoke: vi.fn(async () => {
-        throw new Error("functions.invoke should never be called by the dormancy pass");
-      }),
-    },
+    functions: { invoke: vi.fn(async () => ({ data: null, error: null })) },
     from: vi.fn((table: string) => {
       if (table === "value_set_dependencies") {
         return {
-          select: vi.fn(() => ({
-            not: vi.fn(() => Promise.resolve({ data: opts.depRows, error: null })),
-          })),
+          select: () => ({ not: () => Promise.resolve({ data: o.deps ?? [], error: null }) }),
+        };
+      }
+      if (table === "value_set_reads") {
+        return {
+          select: () =>
+            Promise.resolve({
+              data: (o.reads ?? []).map((value_set_id) => ({ value_set_id })),
+              error: null,
+            }),
+        };
+      }
+      if (table === "clinical_safety_alerts") {
+        return {
+          select: () => ({
+            ilike: () => ({
+              limit: () =>
+                Promise.resolve({
+                  data: (o.alertFamilies ?? []).map((family) => ({ family })),
+                  error: null,
+                }),
+            }),
+          }),
+        };
+      }
+      if (table === "system_settings") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({
+                  data: { value_set_read_tracking_started_at: trackingStarted },
+                  error: null,
+                }),
+            }),
+          }),
         };
       }
       if (table === "terminology_requests") {
         return {
-          select: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              eq: vi.fn((_col: string, targetId: string) => ({
-                neq: vi.fn(() => ({
-                  limit: vi.fn(() => ({
-                    maybeSingle: vi.fn(() =>
-                      Promise.resolve({
-                        data: open.has(targetId) ? { id: `existing-for-${targetId}` } : null,
-                        error: null,
-                      }),
-                    ),
-                  })),
-                })),
-              })),
-            })),
-          })),
-          insert: vi.fn((payload: Record<string, unknown>) => {
-            opts.insertCalls.push(payload);
-            return Promise.resolve({ error: null });
+          select: () => ({
+            eq: () => ({
+              eq: (col: string, val: string) => {
+                if (col === "status") {
+                  return Promise.resolve({
+                    data: (o.kept ?? []).map((k) => ({
+                      target_value_set_id: k.target_value_set_id,
+                      resolved_at: new Date(Date.now() - k.daysAgo * DAY_MS).toISOString(),
+                    })),
+                    error: null,
+                  });
+                }
+                return {
+                  neq: () => ({
+                    limit: () => ({
+                      maybeSingle: () =>
+                        Promise.resolve({
+                          data: open.has(val) ? { id: `existing-for-${val}` } : null,
+                          error: null,
+                        }),
+                    }),
+                  }),
+                };
+              },
+            }),
           }),
+          insert: (payload: Record<string, unknown>) => {
+            o.insertCalls.push(payload);
+            return Promise.resolve({ error: null });
+          },
         };
       }
       throw new Error(`unexpected table in test: ${table}`);
@@ -66,136 +110,112 @@ function makeClient(opts: {
   } as any;
 }
 
+const vsRow = (id: string, name: string, publishedDaysAgo: number | null) => ({
+  id,
+  name,
+  codes: [],
+  published_at:
+    publishedDaysAgo === null
+      ? null
+      : new Date(Date.now() - publishedDaysAgo * DAY_MS).toISOString(),
+  change_history: null,
+});
+
 describe("runValueSetDormancyPass", () => {
-  it("flags a published value set with zero consumers and a sustained (>6mo) publish age", async () => {
+  it("proposes retiring a set with no consumer once it is 7 days old", async () => {
     const insertCalls: Array<Record<string, unknown>> = [];
-    const client = makeClient({ depRows: [], insertCalls });
-    const publishedVs = [
-      {
-        id: "vs-dormant",
-        name: "Legacy Billing Codes",
-        codes: [],
-        published_at: new Date(Date.now() - (SIX_MONTHS_MS + 10 * DAY_MS)).toISOString(),
-        change_history: null,
-      },
-    ];
-
-    const result = await runValueSetDormancyPass(client, publishedVs);
-
+    const client = makeClient({ insertCalls });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "Chest pain", 8)]);
     expect(result.dormancyFlagged).toBe(1);
-    expect(insertCalls).toHaveLength(1);
     expect(insertCalls[0]).toMatchObject({
       request_type: "deprecate",
-      target_value_set_id: "vs-dormant",
+      target_value_set_id: "vs-1",
       status: "pending",
       requesting_consumer: "Auto Terminologist · Dormancy Sweep",
     });
-    expect(String(insertCalls[0].justification)).toContain("zero registered consumers");
+    expect(String(insertCalls[0].justification)).toContain("No part of the system is bound to it");
   });
 
-  it("does not flag a published value set that has a registered consumer dependency", async () => {
+  it("does not propose a set younger than 7 days", async () => {
     const insertCalls: Array<Record<string, unknown>> = [];
-    const client = makeClient({ depRows: [{ value_set_id: "vs-in-use" }], insertCalls });
-    const publishedVs = [
-      {
-        id: "vs-in-use",
-        name: "Active Drug Class",
-        codes: [],
-        published_at: new Date(Date.now() - (SIX_MONTHS_MS + 10 * DAY_MS)).toISOString(),
-        change_history: null,
-      },
-    ];
-
-    const result = await runValueSetDormancyPass(client, publishedVs);
-
+    const client = makeClient({ insertCalls });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "New set", 3)]);
     expect(result.dormancyFlagged).toBe(0);
     expect(insertCalls).toHaveLength(0);
   });
 
-  it("does not flag a value set published too recently, even with zero consumers (not a single-cycle blip)", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const client = makeClient({ depRows: [], insertCalls });
-    const publishedVs = [
-      {
-        id: "vs-new",
-        name: "Brand New Value Set",
-        codes: [],
-        published_at: new Date(Date.now() - 10 * DAY_MS).toISOString(),
-        change_history: null,
-      },
-    ];
-
-    const result = await runValueSetDormancyPass(client, publishedVs);
-
-    expect(result.dormancyFlagged).toBe(0);
-    expect(insertCalls).toHaveLength(0);
-  });
-
-  it("skips a value set with no published_at at all (nothing to measure a sustained period against)", async () => {
-    const insertCalls: Array<Record<string, unknown>> = [];
-    const client = makeClient({ depRows: [], insertCalls });
-    const publishedVs = [
-      {
-        id: "vs-no-published-at",
-        name: "Weird Row",
-        codes: [],
-        published_at: null,
-        change_history: null,
-      },
-    ];
-
-    const result = await runValueSetDormancyPass(client, publishedVs);
-
-    expect(result.dormancyFlagged).toBe(0);
-    expect(insertCalls).toHaveLength(0);
-  });
-
-  it("does not re-file when an open deprecate request already targets the same value set", async () => {
+  it("proposes a bound set that has never been read, once tracking has been live 7 days", async () => {
     const insertCalls: Array<Record<string, unknown>> = [];
     const client = makeClient({
-      depRows: [],
-      openDeprecateRequests: new Set(["vs-already-flagged"]),
+      deps: [{ value_set_id: "vs-1", consumer: "Patient Condition Flags" }],
+      trackingStartedDaysAgo: 10,
       insertCalls,
     });
-    const publishedVs = [
-      {
-        id: "vs-already-flagged",
-        name: "Already Flagged",
-        codes: [],
-        published_at: new Date(Date.now() - (SIX_MONTHS_MS + 10 * DAY_MS)).toISOString(),
-        change_history: null,
-      },
-    ];
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "COPD", 20)]);
+    expect(result.dormancyFlagged).toBe(1);
+    expect(String(insertCalls[0].justification)).toContain(
+      "bound to Patient Condition Flags, but none of them has ever read it",
+    );
+  });
 
-    await runValueSetDormancyPass(client, publishedVs);
+  it("does not judge a bound set before read tracking has been live 7 days", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({
+      deps: [{ value_set_id: "vs-1", consumer: "Patient Condition Flags" }],
+      trackingStartedDaysAgo: 2,
+      insertCalls,
+    });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "COPD", 20)]);
+    expect(result.dormancyFlagged).toBe(0);
+  });
 
+  it("leaves a set alone once it has been read", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({
+      deps: [{ value_set_id: "vs-1", consumer: "Patient Condition Flags" }],
+      reads: ["vs-1"],
+      insertCalls,
+    });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "COPD", 20)]);
+    expect(result.dormancyFlagged).toBe(0);
     expect(insertCalls).toHaveLength(0);
   });
 
-  it("checks every published value set given, even when the dependency table is empty", async () => {
+  it("leaves a set alone when a safety alert cited it by name", async () => {
     const insertCalls: Array<Record<string, unknown>> = [];
-    const client = makeClient({ depRows: [], insertCalls });
-    const publishedVs = [
-      {
-        id: "vs-1",
-        name: "One",
-        codes: [],
-        published_at: new Date(Date.now() - (SIX_MONTHS_MS + DAY_MS)).toISOString(),
-        change_history: null,
-      },
-      {
-        id: "vs-2",
-        name: "Two",
-        codes: [],
-        published_at: new Date(Date.now() - (SIX_MONTHS_MS + DAY_MS)).toISOString(),
-        change_history: null,
-      },
-    ];
+    const client = makeClient({
+      alertFamilies: ["Allergy Conflict · Value Sets: Penicillin Class Drugs [rule1]"],
+      insertCalls,
+    });
+    const result = await runValueSetDormancyPass(client, [
+      vsRow("vs-1", "Penicillin Class Drugs", 20),
+    ]);
+    expect(result.dormancyFlagged).toBe(0);
+  });
 
-    const result = await runValueSetDormancyPass(client, publishedVs);
+  it("leaves a set alone for 30 days after a steward chose Keep, then proposes again", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const recent = makeClient({ kept: [{ target_value_set_id: "vs-1", daysAgo: 5 }], insertCalls });
+    expect(
+      (await runValueSetDormancyPass(recent, [vsRow("vs-1", "Fever", 40)])).dormancyFlagged,
+    ).toBe(0);
+    const old = makeClient({ kept: [{ target_value_set_id: "vs-1", daysAgo: 45 }], insertCalls });
+    expect((await runValueSetDormancyPass(old, [vsRow("vs-1", "Fever", 90)])).dormancyFlagged).toBe(
+      1,
+    );
+  });
 
-    expect(result.checked).toBe(2);
-    expect(result.dormancyFlagged).toBe(2);
-    expect(insertCalls).toHaveLength(2);
+  it("skips a set with no published_at", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({ insertCalls });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "Weird", null)]);
+    expect(result.dormancyFlagged).toBe(0);
+  });
+
+  it("does not file a second request while one is already open", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({ openDeprecateRequests: new Set(["vs-1"]), insertCalls });
+    await runValueSetDormancyPass(client, [vsRow("vs-1", "Chest pain", 20)]);
+    expect(insertCalls).toHaveLength(0);
   });
 });

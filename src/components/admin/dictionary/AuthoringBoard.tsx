@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   authored,
   authoredStatusLabel,
@@ -16,6 +17,7 @@ import {
   btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
+import { ToRetireList } from "@/components/admin/dictionary/ToRetireList";
 
 /** "12 codes", "1 code", or "3 value sets" for a grouping. */
 function sizeLabel(p: VsacPacket): string {
@@ -47,9 +49,10 @@ function formatDay(iso: string | null): string {
 }
 
 /**
- * The whole Auto Terminologist page: exactly two lists and a quiet footer.
+ * The whole Auto Terminologist page: three lists and a quiet footer.
  *
  *  - To author: only packets that are ready AND passed background verification (`toAuthor`).
+ *  - To retire: published value sets nobody uses, proposed for retirement.
  *  - Authored: what has been entered in VSAC.
  * Nothing else is rendered here, so an agent reading the page cannot pick up anything
  * unverified. Failed, pending and undecided packets are reachable only through the footer link.
@@ -78,12 +81,19 @@ export function AuthoringBoard() {
         </div>
       )}
 
-      {state.kind === "ready" && <BoardLists packets={state.packets} />}
+      {state.kind === "ready" && <BoardLists packets={state.packets} retire={<ToRetireList />} />}
     </div>
   );
 }
 
-export function BoardLists({ packets }: { packets: VsacPacket[] }) {
+export function BoardLists({
+  packets,
+  retire,
+}: {
+  packets: VsacPacket[];
+  /** The "To retire" list, shown right after "To author". Omitted where only the packet lists are wanted. */
+  retire?: ReactNode;
+}) {
   const todo = toAuthor(packets);
   const done = authored(packets);
   const verifying = beingVerified(packets).length;
@@ -128,6 +138,8 @@ export function BoardLists({ packets }: { packets: VsacPacket[] }) {
           </ul>
         )}
       </section>
+
+      {retire}
 
       <section
         aria-labelledby="authored-heading"
