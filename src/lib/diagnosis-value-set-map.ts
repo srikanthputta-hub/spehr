@@ -80,7 +80,9 @@ const DIAGNOSIS_RULES: DiagnosisRule[] = [
   {
     valueSetName: "Hypertension",
     keywords: ["hypertension", "htn"],
-    targetCode: "I10",
+    // The published Hypertension set is SNOMED CT (imported from VSAC), so the
+    // target is the generic SNOMED concept, not ICD-10 I10 (which it lacks).
+    targetCode: "38341003",
   },
   {
     valueSetName: "AHA GWTG Hyperlipidemia",

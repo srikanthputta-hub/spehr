@@ -70,7 +70,36 @@ const AFIB_ROW: FakeValueSetRow = {
   ],
 };
 
+const HTN_ROW: FakeValueSetRow = {
+  id: "vs-htn",
+  name: "Hypertension",
+  oid: "2.16.840.1.113883.3.464.1003.104.12.1011",
+  vocabulary: "SNOMED CT",
+  type: "intensional",
+  status: "published",
+  intensional_rule: null,
+  codes: [
+    { code: "1201005", display: "Benign essential hypertension (disorder)", system: "SNOMED CT" },
+    {
+      code: "38341003",
+      display: "Hypertensive disorder, systemic arterial (disorder)",
+      system: "SNOMED CT",
+    },
+  ],
+};
+
 describe("matchAdmissionDiagnosisToPublishedValueSet", () => {
+  it("matches 'HTN' to the SNOMED Hypertension set's generic hypertension concept", async () => {
+    const client = makeClient([{ value_set_name: HTN_ROW.name, custom_value_sets: HTN_ROW }]);
+    const match = await matchAdmissionDiagnosisToPublishedValueSet(
+      "HTN, poorly controlled",
+      client,
+    );
+    expect(match?.code).toBe("38341003");
+    expect(match?.vocabulary).toBe("SNOMED CT");
+    expect(match?.valueSetName).toBe("Hypertension");
+  });
+
   it("matches 'Pneumonia' free text to the published CAP value set's real ICD-10-CM code", async () => {
     const client = makeClient([
       { value_set_name: PNEUMONIA_ROW.name, custom_value_sets: PNEUMONIA_ROW },

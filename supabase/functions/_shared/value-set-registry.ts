@@ -87,7 +87,16 @@ export async function loadPublishedValueSetsForConsumer(
   if (key.consumer_file) q = q.eq("consumer_file", key.consumer_file);
 
   const { data, error } = await q;
-  if (error || !data) return [];
+  if (error || !data) {
+    // Never fail silently: an empty list here means the consumer runs with no
+    // value sets at all (this hid a missing foreign key for days).
+    console.warn(
+      "[value-set-registry] could not load value sets for",
+      JSON.stringify(key),
+      error?.message ?? "no data",
+    );
+    return [];
+  }
 
   // `columns` is built from a runtime string, so Supabase's type-level query
   // parser can't resolve the joined row shape (it types `data` as a

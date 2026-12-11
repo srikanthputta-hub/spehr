@@ -3390,7 +3390,15 @@ export type Database = {
           value_set_id?: string | null;
           value_set_name?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "value_set_dependencies_value_set_id_fkey";
+            columns: ["value_set_id"];
+            isOneToOne: false;
+            referencedRelation: "custom_value_sets";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       vitals: {
         Row: {
