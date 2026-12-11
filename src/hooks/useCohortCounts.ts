@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 /**
  * High-Acuity cohort — count of CURRENTLY ADMITTED patients whose active
  * conditions include at least one SNOMED code from the published
- * `High-Acuity ED Presentations` value set.
+ * `High Acuity ED Presentations` value set.
  *
  * Sibling cohorts (Diabetic / Respiratory / Cardiac / Sepsis) were removed
  * because their value sets are either not published or their codes are
@@ -15,7 +15,8 @@ import { supabase } from "@/integrations/supabase/client";
  * refreshes every 60s.
  */
 
-export const HIGH_ACUITY_VS_NAME = "High-Acuity ED Presentations";
+// The published set's own name: no hyphen. (A hyphenated name here matched nothing, so the tile always read 0.)
+export const HIGH_ACUITY_VS_NAME = "High Acuity ED Presentations";
 
 const VS_TTL_MS = 5 * 60_000;
 let codesCache: string[] | null = null;

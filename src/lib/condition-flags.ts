@@ -19,6 +19,13 @@ export const CONDITION_FLAGS: Array<{ valueSet: string; label: string; title: st
   { valueSet: "COPD", label: "COPD", title: "Chronic obstructive pulmonary disease" },
   { valueSet: "Coronary arteriosclerosis", label: "CAD", title: "Coronary artery disease" },
   { valueSet: "Atrial Fibrillation", label: "AF", title: "Atrial fibrillation" },
+  {
+    valueSet: "Gastroesophageal reflux disease and descendants",
+    label: "GERD",
+    title: "Gastroesophageal reflux disease",
+  },
+  { valueSet: "SPEHR Hyperlipidemia", label: "HLD", title: "Hyperlipidemia" },
+  { valueSet: "SPEHR Ischemic Stroke", label: "Stroke", title: "Ischemic stroke" },
 ];
 
 export interface FlagSet {

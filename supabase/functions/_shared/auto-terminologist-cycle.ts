@@ -4839,6 +4839,18 @@ export async function runAutoTerminologistCycle(
       console.warn("[auto-term] dormancy pass failed", e);
     }
 
+    // Usage audit: keeps the "To wire" backlog current (unbound sets that match live data,
+    // bound sets that match nothing, duplicate subsets). All the work is one database function.
+    try {
+      if (typeof client.rpc === "function") {
+        const { data: auditResult, error: auditErr } = await client.rpc("refresh_value_set_audit");
+        if (auditErr) console.warn("[auto-term] usage audit failed", auditErr);
+        else console.log("[auto-term] usage audit", JSON.stringify(auditResult));
+      }
+    } catch (e) {
+      console.warn("[auto-term] usage audit crashed", e);
+    }
+
     // Promotion before verification: a packet promoted now is verified in this same cycle, and a packet
     // that passed verification last cycle is advanced here. Both are slow-lookup passes, so both come last.
     let packetPromotion: PacketPromotionResult = {

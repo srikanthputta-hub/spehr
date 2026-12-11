@@ -68,7 +68,11 @@ const BY_DISPLAY_KEYWORD: Array<[RegExp, string]> = [
   [/metformin/i, "A medicine that helps control blood sugar in type 2 diabetes."],
   [/aspirin/i, "A pain reliever that also helps prevent blood clots."],
   [/atorvastatin|rosuvastatin|simvastatin/i, "A statin medication that lowers cholesterol."],
-  [/penicillin|amoxicillin|cefazolin/i, "An antibiotic in the penicillin family."],
+  [/penicillin|amoxicillin/i, "An antibiotic in the penicillin family."],
+  [
+    /cefazolin|cephalexin|ceftriaxone|cefepime/i,
+    "A cephalosporin antibiotic. It is related to the penicillins.",
+  ],
   [/sulfa|sulfamethoxazole/i, "A sulfa antibiotic."],
   [/morphine|hydromorphone|fentanyl/i, "An opioid pain medication."],
 ];

@@ -13,7 +13,8 @@ const DRUG_RXNORM: Record<string, RxHit> = {
   aspirin: { code: "1191", display: "Aspirin" },
   atorvastatin: { code: "83367", display: "Atorvastatin" },
   lisinopril: { code: "29046", display: "Lisinopril" },
-  metoprolol: { code: "41493", display: "Metoprolol" },
+  // 6918 is metoprolol. 41493 is meloxicam, an NSAID, and an NSAID code here would trip the NSAID rules.
+  metoprolol: { code: "6918", display: "Metoprolol" },
   pantoprazole: { code: "40790", display: "Pantoprazole" },
   amoxicillin: { code: "723", display: "Amoxicillin" },
   azithromycin: { code: "18631", display: "Azithromycin" },
