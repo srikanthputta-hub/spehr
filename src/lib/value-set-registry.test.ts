@@ -7,6 +7,7 @@ import {
   formatDependencyLinkedMessages,
   summarizeLinkedDependenciesForToast,
   isValidVsacOid,
+  loadPublishedValueSetsForConsumer,
   type LinkedDependency,
 } from "./value-set-registry";
 
@@ -925,5 +926,56 @@ describe("recommendDefinitionType — never throws", () => {
     );
     expect(rec.recommendedType).toBe("extensional");
     expect(rec.seedCodes).toEqual([]);
+  });
+});
+
+describe("loadPublishedValueSetsForConsumer — recording reads", () => {
+  function fakeClient(rows: unknown[], rpc: ReturnType<typeof vi.fn>) {
+    const selects: string[] = [];
+    const client = {
+      functions: { invoke: async () => ({ data: null, error: null }) },
+      from: () => ({
+        select: (cols: string) => {
+          selects.push(cols);
+          return { eq: () => Promise.resolve({ data: rows, error: null }) };
+        },
+      }),
+      rpc,
+    };
+    return { client: client as never, selects };
+  }
+
+  it("records one read per set, adds id to the selected columns, and does not repeat within 10 minutes", async () => {
+    const rpc = vi.fn(() => Promise.resolve({ data: null, error: null }));
+    const rows = [
+      { value_set_name: "A", custom_value_sets: { id: "vs-a", name: "A", status: "published" } },
+      { value_set_name: "B", custom_value_sets: { id: "vs-b", name: "B", status: "published" } },
+    ];
+    const { client, selects } = fakeClient(rows, rpc);
+    const key = { consumer: "Test consumer one" };
+    const hits = await loadPublishedValueSetsForConsumer(key, "name, status", client);
+    expect(hits).toHaveLength(2);
+    expect(selects[0]).toContain("id, name, status");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("record_value_set_reads", {
+      p_consumer: "Test consumer one",
+      p_ids: ["vs-a", "vs-b"],
+    });
+    await loadPublishedValueSetsForConsumer(key, "name, status", client);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("never fails the consumer when recording the read fails", async () => {
+    const rpc = vi.fn(() => Promise.reject(new Error("boom")));
+    const rows = [
+      { value_set_name: "C", custom_value_sets: { id: "vs-c", name: "C", status: "published" } },
+    ];
+    const { client } = fakeClient(rows, rpc);
+    const hits = await loadPublishedValueSetsForConsumer(
+      { consumer: "Test consumer two" },
+      undefined,
+      client,
+    );
+    expect(hits).toHaveLength(1);
   });
 });

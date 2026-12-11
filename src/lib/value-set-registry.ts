@@ -75,6 +75,8 @@ export async function loadPublishedValueSetsForConsumer(
     key,
     client,
     columns ?? "id, name, oid, vocabulary, type, codes, intensional_rule, status",
+    // Every app consumer goes through here, so this is where reads are recorded.
+    { recordReads: true },
   );
 }
 

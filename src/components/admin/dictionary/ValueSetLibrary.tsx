@@ -1022,10 +1022,9 @@ export function ValueSetLibrary() {
             <DialogDescription>
               This files a governed deprecation request for{" "}
               <span className="font-semibold">{deprecateTarget?.name}</span> — the same
-              propose-then-review workflow as creating a value set. It won't be marked inactive yet:
-              Auto Terminologist's next cycle flags it "deprecation-suggested," and a steward then
-              approves or dismisses the request from "Needs Your Review" in Auto Terminologist
-              Activity.
+              propose-then-review workflow as creating a value set. Nothing changes yet: the request
+              appears under "To retire" on the Auto Terminologist page after its next cycle, where
+              it is retired or kept.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
