@@ -18,6 +18,7 @@ import {
 } from "@/components/admin/dictionary/packet-ui";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
 import { ToRetireList } from "@/components/admin/dictionary/ToRetireList";
+import { ToWireList } from "@/components/admin/dictionary/ToWireList";
 
 /** "12 codes", "1 code", or "3 value sets" for a grouping. */
 function sizeLabel(p: VsacPacket): string {
@@ -52,6 +53,7 @@ function formatDay(iso: string | null): string {
  * The whole Auto Terminologist page: three lists and a quiet footer.
  *
  *  - To author: only packets that are ready AND passed background verification (`toAuthor`).
+ *  - To wire: what stands between a published value set and being used.
  *  - To retire: published value sets nobody uses, proposed for retirement.
  *  - Authored: what has been entered in VSAC.
  * Nothing else is rendered here, so an agent reading the page cannot pick up anything
@@ -81,7 +83,17 @@ export function AuthoringBoard() {
         </div>
       )}
 
-      {state.kind === "ready" && <BoardLists packets={state.packets} retire={<ToRetireList />} />}
+      {state.kind === "ready" && (
+        <BoardLists
+          packets={state.packets}
+          retire={
+            <>
+              <ToWireList />
+              <ToRetireList />
+            </>
+          }
+        />
+      )}
     </div>
   );
 }

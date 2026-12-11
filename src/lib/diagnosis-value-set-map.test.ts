@@ -38,17 +38,13 @@ const PNEUMONIA_ROW: FakeValueSetRow = {
   id: "vs-pneumonia",
   name: "CAP Pneumonia Diagnostic",
   oid: "2.16.840.1.113762.1.4.1264.24",
-  vocabulary: "ICD-10-CM",
+  vocabulary: "SNOMED CT",
   type: "extensional",
   status: "published",
   intensional_rule: null,
   codes: [
-    {
-      code: "A37.01",
-      display: "Whooping cough due to Bordetella pertussis with pneumonia",
-      system: "ICD-10-CM",
-    },
-    { code: "J18.9", display: "Pneumonia, unspecified organism", system: "ICD-10-CM" },
+    { code: "233604007", display: "Pneumonia (disorder)", system: "SNOMED CT" },
+    { code: "385093006", display: "Community acquired pneumonia (disorder)", system: "SNOMED CT" },
   ],
 };
 
@@ -66,7 +62,7 @@ const AFIB_ROW: FakeValueSetRow = {
       display: "Paroxysmal atrial fibrillation with rapid ventricular response (disorder)",
       system: "SNOMED CT",
     },
-    { code: "I48.91", display: "Unspecified atrial fibrillation", system: "ICD-10-CM" },
+    { code: "49436004", display: "Atrial fibrillation (disorder)", system: "SNOMED CT" },
   ],
 };
 
@@ -100,7 +96,7 @@ describe("matchAdmissionDiagnosisToPublishedValueSet", () => {
     expect(match?.valueSetName).toBe("Hypertension");
   });
 
-  it("matches 'Pneumonia' free text to the published CAP value set's real ICD-10-CM code", async () => {
+  it("matches 'Pneumonia' free text to the published CAP value set's real SNOMED code", async () => {
     const client = makeClient([
       { value_set_name: PNEUMONIA_ROW.name, custom_value_sets: PNEUMONIA_ROW },
     ]);
@@ -112,16 +108,16 @@ describe("matchAdmissionDiagnosisToPublishedValueSet", () => {
       valueSetId: "vs-pneumonia",
       valueSetName: "CAP Pneumonia Diagnostic",
       oid: "2.16.840.1.113762.1.4.1264.24",
-      code: "J18.9",
-      display: "Pneumonia, unspecified organism",
-      vocabulary: "ICD-10-CM",
+      code: "385093006",
+      display: "Community acquired pneumonia (disorder)",
+      vocabulary: "SNOMED CT",
     });
   });
 
-  it("matches the 'afib' synonym to the AHA GWTG value set's ICD-10-CM entry inside its mixed SNOMED/ICD-10 codes array", async () => {
+  it("matches the 'afib' synonym to the atrial fibrillation value set's SNOMED entry", async () => {
     const client = makeClient([{ value_set_name: AFIB_ROW.name, custom_value_sets: AFIB_ROW }]);
     const match = await matchAdmissionDiagnosisToPublishedValueSet("New onset AFib", client);
-    expect(match?.code).toBe("I48.91");
+    expect(match?.code).toBe("49436004");
     expect(match?.valueSetName).toBe("AHA GWTG Atrial Fibrillation");
   });
 

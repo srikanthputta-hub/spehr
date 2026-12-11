@@ -70,12 +70,12 @@ const DIAGNOSIS_RULES: DiagnosisRule[] = [
   {
     valueSetName: "CAP Pneumonia Diagnostic",
     keywords: ["community-acquired pneumonia", "community acquired pneumonia", "pneumonia", "cap"],
-    targetCode: "J18.9",
+    targetCode: "385093006",
   },
   {
     valueSetName: "Ischemic Stroke",
     keywords: ["ischemic stroke", "ischaemic stroke", "cerebrovascular accident", "stroke", "cva"],
-    targetCode: "I63.9",
+    targetCode: "422504002",
   },
   {
     valueSetName: "Hypertension",
@@ -87,12 +87,12 @@ const DIAGNOSIS_RULES: DiagnosisRule[] = [
   {
     valueSetName: "AHA GWTG Hyperlipidemia",
     keywords: ["hyperlipidemia", "hyperlipidaemia", "dyslipidemia", "high cholesterol"],
-    targetCode: "E78.5",
+    targetCode: "55822004",
   },
   {
     valueSetName: "AHA GWTG Atrial Fibrillation",
     keywords: ["atrial fibrillation", "a-fib", "afib"],
-    targetCode: "I48.91",
+    targetCode: "49436004",
   },
 ];
 
