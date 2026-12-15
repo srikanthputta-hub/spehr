@@ -833,12 +833,16 @@ export function directUmlsContentPort(
 /** Requirements authored per cycle (each is many lookups). */
 export const AUTHOR_PER_CYCLE = 2;
 const AUTHOR_DEADLINE_MS = 90_000;
+/** Do not start another brief with less than this left of the run. */
+const AUTHOR_START_MARGIN_MS = 25_000;
 const AUTHOR_MAX_REQUESTS = 1_500;
 
 /** What runRequirementPacketPass needs: author one requirement. */
 export type RequirementContentAuthor = {
   author(req: ContentRequirement, notes: unknown): Promise<AuthorOutcome>;
   perCycle: number;
+  /** False once too little of the run's time is left to start another brief (it would be cut off, wasting the work). */
+  hasTime?: () => boolean;
 };
 
 /** The production author, built by the cycle from the verification options (same sources, same key). */
@@ -848,13 +852,18 @@ export function createRequirementContentAuthor(opts: {
   umlsApiKey?: string | null;
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** How long this run may spend in total (default AUTHOR_DEADLINE_MS). */
+  deadlineMs?: number;
+  /** Briefs to author in this run (default AUTHOR_PER_CYCLE). */
+  perRun?: number;
 }): RequirementContentAuthor {
   const now = opts.now ?? (() => Date.now());
+  const deadlineAt = now() + (opts.deadlineMs ?? AUTHOR_DEADLINE_MS);
   const env = makeHttpEnv({
     fetchImpl: opts.fetchImpl,
     now,
-    maxRequests: AUTHOR_MAX_REQUESTS,
-    deadlineAt: now() + AUTHOR_DEADLINE_MS,
+    maxRequests: opts.deadlineMs ? AUTHOR_MAX_REQUESTS * 3 : AUTHOR_MAX_REQUESTS,
+    deadlineAt,
   });
   const verifier = createContentVerifier({
     snomedFhirBase: opts.snomedFhirBase,
@@ -869,7 +878,8 @@ export function createRequirementContentAuthor(opts: {
       })
     : umlsProxyContentPort(opts.client, verifier);
   return {
-    perCycle: AUTHOR_PER_CYCLE,
+    perCycle: opts.perRun ?? AUTHOR_PER_CYCLE,
+    hasTime: () => now() < deadlineAt - AUTHOR_START_MARGIN_MS,
     author: (req, notes) =>
       authorRequirementContent(req, port, {
         nowIso: () => new Date(now()).toISOString(),

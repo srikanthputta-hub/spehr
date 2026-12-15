@@ -32,6 +32,7 @@ import {
   claimLease,
   heartbeatLease,
   runAutoTerminologistCycle,
+  runContentAuthoringOnly,
 } from "../_shared/auto-terminologist-cycle.ts";
 import { runAllergenClassPacketPass } from "../_shared/allergen-class-packets.ts";
 import { createVsacClient } from "../_shared/vsac-client.ts";
@@ -77,6 +78,27 @@ Deno.serve(async (req) => {
   } catch {
     /* no body: a manual call */
   }
+  // Content authoring has its own invocation and time budget (see runContentAuthoringOnly): no lease, because
+  // it only writes content that is the same whichever run writes it, and it must not wait behind the main cycle.
+  if (
+    body &&
+    typeof body === "object" &&
+    (body as { authorContent?: unknown }).authorContent === true
+  ) {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    try {
+      const out = await runContentAuthoringOnly(admin, {
+        snomedFhirBase: SNOMED_FHIR_BASE || null,
+        umlsApiKey: UMLS_API_KEY || null,
+      });
+      return json({ ok: true, ran: true, contentAuthoring: out });
+    } catch (e) {
+      console.error("[auto-terminologist-cycle] content authoring failed", e);
+      return json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  }
   if (!shouldRun(body, new Date())) {
     return json({ ok: true, ran: false, reason: "outside-sweep-slot" });
   }
@@ -116,6 +138,7 @@ Deno.serve(async (req) => {
       // the draft pass, which skips those requests. Deterministic: RxNav lookups only, no LLM.
       allergenClassPass: (c) => runAllergenClassPacketPass(c),
       requirementPackets: true,
+      authorContentInCycle: false,
       draftPackets: { snomedFhirBase: SNOMED_FHIR_BASE || null, umlsApiKey: UMLS_API_KEY || null },
       // Phase 1b: deterministic background verification (no LLM); only a packet
       // that passes it can be authored. Writes the verification_* columns.

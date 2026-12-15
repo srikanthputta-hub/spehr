@@ -629,6 +629,7 @@ export async function runRequirementPacketPass(
     let budget = opts.author.perCycle;
     for (const p of todo) {
       if (budget <= 0) break;
+      if (opts.author.hasTime && !opts.author.hasTime()) break; // too little time left to finish another brief
       budget -= 1;
       const req = readRequirement(p.consumer_ref)!;
       const dep = byDepId.get(req.dependency_id) ?? {
