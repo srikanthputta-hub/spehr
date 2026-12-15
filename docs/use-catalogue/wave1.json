@@ -1,0 +1,964 @@
+[
+  {
+    "name": "SPEHR Heart Failure",
+    "vocabulary": "SNOMED CT",
+    "concept": "Heart failure (any type), for a chronic-condition chip; later the partner set for NSAID / fluid drug-disease checks.",
+    "roots": [
+      "84114007 Heart failure (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip. No chip exists for HF today; it is the 3rd most common chronic problem in the data.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Heart Failure",
+      "config": {
+        "label": "HF",
+        "title": "Heart failure",
+        "order": 90
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "23 condition rows (22 pts, medical-history/problem-list; 7 admitted) + 7 pts via patients.snomed_codes",
+    "verdict": "STRONG",
+    "reason": "Live codes, chip consumer works on import; a draft packet 'heart-failure-b1a5bd5f' already exists: advance it with this use instead of authoring a duplicate.",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Chronic Kidney Disease",
+    "vocabulary": "SNOMED CT",
+    "concept": "Chronic kidney disease, all stages. Chart chip now; condition partner for nephrotoxic and renal-dosing checks later.",
+    "roots": [
+      "709044004 Chronic kidney disease (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip. Also the coded replacement for the 'renal failure|aki|egfr<30' text regex in src/lib/contraindications.ts:47 once drug_condition_alert exists.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Chronic Kidney Disease",
+      "config": {
+        "label": "CKD",
+        "title": "Chronic kidney disease",
+        "order": 100
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "18 condition rows (17 pts; 5 admitted)",
+    "verdict": "STRONG",
+    "reason": "Live codes, chip works on import, and it is the condition partner for the renal-dosing and nephrotoxic-drug checks. Draft 'chronic-kidney-disease-3aef3f7e' exists: advance it.",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Asthma",
+    "vocabulary": "SNOMED CT",
+    "concept": "Asthma including acute exacerbation. Chip now; condition partner for the beta-blocker contraindication later.",
+    "roots": [
+      "195967001 Asthma (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip. Coded replacement for /asthma|reactive airway|bronchospasm/ in src/lib/contraindications.ts:32.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Asthma",
+      "config": {
+        "label": "Asthma",
+        "title": "Asthma",
+        "order": 110
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "9 condition rows + 10 pts via patients.snomed_codes (12 exacerbation codes); 4 admitted",
+    "verdict": "STRONG",
+    "reason": "Live codes and a working consumer; one-root rule (derived search term 'asthma' needs no registry entry).",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Malignant Neoplastic Disease",
+    "vocabulary": "SNOMED CT",
+    "concept": "Active cancer (any site): chart chip; VTE and neutropenic-sepsis risk context.",
+    "roots": [
+      "363346000 Malignant neoplastic disease (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip. Supersedes three draft packets (malignant neoplasm of breast / colon / lung) that would each be a separate set.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Malignant Neoplastic Disease",
+      "config": {
+        "label": "Cancer",
+        "title": "Malignant neoplastic disease",
+        "order": 120
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "44 condition rows (breast 14, prostate 10, colon 10, lung 10; 8 admitted pts) + 18 pts via patients.snomed_codes",
+    "verdict": "STRONG",
+    "reason": "Largest unchipped chronic group. Name chosen so the derived search term hits the root directly. Rule expansion is big; check it stays within RULE_MAX 5000 or use members.",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Fall Risk Conditions",
+    "vocabulary": "SNOMED CT",
+    "concept": "Conditions that put an inpatient at fall risk: a fall, hip/femur fracture, syncope, acute confusion/delirium, osteoporosis, hemiparesis.",
+    "roots": [
+      "1912002 Fall (event)",
+      "271594007 Syncope (disorder)",
+      "286933003 Confusional state (disorder)",
+      "64859006 Osteoporosis (disorder)",
+      "5913000 Fracture of neck of femur (disorder)",
+      "50582007 Hemiplegia (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes); later src/routes/patient.$mrn.tsx:2076-2088 (Morse score is a hash of the MRN: this set could set Fall Risk = High from real data)",
+    "replaces_or_enables": "NEW chip. Today fall risk on the chart is a deterministic hash of the MRN, not data.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Fall Risk Conditions",
+      "config": {
+        "label": "Fall risk",
+        "title": "Fall risk: fall, fracture, syncope, delirium or osteoporosis on record",
+        "order": 130
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "~29 condition rows: fall 9, osteoporosis 10, confusional state 5, syncope 3, hip fracture 1, right hemiparesis 1 (13 admitted-patient matches) + 23 pts via patients.snomed_codes (syncope, hip fracture)",
+    "verdict": "STRONG",
+    "reason": "Most concrete nursing-safety win: a real fall-risk signal on every chart, from 6 member roots that all have live codes.",
+    "ready_on_import": true,
+    "needs": "SEARCH_PLAN_REGISTRY entry (shape: members) in supabase/functions/_shared/requirement-content.ts:205; the derived term 'fall risk conditions' is filtered as a 'risk' non-root."
+  },
+  {
+    "name": "Fall (existing published set)",
+    "vocabulary": "SNOMED CT",
+    "concept": "Bind the already-published, currently unbound 'Fall' set (230 codes) instead of letting it be retired.",
+    "roots": [
+      "1912002 Fall (event)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip. Interim option: no authoring, only a dependency row + use row (its packet fall-c932aafa is 'imported', so packet_link_use accepts it).",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "Fall",
+      "config": {
+        "label": "Fall",
+        "title": "Fall on record",
+        "order": 135
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "9 condition rows (9 pts, all encounter-diagnosis)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring. Superseded by SPEHR Fall Risk Conditions; bind it only if that set will take more than one cycle.",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "Confusional state (existing published set)",
+    "vocabulary": "SNOMED CT",
+    "concept": "Acute confusion / delirium as a current encounter diagnosis: delirium screen, sedative review, fall precautions.",
+    "roots": [
+      "286933003 Confusional state (disorder)",
+      "2776000 Delirium (disorder)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:649-694 fireConditionAlerts + :715-741 runConditionRules (admitted patients, conditions category=encounter-diagnosis, clinical_status=active); rules from supabase/functions/_shared/safety-alerts-matching.ts evaluateConditionAlertsFromUses",
+    "replaces_or_enables": "NEW alert (rule 6). Today nothing reacts to a coded confusional state.",
+    "use_kind": "condition_alert",
+    "use_spec": {
+      "use_type": "condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "Confusional state",
+      "config": {
+        "rule_key": "rule6-acute-confusion",
+        "message": "⚠ Acute Confusion — screen for delirium (CAM), review sedatives and anticholinergics, start fall precautions",
+        "severity": "HIGH",
+        "kind": "Clinical-Acuity",
+        "rule_order": 6,
+        "set_order": 1
+      }
+    },
+    "live_table": "conditions.snomed_code (encounter-diagnosis, active, admitted)",
+    "live_matches": "5 encounter-diagnosis rows, 5 admitted patients",
+    "verdict": "STRONG",
+    "reason": "Published set already holds the live code; packet confusional-state-68a64f73 is 'imported', so packet_link_use can wire it with no authoring.",
+    "ready_on_import": true,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Ischemic Stroke (existing published set)",
+    "vocabulary": "SNOMED CT",
+    "concept": "Confirmed acute ischaemic stroke as encounter diagnosis should activate the stroke pathway, not only the generic high-acuity alert.",
+    "roots": [
+      "422504002 Ischemic stroke (disorder)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:649-694 fireConditionAlerts + :715-741 runConditionRules (admitted patients, conditions category=encounter-diagnosis, clinical_status=active); rules from supabase/functions/_shared/safety-alerts-matching.ts evaluateConditionAlertsFromUses",
+    "replaces_or_enables": "Rule 5 today fires only on two signs (Slurred speech, Weakness of face muscles); the diagnosis itself only raises the generic rule 3.",
+    "use_kind": "condition_alert",
+    "use_spec": {
+      "use_type": "condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Ischemic Stroke",
+      "config": {
+        "rule_key": "rule5-stroke-signs",
+        "message": "🔴 Stroke Warning Sign — immediate neurological assessment, activate the stroke pathway",
+        "severity": "CRITICAL",
+        "kind": "Clinical-Acuity",
+        "rule_order": 5,
+        "set_order": 3
+      }
+    },
+    "live_table": "conditions.snomed_code (encounter-diagnosis, active, admitted)",
+    "live_matches": "46 encounter-diagnosis rows (46 pts; 6 admitted)",
+    "verdict": "STRONG",
+    "reason": "Highest-volume acute diagnosis in the data; no authoring. Overlaps rule 3 (High Acuity holds 422504002), so a patient gets two alerts for one code.",
+    "ready_on_import": true,
+    "needs": "Bind to consumer 'Safety Alerts Engine' (new dependency row). Its packet req-ischemic-stroke-2f041ffe is 'bound', not 'imported', so packet_link_use refuses it: insert the uses row directly or re-open the packet."
+  },
+  {
+    "name": "SPEHR Hyperglycemic Crisis",
+    "vocabulary": "SNOMED CT",
+    "concept": "Diabetic ketoacidosis and hyperosmolar hyperglycaemic state: insulin-infusion protocol, hourly glucose, potassium before insulin.",
+    "roots": [
+      "420422005 Ketoacidosis due to diabetes mellitus (disorder)",
+      "237598005 Hyperglycemic disorder (disorder)",
+      "368051000119109 Hyperglycemic crisis due to type 2 diabetes (live code; verify)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:649-694 fireConditionAlerts + :715-741 runConditionRules (admitted patients, conditions category=encounter-diagnosis, clinical_status=active); rules from supabase/functions/_shared/safety-alerts-matching.ts evaluateConditionAlertsFromUses; secondary: src/routes/nursing-board.tsx:79-85 and src/routes/lab-board.tsx:72 match the text 'dka', which no diagnosis in the data contains",
+    "replaces_or_enables": "NEW alert (rule 7). Replaces the keyword match d.includes('dka') (nursing-board.tsx:83), which never fires: the data says 'Hyperglycemic Crisis (Type 2 Diabetes)' (19 pts).",
+    "use_kind": "condition_alert",
+    "use_spec": {
+      "use_type": "condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Hyperglycemic Crisis",
+      "config": {
+        "rule_key": "rule7-hyperglycaemic-crisis",
+        "message": "⚠ Hyperglycaemic Crisis — DKA/HHS protocol: insulin infusion, hourly glucose, potassium before insulin, ketones and ABG",
+        "severity": "HIGH",
+        "kind": "Clinical-Acuity",
+        "rule_order": 7,
+        "set_order": 1
+      }
+    },
+    "live_table": "conditions.snomed_code (encounter-diagnosis); patients.snomed_codes",
+    "live_matches": "3 encounter-diagnosis rows (3 admitted) + 19 pts via patients.snomed_codes (4 admitted)",
+    "verdict": "STRONG",
+    "reason": "Real pathway trigger with live admitted matches; also gives the nursing-board DKA pill a coded basis.",
+    "ready_on_import": true,
+    "needs": "SEARCH_PLAN_REGISTRY entry (members: 'Diabetic ketoacidosis', 'Hyperosmolar hyperglycemic state', 'Hyperglycemic crisis'). Note: 237598005 as a root is broad; prefer listing it as a member, not a rule."
+  },
+  {
+    "name": "SPEHR Acute Coronary Syndrome",
+    "vocabulary": "SNOMED CT",
+    "concept": "ACS (unstable angina, NSTEMI, STEMI, AMI): triggers the ACS order set; basis for the nursing-board Cath Lab pill.",
+    "roots": [
+      "394659003 Acute coronary syndrome (disorder)",
+      "57054005 Acute myocardial infarction (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/hooks/useCdsSuggestionsWatcher.ts:43-87 + src/lib/cds-order-sets.ts:79-99 (ACS_CODES fed only by 'Chest pain' findings today); secondary src/routes/nursing-board.tsx:82 ('stemi' keyword: 0 of 74 ACS patients match)",
+    "replaces_or_enables": "A use row for 'Acute Coronary Syndrome Presentations' (acs, findings_only=false) is already seeded but has no dependency and no set. This fills it.",
+    "use_kind": "order_set_trigger",
+    "use_spec": {
+      "use_type": "order_set_trigger",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "Acute Coronary Syndrome Presentations",
+      "config": {
+        "order_set_id": "acs",
+        "findings_only": false
+      }
+    },
+    "live_table": "conditions.snomed_code (read); patients.snomed_codes (where the codes are)",
+    "live_matches": "0 condition rows; 74 pts via patients.snomed_codes (7 admitted)",
+    "verdict": "WEAK",
+    "reason": "Live codes exist only in patients.snomed_codes. The consumer reads conditions.snomed_code (and NLP stream A, but every nlp_audit_logs row is 'pending'), and authoring's live-match check (liveMatchColumns, requirement-content.ts:174) does not count patients.snomed_codes either, so the set would be flagged inert.",
+    "ready_on_import": false,
+    "needs": "Make useCdsSuggestionsWatcher (and liveMatchColumns) also read patients.snomed_codes; then STRONG."
+  },
+  {
+    "name": "SPEHR Febrile Neutropenia",
+    "vocabulary": "SNOMED CT",
+    "concept": "Neutropenic fever: time-critical antibiotics; triggers the infection-workup order set.",
+    "roots": [
+      "409089005 Febrile neutropenia (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/hooks/useCdsSuggestionsWatcher.ts:43-87; src/lib/cds-order-sets.ts:100-113",
+    "replaces_or_enables": "NEW trigger for the existing infection-workup order set.",
+    "use_kind": "order_set_trigger",
+    "use_spec": {
+      "use_type": "order_set_trigger",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Febrile Neutropenia",
+      "config": {
+        "order_set_id": "infection-workup",
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "0 condition rows; 22 pts via patients.snomed_codes (4 admitted)",
+    "verdict": "WEAK",
+    "reason": "Live codes exist only in patients.snomed_codes. The consumer reads conditions.snomed_code (and NLP stream A, but every nlp_audit_logs row is 'pending'), and authoring's live-match check (liveMatchColumns, requirement-content.ts:174) does not count patients.snomed_codes either, so the set would be flagged inert.",
+    "ready_on_import": false,
+    "needs": "Same patients.snomed_codes read as ACS."
+  },
+  {
+    "name": "SPEHR Acute Pulmonary Embolism",
+    "vocabulary": "SNOMED CT",
+    "concept": "Acute PE: anticoagulation / CTPA pathway alert.",
+    "roots": [
+      "59282003 Pulmonary embolism (disorder)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:649-694 fireConditionAlerts + :715-741 runConditionRules (admitted patients, conditions category=encounter-diagnosis, clinical_status=active); rules from supabase/functions/_shared/safety-alerts-matching.ts evaluateConditionAlertsFromUses",
+    "replaces_or_enables": "NEW alert. 59282003 is already in High Acuity ED Presentations (rule 3).",
+    "use_kind": "condition_alert",
+    "use_spec": {
+      "use_type": "condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Acute Pulmonary Embolism",
+      "config": {
+        "rule_key": "rule8-pulmonary-embolism",
+        "message": "🔴 Pulmonary Embolism — start the PE pathway: anticoagulation unless contraindicated, assess for thrombolysis",
+        "severity": "CRITICAL",
+        "kind": "Clinical-Acuity",
+        "rule_order": 8,
+        "set_order": 1
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "0 condition rows; 13 pts via patients.snomed_codes (0 admitted)",
+    "verdict": "WEAK",
+    "reason": "Live codes exist only in patients.snomed_codes. The consumer reads conditions.snomed_code (and NLP stream A, but every nlp_audit_logs row is 'pending'), and authoring's live-match check (liveMatchColumns, requirement-content.ts:174) does not count patients.snomed_codes either, so the set would be flagged inert. Partly covered by rule 3 already.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Sepsis",
+    "vocabulary": "SNOMED CT",
+    "concept": "Sepsis and its descendants (severe sepsis, organ-dysfunction sepsis) to widen the 6-code 'Sepsis Indicators'.",
+    "roots": [
+      "91302008 Sepsis (disorder)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:649-694 fireConditionAlerts + :715-741 runConditionRules (admitted patients, conditions category=encounter-diagnosis, clinical_status=active); rules from supabase/functions/_shared/safety-alerts-matching.ts evaluateConditionAlertsFromUses; src/hooks/useCdsSuggestionsWatcher.ts (sepsis-bundle)",
+    "replaces_or_enables": "Would be a second set (set_order 2) under rule4-sepsis and the sepsis-bundle trigger.",
+    "use_kind": "condition_alert",
+    "use_spec": {
+      "use_type": "condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Sepsis",
+      "config": {
+        "rule_key": "rule4-sepsis",
+        "message": "🔴 Sepsis Indicator — initiate 3-hour bundle protocol",
+        "severity": "CRITICAL",
+        "kind": "Clinical-Acuity",
+        "rule_order": 4,
+        "set_order": 2
+      }
+    },
+    "live_table": "conditions.snomed_code; patients.snomed_codes",
+    "live_matches": "2 condition rows (both 91302008, already in Sepsis Indicators); 10 extra severe-sepsis codes on 19 pts only in patients.snomed_codes",
+    "verdict": "WEAK",
+    "reason": "Adds no live match the consumer can see today (the extra codes are only in patients.snomed_codes).",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Septic Shock",
+    "vocabulary": "SNOMED CT",
+    "concept": "Septic shock: extra septic-shock order-set trigger codes (cds-order-sets.ts:115 'none today').",
+    "roots": [
+      "76571007 Septic shock (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:114-126",
+    "replaces_or_enables": "Base code 76571007 is hardcoded; a set would add descendants.",
+    "use_kind": "order_set_trigger",
+    "use_spec": {
+      "use_type": "order_set_trigger",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Septic Shock",
+      "config": {
+        "order_set_id": "septic-shock",
+        "findings_only": false
+      }
+    },
+    "live_table": "conditions.snomed_code; patients.snomed_codes",
+    "live_matches": "0 anywhere",
+    "verdict": "SKIP",
+    "reason": "Matches nothing in the data; would be retired.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Gastrointestinal Hemorrhage",
+    "vocabulary": "SNOMED CT",
+    "concept": "Active GI bleeding: contraindication partner for anticoagulants and NSAIDs.",
+    "roots": [
+      "74474003 Gastrointestinal hemorrhage (disorder)"
+    ],
+    "consumer": "CPOE Drug-Disease Check",
+    "file": "src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173) (rules at :20-28 and :52-57)",
+    "replaces_or_enables": "Text regexes /upper gi bleed|gastric bleed|.../ and /active bleed|intracranial h(a)emorrhage|.../ in contraindications.ts.",
+    "use_kind": "drug_condition_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_condition_alert (PROPOSED)",
+      "consumer": "CPOE Drug-Disease Check",
+      "value_set_name": "Anticoagulants",
+      "config": {
+        "rule_key": "anticoag-active-bleed",
+        "condition_set": "SPEHR Gastrointestinal Hemorrhage",
+        "severity": "CONTRAINDICATION",
+        "rationale": "Active haemorrhage contraindicates therapeutic anticoagulation."
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "0 condition rows; 12 pts via patients.snomed_codes; 0 patients with an anticoagulant or NSAID order and a bleed",
+    "verdict": "WEAK",
+    "reason": "No co-occurrence and no conditions rows.",
+    "ready_on_import": false,
+    "needs": "drug_condition_alert kind + patients.snomed_codes read."
+  },
+  {
+    "name": "SPEHR Opioid Overdose",
+    "vocabulary": "SNOMED CT",
+    "concept": "Opioid overdose / poisoning: naloxone at bedside, opioid stewardship.",
+    "roots": [
+      "1149222004 Overdose of opioid analgesic (disorder) (live code; verify)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Opioid Overdose",
+      "config": {
+        "label": "Opioid OD",
+        "title": "Opioid overdose",
+        "order": 140
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "20 pts via patients.snomed_codes (0 admitted); 0 condition rows",
+    "verdict": "WEAK",
+    "reason": "Chips read patients.snomed_codes so it would show, but on discharged patients only, and authoring will flag it inert.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Osteoporosis",
+    "vocabulary": "SNOMED CT",
+    "concept": "Osteoporosis as its own chip.",
+    "roots": [
+      "64859006 Osteoporosis (disorder)"
+    ],
+    "consumer": "Patient Condition Flags",
+    "file": "src/lib/condition-flags.ts:56-60 (chips from value_set_uses) + :117-129 (reads conditions.snomed_code and patients.snomed_codes)",
+    "replaces_or_enables": "NEW chip.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Osteoporosis",
+      "config": {
+        "label": "OP",
+        "title": "Osteoporosis",
+        "order": 150
+      }
+    },
+    "live_table": "conditions.snomed_code (+ patients.snomed_codes for chips)",
+    "live_matches": "10 condition rows (3 admitted)",
+    "verdict": "WEAK",
+    "reason": "Live and consumable, but folded into SPEHR Fall Risk Conditions; a separate chip adds little. Draft 'osteoporosis-bf7b1266' exists.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR QT Prolonging Drugs",
+    "vocabulary": "RxNorm",
+    "concept": "Drugs with known risk of QT prolongation / torsades (CredibleMeds 'known risk' core): ondansetron, azithromycin, erythromycin, levofloxacin, haloperidol, droperidol, methadone, amiodarone, sotalol, citalopram, escitalopram.",
+    "roots": [
+      "members (SNOMED substances crosswalked to RxNorm IN/PIN): ondansetron, azithromycin, haloperidol, methadone, amiodarone, levofloxacin, sotalol, citalopram"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict; src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173) (QT rule at :64-69)",
+    "replaces_or_enables": "The regex /ondansetron|haloperidol|methadone|azithromycin/ x /long qt|qtc prolong|torsade/ (contraindications.ts:65-66), which matches 0 conditions: no QT diagnosis is ever coded. A QT x QT drug pair is what actually occurs.",
+    "use_kind": "drug_pair_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_pair_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR QT Prolonging Drugs",
+      "config": {
+        "rule_key": "rule9-qt-additive",
+        "partner_set": "SPEHR QT Prolonging Drugs",
+        "self_pair": true,
+        "message": "⚠ Additive QT Prolongation — two QT-prolonging drugs; baseline ECG/QTc, check K+ and Mg2+",
+        "severity": "HIGH",
+        "kind": "Drug-Drug"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "72 orders, 67 pts (ondansetron 26225/203148: 34, azithromycin 1298839: 38); 1 pt with two different QT drugs",
+    "verdict": "STRONG",
+    "reason": "Biggest live drug class without any coded check; the one co-occurring patient is a real hit.",
+    "ready_on_import": false,
+    "needs": "drug_pair_alert kind (generalise Rule 2) + SEARCH_PLAN_REGISTRY members entry."
+  },
+  {
+    "name": "SPEHR ACE Inhibitors and ARBs",
+    "vocabulary": "RxNorm",
+    "concept": "Renin-angiotensin blockers (ACE inhibitors, angiotensin II receptor blockers): hyperkalaemia risk with potassium / K-sparing agents, AKI risk.",
+    "roots": [
+      "41549009 Angiotensin-converting enzyme inhibitor (substance)",
+      "96308008 Angiotensin II receptor antagonist (substance)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict; contraindications.ts:38-44 (ACEi x hyperkalaemia text)",
+    "replaces_or_enables": "Regex /lisinopril|enalapril|ramipril|captopril|ace inhibitor/ x /hyperkal(a)emia/ text: 0 hyperkalaemia conditions in the data, so it never fires.",
+    "use_kind": "drug_pair_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_pair_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR ACE Inhibitors and ARBs",
+      "config": {
+        "rule_key": "rule10-raas-potassium",
+        "partner_set": "SPEHR Potassium Supplements and Potassium-Sparing Diuretics",
+        "self_pair": false,
+        "message": "⚠ Hyperkalaemia Risk — ACE inhibitor/ARB with potassium or a potassium-sparing diuretic; check K+ and creatinine",
+        "severity": "HIGH",
+        "kind": "Drug-Drug"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "230 orders, 230 pts (lisinopril 29046: 227); 4 pts also on potassium chloride; 1 pt with K+ >= 5.5 in lab_results",
+    "verdict": "STRONG",
+    "reason": "Most-ordered drug in the data and 4 real co-occurring pairs.",
+    "ready_on_import": false,
+    "needs": "drug_pair_alert kind. One-root rules from two SNOMED class substances (no registry entry if the name search hits; else members)."
+  },
+  {
+    "name": "SPEHR Potassium Supplements and Potassium-Sparing Diuretics",
+    "vocabulary": "RxNorm",
+    "concept": "Partner set for the RAAS hyperkalaemia rule: potassium chloride/citrate/bicarbonate, spironolactone, eplerenone, amiloride, triamterene.",
+    "roots": [
+      "8631001 Potassium chloride (substance)",
+      "387078006 Spironolactone (substance)",
+      "407010008 Eplerenone (substance)",
+      "87395005 Amiloride (substance)",
+      "45518007 Triamterene (substance)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict",
+    "replaces_or_enables": "Partner of SPEHR ACE Inhibitors and ARBs (same rule).",
+    "use_kind": "drug_pair_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_pair_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Potassium Supplements and Potassium-Sparing Diuretics",
+      "config": {
+        "rule_key": "rule10-raas-potassium",
+        "partner_set": "SPEHR ACE Inhibitors and ARBs",
+        "self_pair": false,
+        "message": "⚠ Hyperkalaemia Risk — ACE inhibitor/ARB with potassium or a potassium-sparing diuretic; check K+ and creatinine",
+        "severity": "HIGH",
+        "kind": "Drug-Drug"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "4 orders (potassium chloride 8591), 4 pts, all 4 also on lisinopril",
+    "verdict": "STRONG",
+    "reason": "Small but every live order is a hit.",
+    "ready_on_import": false,
+    "needs": "drug_pair_alert kind + SEARCH_PLAN_REGISTRY members entry."
+  },
+  {
+    "name": "SPEHR Nephrotoxic Drugs",
+    "vocabulary": "RxNorm",
+    "concept": "Drugs that injure the kidney and need avoiding or monitoring in CKD/AKI: vancomycin, aminoglycosides (gentamicin, tobramycin, amikacin), NSAIDs, amphotericin B, IV acyclovir, colistin/polymyxin B, calcineurin inhibitors.",
+    "roots": [
+      "members: vancomycin, gentamicin, tobramycin, amikacin, amphotericin B, acyclovir, polymyxin B, colistin, tacrolimus, cyclosporine (NSAIDs come from the existing NSAIDs set)"
+    ],
+    "consumer": "CPOE Drug-Disease Check",
+    "file": "src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173)",
+    "replaces_or_enables": "NEW drug-disease check (nothing today). Partner condition set: SPEHR Chronic Kidney Disease.",
+    "use_kind": "drug_condition_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_condition_alert (PROPOSED)",
+      "consumer": "CPOE Drug-Disease Check",
+      "value_set_name": "SPEHR Nephrotoxic Drugs",
+      "config": {
+        "rule_key": "nephrotoxin-ckd",
+        "condition_set": "SPEHR Chronic Kidney Disease",
+        "severity": "CAUTION",
+        "rationale": "Nephrotoxic drug in chronic kidney disease: avoid if possible, otherwise dose by renal function and monitor creatinine and levels."
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code x conditions.snomed_code",
+    "live_matches": "vancomycin 10 orders + NSAIDs 53; 2 pts with a nephrotoxin and CKD; 3 with creatinine >= 2.0",
+    "verdict": "STRONG",
+    "reason": "Live co-occurrence on real CKD patients; classic hospital safety rule absent today.",
+    "ready_on_import": false,
+    "needs": "drug_condition_alert kind + SEARCH_PLAN_REGISTRY members entry."
+  },
+  {
+    "name": "SPEHR Renally Cleared Drugs Requiring Dose Adjustment",
+    "vocabulary": "RxNorm",
+    "concept": "Drugs whose dose must be adjusted (or avoided) when creatinine clearance is low: enoxaparin, apixaban, rivaroxaban, dabigatran, vancomycin, cefepime, piperacillin-tazobactam, levofloxacin, gabapentin, metformin.",
+    "roots": [
+      "members: enoxaparin, apixaban, rivaroxaban, dabigatran, vancomycin, cefepime, piperacillin, tazobactam, levofloxacin, gabapentin, metformin"
+    ],
+    "consumer": "CPOE Drug-Disease Check",
+    "file": "src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173) (metformin rule at :45-51)",
+    "replaces_or_enables": "Regex /metformin/ x /acute kidney injury|aki|egfr<30|renal failure/ (contraindications.ts:46-47): no metformin orders exist, so it never fires; enoxaparin/vancomycin/cefepime in CKD have no check.",
+    "use_kind": "drug_condition_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_condition_alert (PROPOSED)",
+      "consumer": "CPOE Drug-Disease Check",
+      "value_set_name": "SPEHR Renally Cleared Drugs Requiring Dose Adjustment",
+      "config": {
+        "rule_key": "renal-dose-review",
+        "condition_set": "SPEHR Chronic Kidney Disease",
+        "severity": "CAUTION",
+        "rationale": "Renally cleared drug in chronic kidney disease: review the dose against current creatinine clearance."
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code x conditions.snomed_code (later lab_results 2160-0)",
+    "live_matches": "108 orders, 88 pts; 2 pts with CKD; 1 with creatinine >= 2.0",
+    "verdict": "STRONG",
+    "reason": "Renal dosing is the most common pharmacist intervention in hospitals; drug side has wide live coverage.",
+    "ready_on_import": false,
+    "needs": "drug_condition_alert kind (or drug_lab_alert on creatinine) + SEARCH_PLAN_REGISTRY members entry."
+  },
+  {
+    "name": "SPEHR Antiplatelet Agents",
+    "vocabulary": "RxNorm",
+    "concept": "P2Y12 inhibitors and other antiplatelets (clopidogrel, prasugrel, ticagrelor, dipyridamole, cilostazol) as a third partner in the bleeding rule.",
+    "roots": [
+      "372560006 Antiplatelet agent (substance) (verify)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict",
+    "replaces_or_enables": "Rule 2 hardcodes the two set names Anticoagulants and NSAIDs (safety-alerts-engine.ts:404,552); an antiplatelet partner needs the generalised pair kind.",
+    "use_kind": "drug_pair_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_pair_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Antiplatelet Agents",
+      "config": {
+        "rule_key": "rule2-anticoag-bleed",
+        "partner_set": "Anticoagulants",
+        "self_pair": false,
+        "message": "⚠ Bleeding Risk — concurrent anticoagulant therapy detected",
+        "severity": "HIGH",
+        "kind": "Drug-Drug"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "12 clopidogrel orders (236991); 0 pts on an antiplatelet and an anticoagulant",
+    "verdict": "WEAK",
+    "reason": "Drug side is live but the pair never occurs in the data (aspirin is already in NSAIDs).",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Beta Blockers",
+    "vocabulary": "RxNorm",
+    "concept": "Beta-adrenergic blockers (non-selective most relevant) vs asthma.",
+    "roots": [
+      "373254001 Beta adrenergic receptor antagonist (substance)"
+    ],
+    "consumer": "CPOE Drug-Disease Check",
+    "file": "src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173) (rule at :29-37)",
+    "replaces_or_enables": "Regex /metoprolol|propranolol|...|beta blocker/ x /asthma|reactive airway|bronchospasm/.",
+    "use_kind": "drug_condition_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_condition_alert (PROPOSED)",
+      "consumer": "CPOE Drug-Disease Check",
+      "value_set_name": "SPEHR Beta Blockers",
+      "config": {
+        "rule_key": "beta-blocker-asthma",
+        "condition_set": "SPEHR Asthma",
+        "severity": "CONTRAINDICATION",
+        "rationale": "Non-selective beta-blockade can precipitate severe bronchospasm in asthma."
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code x conditions.snomed_code",
+    "live_matches": "13 orders (metoprolol, labetalol); 0 pts with asthma",
+    "verdict": "WEAK",
+    "reason": "No co-occurrence; worth doing only once drug_condition_alert exists (cheap one-root rule).",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Opioid Analgesics + SPEHR Benzodiazepines",
+    "vocabulary": "RxNorm",
+    "concept": "Opioid + benzodiazepine respiratory-depression pair.",
+    "roots": [
+      "360204007 Opioid analgesic (substance) (verify)",
+      "372664007 Benzodiazepine (substance)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict; src/lib/safety-alert-resolution.ts:101 already has resolution text for this family",
+    "replaces_or_enables": "NEW pair.",
+    "use_kind": "drug_pair_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_pair_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Opioid Analgesics",
+      "config": {
+        "rule_key": "rule11-opioid-benzo",
+        "partner_set": "SPEHR Benzodiazepines",
+        "self_pair": false,
+        "message": "🔴 Respiratory Depression Risk — opioid with a benzodiazepine",
+        "severity": "CRITICAL",
+        "kind": "Drug-Drug"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "opioids 9 orders (morphine HCl, oxycodone); benzodiazepines 0",
+    "verdict": "SKIP",
+    "reason": "The benzodiazepine half matches nothing; it would be retired.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR High-Alert Medications",
+    "vocabulary": "RxNorm",
+    "concept": "ISMP high-alert medications in the acute setting: insulins, anticoagulants, opioids, concentrated electrolytes (IV potassium, magnesium sulfate), adrenergic agonists (epinephrine), antiarrhythmics (adenosine, amiodarone).",
+    "roots": [
+      "members: insulin, heparin, enoxaparin, apixaban, morphine, oxycodone, hydromorphone, fentanyl, potassium chloride, magnesium sulfate, epinephrine, norepinephrine, adenosine, amiodarone"
+    ],
+    "consumer": "Medication High-Alert Flag (new)",
+    "file": "hardcoded is_high_alert in supabase/migrations/20261207170000_formulary_seed.sql:6-50 and supabase/functions/fhir-inbound-poll/index.ts:194; nothing in src reads it (candidate reader: src/routes/pharmacy-queue.tsx:261 order list / MAR)",
+    "replaces_or_enables": "Hardcoded formulary_catalog.is_high_alert booleans (13 drugs).",
+    "use_kind": "med_flag (PROPOSED)",
+    "use_spec": {
+      "use_type": "med_flag (PROPOSED)",
+      "consumer": "Medication High-Alert Flag",
+      "value_set_name": "SPEHR High-Alert Medications",
+      "config": {
+        "flag": "high-alert",
+        "label": "High-alert",
+        "independent_double_check": true,
+        "order": 10
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "139 orders, 130 pts",
+    "verdict": "WEAK",
+    "reason": "Wide live coverage, but no code reads a high-alert flag today, so the set would have a consumer in name only.",
+    "ready_on_import": false,
+    "needs": "med_flag kind and a reader (badge on pharmacy queue / MAR)."
+  },
+  {
+    "name": "SPEHR Renal Function Tests",
+    "vocabulary": "LOINC",
+    "concept": "Serum creatinine and eGFR results that gate the renal-dosing / nephrotoxin alerts.",
+    "roots": [
+      "2160-0 Creatinine [Mass/volume] in Serum or Plasma",
+      "33914-3 / 62238-1 / 98979-8 eGFR"
+    ],
+    "consumer": "CPOE Drug-Disease Check",
+    "file": "src/lib/contraindications.ts:19-70 (CONTRAINDICATIONS regex table) + src/components/physician/CdsHookAlert.tsx:36-68 (static rules unless a clinical_application=CDS set name-matches the drug, contraindications.ts:105-173)",
+    "replaces_or_enables": "Text 'egfr.*<.*30' in contraindications.ts:47.",
+    "use_kind": "drug_lab_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_lab_alert (PROPOSED)",
+      "consumer": "CPOE Drug-Disease Check",
+      "value_set_name": "SPEHR Renal Function Tests",
+      "config": {
+        "drug_set": "SPEHR Renally Cleared Drugs Requiring Dose Adjustment",
+        "comparator": "creatinine>=2.0 or egfr<30",
+        "severity": "CAUTION"
+      }
+    },
+    "live_table": "lab_results.loinc_code (authoring counts lab_orders.loinc_code)",
+    "live_matches": "69 creatinine results; 7 pts >= 2.0 mg/dL; no eGFR LOINC in the data",
+    "verdict": "WEAK",
+    "reason": "Two LOINC codes do not need a value set; a threshold rule needs a new kind. Do after drug_condition_alert.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Serum Potassium Tests",
+    "vocabulary": "LOINC",
+    "concept": "Serum/plasma potassium results gating the RAAS hyperkalaemia rule.",
+    "roots": [
+      "2823-3 Potassium [Moles/volume] in Serum or Plasma",
+      "6298-4 Potassium [Moles/volume] in Blood"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:547-600 (Rule 2, reads vs.get(\"Anticoagulants\")/vs.get(\"NSAIDs\") by hardcoded name) + supabase/functions/_shared/safety-alerts-matching.ts:278 findBleedingConflict",
+    "replaces_or_enables": "Text 'k+ high' in contraindications.ts:40.",
+    "use_kind": "drug_lab_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "drug_lab_alert (PROPOSED)",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Serum Potassium Tests",
+      "config": {
+        "drug_set": "SPEHR ACE Inhibitors and ARBs",
+        "comparator": ">=5.5",
+        "severity": "HIGH"
+      }
+    },
+    "live_table": "lab_results.loinc_code",
+    "live_matches": "28 results; 1 pt >= 5.5 (on lisinopril)",
+    "verdict": "WEAK",
+    "reason": "One-code set; threshold logic is the work, not the codes.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Critical Lab Results",
+    "vocabulary": "LOINC",
+    "concept": "Panic-value analytes (K+, Na+, glucose, lactate, troponin, pH, INR).",
+    "roots": [
+      "2823-3",
+      "2951-2",
+      "2345-7",
+      "2524-7",
+      "10839-9",
+      "2744-1",
+      "6301-6"
+    ],
+    "consumer": "(none)",
+    "file": "src/routes/lab-board.tsx:339-346 uses a per-result 'CRITICAL' flag, not a code list",
+    "replaces_or_enables": "Nothing; criticality is carried per result.",
+    "use_kind": "(none)",
+    "use_spec": null,
+    "live_table": "lab_results.loinc_code",
+    "live_matches": "all 7 analytes present (every lab_results row is flagged abnormal)",
+    "verdict": "SKIP",
+    "reason": "No consumer gates a safety alert on a LOINC list; the flag already comes with the result.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Phenanthrene Opioid Allergens",
+    "vocabulary": "SNOMED CT",
+    "concept": "Allergen half (SNOMED substances morphine 373529000, codeine 387494007, hydromorphone, oxycodone) paired with the held 'Phenanthrene Opioid Drugs' set.",
+    "roots": [
+      "373529000 Morphine (substance)",
+      "387494007 Codeine (substance)"
+    ],
+    "consumer": "Safety Alerts Engine · Drug-Allergy",
+    "file": "src/lib/safety-alerts-engine.ts:362-394 loadAllergyPairs + :482-496; supabase/functions/_shared/safety-alerts-matching.ts:236 pairAllergyMatch",
+    "replaces_or_enables": "Allergen-side code match; today only the name/alias path (classTokensWithAliases) could match, and only once the drug set is published.",
+    "use_kind": "allergen_drug_pair",
+    "use_spec": {
+      "use_type": "allergen_drug_pair (value_set_dependencies, not value_set_uses)",
+      "consumer": "Safety Alerts Engine · Drug-Allergy",
+      "value_set_name": "Phenanthrene Opioid Allergens",
+      "config": {
+        "lookup_mode": "allergen",
+        "purpose": "phenanthrene-opioid"
+      }
+    },
+    "live_table": "allergies.substance_snomed",
+    "live_matches": "81 active allergies (morphine 42, codeine 39); 3 pts with such an allergy and a morphine/oxycodone order",
+    "verdict": "WEAK",
+    "reason": "The gap is the drug half: packet 'phenanthrene-opioid-drugs' is held at needs_clinical_decision. Decide that first; the alias path then fires without this set.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "Penicillin allergen x Cephalosporin Drugs (cross-reactivity pair)",
+    "vocabulary": "SNOMED CT + RxNorm",
+    "concept": "Penicillin allergy vs cephalosporin orders (cross-reactivity <2%).",
+    "roots": [
+      "existing: SPEHR Penicillin and Beta Lactam Allergens",
+      "existing dependency: Cephalosporin Drugs"
+    ],
+    "consumer": "Safety Alerts Engine · Drug-Allergy",
+    "file": "src/lib/safety-alerts-engine.ts:362-394",
+    "replaces_or_enables": "NEW pair under purpose 'penicillin'.",
+    "use_kind": "allergen_drug_pair",
+    "use_spec": {
+      "use_type": "allergen_drug_pair (value_set_dependencies)",
+      "consumer": "Safety Alerts Engine · Drug-Allergy",
+      "value_set_name": "Cephalosporin Drugs",
+      "config": {
+        "lookup_mode": "drug",
+        "purpose": "penicillin"
+      }
+    },
+    "live_table": "allergies.substance_snomed x medication_orders.rxnorm_code",
+    "live_matches": "5 pts with penicillin allergy and a ceftriaxone/cefepime/cefazolin order",
+    "verdict": "WEAK",
+    "reason": "Would fire HIGH and hold the order for a low-risk pairing; needs a lower severity the pair mechanism lacks.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Pregnancy and Lactation Conditions",
+    "vocabulary": "SNOMED CT",
+    "concept": "Pregnancy / breastfeeding flags for teratogen checks.",
+    "roots": [
+      "77386006 Pregnancy (finding)",
+      "169750002 Mother currently breast-feeding (finding)"
+    ],
+    "consumer": "(none)",
+    "file": "no reader; only scenario text in src/lib/auto-doc-catalog.ts:475",
+    "replaces_or_enables": "Nothing.",
+    "use_kind": "chart_chip",
+    "use_spec": {
+      "use_type": "chart_chip",
+      "consumer": "Patient Condition Flags",
+      "value_set_name": "SPEHR Pregnancy and Lactation Conditions",
+      "config": {
+        "label": "Pregnant",
+        "title": "Pregnant or breastfeeding",
+        "order": 160
+      }
+    },
+    "live_table": "conditions.snomed_code",
+    "live_matches": "0",
+    "verdict": "SKIP",
+    "reason": "No pregnancy codes in the data; would be retired.",
+    "ready_on_import": false,
+    "needs": null
+  },
+  {
+    "name": "SPEHR Pressure Injury Risk Conditions",
+    "vocabulary": "SNOMED CT",
+    "concept": "Pressure ulcer / injury and immobility conditions (Braden context).",
+    "roots": [
+      "399912005 Pressure injury (disorder)"
+    ],
+    "consumer": "(none)",
+    "file": "no Braden/pressure-injury code anywhere in src",
+    "replaces_or_enables": "Nothing.",
+    "use_kind": "chart_chip",
+    "use_spec": null,
+    "live_table": "conditions.snomed_code",
+    "live_matches": "0 pressure-injury codes (1 right hemiparesis)",
+    "verdict": "SKIP",
+    "reason": "Matches nothing and nothing reads it.",
+    "ready_on_import": false,
+    "needs": null
+  }
+]
