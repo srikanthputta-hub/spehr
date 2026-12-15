@@ -77,7 +77,12 @@ export type ContentPort = {
   /** Is `code` the same as or a descendant of `ancestor`? */
   isA(code: string, ancestor: string, sab: string): Promise<boolean | null>;
   /** The root and its descendants (root first). */
-  expand(code: string, sab: string): Promise<{ rows: ExpansionRow[]; truncated: boolean } | null>;
+  /** `cap`: stop after this many rows (root included) when the caller will trim the list anyway. */
+  expand(
+    code: string,
+    sab: string,
+    cap?: number,
+  ): Promise<{ rows: ExpansionRow[]; truncated: boolean } | null>;
   crosswalk(code: string, fromSab: string, toSab: string): Promise<SearchHit[] | null>;
   /** "unknown" when RxNav has no such concept. */
   rxProperties(rxcui: string): Promise<RxRow | "unknown" | null>;
@@ -197,8 +202,18 @@ async function author(
   /* -- expansions (SNOMED CT has a hierarchy; CPT and LOINC do not) ------------------------------- */
   const expansions: RootExpansion[] = [];
   if (plan.searchVocabulary === "SNOMED CT") {
+    // Several roots share one trimmed list (at most maxCodes), so fetching 500 descendants of each is wasted work:
+    // ask for enough per root to fill the list with room to choose from. One root keeps its full expansion (the rule
+    // path needs the true size).
+    const perRoot =
+      plan.shape === "members" && roots.length > 1
+        ? Math.max(40, Math.ceil((maxCodes * 1.5) / roots.length))
+        : undefined;
     for (const r of roots) {
-      const ex = need(await port.expand(r.code, searchSab), `UMLS hierarchy for ${r.code}`);
+      const ex = need(
+        await port.expand(r.code, searchSab, perRoot),
+        `UMLS hierarchy for ${r.code}`,
+      );
       const rows = ex.rows.length > 0 ? ex.rows : [{ code: r.code, name: r.display }];
       if (rows[0].code !== r.code) rows.unshift({ code: r.code, name: r.display });
       if (!rows[0].name) rows[0] = { ...rows[0], name: r.display };
@@ -409,11 +424,11 @@ async function authorDrugCodes(
  * One call to the umls-proxy edge function, paced and retried.
  *
  * NLM's UMLS service pushes back on bursts (about 20 requests a second per address), and when it does, the calls in
- * the next second or so fail too. A drug set needs ~100 lookups, so calls are spaced PROXY_GAP_MS apart across all
+ * the next second or so fail too. A drug set needs ~100 lookups, so calls are spaced `gapMs` (70ms, about 14 a second) apart across all
  * workers, and a failed call is retried with growing waits before it gives up and returns null (the caller then
  * treats the run as a retry). A valid empty answer (no mapping) is NOT a failure.
  */
-const proxyTiming = { gapMs: 150, waitsMs: [600, 1500, 3500] };
+const proxyTiming = { gapMs: 70, waitsMs: [600, 1500, 3500] };
 let proxyNextSlot = 0;
 
 /** For tests: shorten the pacing so a unit test does not wait seconds. */
@@ -759,16 +774,23 @@ export function directUmlsContentPort(
       const anc = await related(sab, code, "ancestors", Infinity, 10);
       return anc === null ? null : anc.some((a) => a.code === ancestor);
     },
-    async expand(code, sab) {
+    async expand(code, sab, cap) {
+      const limit = Math.min(cap ?? HIERARCHY_CAP, HIERARCHY_CAP);
       const anchor = await get(
         `${UTS}/content/current/source/${encodeURIComponent(sab)}/${encodeURIComponent(code)}?apiKey=${key}`,
       );
       if (anchor === null) return null;
       const name = String(anchor.body?.result?.name ?? "");
-      const desc = await related(sab, code, "descendants", HIERARCHY_CAP - 1, 12);
+      const desc = await related(
+        sab,
+        code,
+        "descendants",
+        limit - 1,
+        Math.ceil(limit / RELATION_PAGE) + 1,
+      );
       if (desc === null) return null;
       const rows = [{ code, name }, ...desc];
-      return { rows: rows.slice(0, HIERARCHY_CAP), truncated: rows.length >= HIERARCHY_CAP };
+      return { rows: rows.slice(0, limit), truncated: rows.length >= limit };
     },
     async crosswalk(code, fromSab, toSab) {
       const r = await get(

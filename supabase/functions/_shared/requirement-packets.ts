@@ -20,6 +20,7 @@ import { vsacSafeText } from "./vsac-safe-text.ts";
 import {
   CONTENT_VERSION,
   contentSummary,
+  planSearch,
   readAuthoredContent,
   type AuthoredContent,
   type ContentRequirement,
@@ -622,10 +623,24 @@ export async function runRequirementPacketPass(
   if (opts.author) {
     const rank = (st: string) =>
       st === "authoring_in_vsac" ? 0 : st === "ready_to_author" ? 1 : st === "draft" ? 2 : 9;
+    // Lighter briefs first within a status (fewer roots to expand and check): a heavy brief that cannot finish in one
+    // run must not starve the ones behind it.
+    const cost = (p: AnyRow): number => {
+      const req = readRequirement(p.consumer_ref);
+      if (!req) return 0;
+      const dep = byDepId.get(req.dependency_id) ?? {
+        consumer: req.consumer,
+        lookup_mode: req.lookup_mode,
+        purpose: req.purpose,
+      };
+      return planSearch(
+        contentRequirementOf({ ...dep, value_set_name: String(p.title ?? "") } as never),
+      ).terms.length;
+    };
     const todo = (packets as AnyRow[])
       .filter((p) => readRequirement(p.consumer_ref) && rank(String(p.status)) < 9)
       .filter((p) => needsContent(p.consumer_ref))
-      .sort((a, b) => rank(String(a.status)) - rank(String(b.status)));
+      .sort((a, b) => rank(String(a.status)) - rank(String(b.status)) || cost(a) - cost(b));
     let budget = opts.author.perCycle;
     for (const p of todo) {
       if (budget <= 0) break;
