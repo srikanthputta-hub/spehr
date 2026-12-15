@@ -627,6 +627,29 @@ describe("the pass authors content and never moves a brief the vs agent is worki
     expect(pk.notes).toMatch(/Authored content: 2 SNOMED CT codes/);
   });
 
+  it("stops starting briefs once the run has too little time left, and one retry does not stop the others", async () => {
+    const db = base([
+      brief({ id: "pk1", slug: "a", status: "authoring_in_vsac", verification_status: "passed" }),
+      brief({ id: "pk2", slug: "b", status: "authoring_in_vsac", verification_status: "passed" }),
+      brief({ id: "pk3", slug: "c", status: "authoring_in_vsac", verification_status: "passed" }),
+    ]);
+    let started = 0;
+    const timed = {
+      perCycle: 5,
+      hasTime: () => started < 2, // time for two briefs only
+      author: vi.fn(async () => {
+        started += 1;
+        return started === 1
+          ? { kind: "retry" as const, error: "NLM busy" }
+          : { kind: "content" as const, content: content() };
+      }),
+    };
+    const out = await runRequirementPacketPass(db as never, { author: timed });
+    expect(timed.author).toHaveBeenCalledTimes(2); // the third was not started
+    expect(out.contentRetries).toBe(1);
+    expect(out.contentAttached).toBe(1); // the second still got its content despite the first one's retry
+  });
+
   it("writes content to a draft through packet_update_fields", async () => {
     const db = base([brief({ status: "draft", verification_status: "pending" })]);
     const rpc = vi.fn(async () => ({ data: null, error: null }));
@@ -972,5 +995,17 @@ describe("the direct NLM port", () => {
       suppress: "N",
     });
     expect(await p.rxProperties("2")).toBe("unknown");
+  });
+});
+
+describe("runContentAuthoringOnly", () => {
+  it("does nothing without a UMLS key", async () => {
+    const { runContentAuthoringOnly } =
+      await import("../../supabase/functions/_shared/auto-terminologist-cycle");
+    const out = await runContentAuthoringOnly({} as never, {
+      snomedFhirBase: null,
+      umlsApiKey: null,
+    });
+    expect(out).toEqual({ authored: 0, held: 0, attached: 0, retries: 0, errors: 0 });
   });
 });

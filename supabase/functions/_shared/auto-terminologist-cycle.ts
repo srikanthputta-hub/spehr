@@ -4704,6 +4704,11 @@ export type CycleDeps = {
   /** Turn each consumer waiting for a value set into a requirement packet (requirement-packets.ts). Set ONLY by the
    * edge function (service role). Runs before and after the verification pass. */
   requirementPackets?: boolean;
+  /**
+   * Author brief content inside the main cycle (default true). The edge function turns it off: the main cycle
+   * already uses much of the platform's 150 second limit, and authoring has its own run (runContentAuthoringOnly).
+   */
+  authorContentInCycle?: boolean;
 };
 
 export async function runAutoTerminologistCycle(
@@ -4798,12 +4803,13 @@ export async function runAutoTerminologistCycle(
     // with authoring on, only briefs that carry authored content advance (both runs).
     const verifyOpts = typeof deps.verifyPackets === "object" ? deps.verifyPackets : null;
     const authoring = !!verifyOpts?.umlsApiKey;
+    const authorHere = authoring && deps.authorContentInCycle !== false;
     let authoredThisCycle = false;
     const runRequirements = async () => {
       if (!deps.requirementPackets) return;
       try {
         const author =
-          authoring && !authoredThisCycle && verifyOpts
+          authorHere && !authoredThisCycle && verifyOpts
             ? createRequirementContentAuthor({
                 client,
                 snomedFhirBase: verifyOpts.snomedFhirBase,
@@ -5033,4 +5039,42 @@ export async function runAutoTerminologistCycle(
   } finally {
     clearInterval(heartbeatIntervalId);
   }
+}
+
+/**
+ * Content authoring on its own, with its own time budget (the platform stops a function after 150 seconds; the main
+ * cycle spends 30 to 100 of them before authoring would start). Creates and refreshes the briefs (cheap), then authors
+ * as many as fit in `deadlineMs`, newest need first, never starting one it cannot finish. Writes as each brief
+ * finishes, so a cut-off run loses nothing already done.
+ */
+export async function runContentAuthoringOnly(
+  client: MinimalUmlsClient,
+  opts: {
+    snomedFhirBase: string | null;
+    umlsApiKey: string | null;
+    deadlineMs?: number;
+    perRun?: number;
+  },
+): Promise<{ authored: number; held: number; attached: number; retries: number; errors: number }> {
+  if (!opts.umlsApiKey) return { authored: 0, held: 0, attached: 0, retries: 0, errors: 0 };
+  const author = createRequirementContentAuthor({
+    client,
+    snomedFhirBase: opts.snomedFhirBase,
+    umlsApiKey: opts.umlsApiKey,
+    deadlineMs: opts.deadlineMs ?? 110_000,
+    perRun: opts.perRun ?? 6,
+  });
+  const r = await runRequirementPacketPass(client, {
+    isHandledElsewhere: (name) => !!allergenClassForRequest(name),
+    vsac: null,
+    author,
+    requireContent: true,
+  });
+  return {
+    authored: r.contentAuthored ?? 0,
+    held: r.contentHeld ?? 0,
+    attached: r.contentAttached ?? 0,
+    retries: r.contentRetries ?? 0,
+    errors: r.errors,
+  };
 }
