@@ -18,8 +18,16 @@ import {
 } from "@/components/admin/dictionary/packet-ui";
 import { authoredContentOf, contentCaption } from "@/lib/packet-content";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
+import { useRetirements, useWireFindings } from "@/components/admin/dictionary/use-board-extras";
 import { ToRetireList } from "@/components/admin/dictionary/ToRetireList";
 import { ToWireList } from "@/components/admin/dictionary/ToWireList";
+import {
+  BoardSection,
+  EmptyNote,
+  ShowMore,
+  SummaryTile,
+  useLimited,
+} from "@/components/admin/dictionary/board-ui";
 
 /** "12 codes", "1 code", or "3 value sets" for a grouping. */
 function sizeLabel(p: VsacPacket): string {
@@ -64,20 +72,22 @@ function formatDay(iso: string | null): string {
 }
 
 /**
- * The whole Auto Terminologist page: three lists and a quiet footer.
+ * The whole Auto Terminologist page: summary tiles, four cards and a quiet footer.
  *
  *  - To author: only packets that are ready AND passed background verification (`toAuthor`).
- *  - To wire: what stands between a published value set and being used.
  *  - To retire: published value sets nobody uses, proposed for retirement.
- *  - Authored: what has been entered in VSAC.
+ *  - To wire: what stands between a published value set and being used.
+ *  - Authored: what has been entered in VSAC (the latest few; the rest behind "Show all").
  * Nothing else is rendered here, so an agent reading the page cannot pick up anything
  * unverified. Failed, pending and undecided packets are reachable only through the footer link.
  */
 export function AuthoringBoard() {
   const { state, reload } = usePackets();
+  const wire = useWireFindings();
+  const retire = useRetirements();
 
   return (
-    <div data-testid="authoring-board" className="space-y-6">
+    <div data-testid="authoring-board" className="space-y-4">
       {state.kind === "loading" && (
         <p className="text-sm text-slate-500" data-testid="board-loading" role="status">
           Loading…
@@ -100,12 +110,14 @@ export function AuthoringBoard() {
       {state.kind === "ready" && (
         <BoardLists
           packets={state.packets}
+          counts={{
+            wire: wire.rows === null ? null : wire.rows.length,
+            retire: retire.rows === null ? null : retire.rows.length,
+          }}
           retire={
-            <>
-              <ToWireList />
-              <ToRetireList />
-            </>
+            <ToRetireList rows={retire.rows} error={retire.error} onChanged={retire.reload} />
           }
+          wire={<ToWireList rows={wire.rows} error={wire.error} onChanged={wire.reload} />}
         />
       )}
     </div>
@@ -114,41 +126,84 @@ export function AuthoringBoard() {
 
 export function BoardLists({
   packets,
+  wire,
   retire,
+  counts,
 }: {
   packets: VsacPacket[];
-  /** The "To retire" list, shown right after "To author". Omitted where only the packet lists are wanted. */
+  /** The "To wire" card. Omitted where only the packet lists are wanted. */
+  wire?: ReactNode;
+  /** The "To retire" card. Omitted where only the packet lists are wanted. */
   retire?: ReactNode;
+  /** Counts for the summary tiles; a tile is shown only when its count is given. */
+  counts?: { wire: number | null; retire: number | null };
 }) {
   const todo = toAuthor(packets);
   const done = authored(packets);
   const verifying = beingVerified(packets).length;
   const attention = needsAttention(packets).length;
+  const recent = useLimited(done, 8);
 
   return (
-    <>
-      <section
-        aria-labelledby="to-author-heading"
-        data-testid="to-author"
-        data-count={todo.length}
-        className="rounded-xl border border-slate-200 bg-white p-5"
+    <div className="space-y-4">
+      <div
+        data-testid="board-summary"
+        className="grid grid-cols-2 gap-3 md:grid-cols-4"
+        aria-label="Board summary"
       >
-        <h2 id="to-author-heading" className="text-lg font-semibold text-[#0c2340]">
-          To author <span className="text-sm font-normal text-slate-500">({todo.length})</span>
-        </h2>
+        <SummaryTile
+          targetId="to-author"
+          label="To author"
+          count={todo.length}
+          hint={todo.length ? "Ready for the vs agent" : "Nothing waiting"}
+          tone="amber"
+        />
+        {counts && (
+          <SummaryTile
+            targetId="to-retire"
+            label="To retire"
+            count={counts.retire}
+            hint="Unused sets proposed"
+            tone="rose"
+          />
+        )}
+        {counts && (
+          <SummaryTile
+            targetId="to-wire"
+            label="To wire"
+            count={counts.wire}
+            hint="Between a set and its use"
+            tone="sky"
+          />
+        )}
+        <SummaryTile
+          targetId="authored"
+          label="Authored"
+          count={done.length}
+          hint="Entered in VSAC"
+          tone="emerald"
+        />
+      </div>
+
+      <BoardSection
+        id="to-author"
+        testId="to-author"
+        count={todo.length}
+        title="To author"
+        hint="Verified and ready: enter each exactly as listed in the VSAC Authoring Center."
+        tone="amber"
+      >
         {todo.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-600" data-testid="to-author-empty">
-            Nothing to author right now.
-          </p>
+          <EmptyNote testId="to-author-empty">Nothing to author right now.</EmptyNote>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-100">
             {todo.map((p) => (
               <li
                 key={p.id}
                 data-testid={`to-author-row-${p.slug}`}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
+                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-sm"
               >
-                <div className="min-w-[12rem] flex-1">
+                <div className="min-w-[14rem] flex-1">
                   <div className="break-words font-semibold text-slate-900">
                     <PacketKindChip p={p} />
                     {p.title}
@@ -164,60 +219,68 @@ export function BoardLists({
             ))}
           </ul>
         )}
-      </section>
+      </BoardSection>
 
       {retire}
+      {wire}
 
-      <section
-        aria-labelledby="authored-heading"
-        data-testid="authored"
-        data-count={done.length}
-        className="rounded-xl border border-slate-200 bg-white p-5"
+      <BoardSection
+        id="authored"
+        testId="authored"
+        count={done.length}
+        title="Authored"
+        hint="Entered in VSAC. Newest first."
+        tone="emerald"
+        defaultOpen={done.length > 0 && done.length <= 8}
       >
-        <h2 id="authored-heading" className="text-lg font-semibold text-[#0c2340]">
-          Authored <span className="text-sm font-normal text-slate-500">({done.length})</span>
-        </h2>
         {done.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-600" data-testid="authored-empty">
-            Nothing has been authored yet.
-          </p>
+          <EmptyNote testId="authored-empty">Nothing has been authored yet.</EmptyNote>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-100">
-            {done.map((p) => (
-              <li
-                key={p.id}
-                data-testid={`authored-row-${p.slug}`}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
-              >
-                <div className="min-w-[12rem] flex-1">
-                  <div className="break-words font-semibold text-slate-900">
-                    <PacketKindChip p={p} />
-                    {p.title}
-                  </div>
-                  <RevisesLine p={p} />
-                  <div className="text-xs text-slate-600">
-                    {p.authored_by ?? "author not recorded"} · {formatDay(p.authored_at)}
-                  </div>
-                  {authoredContentOf(p) && (
-                    <div className="text-xs text-slate-600" data-testid="authored-content-caption">
-                      {contentCaption(authoredContentOf(p)!)}
-                    </div>
-                  )}
-                </div>
-                <span
-                  data-testid="authored-status"
-                  className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+          <>
+            <ul className="divide-y divide-slate-100">
+              {recent.shown.map((p) => (
+                <li
+                  key={p.id}
+                  data-testid={`authored-row-${p.slug}`}
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
                 >
-                  {authoredStatusLabel(p.status)}
-                </span>
-                <PacketLink slug={p.slug} title={p.title} />
-              </li>
-            ))}
-          </ul>
+                  <div className="min-w-[14rem] flex-1">
+                    <div className="break-words font-semibold text-slate-900">
+                      <PacketKindChip p={p} />
+                      {p.title}
+                    </div>
+                    <RevisesLine p={p} />
+                    <div className="text-xs text-slate-500">
+                      {p.authored_by ?? "author not recorded"} · {formatDay(p.authored_at)}
+                      {authoredContentOf(p) && (
+                        <span data-testid="authored-content-caption">
+                          {" "}
+                          · {contentCaption(authoredContentOf(p)!)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span
+                    data-testid="authored-status"
+                    className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                  >
+                    {authoredStatusLabel(p.status)}
+                  </span>
+                  <PacketLink slug={p.slug} title={p.title} />
+                </li>
+              ))}
+            </ul>
+            <ShowMore
+              hidden={recent.hidden}
+              all={recent.all}
+              toggle={recent.toggle}
+              noun="authored sets"
+            />
+          </>
         )}
-      </section>
+      </BoardSection>
 
-      <p className="text-xs text-slate-500" data-testid="board-footer">
+      <p className="px-1 text-xs text-slate-500" data-testid="board-footer">
         {verifying} being verified in the background ·{" "}
         {attention > 0 ? (
           <AttentionLink>{attention} need attention</AttentionLink>
@@ -225,6 +288,6 @@ export function BoardLists({
           "0 need attention"
         )}
       </p>
-    </>
+    </div>
   );
 }
