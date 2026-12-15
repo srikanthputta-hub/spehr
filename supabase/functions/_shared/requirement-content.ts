@@ -18,7 +18,7 @@
  *   5. DRUGS        RxNorm ingredients and the clinical drug / pack term types the app's orders use (DRUG_TTYS).
  *   6. TEXT         plain-language purpose, inclusion and exclusion text, and one line "what it will do".
  *   7. LIVE MATCHES how many records in spehr's own tables carry a member code today. A set that matches nothing is
- *                   inert and is held for a person, never advanced silently.
+ *                   inert (it matches no live record today) and is shown with a warning, not held: its consumer is waiting for it.
  *
  * Deterministic rules only; no LLM. The I/O half (UMLS proxy, RxNav, live tables) is requirement-content-io.ts.
  */
@@ -774,10 +774,14 @@ export function assembleContent(
     );
   let hold = parts.hold_reason ?? null;
   if (!hold && parts.live.total === 0) {
+    // A requirement always has a consumer waiting for it, so a set that matches no record TODAY is still usable:
+    // a safety allergen set exists to catch an allergy before a patient has one. Say so; do not hold it.
     const why = inertJustification(parts.notes);
-    if (why) rationale.push(`No live record carries these codes yet; kept because: ${why}`);
-    else
-      hold = `Inert: no record in spehr (${parts.live.tables.join(", ") || "no table"}) carries any of these codes, so the set would do nothing. A person decides: add a note "keep without live match: <why>" to keep it, or withdraw it.`;
+    rationale.push(
+      why
+        ? `No live record carries these codes yet; kept because: ${why}`
+        : `No live record carries these codes yet. ${req.consumer ?? "The consumer"} will use the set as soon as a matching record exists.`,
+    );
   }
   const base = {
     kind: parts.kind,

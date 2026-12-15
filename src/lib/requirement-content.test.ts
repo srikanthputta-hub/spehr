@@ -317,7 +317,7 @@ describe("live matches and inert sets", () => {
     expect(liveMatchText(live)).toBe("184 live records (184 in allergies)");
   });
 
-  it("an inert set is held for a person unless a note justifies it", () => {
+  it("a set matching no live record is still authored, with a warning, because its consumer is waiting", () => {
     const parts = {
       vocabulary: "SNOMED CT" as const,
       kind: "substance" as const,
@@ -330,15 +330,17 @@ describe("live matches and inert sets", () => {
       rationale: [],
       code_system_version: null,
     };
-    const held = assembleContent(req(), parts, NOW);
-    expect(held.status).toBe("held");
-    expect(held.hold_reason).toMatch(/^Inert/);
+    const c = assembleContent(req(), parts, NOW);
+    expect(c.status).toBe("authored");
+    expect(c.hold_reason).toBeNull();
+    expect(c.rationale.join(" ")).toMatch(/No live record carries these codes yet/);
     const kept = assembleContent(
       req(),
       { ...parts, notes: "keep without live match: new safety alert ships next week" },
       NOW,
     );
     expect(kept.status).toBe("authored");
+    expect(kept.rationale.join(" ")).toMatch(/kept because: new safety alert/);
     expect(inertJustification("x\n keep without live match: why")).toBe("why");
   });
 });
