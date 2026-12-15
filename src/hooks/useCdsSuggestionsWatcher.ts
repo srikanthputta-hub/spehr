@@ -123,6 +123,13 @@ function writeStored(mrn: string, payload: StoredPayload) {
   }
 }
 
+/** The codes on a patients row's `snomed_codes` (text[]), trimmed, empties dropped. Pure. */
+export function patientSnomedCodes(row: unknown): string[] {
+  const arr =
+    row && typeof row === "object" ? (row as { snomed_codes?: unknown }).snomed_codes : null;
+  return (Array.isArray(arr) ? arr : []).map((c) => String(c ?? "").trim()).filter(Boolean);
+}
+
 /** Evaluate the order-set triggers for a patient from their approved NLP codes and current conditions. */
 export async function processCdsForMrn(mrn: string) {
   return processMrn(mrn);
@@ -170,16 +177,20 @@ async function processMrn(mrn: string) {
     const c = String((r as { snomed_code?: string | null }).snomed_code ?? "").trim();
     if (c) codes.add(c);
   }
-  if (codes.size === 0) return;
 
-  // 3. Admission anchor — clears stale suggestions when MRN is re-admitted.
+  // 2c + 3. The patient row: its admission codes (patients.snomed_codes, text[]: where acute-pathway codes such as
+  // ACS and febrile neutropenia live, often with no conditions row) are added AFTER the codes above, so a patient
+  // whose codes were all there gets the same suggestions and trigger codes as before. And the admission anchor,
+  // which clears stale suggestions when the MRN is re-admitted.
   const { data: pat } = await supabase
     .from("patients")
-    .select("admission_time")
+    .select("admission_time, snomed_codes")
     .eq("mrn", mrn)
     .order("admission_time", { ascending: false })
     .limit(1)
     .maybeSingle();
+  for (const c of patientSnomedCodes(pat)) codes.add(c);
+  if (codes.size === 0) return;
   const admissionKey = (pat?.admission_time as string | null | undefined) ?? null;
 
   // 4. Merge with stored payload (dedupe per trigger per admission).

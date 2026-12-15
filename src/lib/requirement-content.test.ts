@@ -107,7 +107,10 @@ describe("vocabulary and search plan", () => {
 
   it("matches live data where spehr stores each vocabulary", () => {
     expect(liveMatchColumns("SNOMED CT", "substance")).toEqual(["allergies.substance_snomed"]);
-    expect(liveMatchColumns("SNOMED CT", "condition")).toEqual(["conditions.snomed_code"]);
+    expect(liveMatchColumns("SNOMED CT", "condition")).toEqual([
+      "conditions.snomed_code",
+      "patients.snomed_codes",
+    ]);
     expect(liveMatchColumns("RxNorm", "drug")).toEqual([
       "medication_orders.rxnorm_code",
       "allergies.substance_rxcui",

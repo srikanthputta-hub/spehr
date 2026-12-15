@@ -16,7 +16,12 @@
  */
 
 import { ALLERGEN_CLASSES } from "./allergen-class-definitions.ts";
-import { conditionAlertRules, type ValueSetUseOf } from "./value-set-uses.ts";
+import {
+  conditionAlertRules,
+  type DrugConditionAlertRule,
+  type DrugPairAlertRule,
+  type ValueSetUseOf,
+} from "./value-set-uses.ts";
 
 /** The subset of a published `custom_value_sets` row these helpers need. */
 export type MatchableValueSet = {
@@ -457,6 +462,208 @@ export function evaluateConditionAlertsFromUses(args: {
         valueSetNames: [hit],
         severity: rule.severity,
         kind: rule.kind,
+      });
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Current codes: conditions rows plus patients.snomed_codes          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A patient's current coded findings: the condition rows first (as given, display kept), then every code held only on
+ * `patients.snomed_codes` (text[], the admission's coded diagnoses: where acute-pathway codes such as ACS, febrile
+ * neutropenia and PE live), with an empty display for the caller to fill. Deduped by code; order kept, so a patient
+ * whose codes were all in `conditions` gets exactly the list they got before.
+ */
+export function mergeCurrentFindings(
+  conditions: CodedFinding[],
+  patientCodes: unknown,
+): CodedFinding[] {
+  const out = [...conditions];
+  const seen = new Set(conditions.map((c) => c.code));
+  for (const raw of Array.isArray(patientCodes) ? patientCodes : []) {
+    const code = String(raw ?? "").trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    out.push({ code, display: "" });
+  }
+  return out;
+}
+
+/** The display a set gives a code, or null. */
+export function setDisplayFor(vs: MatchableValueSet | undefined, code: string): string | null {
+  if (!vs || !Array.isArray(vs.codes)) return null;
+  const hit = vs.codes.find((r) => String(r?.code ?? "").trim() === code);
+  const d = String(hit?.display ?? "").trim();
+  return d || null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Two-set drug rules from value_set_uses                             */
+/*  (drug_pair_alert, drug_condition_alert)                            */
+/* ------------------------------------------------------------------ */
+
+export type DrugRef = { code: string; name: string };
+
+/** The ingredient word of a drug name ("Ondansetron hydrochloride" -> "ondansetron"), or "". */
+export function ingredientKey(name: string | null | undefined): string {
+  const m = String(name ?? "")
+    .toLowerCase()
+    .match(/[a-z]{4,}/);
+  return m ? m[0] : "";
+}
+
+/**
+ * Two orders of the same drug: the same code, the same name, or the same ingredient word (ondansetron 26225 and
+ * ondansetron HCl 203148). As in Rule 2, a second order of one drug is never a pair.
+ */
+export function sameDrug(a: DrugRef, b: DrugRef): boolean {
+  const ac = String(a.code ?? "").trim();
+  const bc = String(b.code ?? "").trim();
+  if (ac && ac === bc) return true;
+  const an = String(a.name ?? "")
+    .trim()
+    .toLowerCase();
+  const bn = String(b.name ?? "")
+    .trim()
+    .toLowerCase();
+  if (an && an === bn) return true;
+  const ak = ingredientKey(an);
+  return !!ak && ak === ingredientKey(bn);
+}
+
+/** Stable identity of a drug for alert dedupe: its ingredient word, else its code. */
+export const drugIdentity = (d: DrugRef): string => ingredientKey(d.name) || String(d.code).trim();
+
+const activeOrders = (meds: ActiveMedication[]): DrugRef[] =>
+  meds
+    .filter((m) => !isInactiveOrderStatus(m.status))
+    .map((m) => ({ code: String(m.code ?? "").trim(), name: String(m.name ?? "").trim() }))
+    .filter((m) => m.code);
+
+const label = (d: DrugRef) => d.name || d.code;
+
+export type DrugPairAlertDraft = {
+  ruleKey: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Drug-Drug";
+  /** The pair, order-free ("azithromycin+ondansetron"): one alert per rule per pair. */
+  triggerCode: string;
+  triggerDisplay: string;
+  drug: DrugRef;
+  partner: DrugRef;
+  valueSetNames: string[];
+};
+
+/**
+ * Drug-pair rules over a patient's ACTIVE orders (rejected / cancelled / stopped ignored, as in Rule 2). With
+ * `newOrder`, only pairs that include it (symmetric: it may be in either set); without, every pair of current
+ * orders. A rule whose sets are not both available is silent. Two orders of the same drug are never a pair, so a
+ * rule with a_set = b_set fires only for two different drugs of that set. One draft per rule per drug pair.
+ */
+export function evaluateDrugPairAlerts(args: {
+  rules: DrugPairAlertRule[];
+  sets: (name: string) => MatchableValueSet | undefined;
+  meds: ActiveMedication[];
+  newOrder?: DrugRef | null;
+}): DrugPairAlertDraft[] {
+  const active = activeOrders(args.meds);
+  const newOrder =
+    args.newOrder && String(args.newOrder.code ?? "").trim()
+      ? { code: String(args.newOrder.code).trim(), name: String(args.newOrder.name ?? "").trim() }
+      : null;
+  // a new order without a code matches nothing; no new order means "every current order"
+  const firsts = args.newOrder ? (newOrder ? [newOrder] : []) : active;
+  const out: DrugPairAlertDraft[] = [];
+  for (const rule of args.rules) {
+    const A = args.sets(rule.aSet);
+    const B = args.sets(rule.bSet);
+    if (!A || !B) continue;
+    const seen = new Set<string>();
+    for (const x of firsts) {
+      const xa = extensionalContains(A, x.code);
+      const xb = extensionalContains(B, x.code);
+      if (!xa && !xb) continue;
+      for (const y of active) {
+        if (sameDrug(x, y)) continue;
+        const hit =
+          (xa && extensionalContains(B, y.code)) || (xb && extensionalContains(A, y.code));
+        if (!hit) continue;
+        const key = [drugIdentity(x), drugIdentity(y)].sort().join("+");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          ruleKey: rule.ruleKey,
+          message: rule.message,
+          severity: rule.severity,
+          kind: rule.kind,
+          triggerCode: key,
+          triggerDisplay: `${label(x)} + ${label(y)}`,
+          drug: x,
+          partner: y,
+          valueSetNames: rule.aSet === rule.bSet ? [rule.aSet] : [rule.aSet, rule.bSet],
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export type DrugConditionAlertDraft = {
+  ruleKey: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Clinical-Acuity";
+  /** The drug ("vancomycin"): one alert per rule per drug. */
+  triggerCode: string;
+  triggerDisplay: string;
+  drug: DrugRef;
+  condition: CodedFinding;
+  valueSetNames: string[];
+};
+
+/**
+ * Drug-condition rules: an active order for a drug in the drug set while a current condition is in the condition
+ * set. `orders` is the new order alone or every current order; both sets must be available.
+ */
+export function evaluateDrugConditionAlerts(args: {
+  rules: DrugConditionAlertRule[];
+  sets: (name: string) => MatchableValueSet | undefined;
+  orders: ActiveMedication[];
+  conditions: CodedFinding[];
+}): DrugConditionAlertDraft[] {
+  const orders = activeOrders(args.orders);
+  const out: DrugConditionAlertDraft[] = [];
+  for (const rule of args.rules) {
+    const D = args.sets(rule.drugSet);
+    const C = args.sets(rule.conditionSet);
+    if (!D || !C) continue;
+    const cond = args.conditions.find((c) => c.code && extensionalContains(C, c.code));
+    if (!cond) continue;
+    const condition = {
+      code: cond.code,
+      display: cond.display || setDisplayFor(C, cond.code) || cond.code,
+    };
+    const seen = new Set<string>();
+    for (const o of orders) {
+      if (!extensionalContains(D, o.code)) continue;
+      const key = drugIdentity(o);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        ruleKey: rule.ruleKey,
+        message: rule.message,
+        severity: rule.severity,
+        kind: rule.kind,
+        triggerCode: key,
+        triggerDisplay: `${label(o)} with ${condition.display}`,
+        drug: o,
+        condition,
+        valueSetNames: [rule.drugSet, rule.conditionSet],
       });
     }
   }

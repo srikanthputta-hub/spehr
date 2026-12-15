@@ -179,8 +179,13 @@ export function liveMatchColumns(vocab: ContentVocabulary, kind: ConceptKind): s
   if (vocab === "LOINC") return ["lab_orders.loinc_code"];
   if (kind === "substance") return ["allergies.substance_snomed"];
   if (kind === "procedure") return ["procedures.snomed_code", "radiology_orders.snomed_code"];
-  return ["conditions.snomed_code"];
+  // patients.snomed_codes (text[]): the admission's coded diagnoses. Acute-pathway codes (ACS, febrile neutropenia,
+  // PE, severe sepsis, GI bleed) are often held only there, and the alert and order-set consumers read it too.
+  return ["conditions.snomed_code", "patients.snomed_codes"];
 }
+
+/** Live-match columns that hold an ARRAY of codes (a record matches when any element does). */
+export const ARRAY_CODE_COLUMNS: ReadonlySet<string> = new Set(["patients.snomed_codes"]);
 
 /* ------------------------------------------------------------------ */
 /*  2. Search plan                                                     */

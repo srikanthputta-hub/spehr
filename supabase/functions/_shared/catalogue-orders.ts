@@ -183,7 +183,8 @@ export function catalogueDependencyRow(order: CatalogueOrder, id?: string): AnyR
     consumer_file: order.consumer_file,
     value_set_name: order.name,
     value_set_id: null,
-    lookup_mode: "by_name",
+    // a drug set is looked up as one (the content author then writes RxNorm); everything else by name
+    lookup_mode: order.vocabulary === "RxNorm" ? "drug" : "by_name",
     required: false,
     purpose: order.purpose,
     notes: `Ordered by the Auto Terminologist from the use catalogue (wave ${order.wave}, rank ${order.rank}). On import it drives: ${order.use.use_type} for ${order.use.consumer}.`,
@@ -206,7 +207,7 @@ export function adoptedConsumerRef(
       dependency_id: dependencyId,
       consumer: order.use.consumer,
       consumer_file: order.consumer_file,
-      lookup_mode: "by_name",
+      lookup_mode: order.vocabulary === "RxNorm" ? "drug" : "by_name",
       required: false,
       purpose: order.purpose,
     },
