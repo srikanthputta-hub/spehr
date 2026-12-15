@@ -19,10 +19,14 @@ import {
   loadPublishedValueSetsForConsumer,
   requestTerminologyUpdate,
 } from "@/lib/value-set-registry";
+import { loadConsumerSets, usesFor } from "@/lib/value-set-uses";
+import {
+  DEFAULT_CONDITION_ALERT_USES,
+  evaluateConditionAlertsFromUses,
+} from "../../supabase/functions/_shared/safety-alerts-matching";
 import {
   allergyMatchesValueSet,
   classTokensWithAliases,
-  evaluateConditionAlerts,
   extensionalContains,
   findBleedingConflict,
   pairAllergyMatch,
@@ -44,46 +48,15 @@ type VsRow = {
   intensional_rule: any;
 };
 
-const VS_NAMES = [
-  "Anticoagulants",
-  "High-Acuity ED Presentations",
-  "Sepsis Indicators",
-  "NSAIDs",
-  "Slurred speech",
-  "Weakness of face muscles",
-] as const;
-
-type VsName = (typeof VS_NAMES)[number];
-
-let vsCache = new Map<VsName, VsRow>();
-let vsLoadedAt = 0;
-let vsLoadPromise: Promise<void> | null = null;
+/**
+ * Every published set bound to the "Safety Alerts Engine" consumer, by dependency name. Which of them raise a
+ * condition alert, and how, is data (value_set_uses, use_type condition_alert); the drug rules look theirs up by name.
+ */
+export const SAFETY_ALERTS_CONSUMER = "Safety Alerts Engine";
 const VS_TTL_MS = 5 * 60_000;
 
-export async function ensureValueSetsLoaded(): Promise<Map<VsName, VsRow>> {
-  const fresh = Date.now() - vsLoadedAt < VS_TTL_MS && vsCache.size > 0;
-  if (fresh) return vsCache;
-  if (vsLoadPromise) {
-    await vsLoadPromise;
-    return vsCache;
-  }
-  vsLoadPromise = (async () => {
-    const hits = await loadPublishedValueSetsForConsumer({
-      consumer: "Safety Alerts Engine",
-    });
-    const next = new Map<VsName, VsRow>();
-    for (const { value_set_name, row } of hits) {
-      if ((VS_NAMES as readonly string[]).includes(value_set_name)) {
-        next.set(value_set_name as VsName, row as VsRow);
-      }
-    }
-    vsCache = next;
-    vsLoadedAt = Date.now();
-  })().finally(() => {
-    vsLoadPromise = null;
-  });
-  await vsLoadPromise;
-  return vsCache;
+export async function ensureValueSetsLoaded(): Promise<Map<string, VsRow>> {
+  return (await loadConsumerSets(SAFETY_ALERTS_CONSUMER)) as unknown as Map<string, VsRow>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -678,13 +651,15 @@ async function fireConditionAlerts(
   findings: Array<{ code: string; display: string }>,
 ): Promise<void> {
   if (findings.length === 0) return;
-  const vs = await ensureValueSetsLoaded();
-  const drafts = evaluateConditionAlerts({
+  const [vs, uses] = await Promise.all([
+    ensureValueSetsLoaded(),
+    usesFor("condition_alert", SAFETY_ALERTS_CONSUMER, DEFAULT_CONDITION_ALERT_USES),
+  ]);
+  // Which sets raise which alert is data (value_set_uses); the built-in rules 3-5 are the fallback.
+  const drafts = evaluateConditionAlertsFromUses({
     conditions: findings,
-    highAcuity: vs.get("High-Acuity ED Presentations"),
-    sepsis: vs.get("Sepsis Indicators"),
-    slurredSpeech: vs.get("Slurred speech"),
-    faceWeakness: vs.get("Weakness of face muscles"),
+    sets: (name) => vs.get(name),
+    uses,
   });
   if (drafts.length === 0) return;
 
@@ -707,8 +682,8 @@ async function fireConditionAlerts(
       patient_name,
       facility_name,
       ruleKey: d.ruleKey,
-      kind: "Clinical-Acuity",
-      severity: "CRITICAL",
+      kind: d.kind,
+      severity: d.severity,
       message: d.message,
       triggerCode: d.triggerCode,
       triggerDisplay: d.triggerDisplay,

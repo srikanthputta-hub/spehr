@@ -16,6 +16,7 @@
  */
 
 import { ALLERGEN_CLASSES } from "./allergen-class-definitions.ts";
+import { conditionAlertRules, type ValueSetUseOf } from "./value-set-uses.ts";
 
 /** The subset of a published `custom_value_sets` row these helpers need. */
 export type MatchableValueSet = {
@@ -371,6 +372,91 @@ export function evaluateConditionAlerts(args: {
         triggerCode: code,
         triggerDisplay: display,
         valueSetNames: [slurred ? "Slurred speech" : "Weakness of face muscles"],
+      });
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  The same rules, read from value_set_uses (use_type condition_alert) */
+/* ------------------------------------------------------------------ */
+
+/** Built-in condition_alert uses: exactly the rules `evaluateConditionAlerts` hard-codes (the fallback). */
+export const CONDITION_ALERT_CONSUMER = "Safety Alerts Engine";
+export const DEFAULT_CONDITION_ALERT_USES: ValueSetUseOf<"condition_alert">[] = [
+  {
+    value_set_name: "High-Acuity ED Presentations",
+    rule_key: "rule3-high-acuity",
+    message: "🔴 High-Acuity Presentation — immediate physician review required",
+    rule_order: 3,
+    set_order: 1,
+  },
+  {
+    value_set_name: "Sepsis Indicators",
+    rule_key: "rule4-sepsis",
+    message: "🔴 Sepsis Indicator — initiate 3-hour bundle protocol",
+    rule_order: 4,
+    set_order: 1,
+  },
+  {
+    value_set_name: "Slurred speech",
+    rule_key: "rule5-stroke-signs",
+    message:
+      "🔴 Stroke Warning Sign — immediate neurological assessment, activate the stroke pathway",
+    rule_order: 5,
+    set_order: 1,
+  },
+  {
+    value_set_name: "Weakness of face muscles",
+    rule_key: "rule5-stroke-signs",
+    message:
+      "🔴 Stroke Warning Sign — immediate neurological assessment, activate the stroke pathway",
+    rule_order: 5,
+    set_order: 2,
+  },
+].map(({ value_set_name, ...c }) => ({
+  consumer: CONDITION_ALERT_CONSUMER,
+  value_set_name,
+  use_type: "condition_alert" as const,
+  enabled: true,
+  config: { ...c, severity: "CRITICAL" as const, kind: "Clinical-Acuity" as const },
+}));
+
+export type UseConditionAlertDraft = Omit<ConditionAlertDraft, "ruleKey"> & {
+  ruleKey: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Clinical-Acuity";
+};
+
+/**
+ * `evaluateConditionAlerts`, generalised: the rules come from condition_alert uses. Per condition, rules in order;
+ * a rule fires once per code, named by the first of its sets (in set_order) that holds the code.
+ */
+export function evaluateConditionAlertsFromUses(args: {
+  conditions: CodedFinding[];
+  sets: (valueSetName: string) => MatchableValueSet | undefined;
+  uses: ValueSetUseOf<"condition_alert">[];
+}): UseConditionAlertDraft[] {
+  const rules = conditionAlertRules(args.uses);
+  const out: UseConditionAlertDraft[] = [];
+  const seen = new Set<string>();
+  for (const { code, display } of args.conditions) {
+    if (!code) continue;
+    for (const rule of rules) {
+      const hit = rule.sets.find((name) => extensionalContains(args.sets(name), code));
+      if (!hit) continue;
+      const k = `${rule.ruleKey}|${code}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({
+        ruleKey: rule.ruleKey,
+        message: rule.message,
+        triggerCode: code,
+        triggerDisplay: display,
+        valueSetNames: [hit],
+        severity: rule.severity,
+        kind: rule.kind,
       });
     }
   }
