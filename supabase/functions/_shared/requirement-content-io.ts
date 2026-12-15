@@ -26,6 +26,7 @@ import {
   heldContent,
   liveCodeSet,
   liveMatchColumns,
+  ARRAY_CODE_COLUMNS,
   planDefinition,
   planSearch,
   rankRootHits,
@@ -491,6 +492,22 @@ export function dbLiveCounter(client: MinimalUmlsClient): ContentPort["liveCount
       const counts: Record<string, number> = {};
       for (let i = 0; i < codes.length; i += LIVE_CHUNK) {
         const chunk = codes.slice(i, i + LIVE_CHUNK);
+        if (ARRAY_CODE_COLUMNS.has(col)) {
+          // text[] column: rows whose array shares a code with the chunk; each matching element counts once per row
+          const { data, error } = await client
+            .from(table)
+            .select(column)
+            .overlaps(column, chunk)
+            .limit(50_000);
+          if (error || !Array.isArray(data)) return null;
+          const want = new Set(chunk);
+          for (const r of data as AnyRow[]) {
+            const arr = Array.isArray(r?.[column]) ? (r[column] as unknown[]) : [];
+            for (const k of new Set(arr.map((x) => String(x ?? "").trim())))
+              if (want.has(k)) counts[k] = (counts[k] ?? 0) + 1;
+          }
+          continue;
+        }
         const { data, error } = await client
           .from(table)
           .select(column)

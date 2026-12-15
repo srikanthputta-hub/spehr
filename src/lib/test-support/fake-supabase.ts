@@ -131,6 +131,19 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
       this.filters.push((r) => re.test(String(r[c] ?? "")));
       return this;
     }
+    ilike(c: string, pattern: string) {
+      const re = new RegExp(
+        `^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*")}$`,
+        "i",
+      );
+      this.filters.push((r) => re.test(String(r[c] ?? "")));
+      return this;
+    }
+    /** Array column shares at least one element with `arr` (PostgREST `ov`). */
+    overlaps(c: string, arr: unknown[]) {
+      this.filters.push((r) => Array.isArray(r[c]) && r[c].some((x: unknown) => arr.includes(x)));
+      return this;
+    }
     contains(c: string, v: unknown) {
       this.filters.push((r) => jsonContains(r[c], v));
       return this;
@@ -170,6 +183,7 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
       // column defaults the real tables have (run_at default now())
       if (this.table === "auto_terminologist_log") row.run_at ??= new Date().toISOString();
       if (this.table === "terminology_decisions") row.decided_at ??= new Date().toISOString();
+      if (this.table === "clinical_safety_alerts") row.created_at ??= new Date().toISOString();
       if (this.table === "terminology_requests") {
         row.occurrence_count ??= 1;
         if (activeConflict(row)) return { error: { code: "23505", message: "duplicate key" } };

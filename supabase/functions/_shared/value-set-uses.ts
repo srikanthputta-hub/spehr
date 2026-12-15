@@ -14,6 +14,17 @@
  * | `order_set_trigger` | "CDS Order Sets" or "Safety Alerts Engine" (src/hooks/useCdsSuggestionsWatcher.ts; the codes come from the set as bound to that consumer) | `order_set_id` (an id in `ORDER_SETS`, src/lib/cds-order-sets.ts: acs, infection-workup, sepsis-bundle, septic-shock), `findings_only` (bool: only SNOMED "(finding)" concepts in the set trigger) |
  * | `cohort_tile`       | "Cohort Counts Strip" (src/hooks/useCohortCounts.ts; the set is read by its library name, published) | `tile_key` (stable id), `label` (tile heading after "Admitted · "), `subtitle`, `description` (examples in the hint; may be ""), `order` (int) |
  * | `coding_lookup`     | "Admission Diagnosis Coding" (src/lib/diagnosis-value-set-map.ts) | `keywords` (free-text synonyms, whole-word, case-insensitive), `target_code` (the code looked up inside the set), `order` (int: first matching rule wins) |
+ * | `drug_pair_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, active medication orders) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Drug-Drug"), `a_set`, `b_set` (dependency or library names of the two drug sets; equal for "two different drugs of one set"), `rule_order` |
+ * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order` |
+ *
+ * ## Two-set rules (drug_pair_alert, drug_condition_alert)
+ *
+ * A two-set rule is carried by the use row of each DRUG set it names, with the full rule (both set names) in its
+ * config: the row's `value_set_name` must be `a_set` or `b_set` (pair) or `drug_set` (drug-condition). "Finish in
+ * SPEHR" writes the row when that set is imported, so a pair gets one row per side (identical config, same
+ * `rule_key`). The partner set is looked up by name (bound to the consumer, else the published library), and the rule
+ * stays silent until every set it names is published. The condition set of a drug-condition rule needs no row of its
+ * own (e.g. "SPEHR Chronic Kidney Disease", ordered as a chart chip).
  *
  * Rows are keyed by (consumer, value_set_name, use_type); `value_set_name` is the dependency name the consumer binds
  * (except `cohort_tile`, which is the library set name). `enabled = false` turns a use off.
@@ -34,6 +45,8 @@ export const USE_TYPES = [
   "order_set_trigger",
   "cohort_tile",
   "coding_lookup",
+  "drug_pair_alert",
+  "drug_condition_alert",
 ] as const;
 export type UseType = (typeof USE_TYPES)[number];
 
@@ -58,6 +71,28 @@ export type CohortTileConfig = {
   order: number;
 };
 export type CodingLookupConfig = { keywords: string[]; target_code: string; order: number };
+export type DrugPairAlertConfig = {
+  rule_key: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  /** Alert kind; always "Drug-Drug" (clinical_safety_alerts.kind allows Drug-Allergy, Drug-Drug, Clinical-Acuity). */
+  kind: "Drug-Drug";
+  /** Name of drug set A (dependency name for the consumer, else the published library name). */
+  a_set: string;
+  /** Name of drug set B; equal to a_set for "two different drugs of the same set" (e.g. QT prolonging drugs). */
+  b_set: string;
+  rule_order: number;
+};
+export type DrugConditionAlertConfig = {
+  rule_key: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  /** Always "Clinical-Acuity": the alerts table has no drug-disease kind (see value-set-uses.ts docs). */
+  kind: "Clinical-Acuity";
+  drug_set: string;
+  condition_set: string;
+  rule_order: number;
+};
 
 export type UseConfigByType = {
   chart_chip: ChartChipConfig;
@@ -65,6 +100,8 @@ export type UseConfigByType = {
   order_set_trigger: OrderSetTriggerConfig;
   cohort_tile: CohortTileConfig;
   coding_lookup: CodingLookupConfig;
+  drug_pair_alert: DrugPairAlertConfig;
+  drug_condition_alert: DrugConditionAlertConfig;
 };
 
 /** One validated uses row of a given type. */
@@ -146,7 +183,33 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
       if (int(c.order) === null) return "coding_lookup.order must be a non-negative integer";
       return null;
     }
+    case "drug_pair_alert":
+    case "drug_condition_alert": {
+      const t = type;
+      if (typeof c.rule_key !== "string" || !SLUG.test(c.rule_key))
+        return `${t}.rule_key must be a lowercase slug`;
+      if (!text(c.message, 300)) return `${t}.message must be 1-300 characters`;
+      if (c.severity !== "HIGH" && c.severity !== "CRITICAL")
+        return `${t}.severity must be "HIGH" or "CRITICAL"`;
+      const kind = t === "drug_pair_alert" ? "Drug-Drug" : "Clinical-Acuity";
+      if (c.kind !== kind) return `${t}.kind must be "${kind}"`;
+      const names = t === "drug_pair_alert" ? ["a_set", "b_set"] : ["drug_set", "condition_set"];
+      for (const n of names)
+        if (!text(c[n], 300)) return `${t}.${n} must be a set name (1-300 characters)`;
+      if (int(c.rule_order) === null) return `${t}.rule_order must be an integer`;
+      return null;
+    }
   }
+}
+
+/** A two-set rule row belongs to one of the drug sets it names. Null when fine. */
+function validateOwnership(type: UseType, name: string, c: Record<string, unknown>): string | null {
+  const same = (v: unknown) => typeof v === "string" && v.trim() === name.trim();
+  if (type === "drug_pair_alert" && !same(c.a_set) && !same(c.b_set))
+    return "drug_pair_alert row must belong to its a_set or b_set (value_set_name)";
+  if (type === "drug_condition_alert" && !same(c.drug_set))
+    return "drug_condition_alert row must belong to its drug_set (value_set_name)";
+  return null;
 }
 
 /** Validate one row (from the table or a packet). Never throws. */
@@ -161,7 +224,9 @@ export function validateValueSetUse(row: unknown): UseValidation {
     if (typeof type !== "string" || !(USE_TYPES as readonly string[]).includes(type))
       return { ok: false, reason: `unknown use_type ${JSON.stringify(type)}` };
     if (!isObj(row.config)) return { ok: false, reason: "config must be an object" };
-    const why = validateConfig(type as UseType, row.config);
+    const why =
+      validateConfig(type as UseType, row.config) ??
+      validateOwnership(type as UseType, name, row.config);
     if (why) return { ok: false, reason: why };
     const enabled = row.enabled === undefined ? true : row.enabled;
     if (typeof enabled !== "boolean") return { ok: false, reason: "enabled must be true or false" };
@@ -223,6 +288,10 @@ export function describeUseSpec(spec: UseSpec): string {
       return `cohort tile "${String(c.label)}"`;
     case "coding_lookup":
       return `admission coding lookup (${String(c.target_code)})`;
+    case "drug_pair_alert":
+      return `${String(c.severity)} drug pair alert (${String(c.rule_key)}: ${String(c.a_set)} x ${String(c.b_set)})`;
+    case "drug_condition_alert":
+      return `${String(c.severity)} drug-condition alert (${String(c.rule_key)}: ${String(c.drug_set)} x ${String(c.condition_set)})`;
   }
 }
 
@@ -458,4 +527,63 @@ export function triggerCodesOf(row: unknown, findingsOnly: boolean): string[] {
     out.push(code);
   }
   return out;
+}
+
+/** A drug-pair rule: rows grouped by rule_key, in rule_order. The row of set A (else the first) supplies the rule. */
+export type DrugPairAlertRule = {
+  ruleKey: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Drug-Drug";
+  aSet: string;
+  bSet: string;
+};
+
+/** A drug-condition rule, likewise (the row of its drug set supplies it). */
+export type DrugConditionAlertRule = {
+  ruleKey: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Clinical-Acuity";
+  drugSet: string;
+  conditionSet: string;
+};
+
+function groupRules<T extends "drug_pair_alert" | "drug_condition_alert">(
+  uses: ValueSetUseOf<T>[],
+  headName: (c: UseConfigByType[T]) => string,
+): ValueSetUseOf<T>[] {
+  const groups = new Map<string, ValueSetUseOf<T>[]>();
+  for (const u of byOrder(uses, (x) => x.config.rule_order)) {
+    const g = groups.get(u.config.rule_key) ?? [];
+    g.push(u);
+    groups.set(u.config.rule_key, g);
+  }
+  return [...groups.values()].map(
+    (g) => g.find((u) => u.value_set_name === headName(u.config)) ?? g[0],
+  );
+}
+
+export function drugPairAlertRules(uses: ValueSetUseOf<"drug_pair_alert">[]): DrugPairAlertRule[] {
+  return groupRules(uses, (c) => c.a_set).map((u) => ({
+    ruleKey: u.config.rule_key,
+    message: u.config.message,
+    severity: u.config.severity,
+    kind: u.config.kind,
+    aSet: u.config.a_set,
+    bSet: u.config.b_set,
+  }));
+}
+
+export function drugConditionAlertRules(
+  uses: ValueSetUseOf<"drug_condition_alert">[],
+): DrugConditionAlertRule[] {
+  return groupRules(uses, (c) => c.drug_set).map((u) => ({
+    ruleKey: u.config.rule_key,
+    message: u.config.message,
+    severity: u.config.severity,
+    kind: u.config.kind,
+    drugSet: u.config.drug_set,
+    conditionSet: u.config.condition_set,
+  }));
 }

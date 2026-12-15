@@ -9,6 +9,11 @@
  *   3. High-Acuity Triage        — High-Acuity ED Presentations
  *   4. Sepsis Bundle             — Sepsis Indicators
  *
+ * plus the rules held as data in `value_set_uses` for this consumer: condition_alert (rules 3-7 ...),
+ * drug_pair_alert (two active orders, one from each drug set: QT x QT, ACE/ARB x potassium) and
+ * drug_condition_alert (an active order from a drug set while a current condition is in a condition set:
+ * nephrotoxic or renally cleared drugs x CKD). See supabase/functions/_shared/value-set-uses.ts.
+ *
  * Writes to `clinical_safety_alerts` (one row per patient / admission /
  * trigger code) and mirrors an error line into `auto_doc_logs`. Never
  * auto-resolves — clinician must dismiss manually (auto_resolve_at = null).
@@ -19,10 +24,21 @@ import {
   loadPublishedValueSetsForConsumer,
   requestTerminologyUpdate,
 } from "@/lib/value-set-registry";
-import { loadConsumerSets, usesFor } from "@/lib/value-set-uses";
+import {
+  drugConditionAlertRules,
+  drugPairAlertRules,
+  loadConsumerSets,
+  usesFor,
+} from "@/lib/value-set-uses";
 import {
   DEFAULT_CONDITION_ALERT_USES,
   evaluateConditionAlertsFromUses,
+  evaluateDrugConditionAlerts,
+  evaluateDrugPairAlerts,
+  mergeCurrentFindings,
+  setDisplayFor,
+  type CodedFinding,
+  type DrugRef,
 } from "../../supabase/functions/_shared/safety-alerts-matching";
 import {
   allergyMatchesValueSet,
@@ -598,7 +614,151 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
       }
     }
   }
+
+  /* ---- Drug-pair and drug-condition rules from value_set_uses (the new order against current therapy) ---- */
+  if (code) {
+    await runDrugUseRules(
+      mrn,
+      { patient_name, facility_name, sinceIso },
+      { code, name, medication_order_id: evt.medication_order_id ?? null },
+    );
+  }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Drug-pair / drug-condition rules (value_set_uses)                   */
+/* ------------------------------------------------------------------ */
+
+/** A row read through the generated client, typed loosely (only string fields are read). */
+type DbRow = Record<string, string | null | undefined> & { snomed_codes?: unknown };
+
+type PatientCtx = {
+  patient_name: string | null;
+  facility_name: string | null;
+  sinceIso: string | null;
+};
+
+/** A set by name: as bound to this consumer, else the published library set of that name (a partner set). */
+async function setResolver(): Promise<(name: string) => VsRow | undefined> {
+  const [bound, lib] = await Promise.all([ensureValueSetsLoaded(), loadAllPublishedValueSets()]);
+  return (name) => bound.get(name) ?? lib.find((v) => v.name === name);
+}
+
+/**
+ * The patient's current coded conditions for a drug-condition rule: every ACTIVE condition row (any category: a
+ * chronic disease such as CKD is charted as medical history or a problem-list item and is still present), plus the
+ * admission codes on patients.snomed_codes.
+ */
+async function currentConditionsForDrugRules(
+  mrn: string,
+  patientCodes: unknown,
+): Promise<CodedFinding[]> {
+  const { data, error } = await supabase
+    .from("conditions")
+    .select("snomed_code, snomed_display, display_text, clinical_status")
+    .eq("mrn", mrn)
+    .eq("clinical_status", "active");
+  if (error) console.warn("[safety-alerts] condition lookup failed", error.message);
+  const rows = ((data ?? []) as DbRow[])
+    .map((r) => ({
+      code: String(r?.snomed_code ?? "").trim(),
+      display: String(r?.snomed_display ?? r?.display_text ?? "").trim(),
+    }))
+    .filter((f) => f.code);
+  return mergeCurrentFindings(rows, patientCodes);
+}
+
+/**
+ * drug_pair_alert and drug_condition_alert rules for one patient. With `newOrder`: only what that order adds (it is
+ * held while the alert is pending, as in Rule 2). Without: every pair / drug among the current orders (no order is
+ * held). Rules come from value_set_uses only (no built-in defaults), and a rule stays silent until every set it names
+ * is published. Dedupe as for every rule: once per patient per admission per rule and trigger (drug pair / drug).
+ */
+export async function runDrugUseRules(
+  mrn: string,
+  ctx: PatientCtx,
+  newOrder: (DrugRef & { medication_order_id?: string | null }) | null,
+  patientCodes?: unknown,
+): Promise<void> {
+  try {
+    const [pairUses, condUses] = await Promise.all([
+      usesFor("drug_pair_alert", SAFETY_ALERTS_CONSUMER, []),
+      usesFor("drug_condition_alert", SAFETY_ALERTS_CONSUMER, []),
+    ]);
+    const pairRules = drugPairAlertRules(pairUses);
+    const condRules = drugConditionAlertRules(condUses);
+    if (pairRules.length === 0 && condRules.length === 0) return;
+    const sets = await setResolver();
+    const { data: medRows, error } = await supabase
+      .from("medication_orders")
+      .select("rxnorm_code, medication_name, drug_name, status")
+      .eq("patient_mrn", mrn);
+    if (error) console.warn("[safety-alerts] active meds lookup failed", error.message);
+    const meds = ((medRows ?? []) as DbRow[]).map((m) => ({
+      code: String(m?.rxnorm_code ?? "").trim(),
+      name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
+      status: m?.status ?? null,
+    }));
+    const order = newOrder ? { code: newOrder.code, name: newOrder.name } : null;
+    const pairDrafts = evaluateDrugPairAlerts({ rules: pairRules, sets, meds, newOrder: order });
+    let condDrafts: ReturnType<typeof evaluateDrugConditionAlerts> = [];
+    if (condRules.length > 0) {
+      let codes = patientCodes;
+      if (codes === undefined) {
+        const { data: p } = await supabase
+          .from("patients")
+          .select("snomed_codes")
+          .eq("mrn", mrn)
+          .maybeSingle();
+        codes = (p as DbRow | null)?.snomed_codes ?? [];
+      }
+      condDrafts = evaluateDrugConditionAlerts({
+        rules: condRules,
+        sets,
+        orders: order ? [{ ...order, status: null }] : meds,
+        conditions: await currentConditionsForDrugRules(mrn, codes),
+      });
+    }
+    const holdId = newOrder?.medication_order_id ?? null;
+    for (const d of pairDrafts) {
+      if (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso)) continue;
+      await fireAlert({
+        mrn,
+        ...ctx,
+        ruleKey: d.ruleKey,
+        kind: d.kind,
+        severity: d.severity,
+        message: d.message,
+        triggerCode: d.triggerCode,
+        triggerDisplay: d.triggerDisplay,
+        drug: label(d.drug),
+        drug_b: label(d.partner),
+        medication_order_id: holdId,
+        valueSetNames: d.valueSetNames,
+      });
+    }
+    for (const d of condDrafts) {
+      if (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso)) continue;
+      await fireAlert({
+        mrn,
+        ...ctx,
+        ruleKey: d.ruleKey,
+        kind: d.kind,
+        severity: d.severity,
+        message: d.message,
+        triggerCode: d.triggerCode,
+        triggerDisplay: d.triggerDisplay,
+        drug: label(d.drug),
+        medication_order_id: holdId,
+        valueSetNames: d.valueSetNames,
+      });
+    }
+  } catch (e) {
+    console.warn("[safety-alerts] drug use rules failed", e);
+  }
+}
+
+const label = (d: DrugRef) => d.name || d.code;
 
 /* ------------------------------------------------------------------ */
 /*  RULE 3 & 4 — NLP approval triggers                                 */
@@ -662,6 +822,9 @@ async function fireConditionAlerts(
     uses,
   });
   if (drafts.length === 0) return;
+  // A code held only on patients.snomed_codes has no display of its own: name it as the set does.
+  const shown = (d: (typeof drafts)[number]) =>
+    d.triggerDisplay || setDisplayFor(vs.get(d.valueSetNames[0]), d.triggerCode) || d.triggerCode;
 
   const { data: pRow } = await supabase
     .from("patients")
@@ -686,8 +849,8 @@ async function fireConditionAlerts(
       severity: d.severity,
       message: d.message,
       triggerCode: d.triggerCode,
-      triggerDisplay: d.triggerDisplay,
-      drug: d.triggerDisplay,
+      triggerDisplay: shown(d),
+      drug: shown(d),
       valueSetNames: d.valueSetNames,
     });
   }
@@ -708,7 +871,8 @@ export async function runNlpApprovalRules(auditRow: {
 }
 
 /**
- * Rules 3, 4 and 5 from the patient's CURRENT coded conditions (this encounter's diagnoses, active), for an
+ * Condition alerts from the patient's CURRENT coded conditions (this encounter's diagnoses, active, plus the
+ * admission codes on patients.snomed_codes), then the standing drug-pair / drug-condition rules, for an
  * admitted patient. Runs when a condition is recorded and when the chart is opened, so it works on the data the
  * app actually holds, not only after an NLP approval.
  */
@@ -716,10 +880,11 @@ export async function runConditionRules(mrn: string): Promise<void> {
   if (!mrn) return;
   const { data: pat } = await supabase
     .from("patients")
-    .select("status")
+    .select("status, snomed_codes, name, first_name, last_name, facility_name, admission_time")
     .eq("mrn", mrn)
     .maybeSingle();
   if (String((pat as any)?.status ?? "").toLowerCase() !== "admitted") return;
+  const patientCodes: unknown = (pat as DbRow | null)?.snomed_codes ?? [];
   const { data: rows, error } = await supabase
     .from("conditions")
     .select("snomed_code, snomed_display, display_text, category, clinical_status")
@@ -737,5 +902,18 @@ export async function runConditionRules(mrn: string): Promise<void> {
     }))
     .filter((f) => f.code)
     .map((f) => ({ code: f.code, display: f.display || f.code }));
-  await fireConditionAlerts(mrn, findings);
+  // Plus the admission codes held only on patients.snomed_codes (acute pathways: ACS, PE, febrile neutropenia).
+  await fireConditionAlerts(mrn, mergeCurrentFindings(findings, patientCodes));
+  // Standing drug rules: current orders against each other and against current conditions.
+  const p = pat as DbRow | null;
+  await runDrugUseRules(
+    mrn,
+    {
+      patient_name: p?.name ?? ([p?.first_name ?? "", p?.last_name ?? ""].join(" ").trim() || null),
+      facility_name: p?.facility_name ?? null,
+      sinceIso: p?.admission_time ?? null,
+    },
+    null,
+    patientCodes,
+  );
 }

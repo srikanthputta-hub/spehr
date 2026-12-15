@@ -55,13 +55,15 @@ afterEach(() => {
 });
 
 const byName = (name: string) => USE_CATALOGUE.find((o) => o.name === name)!;
+/** The first half of wave 1 (the six chip / condition orders); the planning tests below were written for it. */
+const FIRST: readonly CatalogueOrder[] = USE_CATALOGUE.filter((o) => o.rank <= 8);
 
 /* ------------------------------------------------------------------ */
 /*  The catalogue                                                      */
 /* ------------------------------------------------------------------ */
 
 describe("the use catalogue", () => {
-  it("holds the six wave 1 orders, ranked, each with a valid use under its own name", () => {
+  it("holds the wave 1 orders, ranked, each with a valid use under its own name", () => {
     expect(USE_CATALOGUE.map((o) => o.name)).toEqual([
       "SPEHR Heart Failure",
       "SPEHR Chronic Kidney Disease",
@@ -69,7 +71,16 @@ describe("the use catalogue", () => {
       "SPEHR Malignant Neoplastic Disease",
       "SPEHR Hyperglycemic Crisis",
       "SPEHR Asthma",
+      "SPEHR QT Prolonging Drugs",
+      "SPEHR ACE Inhibitors and ARBs",
+      "SPEHR Potassium Supplements and Potassium-Sparing Diuretics",
+      "SPEHR Renally Cleared Drugs Requiring Dose Adjustment",
+      "SPEHR Nephrotoxic Drugs",
+      "SPEHR Acute Coronary Syndrome",
+      "SPEHR Febrile Neutropenia",
+      "SPEHR Acute Pulmonary Embolism",
     ]);
+    expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
     expect(new Set(ranks).size).toBe(ranks.length);
     for (const o of USE_CATALOGUE) {
@@ -113,11 +124,16 @@ describe("the use catalogue", () => {
       expect(SEARCH_PLAN_REGISTRY[normText(o.name)], o.name).toEqual(o.search);
       const dep = catalogueDependencyRow(o, "d1");
       const plan = planSearch(contentRequirementOf(dep));
-      expect(plan).toMatchObject({
+      const drug = o.vocabulary === "RxNorm";
+      expect(dep.lookup_mode, o.name).toBe(drug ? "drug" : "by_name");
+      expect(plan, o.name).toMatchObject({
         source: "registry",
         shape: o.search.shape,
-        vocabulary: "SNOMED CT",
-        kind: "condition",
+        vocabulary: o.vocabulary,
+        kind: drug ? "drug" : "condition",
+        // drug sets are searched as SNOMED CT substances, then crosswalked to RxNorm
+        searchVocabulary: "SNOMED CT",
+        rootKind: drug ? "substance" : "condition",
       });
       expect(plan.terms).toEqual(o.search.terms);
     }
@@ -195,7 +211,12 @@ const CKD = draft("chronic-kidney-disease-3aef3f7e", "Chronic kidney disease");
 
 describe("planCatalogueOrders", () => {
   it("adopts the two drafts and places the rest in rank order", () => {
-    const plan = planCatalogueOrders({ deps: [], packets: [HF, CKD], publishedNames: new Set() });
+    const plan = planCatalogueOrders({
+      deps: [],
+      packets: [HF, CKD],
+      publishedNames: new Set(),
+      catalogue: FIRST,
+    });
     expect(plan.actions.map((a) => [a.kind, a.order.name])).toEqual([
       ["adopt", "SPEHR Heart Failure"],
       ["adopt", "SPEHR Chronic Kidney Disease"],
@@ -213,6 +234,7 @@ describe("planCatalogueOrders", () => {
       deps: [],
       packets: [...seven, HF, CKD],
       publishedNames: new Set(),
+      catalogue: FIRST,
     });
     expect(plan.open).toBe(7);
     expect(plan.cap).toBe(CATALOGUE_WIP_CAP);
@@ -281,6 +303,7 @@ describe("planCatalogueOrders", () => {
       deps,
       packets,
       publishedNames: new Set(["spehr malignant neoplastic disease"]),
+      catalogue: FIRST,
     });
     expect(plan.actions.map((a) => a.order.name)).toEqual(["SPEHR Hyperglycemic Crisis"]);
     const why = Object.fromEntries(plan.skipped.map((s) => [s.name, s.reason]));
@@ -339,6 +362,36 @@ describe("planCatalogueOrders", () => {
     expect(again.open).toBe(1);
   });
 
+  it("the whole catalogue: rank order under the unchanged 10-order cap, drug sets placed as drug lookups", () => {
+    const plan = planCatalogueOrders({ deps: [], packets: [HF, CKD], publishedNames: new Set() });
+    expect(plan.actions.map((a) => a.order.name)).toEqual([
+      "SPEHR Heart Failure",
+      "SPEHR Chronic Kidney Disease",
+      "SPEHR Fall Risk Conditions",
+      "SPEHR Malignant Neoplastic Disease",
+      "SPEHR Hyperglycemic Crisis",
+      "SPEHR Asthma",
+      "SPEHR QT Prolonging Drugs",
+      "SPEHR ACE Inhibitors and ARBs",
+      "SPEHR Potassium Supplements and Potassium-Sparing Diuretics",
+      "SPEHR Renally Cleared Drugs Requiring Dose Adjustment",
+    ]);
+    expect(plan.skipped.map((s) => s.name)).toEqual([
+      "SPEHR Nephrotoxic Drugs",
+      "SPEHR Acute Coronary Syndrome",
+      "SPEHR Febrile Neutropenia",
+      "SPEHR Acute Pulmonary Embolism",
+    ]);
+    expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
+    expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({
+      consumer: "Safety Alerts Engine",
+      lookup_mode: "drug",
+    });
+    expect(adoptedConsumerRef(HF, byName("SPEHR Heart Failure"), "d").requirement.lookup_mode).toBe(
+      "by_name",
+    );
+  });
+
   it("a test catalogue and cap can be passed in", () => {
     const one: CatalogueOrder[] = [{ ...byName("SPEHR Asthma"), rank: 1 }];
     const plan = planCatalogueOrders({
@@ -391,7 +444,7 @@ describe("runCatalogueOrderPass then runRequirementPacketPass", () => {
 
   it("adopts the drafts, places the rest as waiting dependencies, and every brief carries its use", async () => {
     const { db, newId } = setup();
-    const r = await runCatalogueOrderPass(db as never, { newId });
+    const r = await runCatalogueOrderPass(db as never, { newId, catalogue: FIRST });
     expect(r).toMatchObject({ adopted: 2, placed: 4, repaired: 0, errors: 0, open: 6 });
 
     const deps = db.tables.value_set_dependencies;
@@ -424,7 +477,7 @@ describe("runCatalogueOrderPass then runRequirementPacketPass", () => {
     expect(pass.created).toBe(4); // the four placed orders; HF and CKD are not drafted again
     const packets = db.tables.vsac_authoring_packets;
     expect(packets).toHaveLength(6);
-    for (const o of USE_CATALOGUE) {
+    for (const o of FIRST) {
       const p = packets.find(
         (x) => x.title === o.name || x.consumer_ref?.dependency_names?.includes(o.name),
       )!;
@@ -432,7 +485,7 @@ describe("runCatalogueOrderPass then runRequirementPacketPass", () => {
     }
 
     // a second cycle places nothing new
-    const again = await runCatalogueOrderPass(db as never, { newId });
+    const again = await runCatalogueOrderPass(db as never, { newId, catalogue: FIRST });
     expect(again).toMatchObject({ placed: 0, adopted: 0, repaired: 0, open: 6 });
     expect(db.tables.value_set_dependencies).toHaveLength(6);
   });
