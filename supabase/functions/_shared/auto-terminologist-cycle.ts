@@ -172,6 +172,8 @@ import { vsacSafeText, vsacSafeTextPatch } from "./vsac-safe-text.ts";
 import { allergenClassForRequest, classAliasTokenSource } from "./allergen-class-definitions.ts";
 import { readRequirement, runRequirementPacketPass } from "./requirement-packets.ts";
 import { createRequirementContentAuthor } from "./requirement-content-io.ts";
+import { runCatalogueOrderPass } from "./catalogue-orders.ts";
+import { catalogueUseFor } from "./use-catalogue.ts";
 import type { AllergenClassPacketResult } from "./allergen-class-packets.ts";
 
 /* ------------------------------------------------------------------ */
@@ -4705,6 +4707,11 @@ export type CycleDeps = {
    * edge function (service role). Runs before and after the verification pass. */
   requirementPackets?: boolean;
   /**
+   * Place the use catalogue's orders (catalogue-orders.ts) just before the requirement pass, which turns them into
+   * briefs that carry their use. On whenever `requirementPackets` is; `false` turns it off.
+   */
+  catalogueOrders?: boolean;
+  /**
    * Author brief content inside the main cycle (default true). The edge function turns it off: the main cycle
    * already uses much of the platform's 150 second limit, and authoring has its own run (runContentAuthoringOnly).
    */
@@ -4805,6 +4812,7 @@ export async function runAutoTerminologistCycle(
     const authoring = !!verifyOpts?.umlsApiKey;
     const authorHere = authoring && deps.authorContentInCycle !== false;
     let authoredThisCycle = false;
+    let catalogueOrdered = false;
     const runRequirements = async () => {
       if (!deps.requirementPackets) return;
       try {
@@ -4818,11 +4826,22 @@ export async function runAutoTerminologistCycle(
               })
             : null;
         authoredThisCycle = true;
+        if (deps.catalogueOrders !== false && !catalogueOrdered) {
+          catalogueOrdered = true;
+          try {
+            const c = await runCatalogueOrderPass(client);
+            if (c.placed + c.adopted + c.repaired + c.errors > 0)
+              console.log("[auto-term] catalogue orders", JSON.stringify(c));
+          } catch (e) {
+            console.warn("[auto-term] catalogue order pass failed", e);
+          }
+        }
         const r = await runRequirementPacketPass(client, {
           isHandledElsewhere: (name) => !!allergenClassForRequest(name),
           vsac: deps.vsac ?? null,
           author,
           requireContent: authoring,
+          useFor: catalogueUseFor,
         });
         requirementCreated += r.created;
         requirementAdvanced += r.advanced;
@@ -5069,6 +5088,7 @@ export async function runContentAuthoringOnly(
     vsac: null,
     author,
     requireContent: true,
+    useFor: catalogueUseFor,
   });
   return {
     authored: r.contentAuthored ?? 0,

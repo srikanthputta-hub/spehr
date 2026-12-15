@@ -76,6 +76,9 @@ const RULE_LABEL: Record<string, string> = {
   "rule2-anticoag-bleed": "Anticoagulant and NSAID bleeding risk",
   "rule3-high-acuity": "High-acuity presentation",
   "rule4-sepsis": "Sepsis indicator",
+  "rule5-stroke-signs": "Stroke warning sign",
+  "rule6-acute-confusion": "Acute confusion",
+  "rule7-hyperglycaemic-crisis": "Hyperglycaemic crisis",
 };
 
 function ruleLabel(rule: string | null | undefined): string {

@@ -29,6 +29,7 @@ import type { RequirementContentAuthor } from "./requirement-content-io.ts";
 import type { MinimalUmlsClient } from "./value-set-registry.ts";
 import type { VsacGateway } from "./vsac-client.ts";
 import { nameScore, significantTokens } from "./vsac-discovery.ts";
+import { readUseSpec, type UseSpec } from "./value-set-uses.ts";
 
 type AnyRow = Record<string, any>;
 
@@ -310,6 +311,8 @@ export type RequirementPassResult = {
   contentAttached?: number;
   /** Authoring runs that could not finish (a lookup did not answer): retried next cycle. */
   contentRetries?: number;
+  /** Open briefs that were given the use their catalogue order carries (consumer_ref.use). */
+  usesAttached?: number;
   skipped?: string;
 };
 
@@ -322,6 +325,8 @@ const VSAC_RECHECK_MS = 7 * 24 * 60 * 60_000;
 const MIN_NAME_MATCH = 0.75;
 const OPEN_REQUEST_STATUSES = ["pending", "awaiting_steward", "clarification_needed"];
 const OID_SHAPE = /^[0-9]+(\.[0-9]+)+$/;
+/** Statuses in which a brief can still be given its use (before it is published in VSAC). */
+const OPEN_FOR_USE = ["draft", "needs_clinical_decision", "ready_to_author", "authoring_in_vsac"];
 
 /** An existing open request for the same set name, whoever filed it. Pure. */
 export function findOpenRequest(requests: AnyRow[], name: string): AnyRow | null {
@@ -427,6 +432,11 @@ export async function runRequirementPacketPass(
     author?: RequirementContentAuthor | null;
     /** Only briefs with authored content advance (default: whenever `author` is set). */
     requireContent?: boolean;
+    /**
+     * The use a waiting consumer's set will drive (the use catalogue, use-catalogue.ts `catalogueUseFor`). A brief for
+     * such a dependency carries it in `consumer_ref.use`, so "Finish in SPEHR" wires it on import. Absent: no uses.
+     */
+    useFor?: (dep: AnyRow) => UseSpec | null;
   } = {},
 ): Promise<RequirementPassResult> {
   const result: RequirementPassResult = {
@@ -530,7 +540,9 @@ export async function runRequirementPacketPass(
   ).slice(0, MAX_CREATE_PER_CYCLE);
   for (const dep of need) {
     const requestId = await ensureRequest(dep);
-    const row = { ...buildRequirementPacketRow(dep), request_id: requestId };
+    const row: AnyRow = { ...buildRequirementPacketRow(dep), request_id: requestId };
+    const use = opts.useFor?.(dep) ?? null;
+    if (use) row.consumer_ref = { ...row.consumer_ref, use };
     const { data: inserted, error } = await client
       .from("vsac_authoring_packets")
       .insert(row)
@@ -581,6 +593,49 @@ export async function runRequirementPacketPass(
     }
     p.request_id = requestId;
     result.adopted += 1;
+  }
+
+  // 2a. an open brief whose consumer has a catalogue use but does not carry it yet gets it (a brief made before the
+  // order, or adopted by it). The status never changes; a brief with the vs agent is updated directly.
+  if (opts.useFor) {
+    for (const p of packets as AnyRow[]) {
+      const req = readRequirement(p.consumer_ref);
+      const st = String(p.status);
+      if (!req || !OPEN_FOR_USE.includes(st)) continue;
+      if ((p.consumer_ref as AnyRow)?.use != null) continue;
+      const names = (p.consumer_ref as AnyRow)?.dependency_names;
+      const dep = byDepId.get(req.dependency_id) ?? {
+        consumer: req.consumer,
+        value_set_name: Array.isArray(names) ? names[0] : p.title,
+      };
+      const use = opts.useFor(dep);
+      if (!use || readUseSpec({ use }).reason) continue;
+      const cref = { ...(p.consumer_ref as AnyRow), use };
+      let failed: string | null = null;
+      if (st === "authoring_in_vsac") {
+        const { error } = await client
+          .from("vsac_authoring_packets")
+          .update({ consumer_ref: cref })
+          .eq("id", p.id)
+          .eq("status", "authoring_in_vsac");
+        failed = error ? String(error.message ?? error) : null;
+      } else {
+        const wrote = await client.rpc!("packet_update_fields", {
+          p_packet_id: p.id,
+          p_patch: { consumer_ref: cref },
+          p_actor: ACTOR,
+        });
+        failed = wrote?.error ? String(wrote.error.message ?? wrote.error) : null;
+        if (!failed) p.verification_status = "pending";
+      }
+      if (failed) {
+        result.errors += 1;
+        console.warn("[auto-term] requirement: could not attach the use", p.slug, failed);
+        continue;
+      }
+      p.consumer_ref = cref;
+      result.usesAttached = (result.usesAttached ?? 0) + 1;
+    }
   }
 
   // 2b. briefs written with an older wording are rewritten in place (only while nobody is authoring them)

@@ -17,6 +17,10 @@ import {
   btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
 import { authoredContentOf, contentCaption } from "@/lib/packet-content";
+import {
+  describeUseSpec,
+  readUseSpec,
+} from "../../../../supabase/functions/_shared/value-set-uses";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
 import { useRetirements, useWireFindings } from "@/components/admin/dictionary/use-board-extras";
 import { ToRetireList } from "@/components/admin/dictionary/ToRetireList";
@@ -61,6 +65,22 @@ function WhatItWillDo({ p }: { p: VsacPacket }) {
   return (
     <div className="text-xs text-slate-700" data-testid="row-what-it-does">
       {c.what_it_will_do}
+    </div>
+  );
+}
+
+/** "Will drive: chart chip "HF"" when the packet carries a valid use (a catalogue order), else null. Pure. */
+export function willDriveFor(p: Pick<VsacPacket, "consumer_ref">): string | null {
+  const { spec } = readUseSpec(p.consumer_ref);
+  return spec ? `Will drive: ${describeUseSpec(spec)}` : null;
+}
+
+function WillDrive({ p }: { p: VsacPacket }) {
+  const text = willDriveFor(p);
+  if (!text) return null;
+  return (
+    <div className="text-xs text-slate-700" data-testid="row-will-drive">
+      {text}
     </div>
   );
 }
@@ -213,6 +233,7 @@ export function BoardLists({
                     {captionFor(p)}
                   </div>
                   <WhatItWillDo p={p} />
+                  <WillDrive p={p} />
                 </div>
                 <PacketLink slug={p.slug} title={p.title} />
               </li>
