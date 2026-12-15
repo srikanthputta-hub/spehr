@@ -630,6 +630,206 @@ export function umlsProxyContentPort(
   };
 }
 
+/* ------------------------------------------------------------------ */
+/*  The direct port: NLM's UMLS and RxNav, no second edge function        */
+/* ------------------------------------------------------------------ */
+
+const UTS = "https://uts-ws.nlm.nih.gov/rest";
+const RXNAV = "https://rxnav.nlm.nih.gov/REST";
+const HIERARCHY_CAP = 500;
+const RELATION_PAGE = 50;
+
+type Got = { status: number; body: AnyRow | null } | null;
+
+/**
+ * GET with pacing and retries. Resolves to null only when NLM cannot be reached after the retries (network error,
+ * 429 or 5xx); a 404 is an answer ({status: 404}). The api key never appears in a message.
+ */
+function createDirectGet(fetchImpl: FetchLike, apiKey: string) {
+  return async (url: string): Promise<Got> => {
+    let why = "no response";
+    for (let attempt = 0; ; attempt++) {
+      await paced();
+      try {
+        const res = await fetchImpl(url, { headers: { Accept: "application/json" } });
+        if (res.status === 404) return { status: 404, body: null };
+        if (res.status >= 200 && res.status < 300) {
+          let body: AnyRow | null = null;
+          try {
+            body = (await res.json()) as AnyRow;
+          } catch {
+            body = null;
+          }
+          return { status: res.status, body };
+        }
+        why = `HTTP ${res.status}`;
+        if (res.status !== 429 && res.status < 500) return { status: res.status, body: null };
+      } catch (e) {
+        why = `threw ${String(e).slice(0, 100)}`;
+      }
+      const wait = proxyTiming.waitsMs[attempt];
+      if (wait === undefined) {
+        const shown = url.split("?")[0].replace(UTS, "UTS").replace(RXNAV, "RxNav");
+        console.warn(
+          `[auto-term] direct lookup failed after ${attempt + 1} attempts: ${why} (${shown.replaceAll(apiKey, "***")})`,
+        );
+        return null;
+      }
+      await sleep(wait);
+    }
+  };
+}
+
+function relatedRows(body: AnyRow | null): Array<{ code: string; name: string }> {
+  const rows = Array.isArray(body?.result) ? (body!.result as AnyRow[]) : [];
+  const out: Array<{ code: string; name: string }> = [];
+  for (const r of rows) {
+    let code = String(r?.ui ?? "").trim();
+    if (!code) {
+      const tail = String(r?.code ?? "");
+      code = tail.includes("/") ? (tail.split("/").pop() ?? "") : tail;
+    }
+    if (code && code !== "NONE") out.push({ code, name: String(r?.name ?? "") });
+  }
+  return out;
+}
+
+/**
+ * The same lookups as the umls-proxy port, made straight to NLM from the authoring run. Used when a UMLS key is
+ * configured: one fewer hop per lookup, and no edge-to-edge invocation limit to hit over ~100 lookups per drug set.
+ */
+export function directUmlsContentPort(
+  verifier: Pick<ContentPort, "verify" | "version">,
+  liveCounts: ContentPort["liveCounts"],
+  opts: { apiKey: string; fetchImpl?: FetchLike },
+): ContentPort {
+  const key = encodeURIComponent(opts.apiKey);
+  const get = createDirectGet(opts.fetchImpl ?? ((u, i) => fetch(u, i)), opts.apiKey);
+
+  /** Pages of ancestors / descendants of a source concept (404 = none). null = NLM did not answer. */
+  async function related(
+    sab: string,
+    code: string,
+    relation: "ancestors" | "descendants",
+    cap: number,
+    maxPages: number,
+  ): Promise<Array<{ code: string; name: string }> | null> {
+    const out: Array<{ code: string; name: string }> = [];
+    const seen = new Set<string>();
+    for (let page = 1; page <= maxPages; page++) {
+      const r = await get(
+        `${UTS}/content/current/source/${encodeURIComponent(sab)}/${encodeURIComponent(code)}/${relation}` +
+          `?pageNumber=${page}&pageSize=${RELATION_PAGE}&apiKey=${key}`,
+      );
+      if (r === null) return null;
+      if (r.status !== 200) break;
+      const rows = relatedRows(r.body);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        if (seen.has(row.code)) continue;
+        seen.add(row.code);
+        out.push(row);
+        if (out.length >= cap) return out;
+      }
+      if (rows.length < RELATION_PAGE) break;
+    }
+    return out;
+  }
+
+  return {
+    async search(term, sab) {
+      const qs = new URLSearchParams({
+        string: term,
+        sabs: sab,
+        returnIdType: "sourceUi",
+        searchType: "words",
+        pageSize: "25",
+      });
+      const r = await get(`${UTS}/search/current?${qs}&apiKey=${key}`);
+      if (r === null || r.status !== 200) return r === null ? null : [];
+      const rows = Array.isArray(r.body?.result?.results)
+        ? (r.body!.result.results as AnyRow[])
+        : [];
+      return rows
+        .map((x) => ({ code: String(x?.ui ?? "").trim(), name: String(x?.name ?? "") }))
+        .filter((x) => x.code && x.code !== "NONE");
+    },
+    async isA(code, ancestor, sab) {
+      if (code === ancestor) return true;
+      const anc = await related(sab, code, "ancestors", Infinity, 10);
+      return anc === null ? null : anc.some((a) => a.code === ancestor);
+    },
+    async expand(code, sab) {
+      const anchor = await get(
+        `${UTS}/content/current/source/${encodeURIComponent(sab)}/${encodeURIComponent(code)}?apiKey=${key}`,
+      );
+      if (anchor === null) return null;
+      const name = String(anchor.body?.result?.name ?? "");
+      const desc = await related(sab, code, "descendants", HIERARCHY_CAP - 1, 12);
+      if (desc === null) return null;
+      const rows = [{ code, name }, ...desc];
+      return { rows: rows.slice(0, HIERARCHY_CAP), truncated: rows.length >= HIERARCHY_CAP };
+    },
+    async crosswalk(code, fromSab, toSab) {
+      const r = await get(
+        `${UTS}/crosswalk/current/source/${encodeURIComponent(fromSab)}/${encodeURIComponent(code)}` +
+          `?targetSource=${encodeURIComponent(toSab)}&apiKey=${key}`,
+      );
+      if (r === null) return null;
+      if (r.status === 200) {
+        const rows = Array.isArray(r.body?.result) ? (r.body!.result as AnyRow[]) : [];
+        const hits = rows
+          .map((x) => ({ code: String(x?.ui ?? "").trim(), name: String(x?.name ?? "") }))
+          .filter((x) => x.code && x.code !== "NONE");
+        if (hits.length > 0) return hits;
+      }
+      // no direct crosswalk: go through the concept (CUI) and take its atoms in the target vocabulary
+      const src = await get(
+        `${UTS}/content/current/source/${encodeURIComponent(fromSab)}/${encodeURIComponent(code)}?apiKey=${key}`,
+      );
+      if (src === null) return null;
+      const cui = String(src.body?.result?.concept ?? "").match(/CUI\/([A-Z0-9]+)/i)?.[1];
+      if (!cui) return [];
+      const atoms = await get(
+        `${UTS}/content/current/CUI/${encodeURIComponent(cui)}/atoms?sabs=${encodeURIComponent(toSab)}&apiKey=${key}`,
+      );
+      if (atoms === null) return null;
+      const seen = new Set<string>();
+      const out: SearchHit[] = [];
+      for (const a of Array.isArray(atoms.body?.result) ? (atoms.body!.result as AnyRow[]) : []) {
+        const c = a?.code ? String(a.code).split("/").pop() : "";
+        if (!c || c === "NONE" || seen.has(c)) continue;
+        seen.add(c);
+        out.push({ code: c, name: String(a.name ?? "") });
+        if (out.length >= 10) break;
+      }
+      return out;
+    },
+    async rxProperties(rxcui) {
+      const r = await get(`${RXNAV}/rxcui/${encodeURIComponent(rxcui)}/properties.json`);
+      if (r === null) return null;
+      const p = r.body?.properties;
+      if (!p || typeof p !== "object" || !p.rxcui) return "unknown";
+      return {
+        code: String(p.rxcui),
+        name: String(p.name ?? ""),
+        tty: String(p.tty ?? ""),
+        suppress: p.suppress == null ? null : String(p.suppress),
+      };
+    },
+    async rxRelated(rxcui, ttys) {
+      const r = await get(
+        `${RXNAV}/rxcui/${encodeURIComponent(rxcui)}/related.json?tty=${encodeURIComponent(ttys.join(" "))}`,
+      );
+      if (r === null) return null;
+      return r.body ? parseRxNavRelated(r.body) : [];
+    },
+    verify: verifier.verify,
+    version: verifier.version,
+    liveCounts,
+  };
+}
+
 /** Requirements authored per cycle (each is many lookups). */
 export const AUTHOR_PER_CYCLE = 2;
 const AUTHOR_DEADLINE_MS = 90_000;
@@ -656,14 +856,18 @@ export function createRequirementContentAuthor(opts: {
     maxRequests: AUTHOR_MAX_REQUESTS,
     deadlineAt: now() + AUTHOR_DEADLINE_MS,
   });
-  const port = umlsProxyContentPort(
-    opts.client,
-    createContentVerifier({
-      snomedFhirBase: opts.snomedFhirBase,
-      umlsApiKey: opts.umlsApiKey,
-      env,
-    }),
-  );
+  const verifier = createContentVerifier({
+    snomedFhirBase: opts.snomedFhirBase,
+    umlsApiKey: opts.umlsApiKey,
+    env,
+  });
+  // With a UMLS key the lookups go straight to NLM; without one they go through the umls-proxy function.
+  const port = opts.umlsApiKey
+    ? directUmlsContentPort(verifier, dbLiveCounter(opts.client), {
+        apiKey: opts.umlsApiKey,
+        fetchImpl: opts.fetchImpl,
+      })
+    : umlsProxyContentPort(opts.client, verifier);
   return {
     perCycle: AUTHOR_PER_CYCLE,
     author: (req, notes) =>

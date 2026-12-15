@@ -29,6 +29,7 @@ import {
 } from "../../supabase/functions/_shared/requirement-content";
 import {
   authorRequirementContent,
+  directUmlsContentPort,
   setProxyTimingForTests,
   umlsProxyContentPort,
   type ContentPort,
@@ -797,5 +798,179 @@ describe("the umls-proxy port retries a transient miss", () => {
     const port = umlsProxyContentPort(client as never, verifier, async () => ({}));
     expect(await port.crosswalk("1", "SNOMEDCT_US", "RXNORM")).toBeNull();
     expect(calls).toBe(4);
+  });
+});
+
+describe("the direct NLM port", () => {
+  setProxyTimingForTests({ gapMs: 0, waitsMs: [1, 1, 1] });
+  const verifier = {
+    verify: async () => ({ outcome: "active" as const, display: "x" }),
+    version: async () => null,
+  };
+  type Reply = { status: number; body?: unknown } | Error;
+  /** A fetch that answers by the first matching URL fragment; each reply may be a list used one after another. */
+  function fakeFetch(routes: Array<[string, Reply | Reply[]]>) {
+    const calls: string[] = [];
+    const counters = new Map<string, number>();
+    const fn = async (url: string) => {
+      calls.push(url);
+      for (const [frag, reply] of routes) {
+        if (!url.includes(frag)) continue;
+        const list = Array.isArray(reply) ? reply : [reply];
+        const n = counters.get(frag) ?? 0;
+        counters.set(frag, n + 1);
+        const r = list[Math.min(n, list.length - 1)];
+        if (r instanceof Error) throw r;
+        return { status: r.status, json: async () => r.body ?? {} };
+      }
+      return { status: 404, json: async () => ({}) };
+    };
+    return { fn, calls };
+  }
+  const port = (routes: Array<[string, Reply | Reply[]]>) => {
+    const f = fakeFetch(routes);
+    return {
+      p: directUmlsContentPort(verifier, async () => ({}), {
+        apiKey: "SECRETKEY",
+        fetchImpl: f.fn,
+      }),
+      calls: f.calls,
+    };
+  };
+
+  it("search returns the concept codes and drops NONE rows", async () => {
+    const { p, calls } = port([
+      [
+        "/search/current",
+        {
+          status: 200,
+          body: {
+            result: {
+              results: [
+                { ui: "426722004", name: "Iodinated contrast media" },
+                { ui: "NONE", name: "NONE" },
+              ],
+            },
+          },
+        },
+      ],
+    ]);
+    expect(await p.search("Iodinated contrast media", "SNOMEDCT_US")).toEqual([
+      { code: "426722004", name: "Iodinated contrast media" },
+    ]);
+    expect(calls[0]).toContain("searchType=words");
+    expect(calls[0]).toContain("returnIdType=sourceUi");
+  });
+
+  it("crosswalk: a direct match is returned, and an empty answer falls back to the concept's atoms", async () => {
+    const direct = port([
+      ["/crosswalk/", { status: 200, body: { result: [{ ui: "7454", name: "nitrofurantoin" }] } }],
+    ]);
+    expect(await direct.p.crosswalk("1", "SNOMEDCT_US", "RXNORM")).toEqual([
+      { code: "7454", name: "nitrofurantoin" },
+    ]);
+    const fallback = port([
+      ["/crosswalk/", { status: 404 }],
+      [
+        "/content/current/source/SNOMEDCT_US/2",
+        { status: 200, body: { result: { concept: "https://x/CUI/C0001" } } },
+      ],
+      [
+        "/CUI/C0001/atoms",
+        {
+          status: 200,
+          body: { result: [{ code: "https://x/RXNORM/99", name: "drug", rootSource: "RXNORM" }] },
+        },
+      ],
+    ]);
+    expect(await fallback.p.crosswalk("2", "SNOMEDCT_US", "RXNORM")).toEqual([
+      { code: "99", name: "drug" },
+    ]);
+    const none = port([
+      ["/crosswalk/", { status: 404 }],
+      ["/content/current/source/SNOMEDCT_US/3", { status: 404 }],
+    ]);
+    expect(await none.p.crosswalk("3", "SNOMEDCT_US", "RXNORM")).toEqual([]);
+  });
+
+  it("retries a 500 and a thrown error, then succeeds", async () => {
+    const { p, calls } = port([
+      [
+        "/crosswalk/",
+        [
+          { status: 500 },
+          new Error("reset"),
+          { status: 200, body: { result: [{ ui: "5", name: "x" }] } },
+        ],
+      ],
+    ]);
+    expect(await p.crosswalk("1", "SNOMEDCT_US", "RXNORM")).toEqual([{ code: "5", name: "x" }]);
+    expect(calls.filter((c) => c.includes("/crosswalk/"))).toHaveLength(3);
+  });
+
+  it("answers null (retry the run) when NLM never answers, without leaking the key", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { p } = port([["/search/current", { status: 503 }]]);
+    expect(await p.search("x", "SNOMEDCT_US")).toBeNull();
+    const logged = warn.mock.calls.map((c) => String(c[0])).join(" ");
+    expect(logged).toContain("direct lookup failed");
+    expect(logged).not.toContain("SECRETKEY");
+    warn.mockRestore();
+  });
+
+  it("expand lists the root first and follows pages; truncated only at the cap", async () => {
+    const page = (from: number, n: number) => ({
+      status: 200,
+      body: {
+        result: Array.from({ length: n }, (_, i) => ({
+          ui: String(from + i),
+          name: `c${from + i}`,
+        })),
+      },
+    });
+    const { p } = port([
+      ["/descendants?pageNumber=1", page(1, 50)],
+      ["/descendants?pageNumber=2", page(51, 7)],
+      [
+        "/content/current/source/SNOMEDCT_US/100?",
+        { status: 200, body: { result: { name: "Root" } } },
+      ],
+    ]);
+    const ex = await p.expand("100", "SNOMEDCT_US");
+    expect(ex?.rows[0]).toEqual({ code: "100", name: "Root" });
+    expect(ex?.rows).toHaveLength(58);
+    expect(ex?.truncated).toBe(false);
+  });
+
+  it("isA: true for the same code or a listed ancestor, false otherwise", async () => {
+    const { p } = port([
+      [
+        "/ancestors?pageNumber=1",
+        { status: 200, body: { result: [{ ui: "105590001", name: "Substance" }] } },
+      ],
+    ]);
+    expect(await p.isA("5", "5", "SNOMEDCT_US")).toBe(true);
+    expect(await p.isA("5", "105590001", "SNOMEDCT_US")).toBe(true);
+    expect(await p.isA("5", "999", "SNOMEDCT_US")).toBe(false);
+  });
+
+  it("RxNav: unknown concept, properties and related", async () => {
+    const { p } = port([
+      [
+        "/rxcui/1/properties.json",
+        {
+          status: 200,
+          body: { properties: { rxcui: "1", name: "Ibuprofen", tty: "IN", suppress: "N" } },
+        },
+      ],
+      ["/rxcui/2/properties.json", { status: 200, body: {} }],
+    ]);
+    expect(await p.rxProperties("1")).toEqual({
+      code: "1",
+      name: "Ibuprofen",
+      tty: "IN",
+      suppress: "N",
+    });
+    expect(await p.rxProperties("2")).toBe("unknown");
   });
 });
