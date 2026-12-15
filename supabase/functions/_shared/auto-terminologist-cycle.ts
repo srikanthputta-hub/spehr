@@ -146,6 +146,7 @@ import {
   type FetchLike,
   type HttpEnv,
   type PacketForVerification,
+  type PublishedCodeSet,
   type PublishedValueSetName,
   type SnomedResolver,
   type UmlsCodeSource,
@@ -170,6 +171,7 @@ import {
 import { vsacSafeText, vsacSafeTextPatch } from "./vsac-safe-text.ts";
 import { allergenClassForRequest, classAliasTokenSource } from "./allergen-class-definitions.ts";
 import { readRequirement, runRequirementPacketPass } from "./requirement-packets.ts";
+import { createRequirementContentAuthor } from "./requirement-content-io.ts";
 import type { AllergenClassPacketResult } from "./allergen-class-packets.ts";
 
 /* ------------------------------------------------------------------ */
@@ -3266,6 +3268,31 @@ export async function runPacketVerificationPass(
       .map((r) => String(r.vsac_oid));
   }
 
+  // Published code lists, only when a requirement brief in this batch carries codes (exact-overlap check).
+  let publishedCodeSets: PublishedCodeSet[] | undefined;
+  if (
+    batch.some(
+      (x) =>
+        readRequirement((x.r as AnyRow).consumer_ref) &&
+        Array.isArray((x.r as AnyRow).codes) &&
+        (x.r as AnyRow).codes.length > 0,
+    )
+  ) {
+    const { data: codeRows, error: codeErr } = await client
+      .from("custom_value_sets")
+      .select("name, oid, codes")
+      .eq("status", "published")
+      .limit(PUBLISHED_NAMES_LIMIT);
+    if (!codeErr && Array.isArray(codeRows))
+      publishedCodeSets = (codeRows as AnyRow[]).map((v) => ({
+        name: String(v.name ?? ""),
+        oid: v.oid ? String(v.oid) : null,
+        codes: (Array.isArray(v.codes) ? v.codes : [])
+          .map((c: unknown) => String((c as AnyRow)?.code ?? "").trim())
+          .filter(Boolean),
+      }));
+  }
+
   const snomed = createSnomedResolver({
     fhirBase: opts.snomedFhirBase,
     umlsApiKey: opts.umlsApiKey,
@@ -3309,6 +3336,7 @@ export async function runPacketVerificationPass(
         lookupDependencies,
         publishedValueSets,
         packetOids,
+        publishedCodeSets,
         nowIso: () => new Date(now()).toISOString(),
       });
       if (outcome.kind === "passed") {
@@ -4766,12 +4794,29 @@ export async function runAutoTerminologistCycle(
     }
 
     // The value sets spehr REQUIRES come first: every consumer waiting for one gets a requirement packet.
+    // The content of each brief is authored (first run only) with the same terminology sources verification uses;
+    // with authoring on, only briefs that carry authored content advance (both runs).
+    const verifyOpts = typeof deps.verifyPackets === "object" ? deps.verifyPackets : null;
+    const authoring = !!verifyOpts?.umlsApiKey;
+    let authoredThisCycle = false;
     const runRequirements = async () => {
       if (!deps.requirementPackets) return;
       try {
+        const author =
+          authoring && !authoredThisCycle && verifyOpts
+            ? createRequirementContentAuthor({
+                client,
+                snomedFhirBase: verifyOpts.snomedFhirBase,
+                umlsApiKey: verifyOpts.umlsApiKey,
+                fetchImpl: verifyOpts.fetchImpl,
+              })
+            : null;
+        authoredThisCycle = true;
         const r = await runRequirementPacketPass(client, {
           isHandledElsewhere: (name) => !!allergenClassForRequest(name),
           vsac: deps.vsac ?? null,
+          author,
+          requireContent: authoring,
         });
         requirementCreated += r.created;
         requirementAdvanced += r.advanced;
