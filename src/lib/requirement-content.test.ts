@@ -29,6 +29,7 @@ import {
 } from "../../supabase/functions/_shared/requirement-content";
 import {
   authorRequirementContent,
+  umlsProxyContentPort,
   type ContentPort,
   type LiveCounts,
 } from "../../supabase/functions/_shared/requirement-content-io";
@@ -737,5 +738,62 @@ describe("verification of a content brief", () => {
   it("a brief without content still passes on its brief fields", async () => {
     const out = await verifyPacket(buildRequirementPacketRow(dep()) as never, ctx());
     expect(out.kind).toBe("passed");
+  });
+});
+
+describe("the umls-proxy port retries a transient miss", () => {
+  const verifier = {
+    verify: async () => ({ outcome: "active" as const, display: "x" }),
+    version: async () => null,
+  };
+
+  it("answers after one failed call instead of failing the whole run", async () => {
+    let calls = 0;
+    const client = {
+      functions: {
+        invoke: async () => {
+          calls += 1;
+          if (calls === 1) return { data: null, error: new Error("cold start") };
+          return { data: { matches: [{ code: "7454", name: "Nitrofurantoin" }] }, error: null };
+        },
+      },
+      from: () => ({}),
+    };
+    const port = umlsProxyContentPort(client as never, verifier, async () => ({}));
+    const rows = await port.crosswalk("40710000", "SNOMEDCT_US", "RXNORM");
+    expect(rows).toEqual([{ code: "7454", name: "Nitrofurantoin" }]);
+    expect(calls).toBe(2);
+  });
+
+  it("an empty answer is not a failure: it means no mapping", async () => {
+    let calls = 0;
+    const client = {
+      functions: {
+        invoke: async () => {
+          calls += 1;
+          return { data: { result: null, matches: [] }, error: null };
+        },
+      },
+      from: () => ({}),
+    };
+    const port = umlsProxyContentPort(client as never, verifier, async () => ({}));
+    expect(await port.crosswalk("1340006004", "SNOMEDCT_US", "RXNORM")).toEqual([]);
+    expect(calls).toBe(1);
+  });
+
+  it("gives up with null after three failed calls", async () => {
+    let calls = 0;
+    const client = {
+      functions: {
+        invoke: async () => {
+          calls += 1;
+          return { data: { error: "Upstream 502" }, error: null };
+        },
+      },
+      from: () => ({}),
+    };
+    const port = umlsProxyContentPort(client as never, verifier, async () => ({}));
+    expect(await port.crosswalk("1", "SNOMEDCT_US", "RXNORM")).toBeNull();
+    expect(calls).toBe(3);
   });
 });
