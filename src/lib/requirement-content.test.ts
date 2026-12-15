@@ -650,6 +650,35 @@ describe("the pass authors content and never moves a brief the vs agent is worki
     expect(out.contentAttached).toBe(1); // the second still got its content despite the first one's retry
   });
 
+  it("authors the lighter brief first, so a heavy one cannot starve it", async () => {
+    // "Specialist Consult Triggers" has 16 search terms in the plan registry; "Isolation Precaution Diagnoses" has 7.
+    const heavy = brief({
+      id: "pk-heavy",
+      slug: "heavy",
+      title: "Specialist Consult Triggers",
+      status: "authoring_in_vsac",
+      verification_status: "passed",
+    });
+    const light = brief({
+      id: "pk-light",
+      slug: "light",
+      title: "Isolation Precaution Diagnoses",
+      status: "authoring_in_vsac",
+      verification_status: "passed",
+    });
+    const db = base([heavy, light]);
+    const order: string[] = [];
+    const timed = {
+      perCycle: 5,
+      author: vi.fn(async (req: { name: string }) => {
+        order.push(req.name);
+        return { kind: "content" as const, content: content() };
+      }),
+    };
+    await runRequirementPacketPass(db as never, { author: timed });
+    expect(order[0]).toBe("Isolation Precaution Diagnoses");
+  });
+
   it("writes content to a draft through packet_update_fields", async () => {
     const db = base([brief({ status: "draft", verification_status: "pending" })]);
     const rpc = vi.fn(async () => ({ data: null, error: null }));
@@ -963,6 +992,32 @@ describe("the direct NLM port", () => {
     expect(ex?.rows[0]).toEqual({ code: "100", name: "Root" });
     expect(ex?.rows).toHaveLength(58);
     expect(ex?.truncated).toBe(false);
+  });
+
+  it("expand stops at a given cap instead of paging through every descendant", async () => {
+    const page = (from: number, n: number) => ({
+      status: 200,
+      body: {
+        result: Array.from({ length: n }, (_, i) => ({
+          ui: String(from + i),
+          name: `c${from + i}`,
+        })),
+      },
+    });
+    const { p, calls } = port([
+      ["/descendants?pageNumber=1", page(1, 50)],
+      ["/descendants?pageNumber=2", page(51, 50)],
+      ["/descendants?pageNumber=3", page(101, 50)],
+      [
+        "/content/current/source/SNOMEDCT_US/100?",
+        { status: 200, body: { result: { name: "Root" } } },
+      ],
+    ]);
+    const ex = await p.expand("100", "SNOMEDCT_US", 40);
+    expect(ex?.rows).toHaveLength(40);
+    expect(ex?.rows[0]).toEqual({ code: "100", name: "Root" });
+    expect(ex?.truncated).toBe(true);
+    expect(calls.filter((c) => c.includes("/descendants"))).toHaveLength(1);
   });
 
   it("isA: true for the same code or a listed ancestor, false otherwise", async () => {
