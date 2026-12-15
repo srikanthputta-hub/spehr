@@ -651,7 +651,7 @@ export async function runRequirementPacketPass(
       if (outcome.kind === "retry") {
         result.contentRetries = (result.contentRetries ?? 0) + 1;
         console.warn("[auto-term] requirement: content not authored yet", p.slug, outcome.error);
-        break; // the sources are not answering: try again next cycle
+        continue; // this brief is tried again next cycle; do not let it block the briefs behind it
       }
       const content = outcome.content;
       if (String(p.status) === "authoring_in_vsac") {

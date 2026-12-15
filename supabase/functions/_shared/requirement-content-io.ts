@@ -405,19 +405,31 @@ async function authorDrugCodes(
 /* ------------------------------------------------------------------ */
 
 /** One umls-proxy call; null when the proxy or UMLS did not answer. */
+/**
+ * One call to the umls-proxy edge function. A single transient miss (a cold start, a dropped connection, a busy
+ * upstream) must not fail a whole authoring run of 60+ lookups, so a failed call is retried twice with a short wait.
+ * A definite answer that is an error (the proxy replied with { error }) is retried too: those are mostly upstream 5xx
+ * and rate limits. After the last attempt it returns null and the caller treats the run as a retry.
+ */
+const PROXY_RETRY_WAITS_MS = [250, 800];
+
 async function proxy(
   client: MinimalUmlsClient,
   action: string,
   params: AnyRow,
 ): Promise<AnyRow | null> {
-  try {
-    const { data, error } = await client.functions.invoke("umls-proxy", {
-      body: { action, params },
-    });
-    if (error || !data || (data as AnyRow).error) return null;
-    return data as AnyRow;
-  } catch {
-    return null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { data, error } = await client.functions.invoke("umls-proxy", {
+        body: { action, params },
+      });
+      if (!error && data && !(data as AnyRow).error) return data as AnyRow;
+    } catch {
+      // fall through to the retry below
+    }
+    const wait = PROXY_RETRY_WAITS_MS[attempt];
+    if (wait === undefined) return null;
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
 }
 
