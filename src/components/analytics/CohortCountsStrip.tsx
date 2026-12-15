@@ -1,8 +1,9 @@
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import {
-  useHighAcuityCohort,
-  HIGH_ACUITY_VS_NAME,
+  useCohort,
+  useCohortTiles,
+  type CohortTile,
   type HighAcuityPatient,
 } from "@/hooks/useCohortCounts";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -31,10 +32,13 @@ function PatientList({
   patients,
   loading,
   facilityName,
+  noun,
 }: {
   patients: HighAcuityPatient[] | null;
   loading: boolean;
   facilityName?: string;
+  /** Lower-case tile label, e.g. "high-acuity". */
+  noun: string;
 }) {
   if (loading && patients === null) {
     return <div className="text-xs text-slate-500 px-2 py-3">Loading…</div>;
@@ -42,7 +46,7 @@ function PatientList({
   if (!patients || patients.length === 0) {
     return (
       <div className="text-xs text-slate-500 px-2 py-3">
-        No high-acuity admissions{facilityName ? ` at ${facilityName}` : ""}.
+        No {noun} admissions{facilityName ? ` at ${facilityName}` : ""}.
       </div>
     );
   }
@@ -71,10 +75,11 @@ function PatientList({
 }
 
 /**
- * Compact clickable tile — shows currently-admitted patients whose active
- * conditions match the published High-Acuity ED Presentations value set.
- * Click to open a popover listing the actual patients (each linkable to
- * their chart at /patient/$mrn).
+ * Compact clickable tiles — one per cohort tile in value_set_uses (use_type
+ * "cohort_tile"; the built-in one is High-Acuity ED Presentations). Each shows
+ * currently-admitted patients whose active conditions match its published
+ * value set. Click to open a popover listing the actual patients (each
+ * linkable to their chart at /patient/$mrn).
  *
  * Pass `facilityName` to scope to a single facility; omit for the true
  * network-wide total (only appropriate on the Network Analytics page).
@@ -84,9 +89,57 @@ export default function CohortCountsStrip({
   facilityName,
   variant = "pill",
 }: Props) {
-  const { count, patients, loading } = useHighAcuityCohort(facilityName);
+  const tiles = useCohortTiles();
+  if (variant === "card") {
+    return (
+      <>
+        {tiles.map((t) => (
+          <CohortTileView
+            key={t.key}
+            tile={t}
+            className={className}
+            facilityName={facilityName}
+            variant={variant}
+          />
+        ))}
+      </>
+    );
+  }
+  return (
+    <section
+      className={`flex${tiles.length > 1 ? " gap-2" : ""} ${className}`}
+      aria-label={
+        tiles.length === 1
+          ? `Currently admitted ${tiles[0].label.toLowerCase()} patients`
+          : "Currently admitted patient cohorts"
+      }
+    >
+      {tiles.map((t) => (
+        <CohortTileView key={t.key} tile={t} facilityName={facilityName} variant={variant} />
+      ))}
+    </section>
+  );
+}
+
+function CohortTileView({
+  tile,
+  className = "",
+  facilityName,
+  variant,
+}: {
+  tile: CohortTile;
+  className?: string;
+  facilityName?: string;
+  variant: Variant;
+}) {
+  const { count, patients, loading } = useCohort(tile.valueSetName, facilityName);
+  const noun = tile.label.toLowerCase();
   const display = loading && count === null ? "…" : count === null ? "—" : String(count);
-  const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition coded to the published "${HIGH_ACUITY_VS_NAME}" value set (chest pain, ischemic stroke, cardiac arrest, acute MI, anaphylaxis, acute respiratory failure, GI hemorrhage, altered mental status, cerebrovascular accident).${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
+  const examples = tile.description ? ` (${tile.description})` : "";
+  const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition coded to the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
+  const list = (
+    <PatientList patients={patients} loading={loading} facilityName={facilityName} noun={noun} />
+  );
 
   if (variant === "card") {
     return (
@@ -94,7 +147,7 @@ export default function CohortCountsStrip({
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label="Currently admitted high-acuity patients — open list"
+            aria-label={`Currently admitted ${noun} patients — open list`}
             className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full transition-colors ${
               (count ?? 0) > 0
                 ? "border-red-300 hover:border-red-400"
@@ -103,7 +156,7 @@ export default function CohortCountsStrip({
           >
             <div className="flex items-center justify-between">
               <div className="text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
-                Admitted · High-Acuity
+                Admitted · {tile.label}
                 <InfoHint className="ml-1.5" text={hintText} />
               </div>
               <div className="grid place-items-center h-8 w-8 rounded-md bg-red-50 text-red-700">
@@ -114,43 +167,39 @@ export default function CohortCountsStrip({
               {display}
               <ChevronDown className="h-4 w-4 text-slate-400" />
             </div>
-            <div className="mt-1 text-xs text-slate-500">
-              High-Acuity ED Presentations value set
-            </div>
+            <div className="mt-1 text-xs text-slate-500">{tile.subtitle}</div>
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-80 p-2">
-          <PatientList patients={patients} loading={loading} facilityName={facilityName} />
+          {list}
         </PopoverContent>
       </Popover>
     );
   }
 
   return (
-    <section className={`flex ${className}`} aria-label="Currently admitted high-acuity patients">
-      <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex items-center gap-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-rose-100 transition-colors text-left"
-          >
-            <AlertTriangle className="h-4 w-4 text-rose-600 flex-none" />
-            <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-700 font-semibold">
-                Admitted · High-Acuity
-                <InfoHint className="ml-0.5" text={hintText} />
-              </div>
-              <div className="text-lg font-bold tabular-nums text-rose-900 flex items-center gap-1">
-                {display}
-                <ChevronDown className="h-3 w-3 text-rose-500" />
-              </div>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-rose-100 transition-colors text-left"
+        >
+          <AlertTriangle className="h-4 w-4 text-rose-600 flex-none" />
+          <div className="flex flex-col leading-none">
+            <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-700 font-semibold">
+              Admitted · {tile.label}
+              <InfoHint className="ml-0.5" text={hintText} />
             </div>
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-80 p-2">
-          <PatientList patients={patients} loading={loading} facilityName={facilityName} />
-        </PopoverContent>
-      </Popover>
-    </section>
+            <div className="text-lg font-bold tabular-nums text-rose-900 flex items-center gap-1">
+              {display}
+              <ChevronDown className="h-3 w-3 text-rose-500" />
+            </div>
+          </div>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 p-2">
+        {list}
+      </PopoverContent>
+    </Popover>
   );
 }

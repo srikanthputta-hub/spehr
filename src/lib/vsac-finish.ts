@@ -2,7 +2,12 @@
  * "Finish in SPEHR": after a value set is published in VSAC, one action takes the packet the rest of the way.
  *
  *   record the VSAC result -> mark it published -> import it by OID -> mark imported -> publish it in the Value Set Library
- *   -> bind the consumers that were waiting for it -> mark bound.
+ *   -> wire its use (when the packet carries one) -> bind the consumers that were waiting for it -> mark bound.
+ *
+ * Wiring the use is what makes a new set work on arrival: when `consumer_ref.use` holds a `UseSpec`
+ * ({ use_type, consumer, value_set_name, config }), the database (`packet_link_use`) checks it, makes sure a
+ * value_set_dependencies row exists for that consumer and name, and upserts the matching value_set_uses row; the
+ * dependency is then bound with the others. No code change is needed for the consumer to act on the set.
  *
  * Every step is one of the database-checked moves the step-by-step panel already uses; this only runs them in order, and
  * it resumes from wherever the packet is (so a retry after an error never repeats a step). It reads nothing from VSAC
@@ -12,6 +17,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import { fetchVsacExpansion, findValueSetByOid, importVsacExpansion } from "@/lib/vsac-import";
 import { isValidVsacOid } from "@/lib/value-set-registry";
+import {
+  readUseSpec,
+  useSpecFromRequirement,
+  type UseSpec,
+} from "../../supabase/functions/_shared/value-set-uses";
 import {
   packetLinkBinding,
   packetLinkImport,
@@ -31,6 +41,7 @@ export type FinishStep =
   | "linked"
   | "marked-imported"
   | "library-published"
+  | "use-linked"
   | "bound"
   | "marked-bound";
 
@@ -84,6 +95,30 @@ export async function publishLibraryValueSet(id: string): Promise<void> {
   if (upErr) throw new Error(upErr.message);
 }
 
+export type { UseSpec };
+export { readUseSpec, useSpecFromRequirement };
+
+/**
+ * Wire a packet's use: the database validates the spec, ensures the dependency row exists and upserts the
+ * value_set_uses row. Returns the dependency id to bind. Idempotent, so a retry is safe.
+ */
+export async function linkValueSetUse(args: {
+  packetId: string;
+  spec: UseSpec;
+  actor: string;
+}): Promise<string> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase.rpc as any)("packet_link_use", {
+    p_packet_id: args.packetId,
+    p_use: args.spec,
+    p_actor: args.actor,
+  });
+  if (error) throw new Error(error.message ?? String(error));
+  if (typeof data !== "string" || !data)
+    throw new Error("Wiring the value set's use returned no dependency.");
+  return data;
+}
+
 /**
  * Run every remaining step. Returns the final packet. Throws on the first step that fails, with the packet left exactly
  * where it got to, so clicking again resumes.
@@ -104,6 +139,9 @@ export async function finishInSpehr(input: FinishInput): Promise<VsacPacket> {
       `This packet already recorded OID ${p.vsac_oid}; it cannot change to ${oid} now.`,
     );
   }
+  // A malformed use would wire the wrong behaviour; stop before any step rather than finish without it.
+  const use = readUseSpec(p.consumer_ref);
+  if (use.reason) throw new Error(`The packet's use is not valid: ${use.reason}`);
   if (["bound", "rejected", "withdrawn"].includes(p.status))
     throw new Error(`The packet is ${p.status}: nothing left to do.`);
   if (
@@ -180,9 +218,13 @@ export async function finishInSpehr(input: FinishInput): Promise<VsacPacket> {
     if (!p.custom_value_set_id) throw new Error("No imported value set is linked to this packet.");
     await publishLibraryValueSet(p.custom_value_set_id);
     say("library-published");
-    const waiting = (p.consumer_ref.dependency_ids ?? []).filter(
-      (id) => !p.bound_dependency_ids.includes(id),
-    );
+    const wanted = [...(p.consumer_ref.dependency_ids ?? [])];
+    if (use.spec) {
+      const depId = await linkValueSetUse({ packetId: p.id, spec: use.spec, actor });
+      if (!wanted.includes(depId)) wanted.push(depId);
+      say("use-linked");
+    }
+    const waiting = wanted.filter((id) => !p.bound_dependency_ids.includes(id));
     if (waiting.length > 0) {
       p = await packetLinkBinding({ packetId: p.id, dependencyIds: waiting, actor });
       say("bound");

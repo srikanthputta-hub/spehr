@@ -406,6 +406,7 @@ const FINISH_LABELS: Record<FinishStep, string> = {
   linked: "Linked the import to this packet",
   "marked-imported": "Marked imported",
   "library-published": "Published in the Value Set Library",
+  "use-linked": "Wired its use (what the consumer does with it)",
   bound: "Bound the consumers that were waiting",
   "marked-bound": "Marked bound: it is in use",
 };

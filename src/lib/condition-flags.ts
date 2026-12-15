@@ -1,18 +1,20 @@
 /**
  * Chronic-condition flags on the patient chart, taken from published value sets: a patient whose coded conditions fall
- * inside the Hypertension set shows HTN, and so on. Nothing is hard-coded here but the label for each set; the codes
- * come from the value sets, so a re-published set changes the flags with no code change.
+ * inside the Hypertension set shows HTN, and so on. The codes come from the value sets and the chips themselves (which
+ * set, label, title, order) from `value_set_uses` rows of use_type "chart_chip", so a newly bound set with a chip row
+ * shows a new chip with no code change. `CONDITION_FLAGS` below is only the fallback when that table cannot answer.
  *
- * Consumer: "Patient Condition Flags" (value_set_dependencies).
+ * Consumer: "Patient Condition Flags" (value_set_dependencies + value_set_uses).
  */
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
+import { sortChips, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
 
 export const CONDITION_FLAG_CONSUMER = "Patient Condition Flags";
 
-/** The published value set (by dependency name) and the short label shown on the chart. */
+/** Built-in chips (the fallback): the published value set (by dependency name) and the short label shown on the chart. */
 export const CONDITION_FLAGS: Array<{ valueSet: string; label: string; title: string }> = [
   { valueSet: "Hypertension", label: "HTN", title: "Hypertension" },
   { valueSet: "Type 2 diabetes mellitus", label: "T2DM", title: "Type 2 diabetes mellitus" },
@@ -27,6 +29,35 @@ export const CONDITION_FLAGS: Array<{ valueSet: string; label: string; title: st
   { valueSet: "SPEHR Hyperlipidemia", label: "HLD", title: "Hyperlipidemia" },
   { valueSet: "SPEHR Ischemic Stroke", label: "Stroke", title: "Ischemic stroke" },
 ];
+
+export type ChipDef = { valueSet: string; label: string; title: string };
+
+/** The built-in chips as chart_chip uses (what the seed migration inserts). */
+export const DEFAULT_CHART_CHIP_USES: ValueSetUseOf<"chart_chip">[] = CONDITION_FLAGS.map(
+  (f, i) => ({
+    consumer: CONDITION_FLAG_CONSUMER,
+    value_set_name: f.valueSet,
+    use_type: "chart_chip",
+    enabled: true,
+    config: { label: f.label, title: f.title, order: (i + 1) * 10 },
+  }),
+);
+
+/** chart_chip uses, in display order, as chip definitions. */
+export function chipDefsFromUses(uses: ValueSetUseOf<"chart_chip">[]): ChipDef[] {
+  return sortChips(uses).map((u) => ({
+    valueSet: u.value_set_name,
+    label: u.config.label,
+    title: u.config.title,
+  }));
+}
+
+/** The chips to show: from value_set_uses, or the built-in list when it cannot answer. Never throws. */
+export async function loadChipDefs(): Promise<ChipDef[]> {
+  return chipDefsFromUses(
+    await usesFor("chart_chip", CONDITION_FLAG_CONSUMER, DEFAULT_CHART_CHIP_USES),
+  );
+}
 
 export interface FlagSet {
   valueSet: string;
@@ -44,10 +75,11 @@ export interface ConditionFlag {
 export function conditionFlagsFor(
   patientCodes: Iterable<string>,
   sets: FlagSet[],
+  chips: ChipDef[] = CONDITION_FLAGS,
 ): ConditionFlag[] {
   const codes = [...patientCodes].map((c) => String(c).trim()).filter(Boolean);
   const out: ConditionFlag[] = [];
-  for (const def of CONDITION_FLAGS) {
+  for (const def of chips) {
     const set = sets.find((s) => s.valueSet === def.valueSet);
     if (!set) continue;
     const matched = codes.find((c) => set.codes.has(c));
@@ -82,8 +114,9 @@ export function usePatientConditionFlags(mrn: string | null | undefined): Condit
     if (!mrn) return;
     let cancelled = false;
     (async () => {
-      const [sets, conds, pat] = await Promise.all([
+      const [sets, chips, conds, pat] = await Promise.all([
         loadConditionFlagSets(),
+        loadChipDefs(),
         supabase.from("conditions").select("snomed_code").eq("mrn", mrn),
         supabase.from("patients").select("snomed_codes").eq("mrn", mrn).maybeSingle(),
       ]);
@@ -93,7 +126,7 @@ export function usePatientConditionFlags(mrn: string | null | undefined): Condit
         if (c.snomed_code) codes.add(c.snomed_code);
       const arr = (pat.data as { snomed_codes?: string[] | null } | null)?.snomed_codes;
       for (const c of arr ?? []) codes.add(String(c));
-      setFlags(conditionFlagsFor(codes, sets));
+      setFlags(conditionFlagsFor(codes, sets, chips));
     })().catch(() => {});
     return () => {
       cancelled = true;

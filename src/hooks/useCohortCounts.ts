@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sortTiles, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
 
 /**
- * High-Acuity cohort — count of CURRENTLY ADMITTED patients whose active
- * conditions include at least one SNOMED code from the published
- * `High Acuity ED Presentations` value set.
+ * Cohort tiles — each counts CURRENTLY ADMITTED patients whose active
+ * conditions include at least one SNOMED code from one published value set.
+ * Which tiles exist is data: `value_set_uses` rows of use_type "cohort_tile"
+ * for consumer COHORT_TILE_CONSUMER (the set is read by its library name).
+ * The built-in tile, used when that table cannot answer, is High-Acuity:
+ * the published `High Acuity ED Presentations` value set.
  *
  * Sibling cohorts (Diabetic / Respiratory / Cardiac / Sepsis) were removed
  * because their value sets are either not published or their codes are
@@ -18,19 +22,77 @@ import { supabase } from "@/integrations/supabase/client";
 // The published set's own name: no hyphen. (A hyphenated name here matched nothing, so the tile always read 0.)
 export const HIGH_ACUITY_VS_NAME = "High Acuity ED Presentations";
 
-const VS_TTL_MS = 5 * 60_000;
-let codesCache: string[] | null = null;
-let codesLoadedAt = 0;
-let codesPromise: Promise<string[]> | null = null;
+export const COHORT_TILE_CONSUMER = "Cohort Counts Strip";
 
-async function loadHighAcuityCodes(): Promise<string[]> {
-  if (codesCache && Date.now() - codesLoadedAt < VS_TTL_MS) return codesCache;
-  if (codesPromise) return codesPromise;
-  codesPromise = (async () => {
+export const DEFAULT_COHORT_TILE_USES: ValueSetUseOf<"cohort_tile">[] = [
+  {
+    consumer: COHORT_TILE_CONSUMER,
+    value_set_name: HIGH_ACUITY_VS_NAME,
+    use_type: "cohort_tile",
+    enabled: true,
+    config: {
+      tile_key: "high-acuity",
+      label: "High-Acuity",
+      subtitle: "High-Acuity ED Presentations value set",
+      description:
+        "chest pain, ischemic stroke, cardiac arrest, acute MI, anaphylaxis, acute respiratory failure, GI hemorrhage, altered mental status, cerebrovascular accident",
+      order: 10,
+    },
+  },
+];
+
+export type CohortTile = {
+  key: string;
+  label: string;
+  subtitle: string;
+  description: string;
+  /** The published set's library name (custom_value_sets.name). */
+  valueSetName: string;
+};
+
+export function cohortTilesFromUses(uses: ValueSetUseOf<"cohort_tile">[]): CohortTile[] {
+  return sortTiles(uses).map((u) => ({
+    key: u.config.tile_key,
+    label: u.config.label,
+    subtitle: u.config.subtitle,
+    description: u.config.description,
+    valueSetName: u.value_set_name,
+  }));
+}
+
+export const DEFAULT_COHORT_TILES: CohortTile[] = cohortTilesFromUses(DEFAULT_COHORT_TILE_USES);
+
+/** The tiles to show (built-in until value_set_uses answers, and if it cannot). */
+export function useCohortTiles(): CohortTile[] {
+  const [tiles, setTiles] = useState<CohortTile[]>(DEFAULT_COHORT_TILES);
+  useEffect(() => {
+    let cancelled = false;
+    usesFor("cohort_tile", COHORT_TILE_CONSUMER, DEFAULT_COHORT_TILE_USES)
+      .then((uses) => {
+        if (!cancelled) setTiles(cohortTilesFromUses(uses));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return tiles;
+}
+
+const VS_TTL_MS = 5 * 60_000;
+const codesCache = new Map<string, { at: number; codes: string[] }>();
+const codesPromises = new Map<string, Promise<string[]>>();
+
+async function loadCohortCodes(valueSetName: string): Promise<string[]> {
+  const hit = codesCache.get(valueSetName);
+  if (hit && Date.now() - hit.at < VS_TTL_MS) return hit.codes;
+  const pending = codesPromises.get(valueSetName);
+  if (pending) return pending;
+  const codesPromise = (async () => {
     const { data } = await supabase
       .from("custom_value_sets")
       .select("codes")
-      .eq("name", HIGH_ACUITY_VS_NAME)
+      .eq("name", valueSetName)
       .eq("status", "published")
       .maybeSingle();
     const raw = (data?.codes ?? []) as Array<{ code?: string }>;
@@ -39,12 +101,12 @@ async function loadHighAcuityCodes(): Promise<string[]> {
       if (entry?.code) codes.add(String(entry.code).trim());
     }
     const out = Array.from(codes).filter(Boolean);
-    codesCache = out;
-    codesLoadedAt = Date.now();
+    codesCache.set(valueSetName, { at: Date.now(), codes: out });
     return out;
   })().finally(() => {
-    codesPromise = null;
+    codesPromises.delete(valueSetName);
   });
+  codesPromises.set(valueSetName, codesPromise);
   return codesPromise;
 }
 
@@ -56,8 +118,13 @@ export interface HighAcuityPatient {
   room: string | null;
 }
 
-async function loadAdmittedHighAcuity(facilityName?: string): Promise<HighAcuityPatient[] | null> {
-  const codes = await loadHighAcuityCodes();
+export type CohortPatient = HighAcuityPatient;
+
+async function loadAdmittedCohort(
+  valueSetName: string,
+  facilityName?: string,
+): Promise<HighAcuityPatient[] | null> {
+  const codes = await loadCohortCodes(valueSetName);
   if (codes.length === 0) return [];
 
   // 1) Currently-admitted patients (optionally facility-scoped).
@@ -100,7 +167,8 @@ async function loadAdmittedHighAcuity(facilityName?: string): Promise<HighAcuity
   return matched;
 }
 
-export function useHighAcuityCohort(facilityName?: string, refreshMs = 60_000) {
+/** Admitted patients in one cohort tile's set, refreshed every `refreshMs`. */
+export function useCohort(valueSetName: string, facilityName?: string, refreshMs = 60_000) {
   const [patients, setPatients] = useState<HighAcuityPatient[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
@@ -110,7 +178,7 @@ export function useHighAcuityCohort(facilityName?: string, refreshMs = 60_000) {
     mounted.current = true;
     const tick = async () => {
       try {
-        const v = await loadAdmittedHighAcuity(facilityName);
+        const v = await loadAdmittedCohort(valueSetName, facilityName);
         if (!mounted.current) return;
         setPatients(v);
         setLastRefreshed(new Date());
@@ -126,10 +194,14 @@ export function useHighAcuityCohort(facilityName?: string, refreshMs = 60_000) {
       mounted.current = false;
       clearInterval(id);
     };
-  }, [facilityName, refreshMs]);
+  }, [valueSetName, facilityName, refreshMs]);
 
   const count = patients === null ? null : patients.length;
   return { count, patients, loading, lastRefreshed };
+}
+
+export function useHighAcuityCohort(facilityName?: string, refreshMs = 60_000) {
+  return useCohort(HIGH_ACUITY_VS_NAME, facilityName, refreshMs);
 }
 
 /** @deprecated use useHighAcuityCohort */

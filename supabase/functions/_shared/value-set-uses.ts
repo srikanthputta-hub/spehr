@@ -1,0 +1,441 @@
+/**
+ * Value-set uses: what a published value set DOES once it is bound to a consumer, held as data.
+ *
+ * A `value_set_dependencies` row says "consumer X reads set Y". A `value_set_uses` row says what X does with it (show a
+ * chart chip, raise an alert, suggest an order set, count a cohort, code an admitting diagnosis). Together they mean a
+ * value set imported from VSAC works on arrival: bind the dependency, insert one uses row, and no code changes.
+ *
+ * ## Use types (closed set) and their `config`
+ *
+ * | use_type            | consumer (reads it)                                         | config fields |
+ * |---------------------|-------------------------------------------------------------|---------------|
+ * | `chart_chip`        | "Patient Condition Flags" (src/lib/condition-flags.ts)       | `label` (short chip text, <= 12 chars), `title` (tooltip), `order` (int, display order) |
+ * | `condition_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, rules over current encounter diagnoses) | `rule_key` (alert rule id, one alert per rule per code), `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `rule_order` (int, evaluation order of rules), `set_order` (int, which set names the alert when several sets of one rule match) |
+ * | `order_set_trigger` | "CDS Order Sets" or "Safety Alerts Engine" (src/hooks/useCdsSuggestionsWatcher.ts; the codes come from the set as bound to that consumer) | `order_set_id` (an id in `ORDER_SETS`, src/lib/cds-order-sets.ts: acs, infection-workup, sepsis-bundle, septic-shock), `findings_only` (bool: only SNOMED "(finding)" concepts in the set trigger) |
+ * | `cohort_tile`       | "Cohort Counts Strip" (src/hooks/useCohortCounts.ts; the set is read by its library name, published) | `tile_key` (stable id), `label` (tile heading after "Admitted · "), `subtitle`, `description` (examples in the hint; may be ""), `order` (int) |
+ * | `coding_lookup`     | "Admission Diagnosis Coding" (src/lib/diagnosis-value-set-map.ts) | `keywords` (free-text synonyms, whole-word, case-insensitive), `target_code` (the code looked up inside the set), `order` (int: first matching rule wins) |
+ *
+ * Rows are keyed by (consumer, value_set_name, use_type); `value_set_name` is the dependency name the consumer binds
+ * (except `cohort_tile`, which is the library set name). `enabled = false` turns a use off.
+ *
+ * ## Safety
+ *
+ * Consumers never trust the table blindly. `validateValueSetUse` rejects malformed rows, and `resolveUses` falls back to
+ * the consumer's built-in defaults (today's behaviour) when the table is missing, unreadable, or has no rows for that
+ * consumer and use type; an invalid row is replaced by its built-in default when one exists for the same key, and
+ * dropped otherwise. Every fallback warns once on the console. Nothing here throws into a consumer.
+ *
+ * Pure and dependency-free apart from a structural client type, so it imports from both Vite and Deno.
+ */
+
+export const USE_TYPES = [
+  "chart_chip",
+  "condition_alert",
+  "order_set_trigger",
+  "cohort_tile",
+  "coding_lookup",
+] as const;
+export type UseType = (typeof USE_TYPES)[number];
+
+export const VALUE_SET_USES_TTL_MS = 5 * 60_000;
+
+export type ChartChipConfig = { label: string; title: string; order: number };
+export type ConditionAlertConfig = {
+  rule_key: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  /** Alert kind; condition alerts are always "Clinical-Acuity" (the kind the alert list and risk score know). */
+  kind: "Clinical-Acuity";
+  rule_order: number;
+  set_order: number;
+};
+export type OrderSetTriggerConfig = { order_set_id: string; findings_only: boolean };
+export type CohortTileConfig = {
+  tile_key: string;
+  label: string;
+  subtitle: string;
+  description: string;
+  order: number;
+};
+export type CodingLookupConfig = { keywords: string[]; target_code: string; order: number };
+
+export type UseConfigByType = {
+  chart_chip: ChartChipConfig;
+  condition_alert: ConditionAlertConfig;
+  order_set_trigger: OrderSetTriggerConfig;
+  cohort_tile: CohortTileConfig;
+  coding_lookup: CodingLookupConfig;
+};
+
+/** One validated uses row of a given type. */
+export type ValueSetUseOf<T extends UseType> = {
+  consumer: string;
+  value_set_name: string;
+  use_type: T;
+  config: UseConfigByType[T];
+  enabled: boolean;
+};
+export type ValueSetUse = { [T in UseType]: ValueSetUseOf<T> }[UseType];
+
+/**
+ * What a VSAC authoring packet carries (in `consumer_ref.use`) so "Finish in SPEHR" can wire the set on arrival:
+ * the consumer that reads it, the dependency name it binds under, and the behaviour.
+ */
+export type UseSpec = {
+  use_type: UseType;
+  consumer: string;
+  value_set_name: string;
+  config: Record<string, unknown>;
+};
+
+export type UseValidation = { ok: true; use: ValueSetUse } | { ok: false; reason: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const text = (v: unknown, max: number): string | null =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max ? v : null;
+const int = (v: unknown): number | null =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 10_000 ? v : null;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const CODE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$/;
+
+function validateConfig(type: UseType, c: Record<string, unknown>): string | null {
+  switch (type) {
+    case "chart_chip": {
+      if (!text(c.label, 12)) return "chart_chip.label must be 1-12 characters";
+      if (!text(c.title, 120)) return "chart_chip.title must be 1-120 characters";
+      if (int(c.order) === null) return "chart_chip.order must be a non-negative integer";
+      return null;
+    }
+    case "condition_alert": {
+      if (typeof c.rule_key !== "string" || !SLUG.test(c.rule_key))
+        return "condition_alert.rule_key must be a lowercase slug";
+      if (!text(c.message, 300)) return "condition_alert.message must be 1-300 characters";
+      if (c.severity !== "HIGH" && c.severity !== "CRITICAL")
+        return 'condition_alert.severity must be "HIGH" or "CRITICAL"';
+      if (c.kind !== "Clinical-Acuity") return 'condition_alert.kind must be "Clinical-Acuity"';
+      if (int(c.rule_order) === null) return "condition_alert.rule_order must be an integer";
+      if (int(c.set_order) === null) return "condition_alert.set_order must be an integer";
+      return null;
+    }
+    case "order_set_trigger": {
+      if (typeof c.order_set_id !== "string" || !SLUG.test(c.order_set_id))
+        return "order_set_trigger.order_set_id must be a lowercase slug";
+      if (typeof c.findings_only !== "boolean")
+        return "order_set_trigger.findings_only must be true or false";
+      return null;
+    }
+    case "cohort_tile": {
+      if (typeof c.tile_key !== "string" || !SLUG.test(c.tile_key))
+        return "cohort_tile.tile_key must be a lowercase slug";
+      if (!text(c.label, 40)) return "cohort_tile.label must be 1-40 characters";
+      if (!text(c.subtitle, 120)) return "cohort_tile.subtitle must be 1-120 characters";
+      if (typeof c.description !== "string" || c.description.length > 400)
+        return "cohort_tile.description must be a string of at most 400 characters";
+      if (int(c.order) === null) return "cohort_tile.order must be a non-negative integer";
+      return null;
+    }
+    case "coding_lookup": {
+      const kw = c.keywords;
+      if (!Array.isArray(kw) || kw.length === 0 || kw.length > 50)
+        return "coding_lookup.keywords must be a list of 1-50 phrases";
+      if (!kw.every((k) => !!text(k, 80)))
+        return "coding_lookup.keywords must be 1-80 characters each";
+      if (typeof c.target_code !== "string" || !CODE.test(c.target_code))
+        return "coding_lookup.target_code must be a code";
+      if (int(c.order) === null) return "coding_lookup.order must be a non-negative integer";
+      return null;
+    }
+  }
+}
+
+/** Validate one row (from the table or a packet). Never throws. */
+export function validateValueSetUse(row: unknown): UseValidation {
+  try {
+    if (!isObj(row)) return { ok: false, reason: "not an object" };
+    const consumer = text(row.consumer, 200);
+    const name = text(row.value_set_name, 300);
+    if (!consumer) return { ok: false, reason: "consumer is required" };
+    if (!name) return { ok: false, reason: "value_set_name is required" };
+    const type = row.use_type;
+    if (typeof type !== "string" || !(USE_TYPES as readonly string[]).includes(type))
+      return { ok: false, reason: `unknown use_type ${JSON.stringify(type)}` };
+    if (!isObj(row.config)) return { ok: false, reason: "config must be an object" };
+    const why = validateConfig(type as UseType, row.config);
+    if (why) return { ok: false, reason: why };
+    const enabled = row.enabled === undefined ? true : row.enabled;
+    if (typeof enabled !== "boolean") return { ok: false, reason: "enabled must be true or false" };
+    return {
+      ok: true,
+      use: {
+        consumer,
+        value_set_name: name,
+        use_type: type as UseType,
+        config: row.config,
+        enabled,
+      } as ValueSetUse,
+    };
+  } catch (e) {
+    return { ok: false, reason: String((e as Error)?.message ?? e) };
+  }
+}
+
+/**
+ * A packet's `use` spec (from its `consumer_ref.use`), checked; null (with the reason) when it is absent or malformed.
+ * Also exported as `useSpecFromRequirement` (not a React hook despite the name).
+ */
+export function readUseSpec(consumerRef: unknown): {
+  spec: UseSpec | null;
+  reason: string | null;
+} {
+  const raw = isObj(consumerRef) ? consumerRef.use : undefined;
+  if (raw === undefined || raw === null) return { spec: null, reason: null };
+  const v = validateValueSetUse(isObj(raw) ? { ...raw, enabled: true } : raw);
+  if (!v.ok) return { spec: null, reason: v.reason };
+  const { consumer, value_set_name, use_type, config } = v.use;
+  return { spec: { consumer, value_set_name, use_type, config: { ...config } }, reason: null };
+}
+
+/** Build a packet's `use` spec (for the authoring side). Returns null when it would not validate. */
+export function makeUseSpec<T extends UseType>(
+  use_type: T,
+  consumer: string,
+  value_set_name: string,
+  config: UseConfigByType[T],
+): UseSpec | null {
+  return readUseSpec({ use: { use_type, consumer, value_set_name, config } }).spec;
+}
+
+/** Alias of `readUseSpec` (the name the authoring side asked for); a plain function, not a React hook. */
+export const useSpecFromRequirement = readUseSpec;
+
+/* ------------------------------------------------------------------ */
+/*  Loading                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The part of a Supabase client the loader needs. */
+export type UsesClient = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (table: string) => any;
+};
+
+export type UsesSnapshot = {
+  /** "table": read OK (may be empty). "unavailable": missing or unreadable; consumers use their defaults. */
+  source: "table" | "unavailable";
+  /** Every row read, valid or not, as `consumer|value_set_name|use_type` keys (for "has this key any row"). */
+  keys: Set<string>;
+  valid: ValueSetUse[];
+  invalid: Array<{ key: string; reason: string }>;
+  error?: string;
+};
+
+export const usesKey = (consumer: string, valueSetName: string, type: string) =>
+  `${consumer}|${valueSetName}|${type}`;
+
+/** Read and validate every uses row. Never throws. */
+export async function readValueSetUses(client: UsesClient): Promise<UsesSnapshot> {
+  const empty = (error: string): UsesSnapshot => ({
+    source: "unavailable",
+    keys: new Set(),
+    valid: [],
+    invalid: [],
+    error,
+  });
+  try {
+    const res = await client
+      .from("value_set_uses")
+      .select("consumer, value_set_name, use_type, config, enabled");
+    const data = (res as { data?: unknown } | null)?.data;
+    const error = (res as { error?: { message?: string } | null } | null)?.error;
+    if (error) return empty(error.message ?? "read failed");
+    if (!Array.isArray(data)) return empty("no data");
+    const snap: UsesSnapshot = { source: "table", keys: new Set(), valid: [], invalid: [] };
+    for (const row of data) {
+      const r = isObj(row) ? row : {};
+      const key = usesKey(
+        String(r.consumer ?? ""),
+        String(r.value_set_name ?? ""),
+        String(r.use_type ?? ""),
+      );
+      snap.keys.add(key);
+      const v = validateValueSetUse(row);
+      if (v.ok) snap.valid.push(v.use);
+      else snap.invalid.push({ key, reason: v.reason });
+    }
+    return snap;
+  } catch (e) {
+    return empty(String((e as Error)?.message ?? e));
+  }
+}
+
+const warned = new Set<string>();
+function warnOnce(key: string, msg: string) {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`[value-set-uses] ${msg}`);
+}
+
+/**
+ * The enabled uses of one type for one consumer, or the defaults when the table cannot speak for them:
+ *   - table unavailable, or no row at all (enabled or not) for this consumer and type -> `defaults`;
+ *   - an invalid row -> the default with the same key if there is one, otherwise it is dropped;
+ *   - a disabled row -> off (no fallback: that is a deliberate choice).
+ */
+export function resolveUses<T extends UseType>(
+  snap: UsesSnapshot | null,
+  type: T,
+  consumer: string,
+  defaults: ValueSetUseOf<T>[],
+): ValueSetUseOf<T>[] {
+  try {
+    const prefix = `${consumer}|`;
+    const suffix = `|${type}`;
+    const mine = (k: string) => k.startsWith(prefix) && k.endsWith(suffix);
+    if (!snap || snap.source !== "table") {
+      warnOnce(
+        `unavailable|${type}|${consumer}`,
+        `value_set_uses unavailable (${snap?.error ?? "not loaded"}); ${consumer} uses its built-in ${type} defaults`,
+      );
+      return defaults;
+    }
+    if (![...snap.keys].some(mine)) {
+      if (defaults.length > 0)
+        warnOnce(
+          `empty|${type}|${consumer}`,
+          `no ${type} rows for ${consumer} in value_set_uses; using built-in defaults`,
+        );
+      return defaults;
+    }
+    const out: ValueSetUseOf<T>[] = [];
+    for (const u of snap.valid)
+      if (u.use_type === type && u.consumer === consumer && u.enabled)
+        out.push(u as ValueSetUseOf<T>);
+    for (const bad of snap.invalid) {
+      if (!mine(bad.key)) continue;
+      const fallback = defaults.find(
+        (d) => usesKey(d.consumer, d.value_set_name, d.use_type) === bad.key,
+      );
+      warnOnce(
+        `invalid|${bad.key}`,
+        `invalid value_set_uses row ${bad.key}: ${bad.reason}; ${fallback ? "using the built-in default" : "ignored"}`,
+      );
+      if (fallback) out.push(fallback);
+    }
+    return out;
+  } catch {
+    return defaults;
+  }
+}
+
+/** `resolveUses` for every consumer that has (or by default would have) uses of `type`. */
+export function resolveUsesOfType<T extends UseType>(
+  snap: UsesSnapshot | null,
+  type: T,
+  defaults: ValueSetUseOf<T>[],
+): ValueSetUseOf<T>[] {
+  const consumers: string[] = [];
+  const add = (c: string) => {
+    if (c && !consumers.includes(c)) consumers.push(c);
+  };
+  for (const d of defaults) add(d.consumer);
+  if (snap?.source === "table")
+    for (const k of snap.keys) {
+      const parts = k.split("|");
+      if (parts.length >= 3 && parts[parts.length - 1] === type) add(parts[0]);
+    }
+  return consumers.flatMap((c) =>
+    resolveUses(
+      snap,
+      type,
+      c,
+      defaults.filter((d) => d.consumer === c),
+    ),
+  );
+}
+
+/** A cached reader (one per client), TTL like the other value-set caches. */
+export function createUsesCache(ttlMs = VALUE_SET_USES_TTL_MS) {
+  const cache = new WeakMap<object, { at: number; snap: Promise<UsesSnapshot> }>();
+  return {
+    load(client: UsesClient): Promise<UsesSnapshot> {
+      const hit = cache.get(client);
+      if (hit && Date.now() - hit.at < ttlMs) return hit.snap;
+      const snap = readValueSetUses(client);
+      cache.set(client, { at: Date.now(), snap });
+      return snap;
+    },
+    clear(client?: UsesClient) {
+      if (client) cache.delete(client);
+    },
+  };
+}
+
+/** Test helper: forget which warnings were printed. */
+export function resetUseWarnings() {
+  warned.clear();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pure evaluators shared by the converted consumers                  */
+/* ------------------------------------------------------------------ */
+
+const byOrder = <T>(arr: T[], key: (t: T) => number): T[] =>
+  arr
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => key(a.t) - key(b.t) || a.i - b.i)
+    .map((x) => x.t);
+
+export const sortChips = (uses: ValueSetUseOf<"chart_chip">[]) =>
+  byOrder(uses, (u) => u.config.order);
+export const sortTiles = (uses: ValueSetUseOf<"cohort_tile">[]) =>
+  byOrder(uses, (u) => u.config.order);
+export const sortCodingRules = (uses: ValueSetUseOf<"coding_lookup">[]) =>
+  byOrder(uses, (u) => u.config.order);
+
+/** Condition-alert rules: rows grouped by rule_key, rules in rule_order, the sets of a rule in set_order. */
+export type ConditionAlertRule = {
+  ruleKey: string;
+  message: string;
+  severity: "HIGH" | "CRITICAL";
+  kind: "Clinical-Acuity";
+  /** Dependency names, in the order that names the alert when several match. */
+  sets: string[];
+};
+
+export function conditionAlertRules(
+  uses: ValueSetUseOf<"condition_alert">[],
+): ConditionAlertRule[] {
+  const groups = new Map<string, ValueSetUseOf<"condition_alert">[]>();
+  for (const u of byOrder(uses, (x) => x.config.rule_order)) {
+    const g = groups.get(u.config.rule_key) ?? [];
+    g.push(u);
+    groups.set(u.config.rule_key, g);
+  }
+  const out: ConditionAlertRule[] = [];
+  for (const [ruleKey, g] of groups) {
+    const sorted = byOrder(g, (x) => x.config.set_order);
+    const head = sorted[0].config;
+    out.push({
+      ruleKey,
+      message: head.message,
+      severity: head.severity,
+      kind: head.kind,
+      sets: [...new Set(sorted.map((x) => x.value_set_name))],
+    });
+  }
+  return out;
+}
+
+/** Trigger codes of one set: all of them, or only SNOMED "(finding)" concepts. */
+export function triggerCodesOf(row: unknown, findingsOnly: boolean): string[] {
+  const raw = isObj(row) ? row.codes : undefined;
+  const out: string[] = [];
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (!isObj(c)) continue;
+    const code = String(c.code ?? "").trim();
+    if (!code) continue;
+    if (findingsOnly && !/\(finding\)\s*$/i.test(String(c.display ?? ""))) continue;
+    out.push(code);
+  }
+  return out;
+}

@@ -19,30 +19,47 @@ import {
   ORDER_SETS,
   firstTriggerCode,
   CODE_DISPLAY,
+  DEFAULT_ORDER_SET_TRIGGER_USES,
   setAcsCodes,
   setInfectionCodes,
+  setSepticShockCodes,
 } from "@/lib/cds-order-sets";
-import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
+import { loadConsumerSets, triggerCodesOf, usesOfType } from "@/lib/value-set-uses";
 
 /**
- * Order-set trigger codes from published value sets, bound to the "CDS Order Sets" consumer:
+ * Order-set trigger codes come from published value sets, and which set triggers which order set is data:
+ * `value_set_uses` rows of use_type "order_set_trigger" ({ order_set_id, findings_only }); the set's codes are read as
+ * bound to the row's consumer. The built-in rows (`DEFAULT_ORDER_SET_TRIGGER_USES`) are the fallback:
  *   - ACS: the "Chest pain" set (findings only: it also holds disorders such as breast pain) and, if one is ever
  *     published, "Acute Coronary Syndrome Presentations".
  *   - Infection workup: the "Fever" set (findings only).
- * Only SNOMED "(finding)" concepts trigger a suggestion; a named disorder in the same set does not.
+ *   - Sepsis bundle: "Sepsis Indicators" (as bound to the Safety Alerts Engine).
+ * With findings_only, only SNOMED "(finding)" concepts trigger a suggestion; a named disorder in the same set does not.
  */
 let triggersHydratedAt = 0;
 let triggersHydratePromise: Promise<void> | null = null;
 const TRIGGER_TTL_MS = 5 * 60_000;
 
-function findingCodes(row: unknown): string[] {
-  const raw = (row as { codes?: unknown } | null)?.codes;
-  const out: string[] = [];
-  for (const c of Array.isArray(raw) ? raw : []) {
-    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
-    const code = String((c as { code?: unknown }).code ?? "").trim();
-    const display = String((c as { display?: unknown }).display ?? "");
-    if (code && /\(finding\)\s*$/i.test(display)) out.push(code);
+/** Codes per order-set id, from the enabled trigger uses whose order_set_id passes `filter`. */
+async function triggerCodesByOrderSet(
+  filter: (id: string) => boolean,
+): Promise<Map<string, string[]>> {
+  const uses = (await usesOfType("order_set_trigger", DEFAULT_ORDER_SET_TRIGGER_USES)).filter((u) =>
+    filter(u.config.order_set_id),
+  );
+  const consumers = [...new Set(uses.map((u) => u.consumer))];
+  const loaded = await Promise.all(consumers.map((c) => loadConsumerSets(c)));
+  const setsBy = new Map(consumers.map((c, i) => [c, loaded[i]]));
+  const out = new Map<string, string[]>();
+  for (const u of uses) {
+    const row = setsBy.get(u.consumer)?.get(u.value_set_name);
+    if (!row) continue;
+    const id = u.config.order_set_id;
+    if (!ORDER_SETS[id]) {
+      console.warn(`[cds] value_set_uses names an unknown order set "${id}"; ignored`);
+      continue;
+    }
+    out.set(id, [...(out.get(id) ?? []), ...triggerCodesOf(row, u.config.findings_only)]);
   }
   return out;
 }
@@ -51,26 +68,16 @@ async function hydrateTriggerCodes(): Promise<void> {
   if (triggersHydratedAt && Date.now() - triggersHydratedAt < TRIGGER_TTL_MS) return;
   if (triggersHydratePromise) return triggersHydratePromise;
   triggersHydratePromise = (async () => {
-    const hits = await loadPublishedValueSetsForConsumer({ consumer: "CDS Order Sets" });
-    const acs: string[] = [];
-    const infection: string[] = [];
-    for (const h of hits) {
-      if (h.value_set_name === "Acute Coronary Syndrome Presentations") {
-        const raw = Array.isArray(h.row?.codes) ? h.row.codes : [];
-        for (const c of raw) {
-          const code =
-            c && typeof c === "object" && !Array.isArray(c) ? String(c.code ?? "").trim() : "";
-          if (code) acs.push(code);
-        }
-      } else if (h.value_set_name === "Chest pain") {
-        acs.push(...findingCodes(h.row));
-      } else if (h.value_set_name === "Fever") {
-        infection.push(...findingCodes(h.row));
-      }
-    }
+    // Sepsis-bundle codes are read fresh for each patient (processMrn), as before.
+    const by = await triggerCodesByOrderSet((id) => id !== "sepsis-bundle");
+    const acs = by.get("acs") ?? [];
+    const infection = by.get("infection-workup") ?? [];
+    const shock = by.get("septic-shock") ?? [];
     if (acs.length > 0) setAcsCodes(acs);
     if (infection.length > 0) setInfectionCodes(infection);
-    triggersHydratedAt = acs.length > 0 || infection.length > 0 ? Date.now() : 0;
+    if (shock.length > 0) setSepticShockCodes(shock);
+    triggersHydratedAt =
+      acs.length > 0 || infection.length > 0 || shock.length > 0 ? Date.now() : 0;
   })().finally(() => {
     triggersHydratePromise = null;
   });
@@ -122,17 +129,14 @@ export async function processCdsForMrn(mrn: string) {
 }
 
 async function processMrn(mrn: string) {
-  // 1. Value sets (cached in the safety-alerts engine).
-  await Promise.all([ensureValueSetsLoaded(), hydrateTriggerCodes()]);
-  const vs = await ensureValueSetsLoaded();
-  const sepsis = new Set<string>();
+  // 1. Value sets (cached for 5 minutes), wired to order sets by value_set_uses.
+  const [, bundle] = await Promise.all([
+    hydrateTriggerCodes(),
+    triggerCodesByOrderSet((id) => id === "sepsis-bundle"),
+  ]);
+  const sepsis = new Set<string>(bundle.get("sepsis-bundle") ?? []);
+  // The matcher takes a high-acuity set but no order set uses it.
   const highAcuity = new Set<string>();
-  for (const row of vs.get("Sepsis Indicators")?.codes ?? []) {
-    if (row?.code) sepsis.add(String(row.code).trim());
-  }
-  for (const row of vs.get("High-Acuity ED Presentations")?.codes ?? []) {
-    if (row?.code) highAcuity.add(String(row.code).trim());
-  }
 
   // 2. Approved SNOMED codes for this MRN.
   const { data: audit } = await supabase

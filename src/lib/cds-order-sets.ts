@@ -6,6 +6,8 @@
  * and by `CdsSuggestionsBanners` which renders them on the patient chart.
  */
 
+import type { ValueSetUseOf } from "../../supabase/functions/_shared/value-set-uses";
+
 export type Severity = "critical" | "red" | "amber";
 
 export type OrderSet = {
@@ -110,6 +112,36 @@ export function setInfectionCodes(codes: Iterable<string>): void {
   }
 }
 const SEPTIC_SHOCK_CODE = "76571007";
+// Extra septic-shock trigger codes from any set wired to it in value_set_uses (none today); the base code stays.
+const SEPTIC_SHOCK_EXTRA: Set<string> = new Set<string>();
+
+/** Replace the extra septic-shock trigger codes (called from the CDS watcher hook); the base code stays. */
+export function setSepticShockCodes(codes: Iterable<string>): void {
+  SEPTIC_SHOCK_EXTRA.clear();
+  for (const c of codes) {
+    const s = String(c ?? "").trim();
+    if (s) SEPTIC_SHOCK_EXTRA.add(s);
+  }
+}
+const isSepticShock = (c: string) => c === SEPTIC_SHOCK_CODE || SEPTIC_SHOCK_EXTRA.has(c);
+
+/**
+ * Which published sets trigger which order set, as value_set_uses rows (use_type "order_set_trigger"). These are the
+ * built-in rows, used when that table cannot answer, and what the seed migration inserts. The codes of each set are
+ * read from the set as bound to the row's consumer; `findings_only` keeps SNOMED "(finding)" concepts only.
+ */
+export const DEFAULT_ORDER_SET_TRIGGER_USES: ValueSetUseOf<"order_set_trigger">[] = [
+  ["CDS Order Sets", "Acute Coronary Syndrome Presentations", "acs", false],
+  ["CDS Order Sets", "Chest pain", "acs", true],
+  ["CDS Order Sets", "Fever", "infection-workup", true],
+  ["Safety Alerts Engine", "Sepsis Indicators", "sepsis-bundle", false],
+].map(([consumer, value_set_name, order_set_id, findings_only]) => ({
+  consumer: consumer as string,
+  value_set_name: value_set_name as string,
+  use_type: "order_set_trigger" as const,
+  enabled: true,
+  config: { order_set_id: order_set_id as string, findings_only: findings_only as boolean },
+}));
 
 /** Best-effort display terms for codes we know about. */
 export const CODE_DISPLAY: Record<string, string> = {
@@ -138,7 +170,7 @@ export function firstTriggerCode(
   for (const raw of codes) {
     const c = String(raw ?? "").trim();
     if (!c) continue;
-    if (triggerId === "septic-shock" && c === SEPTIC_SHOCK_CODE) return c;
+    if (triggerId === "septic-shock" && isSepticShock(c)) return c;
     if (triggerId === "infection-workup" && INFECTION_CODES.has(c)) return c;
     if (triggerId === "sepsis-bundle" && sepsisIndicators.has(c)) return c;
     if (triggerId === "acs" && ACS_CODES.has(c)) return c;
@@ -162,7 +194,7 @@ export function matchTriggers(
   for (const raw of codes) {
     const c = String(raw ?? "").trim();
     if (!c) continue;
-    if (c === SEPTIC_SHOCK_CODE) fired.add("septic-shock");
+    if (isSepticShock(c)) fired.add("septic-shock");
     if (INFECTION_CODES.has(c)) fired.add("infection-workup");
     if (sepsisIndicators.has(c)) fired.add("sepsis-bundle");
     if (ACS_CODES.has(c)) fired.add("acs");

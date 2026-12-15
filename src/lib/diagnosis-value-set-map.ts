@@ -20,8 +20,10 @@
  * dropped the code, the match honestly returns null instead of inventing
  * one (same "honest gap" pattern as `fhir-bundle.ts`/`discharge-narrative.ts`).
  *
- * Only the keyword → (value set name, target code) association is a static
- * table here, mirroring `allergen-map.ts`'s static substance → SNOMED map
+ * The keyword → (value set name, target code) association is data:
+ * `value_set_uses` rows of use_type "coding_lookup" (see
+ * supabase/functions/_shared/value-set-uses.ts). `DIAGNOSIS_RULES` below is
+ * the built-in fallback, a static table mirroring `allergen-map.ts`'s static substance → SNOMED map
  * for the same reason: a small, closed, hand-verified set of clinical
  * synonyms that's cheaper and more reliable than a live UMLS round trip for
  * exactly five known diagnoses, at the one point (admission) where a
@@ -36,6 +38,7 @@
  * null rather than guessing.
  */
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
+import { sortCodingRules, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
 
 /** `value_set_dependencies.consumer` for every row this module relies on. */
 export const ADMISSION_DIAGNOSIS_CONSUMER = "Admission Diagnosis Coding";
@@ -49,7 +52,7 @@ export type DiagnosisValueSetMatch = {
   vocabulary: string;
 };
 
-type DiagnosisRule = {
+export type DiagnosisRule = {
   /** Exact `custom_value_sets.name` / `value_set_dependencies.value_set_name`. */
   valueSetName: string;
   /**
@@ -66,7 +69,12 @@ type DiagnosisRule = {
   targetCode: string;
 };
 
-const DIAGNOSIS_RULES: DiagnosisRule[] = [
+/**
+ * Built-in rules: the fallback when `value_set_uses` (use_type "coding_lookup", consumer
+ * ADMISSION_DIAGNOSIS_CONSUMER) cannot answer. The live rules are those rows, so a new diagnosis set can be wired for
+ * admission coding by inserting one row (keywords, target_code, order) with no code change.
+ */
+export const DIAGNOSIS_RULES: DiagnosisRule[] = [
   {
     valueSetName: "CAP Pneumonia Diagnostic",
     keywords: ["community-acquired pneumonia", "community acquired pneumonia", "pneumonia", "cap"],
@@ -96,6 +104,26 @@ const DIAGNOSIS_RULES: DiagnosisRule[] = [
   },
 ];
 
+/** The built-in rules as coding_lookup uses (what the seed migration inserts). */
+export const DEFAULT_CODING_LOOKUP_USES: ValueSetUseOf<"coding_lookup">[] = DIAGNOSIS_RULES.map(
+  (r, i) => ({
+    consumer: ADMISSION_DIAGNOSIS_CONSUMER,
+    value_set_name: r.valueSetName,
+    use_type: "coding_lookup",
+    enabled: true,
+    config: { keywords: [...r.keywords], target_code: r.targetCode, order: (i + 1) * 10 },
+  }),
+);
+
+/** coding_lookup uses, first-match order, as rules. */
+export function diagnosisRulesFromUses(uses: ValueSetUseOf<"coding_lookup">[]): DiagnosisRule[] {
+  return sortCodingRules(uses).map((u) => ({
+    valueSetName: u.value_set_name,
+    keywords: [...u.config.keywords],
+    targetCode: u.config.target_code,
+  }));
+}
+
 /** Escapes a string for safe use inside a RegExp. */
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -110,10 +138,13 @@ function textMatchesKeyword(text: string, keyword: string): boolean {
   return pattern.test(text);
 }
 
-function findRuleForText(diagnosisText: string): DiagnosisRule | null {
+export function findRuleForText(
+  diagnosisText: string,
+  rules: DiagnosisRule[] = DIAGNOSIS_RULES,
+): DiagnosisRule | null {
   const text = diagnosisText.trim();
   if (!text) return null;
-  for (const rule of DIAGNOSIS_RULES) {
+  for (const rule of rules) {
     for (const keyword of rule.keywords) {
       if (textMatchesKeyword(text, keyword)) return rule;
     }
@@ -135,7 +166,11 @@ export async function matchAdmissionDiagnosisToPublishedValueSet(
   diagnosisText: string,
   client?: MinimalClient,
 ): Promise<DiagnosisValueSetMatch | null> {
-  const rule = findRuleForText(diagnosisText ?? "");
+  if (!(diagnosisText ?? "").trim()) return null;
+  const uses = await (client
+    ? usesFor("coding_lookup", ADMISSION_DIAGNOSIS_CONSUMER, DEFAULT_CODING_LOOKUP_USES, client)
+    : usesFor("coding_lookup", ADMISSION_DIAGNOSIS_CONSUMER, DEFAULT_CODING_LOOKUP_USES));
+  const rule = findRuleForText(diagnosisText ?? "", diagnosisRulesFromUses(uses));
   if (!rule) return null;
 
   const hits = await (client

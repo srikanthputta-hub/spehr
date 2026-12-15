@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const calls: string[] = [];
 let libraryStatus = "draft";
 let existingVs: { id: string; name: string; status: string } | null = null;
+let rpcArgs: Array<{ fn: string; args: Record<string, unknown> }> = [];
+let rpcResult: { data: unknown; error: unknown } = { data: "dep-use", error: null };
 
 type P = {
   id: string;
@@ -18,11 +20,16 @@ type P = {
   authored_by: string | null;
   custom_value_set_id: string | null;
   bound_dependency_ids: string[];
-  consumer_ref: { dependency_ids?: string[] };
+  consumer_ref: { dependency_ids?: string[]; use?: unknown };
 };
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      calls.push(`rpc:${fn}`);
+      rpcArgs.push({ fn, args });
+      return rpcResult;
+    },
     from: () => ({
       select: () => ({
         eq: () => ({
@@ -90,9 +97,16 @@ vi.mock("@/lib/vsac-packets", () => ({
   },
 }));
 
-import { finishInSpehr } from "./vsac-finish";
+import { finishInSpehr, readUseSpec, useSpecFromRequirement } from "./vsac-finish";
+import { makeUseSpec } from "../../supabase/functions/_shared/value-set-uses";
 
 let cur: P;
+const chip = {
+  use_type: "chart_chip",
+  consumer: "Patient Condition Flags",
+  value_set_name: "Asthma",
+  config: { label: "Asthma", title: "Asthma", order: 90 },
+};
 const packet = (over: Partial<P> = {}): P => ({
   id: "p1",
   status: "authoring_in_vsac",
@@ -109,6 +123,8 @@ const packet = (over: Partial<P> = {}): P => ({
 
 beforeEach(() => {
   calls.length = 0;
+  rpcArgs = [];
+  rpcResult = { data: "dep-use", error: null };
   libraryStatus = "draft";
   existingVs = null;
   cur = packet();
@@ -194,5 +210,89 @@ describe("finishInSpehr", () => {
     const done = await finishInSpehr({ packet: cur as never, actor: "a" });
     expect(done.status).toBe("bound");
     expect(calls).toEqual(["library:publish", "bind:0", "to:bound"]);
+  });
+
+  it("wires the packet's use (uses row + dependency) and binds that dependency with the others", async () => {
+    cur = packet({
+      status: "imported",
+      vsac_oid: "2.16.840.1.113762.1.4.1300.53",
+      custom_value_set_id: "vs-1",
+      consumer_ref: { dependency_ids: ["d1"], use: chip },
+    });
+    const done = await finishInSpehr({ packet: cur as never, actor: "a" });
+    expect(done.status).toBe("bound");
+    expect(calls).toEqual(["library:publish", "rpc:packet_link_use", "bind:2", "to:bound"]);
+    expect(rpcArgs[0].args).toMatchObject({ p_packet_id: "p1", p_use: chip, p_actor: "a" });
+    expect(done.bound_dependency_ids).toEqual(["d1", "dep-use"]);
+  });
+
+  it("a use on a packet with no other consumer still binds (no 'no consumer' note)", async () => {
+    cur = packet({
+      status: "imported",
+      vsac_oid: "2.16.840.1.113762.1.4.1300.53",
+      custom_value_set_id: "vs-1",
+      consumer_ref: { use: chip },
+    });
+    await finishInSpehr({ packet: cur as never, actor: "a" });
+    expect(calls).toEqual(["library:publish", "rpc:packet_link_use", "bind:1", "to:bound"]);
+  });
+
+  it("refuses a malformed use before taking any step", async () => {
+    cur = packet({ consumer_ref: { use: { ...chip, config: { label: "" } } } });
+    await expect(
+      finishInSpehr({ packet: cur as never, oid: "2.16.840.1.113762.1.4.1300.53", actor: "a" }),
+    ).rejects.toThrow(/use is not valid: chart_chip.label/);
+    expect(calls).toEqual([]);
+  });
+
+  it("stops (resumably) when the database refuses the use", async () => {
+    rpcResult = { data: null, error: { message: "use config is not valid for chart_chip" } };
+    cur = packet({
+      status: "imported",
+      vsac_oid: "2.16.840.1.113762.1.4.1300.53",
+      custom_value_set_id: "vs-1",
+      consumer_ref: { use: chip },
+    });
+    await expect(finishInSpehr({ packet: cur as never, actor: "a" })).rejects.toThrow(
+      /not valid for chart_chip/,
+    );
+    expect(cur.status).toBe("imported");
+  });
+});
+
+describe("useSpecFromRequirement / makeUseSpec", () => {
+  it("reads a valid use, ignores a missing one, and explains a malformed one", () => {
+    expect(useSpecFromRequirement).toBe(readUseSpec);
+    expect(readUseSpec({ use: { ...chip, enabled: false } }).spec).toEqual(chip);
+    expect(readUseSpec({ dependency_ids: ["d1"] })).toEqual({
+      spec: null,
+      reason: null,
+    });
+    expect(readUseSpec(null)).toEqual({ spec: null, reason: null });
+    expect(readUseSpec({ use: { ...chip, use_type: "billing" } }).reason).toMatch(
+      /unknown use_type/,
+    );
+    expect(readUseSpec({ use: "chip" }).reason).toBe("not an object");
+  });
+
+  it("builds a spec the content-authoring side can attach to a packet", () => {
+    expect(
+      makeUseSpec("order_set_trigger", "CDS Order Sets", "Dyspnea", {
+        order_set_id: "acs",
+        findings_only: true,
+      }),
+    ).toEqual({
+      use_type: "order_set_trigger",
+      consumer: "CDS Order Sets",
+      value_set_name: "Dyspnea",
+      config: { order_set_id: "acs", findings_only: true },
+    });
+    expect(
+      makeUseSpec("chart_chip", "Patient Condition Flags", "Asthma", {
+        label: "far too long label",
+        title: "x",
+        order: 1,
+      }),
+    ).toBeNull();
   });
 });
