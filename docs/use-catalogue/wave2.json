@@ -1,0 +1,1422 @@
+[
+  {
+    "rank": 1,
+    "name": "SPEHR Community Acquired Pneumonia (existing published set)",
+    "vocabulary": "SNOMED CT",
+    "concept": "Community-acquired pneumonia as an admission diagnosis should suggest the infection workup (blood cultures, FBC/CRP/procalcitonin, chest X-ray, antibiotics).",
+    "roots": [
+      "385093006 Community acquired pneumonia (disorder)",
+      "233604007 Pneumonia (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/hooks/useCdsSuggestionsWatcher.ts:43-65 (trigger codes per order set) + :170-192 (conditions + patients.snomed_codes); src/lib/cds-order-sets.ts:20-77 (ORDER_SETS), :106-113 setInfectionCodes",
+    "replaces_or_enables": "NEW trigger for the existing infection-workup order set. Today only the Fever set (findings) and two base codes trigger it, so 33 of the 64 CAP patients never get the suggestion.",
+    "use_kind": "order_set_trigger",
+    "use_spec": {
+      "use_type": "order_set_trigger",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Community Acquired Pneumonia",
+      "config": {
+        "order_set_id": "infection-workup",
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes; conditions.snomed_code",
+    "live_matches": "64 pts (9 admitted) carry 385093006; 33 of them get no infection-workup suggestion today; 28 already have an antibiotic order",
+    "verdict": "STRONG",
+    "reason": "Zero authoring: the 7-code set is already published (bound to Admission Diagnosis Coding) and holds the live code; one dependency row + one uses row.",
+    "ready_on_import": true,
+    "needs": "Bind by migration (dependency under 'CDS Order Sets' + uses row), as 20261215160000_wave1_bind_published.sql did."
+  },
+  {
+    "rank": 2,
+    "name": "SPEHR Inhaled Anticholinergic Bronchodilators",
+    "vocabulary": "RxNorm",
+    "concept": "Inhaled antimuscarinics (LAMA and SAMA). Two of them together is duplicate therapy: hold tiotropium while ipratropium nebs run.",
+    "roots": [
+      "members: tiotropium, ipratropium, umeclidinium, aclidinium, glycopyrronium (inhaled), revefenacin"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:568-622 evaluateDrugPairAlerts (a_set = b_set fires only for two DIFFERENT drugs)",
+    "replaces_or_enables": "NEW duplicate-therapy rule (rule 13). Nothing checks therapeutic duplication today.",
+    "use_kind": "drug_pair_alert",
+    "use_spec": {
+      "use_type": "drug_pair_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Inhaled Anticholinergic Bronchodilators",
+      "config": {
+        "rule_key": "rule13-duplicate-anticholinergic",
+        "message": "⚠ Duplicate Anticholinergic Bronchodilator — a long-acting and a short-acting inhaled antimuscarinic are active together: hold the LAMA while nebulised ipratropium is used; watch for urinary retention and tachycardia",
+        "severity": "HIGH",
+        "kind": "Drug-Drug",
+        "a_set": "SPEHR Inhaled Anticholinergic Bronchodilators",
+        "b_set": "SPEHR Inhaled Anticholinergic Bronchodilators",
+        "rule_order": 13
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "tiotropium 69120: 53 orders; ipratropium 1309404: 14 orders; 10 pts have both, both 'Administered'",
+    "verdict": "STRONG",
+    "reason": "Existing kind, every co-occurrence is current, and it is a textbook pharmacy duplicate-therapy rule.",
+    "ready_on_import": true,
+    "needs": "SEARCH_PLAN_REGISTRY members entry (via the catalogue's search plan); keep PIN codes (1309404 is ipratropium bromide monohydrate)."
+  },
+  {
+    "rank": 3,
+    "name": "Anticoagulants (existing published set): duplicate anticoagulation",
+    "vocabulary": "RxNorm",
+    "concept": "Two different anticoagulants active at once (heparin + apixaban, enoxaparin + apixaban) outside a planned bridge.",
+    "roots": [
+      "existing set 'Anticoagulants' (30 codes; holds 67108, 1364430, 5224, 235473)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:568-622 evaluateDrugPairAlerts (a_set = b_set fires only for two DIFFERENT drugs)",
+    "replaces_or_enables": "NEW rule 14 (a_set = b_set = Anticoagulants). Rule 2 only pairs anticoagulants with NSAIDs.",
+    "use_kind": "drug_pair_alert",
+    "use_spec": {
+      "use_type": "drug_pair_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "Anticoagulants",
+      "config": {
+        "rule_key": "rule14-duplicate-anticoagulant",
+        "message": "🔴 Duplicate Anticoagulation — two different anticoagulants are active: stop one unless this is a planned bridge; check platelets, haemoglobin and renal function",
+        "severity": "CRITICAL",
+        "kind": "Drug-Drug",
+        "a_set": "Anticoagulants",
+        "b_set": "Anticoagulants",
+        "rule_order": 14
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "57 pts on an anticoagulant; 3 pts had apixaban ordered on top of active heparin/enoxaparin (those apixaban orders were later rejected by another rule, so the duplicate itself was never flagged)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring (set published and bound to this consumer); fires at order time on real patients.",
+    "ready_on_import": true,
+    "needs": "One uses row (migration); the dependency already exists."
+  },
+  {
+    "rank": 4,
+    "name": "SPEHR Urinary Tract Infection",
+    "vocabulary": "SNOMED CT",
+    "concept": "Urinary tract infection including acute pyelonephritis: infection-workup order set (urine MC&S, blood cultures, antibiotics).",
+    "roots": [
+      "68566005 Urinary tract infectious disease (disorder)",
+      "45816000 Pyelonephritis (disorder) (verify it falls under 68566005)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/hooks/useCdsSuggestionsWatcher.ts:43-65 (trigger codes per order set) + :170-192 (conditions + patients.snomed_codes); src/lib/cds-order-sets.ts:20-77 (ORDER_SETS), :106-113 setInfectionCodes",
+    "replaces_or_enables": "NEW trigger for infection-workup; 12 of 14 pyelonephritis patients get no suggestion today.",
+    "use_kind": "order_set_trigger",
+    "use_spec": {
+      "use_type": "order_set_trigger",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Urinary Tract Infection",
+      "config": {
+        "order_set_id": "infection-workup",
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes; conditions.snomed_code",
+    "live_matches": "14 pts (1 admitted; codes 45816000, 36689008, ...); 12 without an infection-workup trigger today",
+    "verdict": "STRONG",
+    "reason": "Existing kind and order set, live codes, one-root rule.",
+    "ready_on_import": true,
+    "needs": "Name search 'urinary tract infection' should hit the root; else registry entry with terms ['Urinary tract infectious disease','Pyelonephritis']."
+  },
+  {
+    "rank": 5,
+    "name": "Anticoagulants x SPEHR Ischemic Stroke (both published)",
+    "vocabulary": "RxNorm + SNOMED CT",
+    "concept": "Treatment-dose anticoagulant in acute ischaemic stroke: confirm no thrombolysis in the last 24 h and no haemorrhagic transformation; prophylactic dosing is usually preferred early.",
+    "roots": [
+      "existing 'Anticoagulants'",
+      "existing 'SPEHR Ischemic Stroke' (6 codes)"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:652-668 currentConditionsForDrugRules + :677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:633 evaluateDrugConditionAlerts",
+    "replaces_or_enables": "NEW drug-condition rule 16. No anticoagulant x stroke check exists.",
+    "use_kind": "drug_condition_alert",
+    "use_spec": {
+      "use_type": "drug_condition_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "Anticoagulants",
+      "config": {
+        "rule_key": "rule16-anticoagulant-acute-stroke",
+        "severity": "HIGH",
+        "kind": "Clinical-Acuity",
+        "drug_set": "Anticoagulants",
+        "condition_set": "SPEHR Ischemic Stroke",
+        "rule_order": 16,
+        "message": "⚠ Anticoagulant in Acute Ischaemic Stroke — confirm no thrombolysis in the last 24 h and repeat imaging for haemorrhagic transformation; prefer prophylactic dosing early unless there is a clear indication"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code x conditions.snomed_code / patients.snomed_codes",
+    "live_matches": "26 pts with an administered anticoagulant and an ischaemic-stroke code (heparin 60 units/kg and enoxaparin 1 mg/kg are treatment doses)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring, high volume. Caveat: the rule reads ANY active condition (history too), so an old stroke on long-term apixaban for AF also fires; tune the message or restrict to encounter diagnoses.",
+    "ready_on_import": true,
+    "needs": "One uses row on the Anticoagulants row (migration)."
+  },
+  {
+    "rank": 6,
+    "name": "SPEHR Non-Aspirin NSAIDs",
+    "vocabulary": "RxNorm",
+    "concept": "NSAIDs excluding aspirin (ibuprofen, ketorolac, naproxen, diclofenac, celecoxib, meloxicam, indomethacin). Pair with ACE inhibitors/ARBs (AKI risk, 'triple whammy' with a diuretic); later the partner for heart failure.",
+    "roots": [
+      "members: ibuprofen, ketorolac, naproxen, diclofenac, celecoxib, meloxicam, indomethacin, ketoprofen"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:568-622 evaluateDrugPairAlerts (a_set = b_set fires only for two DIFFERENT drugs)",
+    "replaces_or_enables": "NEW rule 15 with the wave 1 set 'SPEHR ACE Inhibitors and ARBs'. The published NSAIDs set cannot be used for this: it contains aspirin 1191 (57 orders of 325 mg), which would fire on every ACS patient.",
+    "use_kind": "drug_pair_alert",
+    "use_spec": {
+      "use_type": "drug_pair_alert",
+      "consumer": "Safety Alerts Engine",
+      "value_set_name": "SPEHR Non-Aspirin NSAIDs",
+      "config": {
+        "rule_key": "rule15-nsaid-raas-aki",
+        "message": "⚠ Kidney Injury Risk — NSAID with an ACE inhibitor or ARB: avoid if possible, otherwise check creatinine and potassium within 48 h; avoid adding a diuretic",
+        "severity": "HIGH",
+        "kind": "Drug-Drug",
+        "a_set": "SPEHR Non-Aspirin NSAIDs",
+        "b_set": "SPEHR ACE Inhibitors and ARBs",
+        "rule_order": 15
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "ibuprofen 11, ketorolac 3, celecoxib 1 orders (15 pts); 3 pts also on lisinopril",
+    "verdict": "STRONG",
+    "reason": "Existing kind, real co-occurrences; also fixes the aspirin problem for every later NSAID x condition rule.",
+    "ready_on_import": true,
+    "needs": "Fires once 'SPEHR ACE Inhibitors and ARBs' (wave 1, rank 11) is published too."
+  },
+  {
+    "rank": 7,
+    "name": "SPEHR Basic Metabolic Panel",
+    "vocabulary": "LOINC",
+    "concept": "BMP: sodium, potassium, chloride, bicarbonate, BUN, creatinine, glucose, calcium.",
+    "roots": [
+      "2951-2 Sodium SerPl",
+      "2823-3 Potassium SerPl",
+      "2075-0 Chloride SerPl",
+      "2028-9 CO2 SerPl",
+      "3094-0 BUN SerPl",
+      "2160-0 Creatinine SerPl",
+      "2345-7 Glucose SerPl",
+      "17861-6 Calcium SerPl"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW one-click BMP panel. No LOINC set is published, so the order panel picker is empty today ('No published LOINC panels').",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Basic Metabolic Panel",
+      "config": {
+        "label": "BMP",
+        "order": 10
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "301 lab orders: creatinine 111, glucose 97, potassium 44, sodium 38, BUN 8, calcium 3 (chloride/CO2 none)",
+    "verdict": "STRONG",
+    "reason": "Most-ordered lab group; the consumer exists and reads it on publish.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member."
+  },
+  {
+    "rank": 8,
+    "name": "SPEHR Complete Blood Count",
+    "vocabulary": "LOINC",
+    "concept": "CBC: WBC, haemoglobin, haematocrit, platelets, absolute neutrophils.",
+    "roots": [
+      "6690-2 WBC",
+      "718-7 Hemoglobin",
+      "4544-3 Hematocrit",
+      "777-3 Platelets",
+      "751-8 Neutrophils #"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW CBC panel (the infection-workup order set lists 'FBC').",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Complete Blood Count",
+      "config": {
+        "label": "CBC",
+        "order": 20
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "190 lab orders: WBC 83, haemoglobin 55, platelets 47, ANC 5",
+    "verdict": "STRONG",
+    "reason": "High-volume live codes; consumer reads it on publish.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member."
+  },
+  {
+    "rank": 9,
+    "name": "SPEHR Cardiac Markers",
+    "vocabulary": "LOINC",
+    "concept": "Cardiac injury and strain markers for the ACS / heart-failure workup: troponin I and T (incl. high-sensitivity), CK, CK-MB, BNP, NT-proBNP.",
+    "roots": [
+      "10839-9 Troponin I",
+      "6598-7 Troponin T",
+      "89579-7 Troponin I hs",
+      "2157-6 CK",
+      "13969-1 CK-MB",
+      "30934-4 BNP",
+      "33762-6 NT-proBNP"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW cardiac panel (the ACS order set lists 'Troponin I + Troponin T').",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Cardiac Markers",
+      "config": {
+        "label": "Cardiac",
+        "order": 30
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "67 lab orders: troponin I 33, CK 22, BNP (30934-4) 12",
+    "verdict": "STRONG",
+    "reason": "Live codes; consumer reads it. Note BNP in the data is 30934-4 while lab-loinc-map.ts maps BNP to 42637-9: include the data code.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member. As a panel, keep one troponin (10839-9) and one natriuretic peptide (30934-4)."
+  },
+  {
+    "rank": 10,
+    "name": "SPEHR Lactate and Inflammatory Markers",
+    "vocabulary": "LOINC",
+    "concept": "Sepsis workup markers: serum lactate, procalcitonin, CRP, ESR.",
+    "roots": [
+      "2524-7 Lactate SerPl",
+      "33959-8 Procalcitonin",
+      "1988-5 CRP",
+      "4537-7 ESR"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW sepsis-markers panel (sepsis bundle 'Serum lactate'; infection workup 'CRP, Procalcitonin').",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Lactate and Inflammatory Markers",
+      "config": {
+        "label": "Sepsis labs",
+        "order": 40
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "59 lab orders: lactate 2524-7 35, procalcitonin 11, CRP 9, ESR 4",
+    "verdict": "STRONG",
+    "reason": "Live codes; consumer reads it. Lactate in the data is 2524-7, not the 2519-9 that lab-loinc-map.ts uses.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member."
+  },
+  {
+    "rank": 11,
+    "name": "SPEHR Coagulation Panel",
+    "vocabulary": "LOINC",
+    "concept": "Coagulation screen: PT, INR, aPTT, fibrinogen, D-dimer.",
+    "roots": [
+      "5902-2 PT",
+      "6301-6 INR",
+      "14979-9 aPTT",
+      "3255-7 Fibrinogen",
+      "48065-7 D-dimer FEU"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW coag panel (anticoagulation monitoring, pre-procedure).",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Coagulation Panel",
+      "config": {
+        "label": "Coag",
+        "order": 50
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "19 lab orders: INR 10, PT/INR 7, D-dimer 48065-7 2",
+    "verdict": "STRONG",
+    "reason": "Live codes; consumer reads it. D-dimer in the data is 48065-7, lab-loinc-map.ts uses 48066-5.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member."
+  },
+  {
+    "rank": 12,
+    "name": "SPEHR Arterial Blood Gas",
+    "vocabulary": "LOINC",
+    "concept": "ABG: pH, pCO2, pO2, bicarbonate, O2 saturation (respiratory failure, DKA).",
+    "roots": [
+      "2744-1 pH arterial",
+      "2019-8 pCO2 arterial",
+      "2703-7 pO2 arterial",
+      "1960-4 HCO3 arterial",
+      "2708-6 O2 sat arterial"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW ABG panel.",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Arterial Blood Gas",
+      "config": {
+        "label": "ABG",
+        "order": 60
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "13 lab orders: pH 7, pCO2 3, pO2 3",
+    "verdict": "STRONG",
+    "reason": "Small but live and consumed.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member."
+  },
+  {
+    "rank": 13,
+    "name": "SPEHR Statins",
+    "vocabulary": "RxNorm",
+    "concept": "HMG-CoA reductase inhibitors. Care gap: acute coronary syndrome or ischaemic stroke without a statin (AMI and STK core measures: statin at discharge).",
+    "roots": [
+      "372912004 Substance with 3-hydroxy-3-methylglutaryl-coenzyme A reductase inhibitor mechanism (verify); or members: atorvastatin, rosuvastatin, simvastatin, pravastatin, lovastatin, pitavastatin, fluvastatin"
+    ],
+    "consumer": "Care Gaps (proposed)",
+    "file": "src/routes/patient.$mrn.tsx:2245-2262 (Preventive / Screening widget: three hardcoded rows); or a CDS suggestion via src/hooks/useCdsSuggestionsWatcher.ts",
+    "replaces_or_enables": "NEW care-gap row. The Preventive / Screening widget is static text today.",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps (proposed)",
+      "value_set_name": "SPEHR Statins",
+      "config": {
+        "gap_key": "statin-ascvd",
+        "condition_set": "SPEHR Ischemic Stroke | SPEHR Acute Coronary Syndrome",
+        "expected_set": "SPEHR Statins",
+        "expected_in": "medication_orders",
+        "label": "Statin",
+        "message": "No statin ordered for a patient with ACS or ischaemic stroke: start high-intensity statin unless contraindicated",
+        "order": 10
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code (atorvastatin 83367)",
+    "live_matches": "statin side: 117 orders, 119 pts. Gap: 81 of 140 ACS / ischaemic-stroke patients have no statin order",
+    "verdict": "STRONG",
+    "reason": "Large, real gap on core-measure populations; both condition sets exist or are ordered.",
+    "ready_on_import": false,
+    "needs": "care_gap kind + reader (patient chart widget or CDS suggestion). Members shape (a class root may exceed the substance cap)."
+  },
+  {
+    "rank": 14,
+    "name": "SPEHR Hemoglobin A1c Tests",
+    "vocabulary": "LOINC",
+    "concept": "Glycated haemoglobin tests. Care gap: diabetes (incl. hyperglycaemic crisis) without an A1c in this admission.",
+    "roots": [
+      "4548-4 Hemoglobin A1c/Hemoglobin.total in Blood",
+      "17856-6 HbA1c by HPLC",
+      "41995-2 HbA1c (verify)"
+    ],
+    "consumer": "Care Gaps (proposed)",
+    "file": "src/routes/patient.$mrn.tsx:2245-2262 (Preventive / Screening widget: three hardcoded rows); or a CDS suggestion via src/hooks/useCdsSuggestionsWatcher.ts",
+    "replaces_or_enables": "NEW care-gap row (the 'Diabetes A1c care gap' mentioned in src/lib/auto-doc-catalog.ts:309 has no reader in this repo).",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps (proposed)",
+      "value_set_name": "SPEHR Hemoglobin A1c Tests",
+      "config": {
+        "gap_key": "a1c-diabetes",
+        "condition_set": "Type 2 diabetes mellitus | SPEHR Hyperglycemic Crisis",
+        "expected_set": "SPEHR Hemoglobin A1c Tests",
+        "expected_in": "lab_orders",
+        "label": "HbA1c",
+        "message": "No HbA1c ordered for a patient with diabetes: order HbA1c (once per 3 months)",
+        "order": 20
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "1 A1c order in the whole database; 85 diabetes / hyperglycaemic-crisis patients, all 85 without one",
+    "verdict": "STRONG",
+    "reason": "The largest monitoring gap in the data and a standard quality measure.",
+    "ready_on_import": false,
+    "needs": "care_gap kind + reader. Small set: OrderPanelPicker will also list it as a one-code panel (harmless)."
+  },
+  {
+    "rank": 15,
+    "name": "Anticoagulants x SPEHR Atrial Fibrillation (both published): anticoagulation gap",
+    "vocabulary": "RxNorm + SNOMED CT",
+    "concept": "Atrial fibrillation with no anticoagulant ordered (stroke prevention; CHA2DS2-VASc decides).",
+    "roots": [
+      "existing 'Anticoagulants'",
+      "existing 'SPEHR Atrial Fibrillation'"
+    ],
+    "consumer": "Care Gaps (proposed)",
+    "file": "src/routes/patient.$mrn.tsx:2245-2262 (Preventive / Screening widget: three hardcoded rows); or a CDS suggestion via src/hooks/useCdsSuggestionsWatcher.ts",
+    "replaces_or_enables": "NEW care gap; zero authoring.",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps (proposed)",
+      "value_set_name": "Anticoagulants",
+      "config": {
+        "gap_key": "af-anticoagulation",
+        "condition_set": "SPEHR Atrial Fibrillation",
+        "expected_set": "Anticoagulants",
+        "expected_in": "medication_orders",
+        "label": "AF anticoag",
+        "message": "Atrial fibrillation without an anticoagulant: calculate CHA2DS2-VASc and document the decision",
+        "order": 30
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code x conditions / patients.snomed_codes",
+    "live_matches": "62 AF pts; 16 with no anticoagulant order",
+    "verdict": "STRONG",
+    "reason": "Zero authoring once the kind exists; real gap.",
+    "ready_on_import": false,
+    "needs": "care_gap kind + reader."
+  },
+  {
+    "rank": 16,
+    "name": "SPEHR Cardiac Troponin Tests",
+    "vocabulary": "LOINC",
+    "concept": "Troponin I/T (conventional and high-sensitivity). Care gap: ACS diagnosis with no troponin.",
+    "roots": [
+      "10839-9 Troponin I",
+      "6598-7 Troponin T",
+      "89579-7 Troponin I hs",
+      "67151-1 Troponin T hs"
+    ],
+    "consumer": "Care Gaps (proposed)",
+    "file": "src/routes/patient.$mrn.tsx:2245-2262 (Preventive / Screening widget: three hardcoded rows); or a CDS suggestion via src/hooks/useCdsSuggestionsWatcher.ts",
+    "replaces_or_enables": "NEW care gap (ACS workup).",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps (proposed)",
+      "value_set_name": "SPEHR Cardiac Troponin Tests",
+      "config": {
+        "gap_key": "acs-troponin",
+        "condition_set": "SPEHR Acute Coronary Syndrome",
+        "expected_set": "SPEHR Cardiac Troponin Tests",
+        "expected_in": "lab_orders",
+        "label": "Troponin",
+        "message": "Acute coronary syndrome without a troponin: order troponin now and repeat at 3 h",
+        "order": 40
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "33 troponin I orders; 59 of 82 ACS patients have none",
+    "verdict": "STRONG",
+    "reason": "Real gap on the largest acute cohort.",
+    "ready_on_import": false,
+    "needs": "care_gap kind + order_panel kind first (otherwise the picker shows this 4-code set as a panel and orders four troponins)."
+  },
+  {
+    "rank": 17,
+    "name": "SPEHR Serum Lactate Tests",
+    "vocabulary": "LOINC",
+    "concept": "Lactate in serum/plasma/blood. Care gap: sepsis or febrile neutropenia without a lactate (SEP-1).",
+    "roots": [
+      "2524-7 Lactate SerPl",
+      "2519-9 Lactate Bld",
+      "32693-4 Lactate BldA (verify)"
+    ],
+    "consumer": "Care Gaps (proposed)",
+    "file": "src/routes/patient.$mrn.tsx:2245-2262 (Preventive / Screening widget: three hardcoded rows); or a CDS suggestion via src/hooks/useCdsSuggestionsWatcher.ts",
+    "replaces_or_enables": "NEW care gap; checks the sepsis bundle's 'Serum lactate' item.",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps (proposed)",
+      "value_set_name": "SPEHR Serum Lactate Tests",
+      "config": {
+        "gap_key": "sepsis-lactate",
+        "condition_set": "Sepsis Indicators | SPEHR Febrile Neutropenia",
+        "expected_set": "SPEHR Serum Lactate Tests",
+        "expected_in": "lab_orders",
+        "label": "Lactate",
+        "message": "Sepsis without a lactate: measure lactate now and repeat within 6 h if above 2 mmol/L",
+        "order": 50
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "35 lactate orders; 37 of 49 sepsis / febrile-neutropenia patients have none",
+    "verdict": "STRONG",
+    "reason": "Real gap; core sepsis measure.",
+    "ready_on_import": false,
+    "needs": "care_gap kind (+ order_panel to keep it off the picker)."
+  },
+  {
+    "rank": 18,
+    "name": "SPEHR Ischemic Stroke (existing published set): stroke order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "Acute ischaemic stroke order set: CT head / CTA, glucose, coagulation, NIHSS, swallow screen, thrombolysis checklist, neuro checks.",
+    "roots": [
+      "422504002 Ischemic stroke (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set; today stroke raises alerts but suggests no orders.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Ischemic Stroke",
+      "config": {
+        "order_set_id": "stroke",
+        "label": "🔴 Acute Stroke Protocol — suggested order set",
+        "severity": "red",
+        "items": [
+          "CT head non-contrast + CT angiography",
+          "Point-of-care glucose",
+          "PT/INR, aPTT, platelets",
+          "NIHSS",
+          "Swallow screen before oral intake",
+          "Thrombolysis eligibility checklist",
+          "Neuro checks every 15 min"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes; conditions.snomed_code",
+    "live_matches": "58 pts (8 admitted)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring; second-largest acute cohort.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers."
+  },
+  {
+    "rank": 19,
+    "name": "SPEHR Atrial Fibrillation with Rapid Ventricular Response",
+    "vocabulary": "SNOMED CT",
+    "concept": "AF with RVR (not chronic AF): rate-control order set.",
+    "roots": [
+      "120041000119109 Atrial fibrillation with rapid ventricular response (disorder) (verify)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set. The published AF sets cannot be used: they hold chronic AF (53 history rows) and would over-trigger.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Atrial Fibrillation with Rapid Ventricular Response",
+      "config": {
+        "order_set_id": "af-rvr",
+        "label": "⚠ AF with RVR — rate-control order set suggested",
+        "severity": "amber",
+        "items": [
+          "12-lead ECG",
+          "Telemetry",
+          "TSH, magnesium, potassium",
+          "Rate control (metoprolol or diltiazem)",
+          "Echocardiogram",
+          "CHA2DS2-VASc and anticoagulation decision"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "24 pts (4 admitted)",
+    "verdict": "STRONG",
+    "reason": "Live admitted patients; distinct from chronic AF.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers."
+  },
+  {
+    "rank": 20,
+    "name": "SPEHR Acute Exacerbation of COPD",
+    "vocabulary": "SNOMED CT",
+    "concept": "AECOPD order set: nebulised bronchodilators, systemic steroid, antibiotic if purulent, ABG, chest X-ray.",
+    "roots": [
+      "195951007 Acute exacerbation of chronic obstructive airways disease (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set. The published COPD chip set is too broad (all COPD) to trigger an acute order set.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Acute Exacerbation of COPD",
+      "config": {
+        "order_set_id": "copd-exacerbation",
+        "label": "⚠ COPD Exacerbation — suggested order set",
+        "severity": "amber",
+        "items": [
+          "Nebulised salbutamol + ipratropium (hold tiotropium)",
+          "Prednisone 40 mg x 5 days",
+          "ABG if SpO2 < 88%",
+          "Chest X-ray",
+          "Antibiotic if sputum purulent",
+          "Target SpO2 88-92%"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "33 pts (4 admitted)",
+    "verdict": "STRONG",
+    "reason": "Live admitted patients; pairs with the duplicate-anticholinergic rule.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers."
+  },
+  {
+    "rank": 21,
+    "name": "SPEHR Hyperglycemic Crisis (wave 1 set): DKA/HHS order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "DKA / HHS insulin-infusion order set.",
+    "roots": [
+      "wave 1 set (420422005, 368051000119109, ...)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "Second use of the wave 1 set: orders as well as the rule 7 alert.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Hyperglycemic Crisis",
+      "config": {
+        "order_set_id": "dka-hhs",
+        "label": "🔴 DKA / HHS Protocol — suggested order set",
+        "severity": "red",
+        "items": [
+          "Insulin infusion 0.1 units/kg/h",
+          "Hourly glucose",
+          "BMP every 2 h (potassium before insulin)",
+          "Serum ketones, ABG",
+          "IV fluids 0.9% saline",
+          "Switch to dextrose when glucose < 250 mg/dL"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "20 pts (2 admitted); 72 pts already on IV insulin regular",
+    "verdict": "STRONG",
+    "reason": "No new set; real pathway.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers. No authoring (wave 1 order)."
+  },
+  {
+    "rank": 22,
+    "name": "SPEHR Acute Pulmonary Embolism (wave 1 set): PE order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "PE order set: CTPA, troponin/BNP, anticoagulation, echo if unstable.",
+    "roots": [
+      "59282003 Pulmonary embolism (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "Second use of the wave 1 set.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Acute Pulmonary Embolism",
+      "config": {
+        "order_set_id": "pulmonary-embolism",
+        "label": "🔴 Pulmonary Embolism — suggested order set",
+        "severity": "red",
+        "items": [
+          "CT pulmonary angiography",
+          "Troponin + BNP",
+          "Therapeutic anticoagulation (heparin or LMWH)",
+          "Echocardiogram if hypotensive",
+          "Lower-limb venous Doppler"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "15 pts (2 admitted); 5 CTA chest orders",
+    "verdict": "STRONG",
+    "reason": "No new set; real pathway.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers. No authoring (wave 1 order)."
+  },
+  {
+    "rank": 23,
+    "name": "SPEHR Gastrointestinal Hemorrhage (wave 1 set): GI bleed order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "Upper/lower GI bleed order set: type & screen, Hb every 6 h, IV PPI, hold anticoagulants, GI consult.",
+    "roots": [
+      "74474003 Gastrointestinal hemorrhage (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "Gives the wave 1 (WEAK) set a consumer that sees its codes (patients.snomed_codes).",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Gastrointestinal Hemorrhage",
+      "config": {
+        "order_set_id": "gi-bleed",
+        "label": "🔴 GI Bleed — suggested order set",
+        "severity": "red",
+        "items": [
+          "Type and screen, crossmatch 2 units",
+          "CBC every 6 h",
+          "Pantoprazole 80 mg IV then infusion",
+          "Hold anticoagulants and antiplatelets",
+          "PT/INR",
+          "Gastroenterology consult"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "12 pts (3 admitted)",
+    "verdict": "STRONG",
+    "reason": "Live admitted patients.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers. Wave 1 listed the set; author once."
+  },
+  {
+    "rank": 24,
+    "name": "SPEHR Anaphylaxis",
+    "vocabulary": "SNOMED CT",
+    "concept": "Anaphylaxis order set: IM epinephrine, antihistamine, steroid, fluids, observation, tryptase.",
+    "roots": [
+      "39579001 Anaphylaxis (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set (39579001 is in High-Acuity ED Presentations, which only raises an alert).",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_set_suggestion",
+      "consumer": "CDS Order Sets",
+      "value_set_name": "SPEHR Anaphylaxis",
+      "config": {
+        "order_set_id": "anaphylaxis",
+        "label": "🔴 Anaphylaxis — suggested order set",
+        "severity": "critical",
+        "items": [
+          "Epinephrine 0.5 mg IM (repeat every 5 min)",
+          "IV fluid bolus",
+          "Diphenhydramine IV",
+          "Methylprednisolone IV",
+          "Serum tryptase",
+          "Observe 6 h minimum"
+        ],
+        "findings_only": false
+      }
+    },
+    "live_table": "patients.snomed_codes",
+    "live_matches": "14 pts (2 admitted); 3 epinephrine IM orders",
+    "verdict": "STRONG",
+    "reason": "Live admitted patients; time-critical.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers."
+  },
+  {
+    "name": "SPEHR Hepatic Function Panel",
+    "vocabulary": "LOINC",
+    "concept": "ALT, AST, ALP, bilirubin, albumin, total protein.",
+    "roots": [
+      "1742-6 ALT",
+      "1920-8 AST",
+      "6768-6 ALP",
+      "1975-2 Bilirubin total",
+      "1751-7 Albumin"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW LFT panel.",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Hepatic Function Panel",
+      "config": {
+        "label": "LFT",
+        "order": 70
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "8 lab orders (ALP 4, ALT 3, bilirubin 1)",
+    "verdict": "WEAK",
+    "reason": "Consumed but little live use.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Lipid Panel",
+    "vocabulary": "LOINC",
+    "concept": "Total cholesterol, LDL, HDL, triglycerides (statin monitoring).",
+    "roots": [
+      "2093-3 Cholesterol",
+      "13457-7 LDL calc",
+      "2085-9 HDL",
+      "2571-8 Triglyceride"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW lipid panel.",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Lipid Panel",
+      "config": {
+        "label": "Lipids",
+        "order": 80
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "0 lipid orders (despite 119 patients on atorvastatin)",
+    "verdict": "WEAK",
+    "reason": "Consumer exists, but authoring's live-match check will call it inert.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Urinalysis",
+    "vocabulary": "LOINC",
+    "concept": "Urine dipstick and microscopy.",
+    "roots": [
+      "5821-4 Urine WBC",
+      "5811-5 Urine SG",
+      "5803-2 Urine pH",
+      "5799-2 Leukocyte esterase",
+      "5802-4 Nitrite"
+    ],
+    "consumer": "Physician Order Panels",
+    "file": "src/components/physician/OrderPanelPicker.tsx:45-65 (lists every published LOINC/Mixed set) + :73-90 (one lab_orders row per member code); mounted at src/routes/physician-board.tsx:779",
+    "replaces_or_enables": "NEW UA panel.",
+    "use_kind": "order_panel (PROPOSED)",
+    "use_spec": {
+      "use_type": "order_panel",
+      "consumer": "Physician Order Panels",
+      "value_set_name": "SPEHR Urinalysis",
+      "config": {
+        "label": "UA",
+        "order": 90
+      }
+    },
+    "live_table": "lab_orders.loinc_code",
+    "live_matches": "4 orders (urine WBC)",
+    "verdict": "WEAK",
+    "reason": "Low live use.",
+    "ready_on_import": true,
+    "needs": "Proposed kind order_panel (so the catalogue can place the order, and OrderPanelPicker shows only sets meant as panels). Without it the picker still lists the set on import, because it lists every published LOINC set. Trim to ONE code per analyte: the picker inserts one lab order per member.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR IV-to-Oral Conversion Candidates",
+    "vocabulary": "RxNorm",
+    "concept": "Highly bioavailable drugs that should switch IV to PO when the patient takes orally: metronidazole, levofloxacin, azithromycin, fluconazole, linezolid, pantoprazole, famotidine, ondansetron, acetaminophen.",
+    "roots": [
+      "members: metronidazole, levofloxacin, azithromycin, fluconazole, linezolid, pantoprazole, famotidine, ondansetron, acetaminophen"
+    ],
+    "consumer": "Pharmacy Queue (new reader)",
+    "file": "src/routes/pharmacy-queue.tsx:245-270 (queue = status filter only, no rules)",
+    "replaces_or_enables": "NEW pharmacist IV-to-PO prompt (route = IV and drug in set).",
+    "use_kind": "med_flag (PROPOSED in wave 1)",
+    "use_spec": {
+      "use_type": "med_flag",
+      "consumer": "Pharmacy Queue",
+      "value_set_name": "SPEHR IV-to-Oral Conversion Candidates",
+      "config": {
+        "flag": "iv_to_po",
+        "label": "IV→PO",
+        "when_route": "IV",
+        "order": 20
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code + route",
+    "live_matches": "27 IV orders (metronidazole 7, pantoprazole 4, famotidine 3, ondansetron IV ...)",
+    "verdict": "WEAK",
+    "reason": "Live matches, but the pharmacy queue has no rule or flag reader.",
+    "ready_on_import": false,
+    "needs": "med_flag kind + badge on pharmacy-queue.tsx.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Restricted Antimicrobials",
+    "vocabulary": "RxNorm",
+    "concept": "Broad-spectrum agents needing ID / stewardship approval and a 48-72 h time-out: vancomycin, cefepime, piperacillin-tazobactam, meropenem, linezolid, daptomycin.",
+    "roots": [
+      "members: vancomycin, cefepime, piperacillin, tazobactam, meropenem, ertapenem, linezolid, daptomycin"
+    ],
+    "consumer": "Pharmacy Queue (new reader)",
+    "file": "src/routes/pharmacy-queue.tsx:245-270 (queue = status filter only, no rules)",
+    "replaces_or_enables": "NEW stewardship approval / time-out flag.",
+    "use_kind": "med_flag (PROPOSED in wave 1)",
+    "use_spec": {
+      "use_type": "med_flag",
+      "consumer": "Pharmacy Queue",
+      "value_set_name": "SPEHR Restricted Antimicrobials",
+      "config": {
+        "flag": "stewardship",
+        "label": "ID approval",
+        "order": 30
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "vancomycin 12, cefepime 12, pip-tazo 2-5 orders (~26 pts)",
+    "verdict": "WEAK",
+    "reason": "No reader; a time-out also needs order dates the rules ignore.",
+    "ready_on_import": false,
+    "needs": "med_flag kind + reader.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Iodinated Contrast Imaging Procedures",
+    "vocabulary": "SNOMED CT",
+    "concept": "Imaging procedures given with IV iodinated contrast (CT with contrast, CT angiography) for contrast x renal function / contrast allergy checks.",
+    "roots": [
+      "169071000 CT abdomen and pelvis (contrast per report)",
+      "411251000119104 CT angiography of chest",
+      "169068008 CT of neck",
+      "418272005 CT with contrast (verify)"
+    ],
+    "consumer": "Radiology Order Entry (new check)",
+    "file": "src/components/physician/RadiologyOrderPanel.tsx:112-160 (submit) + :156-178 (indication -> ICD-10, never lands)",
+    "replaces_or_enables": "NEW contrast check at order time. The existing 'Iodinated Contrast Agents' dependency reads medication_orders, where contrast never appears.",
+    "use_kind": "imaging_condition_alert (PROPOSED)",
+    "use_spec": {
+      "use_type": "imaging_condition_alert",
+      "consumer": "Radiology Order Entry",
+      "value_set_name": "SPEHR Iodinated Contrast Imaging Procedures",
+      "config": {
+        "rule_key": "contrast-ckd",
+        "condition_set": "SPEHR Chronic Kidney Disease",
+        "lab": "2160-0 >= 1.5",
+        "severity": "HIGH"
+      }
+    },
+    "live_table": "radiology_orders.snomed_code",
+    "live_matches": "39 contrast studies (CT A/P 31, CTA chest 5, CT neck 3); 0 with CKD, 1 with creatinine >= 1.5; 0 contrast allergies",
+    "verdict": "WEAK",
+    "reason": "One live hit and no consumer.",
+    "ready_on_import": false,
+    "needs": "New kind reading radiology_orders + conditions/labs.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Head CT Indications",
+    "vocabulary": "SNOMED CT",
+    "concept": "Diagnoses that justify a head CT (stroke, TBI, syncope with injury, fall, acute confusion, intracranial haemorrhage) for an appropriateness prompt.",
+    "roots": [
+      "422504002 Ischemic stroke",
+      "127295002 Traumatic brain injury",
+      "271594007 Syncope",
+      "1912002 Fall",
+      "286933003 Confusional state"
+    ],
+    "consumer": "Radiology Order Entry (new check)",
+    "file": "src/components/physician/RadiologyOrderPanel.tsx:112-160 (submit) + :156-178 (indication -> ICD-10, never lands)",
+    "replaces_or_enables": "NEW appropriateness prompt (decision support for imaging).",
+    "use_kind": "imaging_indication (PROPOSED)",
+    "use_spec": {
+      "use_type": "imaging_indication",
+      "consumer": "Radiology Order Entry",
+      "value_set_name": "SPEHR Head CT Indications",
+      "config": {
+        "exam_codes": [
+          "169069000"
+        ],
+        "message": "No head-CT indication on record"
+      }
+    },
+    "live_table": "radiology_orders.snomed_code x patients.snomed_codes / conditions",
+    "live_matches": "56 CT head orders; 53 justified by these codes, 3 not",
+    "verdict": "WEAK",
+    "reason": "Would almost always agree; needs a new kind.",
+    "ready_on_import": false,
+    "needs": "imaging_indication kind in RadiologyOrderPanel.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Echocardiography Indications",
+    "vocabulary": "SNOMED CT",
+    "concept": "Diagnoses that justify an echo (HF, AF, ACS, stroke, syncope, PE).",
+    "roots": [
+      "84114007 Heart failure",
+      "49436004 Atrial fibrillation",
+      "394659003 ACS",
+      "422504002 Ischemic stroke"
+    ],
+    "consumer": "Radiology Order Entry (new check)",
+    "file": "src/components/physician/RadiologyOrderPanel.tsx:112-160 (submit) + :156-178 (indication -> ICD-10, never lands)",
+    "replaces_or_enables": "NEW appropriateness prompt.",
+    "use_kind": "imaging_indication (PROPOSED)",
+    "use_spec": {
+      "use_type": "imaging_indication",
+      "consumer": "Radiology Order Entry",
+      "value_set_name": "SPEHR Echocardiography Indications",
+      "config": {
+        "exam_codes": [
+          "40701008"
+        ]
+      }
+    },
+    "live_table": "radiology_orders.snomed_code",
+    "live_matches": "27 echo orders; 18 justified",
+    "verdict": "WEAK",
+    "reason": "Echo is not even orderable from the CPOE panel (8-exam hardcoded catalogue).",
+    "ready_on_import": false,
+    "needs": "imaging_indication kind; echo in the radiology catalogue.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Orderable Imaging Procedures",
+    "vocabulary": "SNOMED CT",
+    "concept": "The CPOE imaging catalogue as a value set.",
+    "roots": [
+      "members: the 18 SNOMED procedure codes in radiology_orders"
+    ],
+    "consumer": "Radiology Order Entry",
+    "file": "src/components/physician/RadiologyOrderPanel.tsx:21-84 (RADIOLOGY_CATALOG, 8 exams)",
+    "replaces_or_enables": "Would replace the hardcoded 8-exam list; the data has 18 exams (CTA chest, echo, venous Doppler, hip/wrist X-ray not orderable by a physician).",
+    "use_kind": "orderable_catalog (PROPOSED)",
+    "use_spec": null,
+    "live_table": "radiology_orders.snomed_code",
+    "live_matches": "372 orders, 18 codes",
+    "verdict": "WEAK",
+    "reason": "A code list cannot carry modality and body part; better a catalogue table.",
+    "ready_on_import": false,
+    "needs": "Table or richer config, not a value set alone.",
+    "rank": null
+  },
+  {
+    "name": "Cephalosporin Drugs x Penicillin Class Drugs (duplicate beta-lactam)",
+    "vocabulary": "RxNorm",
+    "concept": "Two beta-lactams active together (redundant coverage).",
+    "roots": [
+      "existing dependency 'Cephalosporin Drugs' (no set yet)",
+      "existing 'Penicillin Class Drugs'"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:568-622 evaluateDrugPairAlerts (a_set = b_set fires only for two DIFFERENT drugs)",
+    "replaces_or_enables": "NEW stewardship duplicate rule.",
+    "use_kind": "drug_pair_alert",
+    "use_spec": null,
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "5 pts, all penicillin-allergy test patients whose penicillin order was rejected",
+    "verdict": "WEAK",
+    "reason": "Live pairs are allergy-test artefacts; kinds allow only HIGH/CRITICAL, too loud for a stewardship nudge.",
+    "ready_on_import": false,
+    "needs": "A lower severity level.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Insulins x low potassium",
+    "vocabulary": "RxNorm + LOINC",
+    "concept": "Insulin infusion while K+ < 3.3-3.5 (DKA protocol: replace potassium first).",
+    "roots": [
+      "members: insulin regular, insulin aspart, lispro, glargine, detemir",
+      "2823-3 Potassium"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:568-622 evaluateDrugPairAlerts (a_set = b_set fires only for two DIFFERENT drugs)",
+    "replaces_or_enables": "NEW drug-lab rule.",
+    "use_kind": "drug_lab_alert (PROPOSED in wave 1)",
+    "use_spec": null,
+    "live_table": "medication_orders.rxnorm_code x lab_results.loinc_code",
+    "live_matches": "72 pts on IV insulin; 7 with a K+ result; 1 with K+ < 3.5",
+    "verdict": "WEAK",
+    "reason": "One hit; threshold logic is the work.",
+    "ready_on_import": false,
+    "needs": "drug_lab_alert kind.",
+    "rank": null
+  },
+  {
+    "name": "NSAIDs (published) x SPEHR Heart Failure",
+    "vocabulary": "RxNorm + SNOMED CT",
+    "concept": "NSAIDs worsen heart failure.",
+    "roots": [
+      "existing 'NSAIDs'",
+      "wave 1 'SPEHR Heart Failure'"
+    ],
+    "consumer": "Safety Alerts Engine",
+    "file": "src/lib/safety-alerts-engine.ts:652-668 currentConditionsForDrugRules + :677-760 runDrugUseRules; supabase/functions/_shared/safety-alerts-matching.ts:633 evaluateDrugConditionAlerts",
+    "replaces_or_enables": "NEW drug-condition rule.",
+    "use_kind": "drug_condition_alert",
+    "use_spec": null,
+    "live_table": "medication_orders.rxnorm_code x conditions",
+    "live_matches": "2 pts, both on aspirin 1191 only; 0 with a non-aspirin NSAID",
+    "verdict": "WEAK",
+    "reason": "Every hit is a false positive (aspirin is in NSAIDs). Use SPEHR Non-Aspirin NSAIDs as the drug set once HF co-occurs.",
+    "ready_on_import": true,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Blood Culture Orders",
+    "vocabulary": "CPT",
+    "concept": "Blood culture orders (to check 'cultures before antibiotics').",
+    "roots": [
+      "87040 Culture, bacterial; blood"
+    ],
+    "consumer": "(none)",
+    "file": "procedures.cpt_code is read by no order or alert consumer",
+    "replaces_or_enables": "Would let the sepsis bundle item 'Blood cultures x2' be checked.",
+    "use_kind": "care_gap (PROPOSED)",
+    "use_spec": null,
+    "live_table": "procedures.cpt_code",
+    "live_matches": "75 pts; 31 of 49 sepsis/FN patients and 33 CAP patients have none",
+    "verdict": "WEAK",
+    "reason": "One code needs no value set; the gap is that cultures are procedures, not lab orders.",
+    "ready_on_import": false,
+    "needs": "care_gap kind reading procedures.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Opioid Overdose: overdose order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "Naloxone, monitoring, toxicology.",
+    "roots": [
+      "1149222004 Overdose of opioid analgesic (verify)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": null,
+    "live_table": "patients.snomed_codes",
+    "live_matches": "18 pts, 0 admitted; 1 naloxone order",
+    "verdict": "WEAK",
+    "reason": "No admitted patients.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Traumatic Brain Injury: TBI order set",
+    "vocabulary": "SNOMED CT",
+    "concept": "CT head, neuro checks, hold anticoagulants, reversal.",
+    "roots": [
+      "127295002 Traumatic brain injury (disorder)"
+    ],
+    "consumer": "CDS Order Sets",
+    "file": "src/lib/cds-order-sets.ts:20-77 (ORDER_SETS, 4 entries) + :164-207 (matchTriggers/firstTriggerCode hardcode those 4 ids); src/hooks/useCdsSuggestionsWatcher.ts:58-61 drops unknown order_set_id",
+    "replaces_or_enables": "NEW order set.",
+    "use_kind": "order_set_suggestion (PROPOSED)",
+    "use_spec": null,
+    "live_table": "patients.snomed_codes",
+    "live_matches": "14 pts (3 admitted); 0 on an anticoagulant",
+    "verdict": "WEAK",
+    "reason": "Live, but the order set overlaps what CT head ordering already does and no anticoagulated TBI exists.",
+    "ready_on_import": false,
+    "needs": "order_set_suggestion kind (order set as data: label, severity, items), or a code change adding the order set to ORDER_SETS and matchTriggers.",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Vaccines / Immunization Schedule",
+    "vocabulary": "CVX / RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "0",
+    "verdict": "SKIP",
+    "reason": "No immunization table, no vaccine orders; the chart's 'Influenza Vaccine: Up to date' is static text.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Screening Procedures (mammogram, colonoscopy)",
+    "vocabulary": "CPT / SNOMED CT",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "0",
+    "verdict": "SKIP",
+    "reason": "No screening procedure in procedures or radiology_orders; no consumer.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Anticoagulant Reversal Agents",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "0 (1 naloxone order)",
+    "verdict": "SKIP",
+    "reason": "No vitamin K, protamine, PCC, idarucizumab or andexanet orders; no consumer.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Acid Suppressants (duplicate PPI/H2)",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "21 pts on one; 0 on two",
+    "verdict": "SKIP",
+    "reason": "Duplicate never occurs.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Opioid Analgesics (duplicate)",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "15 pts on one; 0 on two",
+    "verdict": "SKIP",
+    "reason": "Duplicate never occurs (wave 1 also skipped opioid + benzo).",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Systemic Corticosteroids (duplicate)",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "20 pts; 0 on two",
+    "verdict": "SKIP",
+    "reason": "Duplicate never occurs; 0 steroid x diabetes co-occurrence.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Systemic Antibacterials x Viral Respiratory Infection",
+    "vocabulary": "RxNorm + SNOMED CT",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "10 viral pts; 0 with antibiotics",
+    "verdict": "SKIP",
+    "reason": "No viral-URI patient has an antibiotic.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Anti-anaerobic Agents (double coverage)",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "0",
+    "verdict": "SKIP",
+    "reason": "Metronidazole never co-occurs with pip-tazo / amox-clav.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Severe Sepsis (widen sepsis-bundle trigger)",
+    "vocabulary": "SNOMED CT",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "0 new",
+    "verdict": "SKIP",
+    "reason": "All 23 severe-sepsis patients also carry 91302008, already in Sepsis Indicators; the watcher now reads patients.snomed_codes, so the bundle already fires.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Critical Value Analytes",
+    "vocabulary": "LOINC",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "n/a",
+    "verdict": "SKIP",
+    "reason": "Criticality is carried per result (lab_results.flag, 49 CRITICAL); nothing gates on a LOINC list (as wave 1).",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  },
+  {
+    "name": "SPEHR Formulary Drug Classes",
+    "vocabulary": "RxNorm",
+    "concept": "",
+    "roots": [],
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "use_spec": null,
+    "live_table": "",
+    "live_matches": "47 formulary rows",
+    "verdict": "SKIP",
+    "reason": "formulary_catalog.drug_class is read by no code; a set would have no consumer.",
+    "ready_on_import": false,
+    "needs": "",
+    "rank": null
+  }
+]
