@@ -1,0 +1,739 @@
+/**
+ * Requirement content: the Auto Terminologist authors what goes into a value set spehr requires (pure rules, the
+ * authoring run against a fake UMLS/RxNav port, the requirement pass wiring, and verification of a content brief).
+ */
+import { describe, expect, it, vi } from "vitest";
+import attributes from "@/data/value-set-attributes.json";
+import {
+  CONTENT_MAX_CODES,
+  RULE_MAX,
+  RULE_MIN,
+  SEARCH_PLAN_REGISTRY,
+  assembleContent,
+  chooseVocabulary,
+  derivedSearchTerms,
+  filterMembers,
+  inertJustification,
+  liveMatchColumns,
+  liveMatchText,
+  normText,
+  parseRxNavRelated,
+  planDefinition,
+  planSearch,
+  rankRootHits,
+  readAuthoredContent,
+  selectDrugCodes,
+  shapeLiveMatches,
+  type AuthoredContent,
+  type ContentRequirement,
+} from "../../supabase/functions/_shared/requirement-content";
+import {
+  authorRequirementContent,
+  type ContentPort,
+  type LiveCounts,
+} from "../../supabase/functions/_shared/requirement-content-io";
+import {
+  buildRequirementPacketRow,
+  contentPatch,
+  notesWithContent,
+  runRequirementPacketPass,
+} from "../../supabase/functions/_shared/requirement-packets";
+import {
+  INTENSIONAL_EXPANSION_MAX,
+  INTENSIONAL_EXPANSION_MIN,
+  MAX_CODES,
+  exactPublishedOverlap,
+  verifyPacket,
+} from "../../supabase/functions/_shared/vsac-packet-verification";
+import { makeFakeDb } from "./test-support/fake-supabase";
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { rpc: vi.fn(), from: () => ({}) },
+}));
+
+const NOW = "2026-12-15T10:00:00.000Z";
+
+const req = (over: Partial<ContentRequirement> = {}): ContentRequirement => ({
+  name: "Cephalosporin Allergens",
+  consumer: "Safety Alerts Engine · Drug-Allergy",
+  purpose: "cephalosporin",
+  lookup_mode: "allergen",
+  vocabulary_hint: "SNOMED CT",
+  required: false,
+  ...over,
+});
+
+describe("bounds are the verification bounds", () => {
+  it("pins the list cap and the rule bounds to vsac-packet-verification", () => {
+    expect(CONTENT_MAX_CODES).toBe(MAX_CODES);
+    expect(RULE_MIN).toBe(INTENSIONAL_EXPANSION_MIN);
+    expect(RULE_MAX).toBe(INTENSIONAL_EXPANSION_MAX);
+  });
+});
+
+describe("vocabulary and search plan", () => {
+  it("chooses the vocabulary from how the consumer looks the set up", () => {
+    expect(chooseVocabulary(req())).toBe("SNOMED CT");
+    expect(chooseVocabulary(req({ lookup_mode: "drug" }))).toBe("RxNorm");
+    expect(
+      chooseVocabulary(
+        req({
+          name: "Chronic Condition Risk-Adjustment Diagnoses",
+          lookup_mode: "by_clinical_application",
+          purpose: "ICD-10 risk-adjustment charge line matching",
+          vocabulary_hint: "ICD-10-CM",
+        }),
+      ),
+    ).toBe("ICD-10-CM");
+    expect(
+      chooseVocabulary(
+        req({
+          name: "CT Abdomen and Pelvis",
+          lookup_mode: "by_name",
+          purpose: "imaging charge",
+          vocabulary_hint: null,
+        }),
+      ),
+    ).toBe("CPT");
+    expect(
+      chooseVocabulary(
+        req({ name: "Isolation Precaution Diagnoses", lookup_mode: "by_name", purpose: null }),
+      ),
+    ).toBe("SNOMED CT");
+  });
+
+  it("matches live data where spehr stores each vocabulary", () => {
+    expect(liveMatchColumns("SNOMED CT", "substance")).toEqual(["allergies.substance_snomed"]);
+    expect(liveMatchColumns("SNOMED CT", "condition")).toEqual(["conditions.snomed_code"]);
+    expect(liveMatchColumns("RxNorm", "drug")).toEqual([
+      "medication_orders.rxnorm_code",
+      "allergies.substance_rxcui",
+    ]);
+    expect(liveMatchColumns("ICD-10-CM", "condition")).toEqual(["conditions.icd10_code"]);
+    expect(liveMatchColumns("CPT", "procedure")).toEqual(["procedures.cpt_code"]);
+    expect(liveMatchColumns("LOINC", "observation")).toEqual(["lab_orders.loinc_code"]);
+  });
+
+  it("derives search terms from the name and a slug purpose, without list words", () => {
+    expect(derivedSearchTerms(req())).toEqual(["cephalosporin"]);
+    expect(
+      derivedSearchTerms(
+        req({
+          name: "Penicillin Allergy RXNORM(optum)",
+          purpose: "penicillin",
+          lookup_mode: "drug",
+        }),
+      ),
+    ).toEqual(["penicillin"]);
+  });
+
+  it("drugs start from SNOMED CT substances; registry sets are member lists", () => {
+    const drug = planSearch(req({ name: "Penicillin Allergy RXNORM(optum)", lookup_mode: "drug" }));
+    expect(drug).toMatchObject({
+      vocabulary: "RxNorm",
+      searchVocabulary: "SNOMED CT",
+      rootKind: "substance",
+      shape: "one_root",
+    });
+    const iso = planSearch(
+      req({ name: "Isolation Precaution Diagnoses", lookup_mode: "by_name", purpose: null }),
+    );
+    expect(iso).toMatchObject({ shape: "members", source: "registry", kind: "condition" });
+  });
+
+  it("keeps the registry in step with the per-code attributes spehr already holds", () => {
+    for (const [setName, codes] of Object.entries(attributes as Record<string, unknown>)) {
+      if (setName.startsWith("_")) continue;
+      const plan = SEARCH_PLAN_REGISTRY[normText(setName)];
+      expect(plan, setName).toBeTruthy();
+      const terms = new Set(plan.terms.map(normText));
+      for (const a of Object.values(codes as Record<string, { display: string }>))
+        expect(terms.has(normText(a.display)), `${setName}: ${a.display}`).toBe(true);
+    }
+  });
+});
+
+describe("ranking roots", () => {
+  it("never takes a drug product or an allergy finding as a substance root", () => {
+    const ranked = rankRootHits(
+      "cephalosporin",
+      [
+        { code: "1", name: "Product containing cephalosporin" },
+        { code: "2", name: "Allergy to cephalosporin" },
+        { code: "3", name: "Cephalosporin" },
+        { code: "3", name: "Cephalosporin" },
+      ],
+      "substance",
+    );
+    expect(ranked.map((r) => r.code)).toEqual(["3"]);
+  });
+
+  it("prefers the exact name, then fewer extra words", () => {
+    const ranked = rankRootHits(
+      "heart failure",
+      [
+        { code: "a", name: "Acute on chronic heart failure" },
+        { code: "b", name: "Heart failure" },
+        { code: "c", name: "History of heart failure" },
+      ],
+      "condition",
+    );
+    expect(ranked[0].code).toBe("b");
+    expect(ranked.map((r) => r.code)).not.toContain("c");
+  });
+});
+
+describe("rule or list", () => {
+  const root = { code: "373262009", display: "Cephalosporin", term: "cephalosporin" };
+  const members = (n: number) => [
+    { code: root.code, name: root.display },
+    ...Array.from({ length: n }, (_, i) => ({ code: `${1000 + i}`, name: `Cef ${i}` })),
+  ];
+
+  it("one SNOMED root within the bounds is a descendants-and-self rule", () => {
+    const d = planDefinition({ shape: "one_root", kind: "substance" }, "SNOMED CT", [
+      { root, members: members(20), truncated: false },
+    ]);
+    expect(d.kind).toBe("rule");
+    if (d.kind === "rule") {
+      expect(d.rule).toMatchObject({
+        type: "descendant-or-self",
+        code: root.code,
+        expansion_total: 21,
+      });
+      expect(d.members).toHaveLength(21);
+    }
+  });
+
+  it("a root whose expansion would need a code left out by meaning becomes a list", () => {
+    const d = planDefinition({ shape: "one_root", kind: "condition" }, "SNOMED CT", [
+      {
+        root: { code: "56717001", display: "Tuberculosis", term: "Tuberculosis" },
+        members: [
+          { code: "56717001", name: "Tuberculosis" },
+          { code: "154283005", name: "Pulmonary tuberculosis" },
+          { code: "11999007", name: "Inactive tuberculosis" },
+        ],
+        truncated: false,
+      },
+    ]);
+    expect(d.kind).toBe("list");
+    if (d.kind === "list") {
+      expect(d.codes.map((c) => c.code)).toEqual(["56717001", "154283005"]);
+      expect(d.excluded).toEqual([
+        expect.objectContaining({ code: "11999007", reason: expect.stringMatching(/inactive/) }),
+      ]);
+    }
+  });
+
+  it("a list over the cap keeps the roots and codes in live use first", () => {
+    const d = planDefinition(
+      { shape: "members", kind: "condition" },
+      "SNOMED CT",
+      [{ root, members: members(10), truncated: false }],
+      { maxCodes: 3, liveCodes: new Set(["1009"]) },
+    );
+    expect(d.kind).toBe("list");
+    if (d.kind === "list") {
+      expect(d.codes.map((c) => c.code)).toEqual([root.code, "1009", "1000"]);
+      expect(d.trimmed).toBe(8);
+    }
+  });
+
+  it("records obsolete rows as excluded with the reason", () => {
+    const f = filterMembers(
+      [
+        { code: "1", name: "A" },
+        { code: "2", name: "B", obsolete: true },
+        { code: "1", name: "A again" },
+      ],
+      "condition",
+      "SNOMED CT",
+    );
+    expect(f.kept).toEqual([{ code: "1", display: "A" }]);
+    expect(f.excluded).toEqual([{ code: "2", display: "B", reason: "obsolete in SNOMED CT" }]);
+  });
+});
+
+describe("drugs", () => {
+  it("keeps ingredients, clinical drugs and packs; records suppressed ones", () => {
+    const rows = parseRxNavRelated({
+      relatedGroup: {
+        conceptGroup: [
+          {
+            tty: "SCD",
+            conceptProperties: [
+              {
+                rxcui: "308191",
+                name: "amoxicillin 500 MG Oral Capsule",
+                tty: "SCD",
+                suppress: "N",
+              },
+            ],
+          },
+          {
+            tty: "BN",
+            conceptProperties: [{ rxcui: "9", name: "Amoxil", tty: "BN", suppress: "N" }],
+          },
+          {
+            tty: "SBD",
+            conceptProperties: [{ rxcui: "10", name: "old", tty: "SBD", suppress: "O" }],
+          },
+          { tty: "SCDC" },
+        ],
+      },
+    });
+    const sel = selectDrugCodes([{ code: "723", name: "amoxicillin", tty: "IN" }, ...rows]);
+    expect(sel.codes.map((c) => [c.code, c.tty])).toEqual([
+      ["723", "IN"],
+      ["308191", "SCD"],
+    ]);
+    expect(sel.excluded).toEqual([
+      expect.objectContaining({ code: "10", reason: expect.stringMatching(/suppressed/) }),
+    ]);
+  });
+
+  it("trims to the cap keeping codes in live use, then ingredients", () => {
+    const sel = selectDrugCodes(
+      [
+        { code: "1", name: "a", tty: "SBD" },
+        { code: "2", name: "b", tty: "SCD" },
+        { code: "3", name: "c", tty: "IN" },
+      ],
+      { maxCodes: 2, liveCodes: new Set(["1"]) },
+    );
+    expect(sel.codes.map((c) => c.code)).toEqual(["1", "3"]);
+    expect(sel.trimmed).toBe(1);
+  });
+});
+
+describe("live matches and inert sets", () => {
+  it("counts records per table for member codes only", () => {
+    const live = shapeLiveMatches(
+      { "allergies.substance_snomed": { "764146007": 184, "999": 3 } },
+      ["764146007"],
+    );
+    expect(live).toMatchObject({ total: 184, by_table: { "allergies.substance_snomed": 184 } });
+    expect(liveMatchText(live)).toBe("184 live records (184 in allergies)");
+  });
+
+  it("an inert set is held for a person unless a note justifies it", () => {
+    const parts = {
+      vocabulary: "SNOMED CT" as const,
+      kind: "substance" as const,
+      definition: "extensional" as const,
+      rule: null,
+      codes: [{ code: "1", display: "X" }],
+      excluded: [],
+      roots: [{ code: "1", display: "X", term: "x" }],
+      live: shapeLiveMatches({ "allergies.substance_snomed": {} }, ["1"]),
+      rationale: [],
+      code_system_version: null,
+    };
+    const held = assembleContent(req(), parts, NOW);
+    expect(held.status).toBe("held");
+    expect(held.hold_reason).toMatch(/^Inert/);
+    const kept = assembleContent(
+      req(),
+      { ...parts, notes: "keep without live match: new safety alert ships next week" },
+      NOW,
+    );
+    expect(kept.status).toBe("authored");
+    expect(inertJustification("x\n keep without live match: why")).toBe("why");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  The authoring run, against a fake port                             */
+/* ------------------------------------------------------------------ */
+
+function fakePort(over: Partial<ContentPort> & { live?: LiveCounts } = {}): ContentPort {
+  return {
+    search: async () => [],
+    isA: async () => true,
+    expand: async (code) => ({ rows: [{ code, name: "" }], truncated: false }),
+    crosswalk: async () => [],
+    rxProperties: async () => "unknown",
+    rxRelated: async () => [],
+    verify: async () => ({ outcome: "active" }),
+    version: async () => "test release",
+    liveCounts: async (columns) =>
+      Object.fromEntries(columns.map((c) => [c, over.live?.[c] ?? {}])) as LiveCounts,
+    ...over,
+  };
+}
+
+describe("authoring a requirement", () => {
+  it("an allergen class becomes one SNOMED substance rule, counted against live allergies", async () => {
+    const port = fakePort({
+      search: async () => [
+        { code: "1", name: "Product containing cephalosporin" },
+        { code: "373262009", name: "Cephalosporin" },
+      ],
+      expand: async () => ({
+        rows: [
+          { code: "373262009", name: "Cephalosporin" },
+          { code: "372565000", name: "Cefazolin" },
+          { code: "387511008", name: "Ceftriaxone" },
+        ],
+        truncated: false,
+      }),
+      live: { "allergies.substance_snomed": { "387511008": 2, "764146007": 184 } },
+    });
+    const out = await authorRequirementContent(req(), port, { nowIso: () => NOW });
+    expect(out.kind).toBe("content");
+    if (out.kind !== "content") return;
+    const c = out.content;
+    expect(c).toMatchObject({
+      status: "authored",
+      vocabulary: "SNOMED CT",
+      definition: "intensional",
+      rule: { code: "373262009", expansion_total: 3 },
+      live: { total: 2 },
+      code_system_version: "test release",
+    });
+    expect(c.what_it_will_do).toMatch(
+      /^Safety Alerts Engine, Drug-Allergy warns of a cephalosporin allergy/,
+    );
+    expect(c.purpose.exclusion_criteria).toMatch(/Drug products/);
+  });
+
+  it("a substance hit that is not under Substance is skipped", async () => {
+    const port = fakePort({
+      search: async () => [{ code: "373262009", name: "Cephalosporin" }],
+      isA: async () => false,
+    });
+    const out = await authorRequirementContent(req(), port, { nowIso: () => NOW });
+    expect(out.kind === "content" && out.content.status).toBe("held");
+  });
+
+  it("a drug set lists RxNorm ingredients and the clinical drugs the orders use", async () => {
+    const port = fakePort({
+      search: async () => [{ code: "764146007", name: "Penicillin" }],
+      expand: async () => ({
+        rows: [
+          { code: "764146007", name: "Penicillin" },
+          { code: "372687004", name: "Amoxicillin" },
+        ],
+        truncated: false,
+      }),
+      crosswalk: async (code) =>
+        code === "372687004" ? [{ code: "723", name: "amoxicillin" }] : [],
+      rxProperties: async (rxcui) => ({
+        code: rxcui,
+        name: "amoxicillin",
+        tty: "IN",
+        suppress: "N",
+      }),
+      rxRelated: async () => [
+        { code: "308191", name: "amoxicillin 500 MG Oral Capsule", tty: "SCD", suppress: "N" },
+        { code: "562508", name: "amoxicillin / clavulanate", tty: "SCD", suppress: "N" },
+      ],
+      live: { "medication_orders.rxnorm_code": { "562508": 9 } },
+    });
+    const out = await authorRequirementContent(
+      req({ name: "Penicillin Allergy RXNORM(optum)", purpose: "penicillin", lookup_mode: "drug" }),
+      port,
+      { nowIso: () => NOW },
+    );
+    expect(out.kind).toBe("content");
+    if (out.kind !== "content") return;
+    expect(out.content).toMatchObject({
+      status: "authored",
+      vocabulary: "RxNorm",
+      definition: "extensional",
+      live: { total: 9 },
+    });
+    expect(out.content.codes.map((c) => c.code)).toEqual(["723", "308191", "562508"]);
+  });
+
+  it("a member list drops a code the source reports inactive, with the reason", async () => {
+    const port = fakePort({
+      search: async (term) => [{ code: term === "Measles" ? "14189004" : "56717001", name: term }],
+      verify: async (_v, code) =>
+        code === "14189004" ? { outcome: "invalid", reason: "inactive" } : { outcome: "active" },
+      live: { "conditions.snomed_code": { "56717001": 1 } },
+    });
+    const out = await authorRequirementContent(
+      req({
+        name: "Isolation Precaution Diagnoses",
+        lookup_mode: "by_name",
+        purpose: "isolation-precaution badge",
+      }),
+      port,
+      { nowIso: () => NOW },
+    );
+    expect(out.kind).toBe("content");
+    if (out.kind !== "content") return;
+    expect(out.content.definition).toBe("extensional");
+    expect(out.content.codes.map((c) => c.code)).toEqual(["56717001"]);
+    expect(out.content.excluded).toEqual([
+      expect.objectContaining({ code: "14189004", reason: "inactive in SNOMED CT: inactive" }),
+    ]);
+  });
+
+  it("a lookup that does not answer is a retry, never content", async () => {
+    const out = await authorRequirementContent(req(), fakePort({ search: async () => null }), {
+      nowIso: () => NOW,
+    });
+    expect(out.kind).toBe("retry");
+  });
+
+  it("no confident root is held for a person, with the reason", async () => {
+    const out = await authorRequirementContent(req(), fakePort(), { nowIso: () => NOW });
+    expect(out.kind === "content" && out.content).toMatchObject({
+      status: "held",
+      hold_reason: expect.stringMatching(/No SNOMED CT concept matched/),
+    });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  The requirement pass and verification                              */
+/* ------------------------------------------------------------------ */
+
+const dep = (over: Record<string, unknown> = {}) => ({
+  id: "18385be2-2e8f-4a50-bc34-8ca1dccb1aa0",
+  consumer: "Auto Admin — Isolation/Status Flags",
+  consumer_file: "src/routes/patient.$mrn.tsx",
+  value_set_name: "Isolation Precaution Diagnoses",
+  lookup_mode: "by_name",
+  required: true,
+  purpose: "isolation-precaution badge",
+  value_set_id: null,
+  ...over,
+});
+
+const content = (over: Partial<AuthoredContent> = {}): AuthoredContent => ({
+  ...assembleContent(
+    req({ name: "Isolation Precaution Diagnoses", lookup_mode: "by_name", purpose: "isolation" }),
+    {
+      vocabulary: "SNOMED CT",
+      kind: "condition",
+      definition: "extensional",
+      rule: null,
+      codes: [
+        { code: "56717001", display: "Tuberculosis" },
+        { code: "14189004", display: "Measles" },
+      ],
+      excluded: [{ code: "11999007", display: "Inactive tuberculosis", reason: "latent" }],
+      roots: [{ code: "56717001", display: "Tuberculosis", term: "Tuberculosis" }],
+      live: shapeLiveMatches({ "conditions.snomed_code": { "56717001": 4 } }, [
+        "56717001",
+        "14189004",
+      ]),
+      rationale: [],
+      code_system_version: "SNOMED CT International 20260701",
+    },
+    NOW,
+  ),
+  ...over,
+});
+
+describe("the brief carries the content", () => {
+  it("writes codes, excluded codes, purpose and the entering checklist", () => {
+    const row = buildRequirementPacketRow(dep(), content());
+    expect(row.code_system).toBe("SNOMED CT");
+    expect(row.code_system_version).toBe("SNOMED CT International 20260701");
+    expect(row.codes).toEqual([
+      { code: "56717001", display: "Tuberculosis", validated: true },
+      { code: "14189004", display: "Measles", validated: true },
+    ]);
+    expect(row.excluded_codes).toEqual([
+      { code: "11999007", display: "Inactive tuberculosis", reason: "latent" },
+    ]);
+    expect(row.entry_checklist.join(" ")).toMatch(/add exactly the 2 codes listed/);
+    expect(row.entry_checklist.join(" ")).toMatch(/reference only/);
+    expect(readAuthoredContent(row.consumer_ref)?.live.total).toBe(4);
+  });
+
+  it("a rule is written as an intensional definition with consumer_ref.rule and no codes", () => {
+    const c = content({
+      definition: "intensional",
+      rule: {
+        type: "descendant-or-self",
+        code: "373262009",
+        display: "Cephalosporin",
+        expansion_total: 40,
+      },
+    });
+    const p = { consumer_ref: buildRequirementPacketRow(dep()).consumer_ref, notes: "first line" };
+    const patch = contentPatch(p, dep(), c);
+    expect(patch).toMatchObject({
+      definition_type: "intensional",
+      codes: [],
+      consumer_ref: { rule: { code: "373262009" } },
+    });
+    expect(patch.entry_checklist.join(" ")).toMatch(/descendants and self of 373262009/);
+    expect(patch.notes.split("\n")[0]).toBe("first line");
+  });
+
+  it("held content records the reason and writes no codes", () => {
+    const c = content({ status: "held", hold_reason: "Inert: nothing matches" });
+    const patch = contentPatch({ consumer_ref: {}, notes: null }, dep(), c);
+    expect(Object.keys(patch).sort()).toEqual(["consumer_ref", "notes"]);
+    expect(patch.notes).toMatch(/Held for a person: Inert/);
+  });
+
+  it("keeps one content line in notes", () => {
+    const once = notesWithContent("a", content());
+    expect(notesWithContent(once, content()).match(/Authored content:/g)).toHaveLength(1);
+  });
+});
+
+describe("the pass authors content and never moves a brief the vs agent is working on", () => {
+  const author = (c: AuthoredContent | null) => ({
+    perCycle: 5,
+    author: vi.fn(async () =>
+      c ? { kind: "content" as const, content: c } : { kind: "retry" as const, error: "down" },
+    ),
+  });
+  const brief = (over: Record<string, unknown>) => ({
+    id: "pk1",
+    request_id: "r1",
+    reuse_candidates: [],
+    ...buildRequirementPacketRow(dep()),
+    ...over,
+  });
+  const base = (packets: unknown[]) =>
+    makeFakeDb({
+      value_set_dependencies: [dep()],
+      vsac_authoring_packets: packets as never,
+      terminology_requests: [
+        {
+          id: "r1",
+          requested_name: "Isolation Precaution Diagnoses",
+          request_type: "create",
+          status: "awaiting_steward",
+          priority: "high",
+          umls_candidates: {},
+        },
+      ],
+      custom_value_sets: [],
+    });
+
+  it("attaches content to a brief in authoring_in_vsac; its status stays", async () => {
+    const db = base([brief({ status: "authoring_in_vsac", verification_status: "passed" })]);
+    const out = await runRequirementPacketPass(db as never, { author: author(content()) });
+    expect(out.contentAttached).toBe(1);
+    const [pk] = db.tables.vsac_authoring_packets;
+    expect(pk.status).toBe("authoring_in_vsac");
+    expect(readAuthoredContent(pk.consumer_ref)?.codes).toHaveLength(2);
+    expect(pk.notes).toMatch(/Authored content: 2 SNOMED CT codes/);
+  });
+
+  it("writes content to a draft through packet_update_fields", async () => {
+    const db = base([brief({ status: "draft", verification_status: "pending" })]);
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    (db as unknown as { rpc: unknown }).rpc = rpc;
+    const out = await runRequirementPacketPass(db as never, { author: author(content()) });
+    expect(out.contentAuthored).toBe(1);
+    const call = (
+      rpc.mock.calls as unknown as Array<[string, { p_patch: Record<string, unknown> }]>
+    ).find((c) => c[0] === "packet_update_fields");
+    expect(call?.[1].p_patch.codes).toHaveLength(2);
+  });
+
+  it("a held brief is not advanced; an authored and verified one is", async () => {
+    const held = content({ status: "held", hold_reason: "Inert" });
+    const mk = (c: AuthoredContent) =>
+      brief({
+        status: "draft",
+        verification_status: "passed",
+        consumer_ref: { ...buildRequirementPacketRow(dep()).consumer_ref, authored_content: c },
+      });
+    for (const [c, advanced] of [
+      [held, 0],
+      [content(), 1],
+    ] as const) {
+      const db = base([mk(c)]);
+      const rpc = vi.fn(async () => ({ data: null, error: null }));
+      (db as unknown as { rpc: unknown }).rpc = rpc;
+      const out = await runRequirementPacketPass(db as never, { author: author(c) });
+      expect(out.advanced).toBe(advanced);
+    }
+  });
+
+  it("with authoring on, a brief without content is not advanced; a failed lookup stops the run", async () => {
+    const db = base([brief({ status: "draft", verification_status: "passed" })]);
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    (db as unknown as { rpc: unknown }).rpc = rpc;
+    const out = await runRequirementPacketPass(db as never, { author: author(null) });
+    expect(out).toMatchObject({ advanced: 0, contentRetries: 1 });
+  });
+});
+
+describe("the second run of a cycle (no authoring) keeps the content gate", () => {
+  it("does not advance a verified brief without content when content is required", async () => {
+    const db = makeFakeDb({
+      value_set_dependencies: [dep()],
+      vsac_authoring_packets: [
+        {
+          id: "pk1",
+          request_id: "r1",
+          reuse_candidates: [],
+          ...buildRequirementPacketRow(dep()),
+          status: "draft",
+          verification_status: "passed",
+        },
+      ] as never,
+      terminology_requests: [],
+      custom_value_sets: [],
+    });
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    (db as unknown as { rpc: unknown }).rpc = rpc;
+    const out = await runRequirementPacketPass(db as never, { requireContent: true });
+    expect(out.advanced).toBe(0);
+  });
+});
+
+describe("verification of a content brief", () => {
+  const ctx = (published: Array<{ name: string; oid: string; codes: string[] }> = []) =>
+    ({
+      env: {} as never,
+      lookupDependencies: async () => ({ ok: true as const, found: [dep().id] }),
+      publishedValueSets: [],
+      publishedCodeSets: published,
+      snomed: {
+        resolve: async () => ({
+          ok: true as const,
+          source: {
+            label: "fake",
+            version: "http://snomed.info/sct/900000000000207008/version/20260701",
+            verify: async (code: string) => ({ code, outcome: "active" as const, display: "x" }),
+          },
+        }),
+      },
+      nowIso: () => NOW,
+    }) as never;
+
+  it("passes when every code is active and no published set has exactly these codes", async () => {
+    const out = await verifyPacket(buildRequirementPacketRow(dep(), content()) as never, ctx());
+    expect(out.kind).toBe("passed");
+    if (out.kind === "passed")
+      expect(out.verification.checks.map((c) => c.name)).toEqual(
+        expect.arrayContaining(["consumer_waiting", "codes_active", "no_exact_published_overlap"]),
+      );
+  });
+
+  it("fails when a published set already has exactly these codes", async () => {
+    const out = await verifyPacket(
+      buildRequirementPacketRow(dep(), content()) as never,
+      ctx([{ name: "Isolation", oid: "1.2.3", codes: ["14189004", "56717001"] }]),
+    );
+    expect(out.kind).toBe("failed");
+    expect(exactPublishedOverlap(["a"], [{ name: "x", oid: null, codes: ["a", "b"] }])).toBeNull();
+  });
+
+  it("fails a brief whose content is held for a person", async () => {
+    const row = buildRequirementPacketRow(dep());
+    row.consumer_ref.authored_content = content({ status: "held", hold_reason: "Inert" });
+    const out = await verifyPacket(row as never, ctx());
+    expect(out.kind).toBe("failed");
+  });
+
+  it("a brief without content still passes on its brief fields", async () => {
+    const out = await verifyPacket(buildRequirementPacketRow(dep()) as never, ctx());
+    expect(out.kind).toBe("passed");
+  });
+});

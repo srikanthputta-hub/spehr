@@ -8,6 +8,7 @@ import {
   type PacketStatus,
   type VsacPacket,
 } from "@/lib/vsac-packets";
+import { contentCaption, type AuthoredContent } from "@/lib/packet-content";
 
 /** Clipboard write with a textarea fallback (insecure origins, older browsers). */
 export async function copyText(text: string): Promise<boolean> {
@@ -231,6 +232,47 @@ export function SetupNotFinishedNotice({ detail }: { detail?: string }) {
         list appears once the migration is applied and the background check has run.
       </p>
       {detail ? <p className="mt-1 text-xs text-amber-800">Database said: {detail}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * What the Auto Terminologist authored for a requirement brief: size (codes or the rule), vocabulary, live matches and
+ * one plain line on what the set will do for its consumer. A held brief shows why a person must look at it.
+ */
+export function ContentSummary({ content: c }: { content: AuthoredContent }) {
+  const tables = Object.entries(c.live.by_table);
+  return (
+    <div
+      data-testid="content-summary"
+      data-status={c.status}
+      className={`mt-2 space-y-1 rounded-md border p-3 text-sm ${
+        c.status === "held"
+          ? "border-amber-300 bg-amber-50 text-amber-900"
+          : "border-emerald-200 bg-emerald-50 text-slate-900"
+      }`}
+    >
+      <p className="font-semibold" data-testid="content-caption">
+        {c.status === "held" ? contentCaption(c) : `Content: ${contentCaption(c)}`}
+      </p>
+      {c.what_it_will_do && (
+        <p data-testid="content-what-it-does">
+          <span className="font-semibold">What it will do: </span>
+          {c.what_it_will_do}
+        </p>
+      )}
+      {c.status === "authored" && tables.length > 0 && (
+        <p className="text-xs text-slate-700" data-testid="content-live">
+          Live matches: {tables.map(([t, n]) => `${t} ${n}`).join(" · ")}
+          {c.live.lower_bound ? " (at least)" : ""}
+        </p>
+      )}
+      {c.excluded.length > 0 && (
+        <p className="text-xs text-slate-700" data-testid="content-excluded">
+          {c.excluded.length} code{c.excluded.length === 1 ? "" : "s"} left out on purpose:{" "}
+          {[...new Set(c.excluded.map((x) => x.reason))].slice(0, 4).join("; ")}
+        </p>
+      )}
     </div>
   );
 }

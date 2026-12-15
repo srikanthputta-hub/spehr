@@ -34,6 +34,10 @@ import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib
 // One shared implementation (same pattern as safety-alerts-matching.ts): the engine writes VSAC-safe
 // text, and the page re-applies the same function so stray stored text still reads safe to the agent.
 import { vsacSafeName, vsacSafeText } from "../../supabase/functions/_shared/vsac-safe-text";
+import {
+  readAuthoredContent,
+  type AuthoredContent,
+} from "../../supabase/functions/_shared/requirement-content";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -159,6 +163,8 @@ export type ConsumerRef = {
   promotion?: PacketPromotion;
   /** A requirement brief: the consumer in spehr that waits for this value set (see `requirementOf`). */
   requirement?: PacketRequirement;
+  /** The content the Auto Terminologist authored for a requirement brief (see src/lib/packet-content.ts). */
+  authored_content?: AuthoredContent;
 };
 
 export type VsacPacket = {
@@ -832,6 +838,7 @@ export function normalizePacket(raw: unknown): VsacPacket {
       ...(ref.requirement && typeof ref.requirement === "object"
         ? { requirement: ref.requirement as PacketRequirement }
         : {}),
+      ...(readAuthoredContent(ref) ? { authored_content: readAuthoredContent(ref)! } : {}),
     },
     purpose: {
       clinical_focus: str(purpose.clinical_focus),

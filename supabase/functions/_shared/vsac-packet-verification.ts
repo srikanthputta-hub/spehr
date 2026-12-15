@@ -36,6 +36,7 @@
  */
 
 import { readRequirement } from "./requirement-packets.ts";
+import { readAuthoredContent } from "./requirement-content.ts";
 import { describeUnpublishablePurpose } from "./vsac-purpose-text.ts";
 import { describeVsacUnsafeText } from "./vsac-safe-text.ts";
 
@@ -93,6 +94,8 @@ export type DependencyLookup = (
 ) => Promise<{ ok: true; found: string[] } | { ok: false; error: string }>;
 
 export type PublishedValueSetName = { name: string; oid: string | null };
+/** A published value set's member codes, for the "already covered exactly" check of authored requirement content. */
+export type PublishedCodeSet = { name: string; oid: string | null; codes: string[] };
 
 export type HttpEnv = {
   fetchImpl: FetchLike;
@@ -1279,8 +1282,28 @@ export type VerifyContext = {
    * value set that exists only as a packet). Optional: only loaded when a packet revises something.
    */
   packetOids?: string[];
+  /**
+   * Published value sets with their codes. Loaded only when a batch holds a requirement brief that carries codes; when
+   * absent the exact-overlap check is skipped with a warning.
+   */
+  publishedCodeSets?: PublishedCodeSet[];
   nowIso: () => string;
 };
+
+/** The published set whose code list is exactly `codes` (order and duplicates ignored), or null. Pure. */
+export function exactPublishedOverlap(
+  codes: string[],
+  published: PublishedCodeSet[],
+): PublishedCodeSet | null {
+  const want = [...new Set(codes.map((c) => c.trim()).filter(Boolean))].sort();
+  if (want.length === 0) return null;
+  const key = want.join("|");
+  for (const p of published) {
+    const have = [...new Set(p.codes.map((c) => String(c).trim()).filter(Boolean))].sort();
+    if (have.length === want.length && have.join("|") === key) return p;
+  }
+  return null;
+}
 
 type CodeEntry = { code: string; display: string; tty: string };
 
@@ -1333,7 +1356,7 @@ export async function verifyPacket(
     warnings.push(detail);
   };
 
-  /* -- a requirement brief (no codes: the author decides the content in VSAC) -- */
+  /* -- a requirement brief: its brief fields, then (when it carries authored content) the content itself -- */
   const requirement = readRequirement(packet.consumer_ref);
   if (requirement) {
     const missingBrief: string[] = [];
@@ -1362,15 +1385,61 @@ export async function verifyPacket(
         "consumer_waiting",
         `${requirement.consumer || "A consumer"} waits for this value set (dependency ${requirement.dependency_id}).`,
       );
-    const verification: Verification = {
-      checked_at: ctx.nowIso(),
-      versions,
-      sources,
-      checks,
-      failures,
-      warnings,
-    };
-    return { kind: failures.length ? "failed" : "passed", verification };
+    const content = readAuthoredContent(packet.consumer_ref);
+    if (content?.status === "held")
+      error(
+        "content_authored",
+        `The content is held for a person: ${content.hold_reason ?? "no reason recorded"}`,
+      );
+    const briefCodes = readCodes(packet.codes);
+    const bearing = briefCodes.length > 0 || s(packet.definition_type) === "intensional";
+    const briefDone = (): VerifyOutcome => ({
+      kind: failures.length ? "failed" : "passed",
+      verification: { checked_at: ctx.nowIso(), versions, sources, checks, failures, warnings },
+    });
+    // A brief without content passes on its brief fields, as before.
+    if (!bearing || failures.length > 0) return briefDone();
+
+    // The content is verified like any other packet (codes active, tty, rule root and size, duplicates, excluded).
+    const ref = isRec(packet.consumer_ref) ? { ...packet.consumer_ref } : {};
+    delete ref.requirement;
+    const inner = await verifyPacket({ ...packet, consumer_ref: ref }, ctx);
+    if (inner.kind === "inconclusive")
+      return { kind: "inconclusive", error: inner.error, checks: [...checks, ...inner.checks] };
+    const have = new Set(checks.map((c) => c.name));
+    for (const c of inner.verification.checks) {
+      if (have.has(c.name) && c.ok) continue; // the brief already recorded the same passing check
+      checks.push(c);
+      if (!c.ok && c.severity === "error") failures.push(c.detail);
+      if (!c.ok && c.severity === "warning") warnings.push(c.detail);
+    }
+    Object.assign(versions, inner.verification.versions);
+    Object.assign(sources, inner.verification.sources);
+    if (inner.kind === "failed" && failures.length === 0)
+      error("content_verified", "The authored content did not pass verification.");
+
+    // A set spehr already has, code for code, is not authored again.
+    if (briefCodes.length > 0) {
+      if (!ctx.publishedCodeSets)
+        warn(
+          "no_exact_published_overlap",
+          "Published value sets were not loaded, so the content was not compared with them.",
+        );
+      else {
+        const same = exactPublishedOverlap(
+          briefCodes.map((c) => c.code),
+          ctx.publishedCodeSets,
+        );
+        if (same)
+          error(
+            "no_exact_published_overlap",
+            `The published value set "${same.name}"${same.oid ? ` (OID ${same.oid})` : ""} already has exactly these ${briefCodes.length} codes: bind the consumer to it instead of authoring a copy.`,
+          );
+        else
+          okCheck("no_exact_published_overlap", "No published value set has exactly these codes.");
+      }
+    }
+    return briefDone();
   }
 
   const kind = classifyCodeSystem(packet.code_system);

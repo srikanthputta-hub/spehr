@@ -16,6 +16,7 @@ import {
   SetupNotFinishedNotice,
   btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
+import { authoredContentOf, contentCaption } from "@/lib/packet-content";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
 import { ToRetireList } from "@/components/admin/dictionary/ToRetireList";
 import { ToWireList } from "@/components/admin/dictionary/ToWireList";
@@ -31,16 +32,29 @@ function sizeLabel(p: VsacPacket): string {
 }
 
 /**
- * The line under a To-author title. A requirement brief has no codes on purpose (the author decides the content in VSAC),
- * so it says who needs the set instead of "0 codes".
+ * The line under a To-author title. A requirement brief says who needs the set and, once the Auto Terminologist has
+ * authored it, what it holds (codes or the rule, the vocabulary, how many live records match).
  */
 export function captionFor(p: VsacPacket): string {
   const req = requirementOf(p);
   if (req) {
     const who = req.consumer ? `Needed by ${req.consumer}` : "Needed by spehr";
+    const c = authoredContentOf(p);
+    if (c) return `${who} · ${req.required ? "required" : "optional"} · ${contentCaption(c)}`;
     return `${who} · ${req.required ? "required" : "optional"}${p.code_system ? ` · likely ${p.code_system}` : ""}`;
   }
   return `${p.code_system ?? "code system not set"} · ${sizeLabel(p)}`;
+}
+
+/** One plain line on a board row: what the requirement set will do for its consumer. */
+function WhatItWillDo({ p }: { p: VsacPacket }) {
+  const c = authoredContentOf(p);
+  if (!c || !c.what_it_will_do) return null;
+  return (
+    <div className="text-xs text-slate-700" data-testid="row-what-it-does">
+      {c.what_it_will_do}
+    </div>
+  );
 }
 
 function formatDay(iso: string | null): string {
@@ -143,6 +157,7 @@ export function BoardLists({
                   <div className="text-xs text-slate-600" data-testid="row-caption">
                     {captionFor(p)}
                   </div>
+                  <WhatItWillDo p={p} />
                 </div>
                 <PacketLink slug={p.slug} title={p.title} />
               </li>
@@ -183,6 +198,11 @@ export function BoardLists({
                   <div className="text-xs text-slate-600">
                     {p.authored_by ?? "author not recorded"} · {formatDay(p.authored_at)}
                   </div>
+                  {authoredContentOf(p) && (
+                    <div className="text-xs text-slate-600" data-testid="authored-content-caption">
+                      {contentCaption(authoredContentOf(p)!)}
+                    </div>
+                  )}
                 </div>
                 <span
                   data-testid="authored-status"

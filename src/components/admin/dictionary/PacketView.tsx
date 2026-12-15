@@ -20,8 +20,10 @@ import {
   withVsacSafeText,
   type VsacPacket,
 } from "@/lib/vsac-packets";
+import { authoredContentOf, withAuthoredContent } from "@/lib/packet-content";
 import {
   ENTRY_RULE_LINES,
+  REQUIREMENT_PENDING_CONTENT_LINES,
   REQUIREMENT_RULE_LINES,
   intensionalRuleLines,
   revisionRuleLines,
@@ -29,6 +31,7 @@ import {
 import {
   AttentionLink,
   BoardLink,
+  ContentSummary,
   CopyButton,
   PacketKindChip,
   SetupNotFinishedNotice,
@@ -145,9 +148,12 @@ function Reveal({
 
 export function EntryPage({ p: stored }: { p: VsacPacket }) {
   // What is shown and copied is what gets typed into VSAC: always VSAC-safe, even if the stored text is not.
-  const p = withVsacSafeText(stored);
+  // A requirement brief's authored content is what gets entered (see packet-content.ts).
+  const p = withVsacSafeText(withAuthoredContent(stored));
   const [showMarkdown, setShowMarkdown] = useState(false);
   const req = requirementOf(p);
+  const content = authoredContentOf(p);
+  const contentReady = content?.status === "authored";
   const steps = req && p.entry_checklist.length > 0 ? p.entry_checklist : buildEntrySteps(p);
   const markdown = entrySpecToMarkdown(p);
   const grouping = p.definition_type === "grouping";
@@ -155,7 +161,9 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
   // An intensional packet whose rule the engine recorded is entered as a RULE, not as a code table.
   const rule = rev ? null : ruleOf(p);
   const ruleLines = req
-    ? REQUIREMENT_RULE_LINES
+    ? contentReady
+      ? REQUIREMENT_RULE_LINES
+      : REQUIREMENT_PENDING_CONTENT_LINES
     : rev
       ? revisionRuleLines(rev)
       : rule
@@ -290,7 +298,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
           </>
         )}
 
-        {req ? (
+        {req && (
           <FieldSection
             field="requirement"
             label="Why spehr needs it"
@@ -320,10 +328,14 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                 </div>
               )}
             </dl>
-            <p className="mt-2 text-sm text-slate-700">
-              No codes are listed: decide the content in VSAC and author our own value set. spehr
-              uses only value sets it authored.
-            </p>
+            {content ? (
+              <ContentSummary content={content} />
+            ) : (
+              <p className="mt-2 text-sm text-slate-700" data-testid="content-pending">
+                The content is not listed yet: the Auto Terminologist authors it. Do not author this
+                value set until the codes or the rule appear here.
+              </p>
+            )}
             {p.reuse_candidates.length > 0 && (
               <div className="mt-2 text-sm text-slate-700" data-testid="vsac-reference">
                 <p className="font-semibold">
@@ -340,94 +352,96 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
               </div>
             )}
           </FieldSection>
-        ) : rule ? (
-          <FieldSection
-            field="rule"
-            label="Rule"
-            copy={`${ruleText(rule)}`}
-            copyLabel="Copy rule"
-            copyWhat="the rule"
-          >
-            <dl className="space-y-1 text-sm text-slate-900" data-testid="rule-spec">
-              <div>
-                <dt className="inline font-semibold">Code system: </dt>
-                <dd className="inline">{ruleCodeSystem(p.code_system)}</dd>
-              </div>
-              <div>
-                <dt className="inline font-semibold">Rule: </dt>
-                <dd className="inline break-words" data-testid="rule-text">
-                  {ruleText(rule)}
-                </dd>
-              </div>
-              {rule.expansion_total !== null && (
-                <div>
-                  <dt className="inline font-semibold">Concepts in the rule: </dt>
-                  <dd className="inline">{rule.expansion_total}</dd>
-                </div>
-              )}
-              {expectedExpansionLines(rule).map((line) => (
-                <div key={line} data-testid="rule-expected">
-                  <dt className="inline font-semibold">Expected in VSAC: </dt>
-                  <dd className="inline">{line}</dd>
-                </div>
-              ))}
-            </dl>
-          </FieldSection>
-        ) : (
-          <FieldSection
-            field="codes"
-            label={`${codesHeading} (${p.codes.length})`}
-            copy={p.codes.map((c) => c.code).join("\n")}
-            copyLabel="Copy all codes"
-            copyWhat="codes, one per line"
-          >
-            {p.codes.length === 0 ? (
-              <p className="text-sm italic text-slate-500">
-                {rev ? "No codes to add are listed." : "No codes listed."}
-              </p>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full table-auto border-collapse" data-testid="codes-table">
-                    <caption className="sr-only">
-                      {rev
-                        ? "Codes to add to the existing value set in VSAC, exactly as listed"
-                        : "Codes to enter into VSAC, exactly as listed"}
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col" className={th}>
-                          Code
-                        </th>
-                        <th scope="col" className={th}>
-                          Display
-                        </th>
-                        <th scope="col" className={th}>
-                          Type / note
-                        </th>
-                        <th scope="col" className={th}>
-                          <span className="sr-only">Copy</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {p.codes.map((c, i) => (
-                        <tr key={`${c.code}-${i}`} data-code={c.code}>
-                          <td className={`${td} font-mono`}>{c.code}</td>
-                          <td className={td}>{c.display}</td>
-                          <td className={td}>{codeNote(c)}</td>
-                          <td className={td}>
-                            <CopyButton text={c.code} what={`code ${c.code}`} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </FieldSection>
         )}
+        {(!req || contentReady) &&
+          (rule ? (
+            <FieldSection
+              field="rule"
+              label="Rule"
+              copy={`${ruleText(rule)}`}
+              copyLabel="Copy rule"
+              copyWhat="the rule"
+            >
+              <dl className="space-y-1 text-sm text-slate-900" data-testid="rule-spec">
+                <div>
+                  <dt className="inline font-semibold">Code system: </dt>
+                  <dd className="inline">{ruleCodeSystem(p.code_system)}</dd>
+                </div>
+                <div>
+                  <dt className="inline font-semibold">Rule: </dt>
+                  <dd className="inline break-words" data-testid="rule-text">
+                    {ruleText(rule)}
+                  </dd>
+                </div>
+                {rule.expansion_total !== null && (
+                  <div>
+                    <dt className="inline font-semibold">Concepts in the rule: </dt>
+                    <dd className="inline">{rule.expansion_total}</dd>
+                  </div>
+                )}
+                {expectedExpansionLines(rule).map((line) => (
+                  <div key={line} data-testid="rule-expected">
+                    <dt className="inline font-semibold">Expected in VSAC: </dt>
+                    <dd className="inline">{line}</dd>
+                  </div>
+                ))}
+              </dl>
+            </FieldSection>
+          ) : (
+            <FieldSection
+              field="codes"
+              label={`${codesHeading} (${p.codes.length})`}
+              copy={p.codes.map((c) => c.code).join("\n")}
+              copyLabel="Copy all codes"
+              copyWhat="codes, one per line"
+            >
+              {p.codes.length === 0 ? (
+                <p className="text-sm italic text-slate-500">
+                  {rev ? "No codes to add are listed." : "No codes listed."}
+                </p>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full table-auto border-collapse" data-testid="codes-table">
+                      <caption className="sr-only">
+                        {rev
+                          ? "Codes to add to the existing value set in VSAC, exactly as listed"
+                          : "Codes to enter into VSAC, exactly as listed"}
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th scope="col" className={th}>
+                            Code
+                          </th>
+                          <th scope="col" className={th}>
+                            Display
+                          </th>
+                          <th scope="col" className={th}>
+                            Type / note
+                          </th>
+                          <th scope="col" className={th}>
+                            <span className="sr-only">Copy</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {p.codes.map((c, i) => (
+                          <tr key={`${c.code}-${i}`} data-code={c.code}>
+                            <td className={`${td} font-mono`}>{c.code}</td>
+                            <td className={td}>{c.display}</td>
+                            <td className={td}>{codeNote(c)}</td>
+                            <td className={td}>
+                              <CopyButton text={c.code} what={`code ${c.code}`} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </FieldSection>
+          ))}
 
         <section
           aria-labelledby="entry-steps-heading"
@@ -631,7 +645,8 @@ function ReviewerExtras({ p }: { p: VsacPacket }) {
 }
 
 /** The packet's authoring spec, read-only (no copy buttons, no steps). Only inside a Reveal. */
-function SpecReadOnly({ p }: { p: VsacPacket }) {
+function SpecReadOnly({ p: stored }: { p: VsacPacket }) {
+  const p = withAuthoredContent(stored);
   return (
     <Block title="What was authored" testId="spec-readonly">
       <dl className="space-y-2 text-sm text-slate-800">
@@ -768,6 +783,7 @@ function HumanPage({
         {mode === "closed" && (
           <p className="text-sm text-slate-700">This packet is closed and cannot change.</p>
         )}
+        {authoredContentOf(p) && <ContentSummary content={authoredContentOf(p)!} />}
       </header>
 
       {p.verification_status === null && mode === "attention" && <SetupNotFinishedNotice />}

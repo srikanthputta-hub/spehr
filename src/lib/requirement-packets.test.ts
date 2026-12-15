@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import {
+  BRIEF_VERSION,
   buildRequirementPacketRow,
   dependenciesNeedingPackets,
   readRequirement,
@@ -42,7 +43,7 @@ describe("requirement packet row", () => {
     expect(row.entry_checklist.join(" ")).toMatch(/our own definition/);
     expect(row.entry_checklist.join(" ")).not.toMatch(/import (it|that)|record its OID/i);
     expect(JSON.stringify(row.purpose)).not.toMatch(/Reuse an existing/);
-    expect(row.consumer_ref.requirement.brief_v).toBe(2);
+    expect(row.consumer_ref.requirement.brief_v).toBe(BRIEF_VERSION);
     expect(row.consumer_ref.dependency_ids).toEqual([dep().id]);
     expect(readRequirement(row.consumer_ref)).toMatchObject({
       dependency_id: dep().id,
@@ -310,7 +311,7 @@ describe("older briefs are rewritten, not left telling the author to import", ()
       >
     ).find((c) => c[0] === "packet_update_fields");
     expect(call?.[1].p_patch.entry_checklist.join(" ")).toMatch(/our own definition/);
-    expect(call?.[1].p_patch.consumer_ref.requirement.brief_v).toBe(2);
+    expect(call?.[1].p_patch.consumer_ref.requirement.brief_v).toBe(BRIEF_VERSION);
   });
 });
 

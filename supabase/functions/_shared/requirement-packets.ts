@@ -8,10 +8,23 @@
  * results is a brief (consumer, purpose, what VSAC already has); it is verified, moved to Ready to author and shown in
  * To author. After the set is published the vs agent imports it, publishes it in the library and binds the consumer.
  *
- * The brief carries no codes: the vs agent decides the content in VSAC. Pure helpers plus one pass; no LLM.
+ * The brief carries the CONTENT: the Auto Terminologist authors the definition itself from UMLS / RxNorm
+ * (requirement-content.ts: vocabulary, codes or a one-root rule, excluded codes with reasons, purpose text and how many
+ * live records it matches). The vs agent only enters what is listed. A requirement whose content would match nothing in
+ * spehr (inert) or could not be authored is held for a person with the reason, never advanced and never dropped.
+ * Briefs already with the vs agent keep their status; the content is attached to them so it shows on their page.
+ * Pure helpers plus one pass; no LLM.
  */
 
 import { vsacSafeText } from "./vsac-safe-text.ts";
+import {
+  CONTENT_VERSION,
+  contentSummary,
+  readAuthoredContent,
+  type AuthoredContent,
+  type ContentRequirement,
+} from "./requirement-content.ts";
+import type { RequirementContentAuthor } from "./requirement-content-io.ts";
 import type { MinimalUmlsClient } from "./value-set-registry.ts";
 import type { VsacGateway } from "./vsac-client.ts";
 import { nameScore, significantTokens } from "./vsac-discovery.ts";
@@ -20,7 +33,7 @@ type AnyRow = Record<string, any>;
 
 const ACTOR = "auto-terminologist";
 /** Version of the brief's wording. Briefs written with an older wording are rewritten in place. */
-const BRIEF_VERSION = 2;
+export const BRIEF_VERSION = 3;
 const MAX_CREATE_PER_CYCLE = 25;
 
 /** What a requirement packet remembers about the consumer it serves (`consumer_ref.requirement`). */
@@ -74,8 +87,38 @@ export function vocabularyHint(dep: AnyRow): string | null {
   return "SNOMED CT";
 }
 
-/** The packet row for one waiting consumer. Pure. */
-export function buildRequirementPacketRow(dep: AnyRow): AnyRow {
+/** What the content authoring needs to know about a waiting consumer. Pure. */
+export function contentRequirementOf(dep: AnyRow): ContentRequirement {
+  return {
+    name: String(dep.value_set_name ?? dep.title ?? "").trim(),
+    consumer: String(dep.consumer ?? ""),
+    purpose: dep.purpose ? String(dep.purpose) : null,
+    lookup_mode: dep.lookup_mode ? String(dep.lookup_mode) : null,
+    vocabulary_hint: vocabularyHint(dep),
+    required: dep.required === true,
+  };
+}
+
+/** The steps the vs agent follows for a brief that carries authored content. Pure. */
+export function contentChecklist(name: string, consumer: string, c: AuthoredContent): string[] {
+  const version = c.code_system_version ? ` (${c.code_system_version})` : "";
+  const what =
+    c.definition === "intensional" && c.rule
+      ? `Code system ${c.vocabulary}${version}. Use the Intensional definition with exactly this rule: descendants and self of ${c.rule.code} ${c.rule.display}. Do not add individual codes.`
+      : `Code system ${c.vocabulary}${version}. Use the Extensional definition and add exactly the ${c.codes.length} codes listed, no others.`;
+  return [
+    `Create a new value set named "${name}" in VSAC and type the four purpose fields exactly as written above. Sets published by others are reference only: spehr uses only sets it authored.`,
+    what,
+    `Save it as a draft; do not submit or publish. Then click Mark as authored.`,
+    `Once it is published in VSAC, spehr imports it by OID, publishes it in the library and binds it to ${consumer}.`,
+  ];
+}
+
+/**
+ * The packet row for one waiting consumer. Pure. With `content` (status "authored") the brief carries the definition
+ * the vs agent enters: codes or the rule, the excluded codes, the purpose text written from the content.
+ */
+export function buildRequirementPacketRow(dep: AnyRow, content?: AuthoredContent | null): AnyRow {
   const name = vsacSafeText(String(dep.value_set_name ?? "")).slice(0, 300);
   const consumer = vsacSafeText(String(dep.consumer ?? "spehr"));
   const use = vsacSafeText(String(dep.purpose ?? "")).slice(0, 300);
@@ -90,25 +133,30 @@ export function buildRequirementPacketRow(dep: AnyRow): AnyRow {
     required,
     purpose: dep.purpose ? String(dep.purpose) : null,
   };
-  const purpose = {
-    clinical_focus: vsacSafeText(
-      `The value set "${name}", required by ${consumer} in spehr${use ? ` (${use})` : ""}.`,
-    ),
-    data_element_scope: vsacSafeText(
-      `Concepts that ${consumer} looks up by the name "${name}"${vocab ? `; ${vocab} unless the consumer needs another vocabulary` : ""}.`,
-    ),
-    inclusion_criteria: vsacSafeText(
-      `Every concept the consumer should treat as a member, as a clinician would define "${name}".`,
-    ),
-    exclusion_criteria: vsacSafeText(
-      `Concepts outside what "${name}" means to the consumer. Record anything excluded on purpose.`,
-    ),
-  };
-  const checklist = [
-    `Author "${name}" in VSAC with our own definition, using the purpose text above. Sets published by others are reference only: spehr uses only sets it authored.`,
-    `Save it as a draft; do not submit or publish. Then click Mark as authored.`,
-    `Once it is published in VSAC, spehr imports it by OID, publishes it in the library and binds it to ${consumer}.`,
-  ];
+  const authored = content && content.status === "authored" ? content : null;
+  const purpose = authored
+    ? { ...authored.purpose }
+    : {
+        clinical_focus: vsacSafeText(
+          `The value set "${name}", required by ${consumer} in spehr${use ? ` (${use})` : ""}.`,
+        ),
+        data_element_scope: vsacSafeText(
+          `Concepts that ${consumer} looks up by the name "${name}"${vocab ? `; ${vocab} unless the consumer needs another vocabulary` : ""}.`,
+        ),
+        inclusion_criteria: vsacSafeText(
+          `Every concept the consumer should treat as a member, as a clinician would define "${name}".`,
+        ),
+        exclusion_criteria: vsacSafeText(
+          `Concepts outside what "${name}" means to the consumer. Record anything excluded on purpose.`,
+        ),
+      };
+  const checklist = authored
+    ? contentChecklist(name, consumer, authored)
+    : [
+        `Author "${name}" in VSAC with our own definition, using the purpose text above. Sets published by others are reference only: spehr uses only sets it authored.`,
+        `Save it as a draft; do not submit or publish. Then click Mark as authored.`,
+        `Once it is published in VSAC, spehr imports it by OID, publishes it in the library and binds it to ${consumer}.`,
+      ];
   return {
     slug: `req-${slugify(name) || "value-set"}-${id.replace(/-/g, "").slice(0, 8)}`,
     request_id: null,
@@ -123,19 +171,87 @@ export function buildRequirementPacketRow(dep: AnyRow): AnyRow {
       dependency_ids: [id],
       dependency_names: [String(dep.value_set_name ?? "")],
       files: dep.consumer_file ? [String(dep.consumer_file)] : [],
+      ...(content ? { authored_content: content } : {}),
+      ...(authored?.rule ? { rule: { ...authored.rule } } : {}),
     },
     purpose,
-    code_system: vocab,
-    code_system_version: null,
-    definition_type: "extensional",
-    codes: [],
-    excluded_codes: [],
+    code_system: authored ? authored.vocabulary : vocab,
+    code_system_version: authored ? contentVersionLabel(authored) : null,
+    definition_type: authored ? authored.definition : "extensional",
+    codes: authored && authored.definition === "extensional" ? packetCodes(authored) : [],
+    excluded_codes: authored ? packetExcluded(authored) : [],
     unverified_codes: [],
     reuse_candidates: [],
     clinical_questions: [],
     entry_checklist: checklist,
-    notes: `Requirement: ${consumer} waits for "${name}" (${dep.consumer_file ?? "no file recorded"}). Created by the Auto Terminologist from the waiting consumer; the author decides the content in VSAC.`,
+    notes: `Requirement: ${consumer} waits for "${name}" (${dep.consumer_file ?? "no file recorded"}). Created from the waiting consumer; the content is authored from UMLS and RxNorm and the vs agent enters it.`,
   };
+}
+
+/** code_system_version for a content-bearing brief (verification requires one). Pure. */
+export function contentVersionLabel(c: AuthoredContent): string {
+  return c.code_system_version || `${c.vocabulary} current release (${c.authored_at.slice(0, 10)})`;
+}
+
+/** The `codes` column for authored content (every code was checked, hence validated). Pure. */
+export function packetCodes(c: AuthoredContent): AnyRow[] {
+  return c.codes.map((x) => ({
+    code: x.code,
+    display: x.display || x.code,
+    ...(x.tty ? { tty: x.tty } : {}),
+    validated: true,
+  }));
+}
+
+/** The `excluded_codes` column for authored content (each needs a display and a reason). Pure. */
+export function packetExcluded(c: AuthoredContent): AnyRow[] {
+  return c.excluded.map((x) => ({
+    code: x.code,
+    display: x.display || x.code,
+    reason: x.reason || "excluded",
+  }));
+}
+
+/** The line kept in a packet's notes for its authored content (replaced, never appended twice). Pure. */
+export const CONTENT_NOTE_PREFIX = "Authored content: ";
+export function notesWithContent(notes: unknown, c: AuthoredContent): string {
+  const kept = String(notes ?? "")
+    .split("\n")
+    .filter((l) => !l.startsWith(CONTENT_NOTE_PREFIX));
+  kept.push(`${CONTENT_NOTE_PREFIX}${contentSummary(c)}`);
+  return kept
+    .filter((l, i) => l.trim() || i > 0)
+    .join("\n")
+    .slice(0, 20_000);
+}
+
+/**
+ * The packet_update_fields patch that puts authored content on an editable brief (draft / ready_to_author). Held
+ * content is recorded (consumer_ref and notes) but no codes are written. Pure.
+ */
+export function contentPatch(p: AnyRow, dep: AnyRow, c: AuthoredContent): AnyRow {
+  const cref: AnyRow = { ...(p.consumer_ref as AnyRow), authored_content: c };
+  delete cref.rule;
+  if (c.status !== "authored") return { consumer_ref: cref, notes: notesWithContent(p.notes, c) };
+  const row = buildRequirementPacketRow(dep, c);
+  if (c.rule) cref.rule = { ...c.rule };
+  return {
+    consumer_ref: cref,
+    purpose: row.purpose,
+    entry_checklist: row.entry_checklist,
+    code_system: row.code_system,
+    code_system_version: row.code_system_version,
+    definition_type: row.definition_type,
+    codes: row.codes,
+    excluded_codes: row.excluded_codes,
+    notes: notesWithContent(p.notes, c),
+  };
+}
+
+/** Does this brief need (new) content? Pure. */
+export function needsContent(consumerRef: unknown): boolean {
+  const c = readAuthoredContent(consumerRef);
+  return !c || c.v < CONTENT_VERSION;
 }
 
 /** Waiting consumers that still need a requirement packet. Pure. */
@@ -185,6 +301,14 @@ export type RequirementPassResult = {
   vsacFound: number;
   advanced: number;
   errors: number;
+  /** Briefs that received authored content this cycle. */
+  contentAuthored?: number;
+  /** Briefs held for a person (inert, or no content could be authored). */
+  contentHeld?: number;
+  /** Briefs already with the vs agent that had content attached (status unchanged). */
+  contentAttached?: number;
+  /** Authoring runs that could not finish (a lookup did not answer): retried next cycle. */
+  contentRetries?: number;
   skipped?: string;
 };
 
@@ -276,7 +400,7 @@ export function buildRequirementRequest(dep: AnyRow, nowIso: string): AnyRow {
     vocabulary: vocabularyHint(dep),
     seed_codes: [],
     clinical_application: purpose || null,
-    quality_gate_notes: `Required by ${consumer}. No codes yet: the author decides the content in VSAC; the Auto Terminologist checks VSAC for an existing set first.`,
+    quality_gate_notes: `Required by ${consumer}. The content is authored from UMLS and RxNorm on the brief; VSAC is checked for similar sets first (reference only).`,
     // a request already examined for candidates is not re-gated for missing seed codes by the demand pass
     umls_candidates: { source: "requirement", keyword: name, hits: [] },
     requested_at: nowIso,
@@ -295,6 +419,13 @@ export async function runRequirementPacketPass(
     isHandledElsewhere?: (name: string) => boolean;
     vsac?: VsacGateway | null;
     now?: () => number;
+    /**
+     * Authors the content of each brief (requirement-content-io.ts). When set, a brief advances to Ready to author only
+     * with content whose status is "authored". Absent (no UMLS key, or the browser): briefs behave as before.
+     */
+    author?: RequirementContentAuthor | null;
+    /** Only briefs with authored content advance (default: whenever `author` is set). */
+    requireContent?: boolean;
   } = {},
 ): Promise<RequirementPassResult> {
   const result: RequirementPassResult = {
@@ -319,7 +450,7 @@ export async function runRequirementPacketPass(
   const { data: packets, error: pkErr } = await client
     .from("vsac_authoring_packets")
     .select(
-      "id, slug, title, status, verification_status, consumer_ref, request_id, reuse_candidates",
+      "id, slug, title, status, verification_status, consumer_ref, request_id, reuse_candidates, notes",
     );
   if (pkErr || !Array.isArray(packets)) return { ...result, skipped: "packet-lookup-failed" };
   const { data: sets, error: setErr } = await client
@@ -459,7 +590,7 @@ export async function runRequirementPacketPass(
     if (have >= BRIEF_VERSION) continue;
     const dep = byDepId.get(req.dependency_id);
     if (!dep) continue;
-    const fresh = buildRequirementPacketRow(dep);
+    const fresh = buildRequirementPacketRow(dep, readAuthoredContent(p.consumer_ref));
     const cref = {
       ...(p.consumer_ref as AnyRow),
       requirement: {
@@ -483,6 +614,85 @@ export async function runRequirementPacketPass(
     }
     p.consumer_ref = cref;
     p.verification_status = "pending"; // content changed: verified again before it is offered
+  }
+
+  // 2c. the content: the Auto Terminologist authors each brief's definition (a few per cycle, briefs already with the
+  // vs agent first). Editable briefs get it through packet_update_fields; a brief in authoring_in_vsac can no longer be
+  // edited through that RPC, so the content is attached to consumer_ref and notes directly (its status never changes).
+  if (opts.author) {
+    const rank = (st: string) =>
+      st === "authoring_in_vsac" ? 0 : st === "ready_to_author" ? 1 : st === "draft" ? 2 : 9;
+    const todo = (packets as AnyRow[])
+      .filter((p) => readRequirement(p.consumer_ref) && rank(String(p.status)) < 9)
+      .filter((p) => needsContent(p.consumer_ref))
+      .sort((a, b) => rank(String(a.status)) - rank(String(b.status)));
+    let budget = opts.author.perCycle;
+    for (const p of todo) {
+      if (budget <= 0) break;
+      budget -= 1;
+      const req = readRequirement(p.consumer_ref)!;
+      const dep = byDepId.get(req.dependency_id) ?? {
+        id: req.dependency_id,
+        consumer: req.consumer,
+        consumer_file: req.consumer_file,
+        lookup_mode: req.lookup_mode,
+        required: req.required,
+        purpose: req.purpose,
+      };
+      const depRow = { ...dep, value_set_name: String(p.title ?? dep.value_set_name ?? "") };
+      let outcome;
+      try {
+        outcome = await opts.author.author(contentRequirementOf(depRow), p.notes);
+      } catch (e) {
+        result.errors += 1;
+        console.warn("[auto-term] requirement: content authoring failed", p.slug, e);
+        continue;
+      }
+      if (outcome.kind === "retry") {
+        result.contentRetries = (result.contentRetries ?? 0) + 1;
+        console.warn("[auto-term] requirement: content not authored yet", p.slug, outcome.error);
+        break; // the sources are not answering: try again next cycle
+      }
+      const content = outcome.content;
+      if (String(p.status) === "authoring_in_vsac") {
+        const cref = { ...(p.consumer_ref as AnyRow), authored_content: content };
+        const notes = notesWithContent(p.notes, content);
+        const { error } = await client
+          .from("vsac_authoring_packets")
+          .update({ consumer_ref: cref, notes })
+          .eq("id", p.id)
+          .eq("status", "authoring_in_vsac");
+        if (error) {
+          result.errors += 1;
+          console.warn("[auto-term] requirement: could not attach content", p.slug, error.message);
+          continue;
+        }
+        p.consumer_ref = cref;
+        p.notes = notes;
+        result.contentAttached = (result.contentAttached ?? 0) + 1;
+        continue;
+      }
+      const patch = contentPatch(p, depRow, content);
+      const wrote = await client.rpc!("packet_update_fields", {
+        p_packet_id: p.id,
+        p_patch: patch,
+        p_actor: ACTOR,
+      });
+      if (wrote?.error) {
+        result.errors += 1;
+        console.warn(
+          "[auto-term] requirement: could not write content",
+          p.slug,
+          wrote.error.message,
+        );
+        continue;
+      }
+      p.consumer_ref = patch.consumer_ref;
+      p.notes = patch.notes;
+      p.verification_status = "pending"; // content changed: verified again before it is offered
+      if (content.status === "authored") result.contentAuthored = (result.contentAuthored ?? 0) + 1;
+      else result.contentHeld = (result.contentHeld ?? 0) + 1;
+    }
   }
 
   // 3. reuse-before-author: what does VSAC already have for each brief?
@@ -546,6 +756,12 @@ export async function runRequirementPacketPass(
   for (const p of packets as AnyRow[]) {
     if (!readRequirement(p.consumer_ref)) continue;
     if (p.status !== "draft" || p.verification_status !== "passed") continue;
+    // with content authoring on, only a brief that carries authored (not held) content is offered
+    if (
+      (opts.requireContent ?? !!opts.author) &&
+      readAuthoredContent(p.consumer_ref)?.status !== "authored"
+    )
+      continue;
     const moved = await client.rpc!("packet_transition", {
       p_packet_id: p.id,
       p_to: "ready_to_author",
