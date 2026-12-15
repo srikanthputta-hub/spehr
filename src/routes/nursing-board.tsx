@@ -31,6 +31,7 @@ import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
+import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
 
 export const Route = createFileRoute("/nursing-board")({
   component: Dashboard,
@@ -80,7 +81,7 @@ function classifyAlert(dx: string | null | undefined): AlertKind {
   const d = (dx ?? "").toLowerCase();
   if (d.includes("sepsis")) return "sepsis";
   if (d.includes("stemi")) return "stemi";
-  if (d.includes("dka")) return "dka";
+  if (mentionsHyperglycemicCrisis(d)) return "dka";
   if (d.includes("stroke")) return "stroke";
   return "pending";
 }

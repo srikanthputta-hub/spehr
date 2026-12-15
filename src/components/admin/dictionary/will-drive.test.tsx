@@ -1,0 +1,67 @@
+/**
+ * To author rows say what a catalogue order will drive once imported ("Will drive: chart chip "HF""), and the packet
+ * keeps its use through normalizePacket so "Finish in SPEHR" can wire it.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { rpc: () => undefined, from: () => ({}) },
+}));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, ...rest }: { children?: ReactNode }) => (
+    <a {...(rest as object)}>{children}</a>
+  ),
+}));
+
+import { BoardLists, willDriveFor } from "./AuthoringBoard";
+import { normalizePacket } from "@/lib/vsac-packets";
+import { readUseSpec } from "@/lib/vsac-finish";
+import { revisionPacket } from "@/lib/test-support/revision-packet";
+
+const HF_USE = {
+  use_type: "chart_chip",
+  consumer: "Patient Condition Flags",
+  value_set_name: "SPEHR Heart Failure",
+  config: { label: "HF", title: "Heart failure", order: 90 },
+};
+const packet = (slug: string, consumer_ref: Record<string, unknown>) =>
+  normalizePacket({
+    ...(revisionPacket() as unknown as Record<string, unknown>),
+    id: `id-${slug}`,
+    slug,
+    title: slug,
+    status: "ready_to_author",
+    verification_status: "passed",
+    consumer_ref: { dependency_names: [], dependency_ids: ["d"], files: [], ...consumer_ref },
+  });
+
+describe("Will drive", () => {
+  it("normalizePacket keeps the use, so Finish in SPEHR reads it", () => {
+    const p = packet("hf", { use: HF_USE });
+    expect(p.consumer_ref.use).toEqual(HF_USE);
+    expect(readUseSpec(p.consumer_ref).spec).toEqual(HF_USE);
+    // a malformed one is kept as stored, so Finish refuses it instead of finishing without it
+    const bad = packet("bad", { use: { ...HF_USE, use_type: "billing" } });
+    expect(readUseSpec(bad.consumer_ref).reason).toMatch(/unknown use_type/);
+  });
+
+  it("is a line for a packet with a valid use, and nothing otherwise", () => {
+    expect(willDriveFor(packet("hf", { use: HF_USE }))).toBe('Will drive: chart chip "HF"');
+    expect(willDriveFor(packet("none", {}))).toBeNull();
+    expect(willDriveFor(packet("bad", { use: { ...HF_USE, config: {} } }))).toBeNull();
+  });
+
+  it("shows on the To author row, under the existing caption, keeping the row's test id", () => {
+    const out = renderToStaticMarkup(
+      <BoardLists packets={[packet("with-use", { use: HF_USE }), packet("plain", {})]} />,
+    );
+    expect(out).toContain('data-testid="to-author-row-with-use"');
+    expect(out).toContain('data-testid="to-author-row-plain"');
+    expect(out.match(/data-testid="row-will-drive"/g)).toHaveLength(1);
+    expect(out).toContain("Will drive: chart chip &quot;HF&quot;");
+    const row = out.split('data-testid="to-author-row-with-use"')[1];
+    expect(row.indexOf('data-testid="row-caption"')).toBeLessThan(row.indexOf("row-will-drive"));
+  });
+});

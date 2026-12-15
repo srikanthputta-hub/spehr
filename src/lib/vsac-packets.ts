@@ -34,6 +34,7 @@ import { ENTRY_RULE_LINES, intensionalRuleLines, revisionRuleLines } from "@/lib
 // One shared implementation (same pattern as safety-alerts-matching.ts): the engine writes VSAC-safe
 // text, and the page re-applies the same function so stray stored text still reads safe to the agent.
 import { vsacSafeName, vsacSafeText } from "../../supabase/functions/_shared/vsac-safe-text";
+import type { UseSpec } from "../../supabase/functions/_shared/value-set-uses";
 import {
   readAuthoredContent,
   type AuthoredContent,
@@ -165,6 +166,11 @@ export type ConsumerRef = {
   requirement?: PacketRequirement;
   /** The content the Auto Terminologist authored for a requirement brief (see src/lib/packet-content.ts). */
   authored_content?: AuthoredContent;
+  /**
+   * What the set will drive once imported (a catalogue order, use-catalogue.ts). "Finish in SPEHR" wires it through
+   * packet_link_use; read it with `readUseSpec`, which rejects a malformed one.
+   */
+  use?: UseSpec;
 };
 
 export type VsacPacket = {
@@ -839,6 +845,8 @@ export function normalizePacket(raw: unknown): VsacPacket {
         ? { requirement: ref.requirement as PacketRequirement }
         : {}),
       ...(readAuthoredContent(ref) ? { authored_content: readAuthoredContent(ref)! } : {}),
+      // kept as stored: "Finish in SPEHR" validates it (readUseSpec) and refuses a malformed one rather than drop it
+      ...(ref.use && typeof ref.use === "object" ? { use: ref.use as UseSpec } : {}),
     },
     purpose: {
       clinical_focus: str(purpose.clinical_focus),

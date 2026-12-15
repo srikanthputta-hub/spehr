@@ -19,6 +19,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
+import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
 
 export const Route = createFileRoute("/lab-board")({
   component: LabBoard,
@@ -69,7 +70,7 @@ interface FeedRow {
 function generateMockResults(testType: string, condition: string | null): LabValue[] {
   const dx = (condition || "").toLowerCase();
   const hasSepsis = dx.includes("sepsis") || dx.includes("septic");
-  const hasDKA = dx.includes("dka") || dx.includes("ketoacidosis");
+  const hasDKA = mentionsHyperglycemicCrisis(dx);
   const hasCardiac =
     dx.includes("chf") ||
     dx.includes("heart failure") ||

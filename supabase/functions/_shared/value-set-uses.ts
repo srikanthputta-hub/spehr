@@ -206,6 +206,26 @@ export function makeUseSpec<T extends UseType>(
   return readUseSpec({ use: { use_type, consumer, value_set_name, config } }).spec;
 }
 
+/**
+ * A short plain phrase for what a use spec drives, for the board: `chart chip "HF"`,
+ * `HIGH condition alert (rule7-hyperglycaemic-crisis)`. Pure; assumes a spec that passed `readUseSpec`.
+ */
+export function describeUseSpec(spec: UseSpec): string {
+  const c = spec.config as Record<string, unknown>;
+  switch (spec.use_type) {
+    case "chart_chip":
+      return `chart chip "${String(c.label)}"`;
+    case "condition_alert":
+      return `${String(c.severity)} condition alert (${String(c.rule_key)})`;
+    case "order_set_trigger":
+      return `order-set trigger "${String(c.order_set_id)}"`;
+    case "cohort_tile":
+      return `cohort tile "${String(c.label)}"`;
+    case "coding_lookup":
+      return `admission coding lookup (${String(c.target_code)})`;
+  }
+}
+
 /** Alias of `readUseSpec` (the name the authoring side asked for); a plain function, not a React hook. */
 export const useSpecFromRequirement = readUseSpec;
 

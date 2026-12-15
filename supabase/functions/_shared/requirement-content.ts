@@ -24,6 +24,7 @@
  */
 
 import { vsacSafeText } from "./vsac-safe-text.ts";
+import { USE_CATALOGUE } from "./use-catalogue.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRow = Record<string, any>;
@@ -252,6 +253,13 @@ export const SEARCH_PLAN_REGISTRY: Record<
     terms: ["Iodinated contrast media", "Iodine contrast media"],
   },
 };
+
+// The use catalogue's orders carry their own search plans (use-catalogue.ts); an entry above wins on a name clash.
+for (const o of USE_CATALOGUE) {
+  const key = normText(o.name);
+  if (!SEARCH_PLAN_REGISTRY[key])
+    SEARCH_PLAN_REGISTRY[key] = { shape: o.search.shape, terms: [...o.search.terms] };
+}
 
 /** Words that name the KIND of list, not what is in it. */
 const NOISE_WORDS = new Set([
