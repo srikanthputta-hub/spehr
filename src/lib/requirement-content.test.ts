@@ -29,6 +29,7 @@ import {
 } from "../../supabase/functions/_shared/requirement-content";
 import {
   authorRequirementContent,
+  setProxyTimingForTests,
   umlsProxyContentPort,
   type ContentPort,
   type LiveCounts,
@@ -742,6 +743,7 @@ describe("verification of a content brief", () => {
 });
 
 describe("the umls-proxy port retries a transient miss", () => {
+  setProxyTimingForTests({ gapMs: 0, waitsMs: [1, 1, 1] });
   const verifier = {
     verify: async () => ({ outcome: "active" as const, display: "x" }),
     version: async () => null,
@@ -781,7 +783,7 @@ describe("the umls-proxy port retries a transient miss", () => {
     expect(calls).toBe(1);
   });
 
-  it("gives up with null after three failed calls", async () => {
+  it("gives up with null after four failed calls (one try and three retries)", async () => {
     let calls = 0;
     const client = {
       functions: {
@@ -794,6 +796,6 @@ describe("the umls-proxy port retries a transient miss", () => {
     };
     const port = umlsProxyContentPort(client as never, verifier, async () => ({}));
     expect(await port.crosswalk("1", "SNOMEDCT_US", "RXNORM")).toBeNull();
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
   });
 });

@@ -147,7 +147,7 @@ async function author(
   opts: AuthorOptions,
 ): Promise<AuthoredContent> {
   const now = opts.nowIso();
-  const workers = opts.workers ?? 4;
+  const workers = opts.workers ?? 3;
   const maxCodes = opts.maxCodes ?? CONTENT_MAX_CODES;
   const plan = planSearch(req);
   const held = (reason: string) => heldContent(req, plan, reason, now);
@@ -406,30 +406,62 @@ async function authorDrugCodes(
 
 /** One umls-proxy call; null when the proxy or UMLS did not answer. */
 /**
- * One call to the umls-proxy edge function. A single transient miss (a cold start, a dropped connection, a busy
- * upstream) must not fail a whole authoring run of 60+ lookups, so a failed call is retried twice with a short wait.
- * A definite answer that is an error (the proxy replied with { error }) is retried too: those are mostly upstream 5xx
- * and rate limits. After the last attempt it returns null and the caller treats the run as a retry.
+ * One call to the umls-proxy edge function, paced and retried.
+ *
+ * NLM's UMLS service pushes back on bursts (about 20 requests a second per address), and when it does, the calls in
+ * the next second or so fail too. A drug set needs ~100 lookups, so calls are spaced PROXY_GAP_MS apart across all
+ * workers, and a failed call is retried with growing waits before it gives up and returns null (the caller then
+ * treats the run as a retry). A valid empty answer (no mapping) is NOT a failure.
  */
-const PROXY_RETRY_WAITS_MS = [250, 800];
+const proxyTiming = { gapMs: 150, waitsMs: [600, 1500, 3500] };
+let proxyNextSlot = 0;
+
+/** For tests: shorten the pacing so a unit test does not wait seconds. */
+export function setProxyTimingForTests(t: { gapMs: number; waitsMs: number[] }): void {
+  proxyTiming.gapMs = t.gapMs;
+  proxyTiming.waitsMs = t.waitsMs;
+  proxyNextSlot = 0;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function paced(): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, proxyNextSlot);
+  proxyNextSlot = at + proxyTiming.gapMs;
+  if (at > now) await sleep(at - now);
+}
 
 async function proxy(
   client: MinimalUmlsClient,
   action: string,
   params: AnyRow,
 ): Promise<AnyRow | null> {
+  let why = "no response";
   for (let attempt = 0; ; attempt++) {
+    await paced();
     try {
       const { data, error } = await client.functions.invoke("umls-proxy", {
         body: { action, params },
       });
       if (!error && data && !(data as AnyRow).error) return data as AnyRow;
-    } catch {
-      // fall through to the retry below
+      why = error
+        ? String((error as { message?: unknown }).message ?? error).slice(0, 160)
+        : String((data as AnyRow | null)?.error ?? "empty response") +
+          ((data as AnyRow | null)?.detail
+            ? `: ${String((data as AnyRow).detail).slice(0, 120)}`
+            : "");
+    } catch (e) {
+      why = `threw ${String(e).slice(0, 120)}`;
     }
-    const wait = PROXY_RETRY_WAITS_MS[attempt];
-    if (wait === undefined) return null;
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    const wait = proxyTiming.waitsMs[attempt];
+    if (wait === undefined) {
+      console.warn(
+        `[auto-term] umls-proxy ${action} failed after ${attempt + 1} attempts: ${why} (${JSON.stringify(params).slice(0, 100)})`,
+      );
+      return null;
+    }
+    await sleep(wait);
   }
 }
 
