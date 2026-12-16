@@ -5,14 +5,16 @@
  * `custom_value_sets` (looked up by name, never by hardcoded OID):
  *
  *   1. Drug-Allergy Conflict     — Penicillin Class Drugs × Allergy Substances
- *   2. Anticoagulant Bleeding    — Anticoagulants × (Anticoagulants | NSAID)
+ *   2. Anticoagulant Bleeding    — Anticoagulants × (Anticoagulants | NSAID); Anticoagulants × NSAID only while
+ *                                  a drug_pair_alert rule owns two anticoagulants (rule 14), so a pair alerts once
  *   3. High-Acuity Triage        — High-Acuity ED Presentations
  *   4. Sepsis Bundle             — Sepsis Indicators
  *
  * plus the rules held as data in `value_set_uses` for this consumer: condition_alert (rules 3-7 ...),
  * drug_pair_alert (two active orders, one from each drug set: QT x QT, ACE/ARB x potassium) and
  * drug_condition_alert (an active order from a drug set while a current condition is in a condition set:
- * nephrotoxic or renally cleared drugs x CKD). See supabase/functions/_shared/value-set-uses.ts.
+ * nephrotoxic or renally cleared drugs x CKD; anticoagulants x a current ischaemic stroke, scope "encounter").
+ * See supabase/functions/_shared/value-set-uses.ts.
  *
  * Writes to `clinical_safety_alerts` (one row per patient / admission /
  * trigger code) and mirrors an error line into `auto_doc_logs`. Never
@@ -36,6 +38,7 @@ import {
   evaluateDrugConditionAlerts,
   evaluateDrugPairAlerts,
   mergeCurrentFindings,
+  ownsDuplicateAnticoagulation,
   setDisplayFor,
   type CodedFinding,
   type DrugRef,
@@ -563,7 +566,9 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
   /* ---- RULE 2: Bleeding Risk (anticoagulant with an anticoagulant or an NSAID, either order) ----
    *
    * Symmetric: it fires when the NEW order is an anticoagulant OR an NSAID, whichever the patient is already
-   * on. Rejected, cancelled and stopped orders are not current therapy and are ignored.
+   * on. Rejected, cancelled and stopped orders are not current therapy and are ignored. While a drug-pair rule in
+   * value_set_uses owns two anticoagulants (rule 14, duplicate anticoagulation), Rule 2 checks anticoagulant + NSAID
+   * only and leaves the anticoagulant pair to that rule, so one pair of orders raises one alert.
    */
   const nsaids = vs.get("NSAIDs");
   const newIsAnticoag = !!code && extensionalContains(anticoags, code);
@@ -578,11 +583,17 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
     if (activeMedsErr) {
       console.warn("[safety-alerts] active meds lookup failed", activeMedsErr.message);
     }
+    const nsaidOnly =
+      newIsAnticoag &&
+      ownsDuplicateAnticoagulation(
+        drugPairAlertRules(await usesFor("drug_pair_alert", SAFETY_ALERTS_CONSUMER, [])),
+      );
     const conflict = findBleedingConflict({
       code,
       name,
       anticoags,
       nsaids,
+      nsaidOnly,
       meds: ((activeMeds ?? []) as any[]).map((m) => ({
         code: String(m?.rxnorm_code ?? "").trim(),
         name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
@@ -645,17 +656,20 @@ async function setResolver(): Promise<(name: string) => VsRow | undefined> {
 }
 
 /**
- * The patient's current coded conditions for a drug-condition rule: every ACTIVE condition row (any category: a
- * chronic disease such as CKD is charted as medical history or a problem-list item and is still present), plus the
- * admission codes on patients.snomed_codes.
+ * The patient's current coded conditions for a drug-condition rule, in the two scopes a rule can ask for:
+ *   active     every ACTIVE condition row (any category: a chronic disease such as CKD is charted as medical history
+ *              or a problem-list item and is still present), plus the admission codes on patients.snomed_codes.
+ *   encounter  the active ENCOUNTER diagnoses plus patients.snomed_codes: the codes the condition alerts read
+ *              (runConditionRules), for an acute condition such as ischaemic stroke. A stroke in the medical
+ *              history is not current.
  */
 async function currentConditionsForDrugRules(
   mrn: string,
   patientCodes: unknown,
-): Promise<CodedFinding[]> {
+): Promise<{ active: CodedFinding[]; encounter: CodedFinding[] }> {
   const { data, error } = await supabase
     .from("conditions")
-    .select("snomed_code, snomed_display, display_text, clinical_status")
+    .select("snomed_code, snomed_display, display_text, clinical_status, category")
     .eq("mrn", mrn)
     .eq("clinical_status", "active");
   if (error) console.warn("[safety-alerts] condition lookup failed", error.message);
@@ -663,9 +677,14 @@ async function currentConditionsForDrugRules(
     .map((r) => ({
       code: String(r?.snomed_code ?? "").trim(),
       display: String(r?.snomed_display ?? r?.display_text ?? "").trim(),
+      encounter: String(r?.category ?? "") === "encounter-diagnosis",
     }))
     .filter((f) => f.code);
-  return mergeCurrentFindings(rows, patientCodes);
+  const finding = (f: { code: string; display: string }) => ({ code: f.code, display: f.display });
+  return {
+    active: mergeCurrentFindings(rows.map(finding), patientCodes),
+    encounter: mergeCurrentFindings(rows.filter((f) => f.encounter).map(finding), patientCodes),
+  };
 }
 
 /**
@@ -712,11 +731,13 @@ export async function runDrugUseRules(
           .maybeSingle();
         codes = (p as DbRow | null)?.snomed_codes ?? [];
       }
+      const current = await currentConditionsForDrugRules(mrn, codes);
       condDrafts = evaluateDrugConditionAlerts({
         rules: condRules,
         sets,
         orders: order ? [{ ...order, status: null }] : meds,
-        conditions: await currentConditionsForDrugRules(mrn, codes),
+        conditions: current.active,
+        encounterConditions: current.encounter,
       });
     }
     const holdId = newOrder?.medication_order_id ?? null;

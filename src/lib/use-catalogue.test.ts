@@ -63,7 +63,7 @@ const FIRST: readonly CatalogueOrder[] = USE_CATALOGUE.filter((o) => o.rank <= 8
 /* ------------------------------------------------------------------ */
 
 describe("the use catalogue", () => {
-  it("holds the wave 1 orders, ranked, each with a valid use under its own name", () => {
+  it("holds the wave 1 then wave 2 orders, ranked, each with a valid use under its own name", () => {
     expect(USE_CATALOGUE.map((o) => o.name)).toEqual([
       "SPEHR Heart Failure",
       "SPEHR Chronic Kidney Disease",
@@ -79,6 +79,9 @@ describe("the use catalogue", () => {
       "SPEHR Acute Coronary Syndrome",
       "SPEHR Febrile Neutropenia",
       "SPEHR Acute Pulmonary Embolism",
+      "SPEHR Inhaled Anticholinergic Bronchodilators",
+      "SPEHR Urinary Tract Infection",
+      "SPEHR Non-Aspirin NSAIDs",
     ]);
     expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
@@ -88,7 +91,7 @@ describe("the use catalogue", () => {
       expect(reason, o.name).toBeNull();
       expect(spec).toEqual(o.use);
       expect(o.use.value_set_name).toBe(o.name);
-      expect(o.wave).toBe(1);
+      expect(o.wave).toBe(o.rank <= 17 ? 1 : 2);
       expect(o.search.terms.length).toBeGreaterThan(0);
     }
   });
@@ -381,6 +384,9 @@ describe("planCatalogueOrders", () => {
       "SPEHR Acute Coronary Syndrome",
       "SPEHR Febrile Neutropenia",
       "SPEHR Acute Pulmonary Embolism",
+      "SPEHR Inhaled Anticholinergic Bronchodilators",
+      "SPEHR Urinary Tract Infection",
+      "SPEHR Non-Aspirin NSAIDs",
     ]);
     expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
     expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({
