@@ -175,6 +175,11 @@ export function planCatalogueOrders(input: {
   return plan;
 }
 
+/** How the dependency row says the set is looked up (the content author picks its vocabulary from it). Pure. */
+export function lookupModeOf(order: Pick<CatalogueOrder, "vocabulary">): string {
+  return order.vocabulary === "RxNorm" ? "drug" : order.vocabulary === "LOINC" ? "lab" : "by_name";
+}
+
 /** The dependency row an order stands for. Pure. */
 export function catalogueDependencyRow(order: CatalogueOrder, id?: string): AnyRow {
   return {
@@ -183,8 +188,9 @@ export function catalogueDependencyRow(order: CatalogueOrder, id?: string): AnyR
     consumer_file: order.consumer_file,
     value_set_name: order.name,
     value_set_id: null,
-    // a drug set is looked up as one (the content author then writes RxNorm); everything else by name
-    lookup_mode: order.vocabulary === "RxNorm" ? "drug" : "by_name",
+    // a drug set is looked up as one (the content author then writes RxNorm), a lab set as "lab" (LOINC);
+    // everything else by name
+    lookup_mode: lookupModeOf(order),
     required: false,
     purpose: order.purpose,
     notes: `Ordered by the Auto Terminologist from the use catalogue (wave ${order.wave}, rank ${order.rank}). On import it drives: ${order.use.use_type} for ${order.use.consumer}.`,
@@ -207,7 +213,7 @@ export function adoptedConsumerRef(
       dependency_id: dependencyId,
       consumer: order.use.consumer,
       consumer_file: order.consumer_file,
-      lookup_mode: order.vocabulary === "RxNorm" ? "drug" : "by_name",
+      lookup_mode: lookupModeOf(order),
       required: false,
       purpose: order.purpose,
     },

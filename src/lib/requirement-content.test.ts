@@ -117,7 +117,10 @@ describe("vocabulary and search plan", () => {
     ]);
     expect(liveMatchColumns("ICD-10-CM", "condition")).toEqual(["conditions.icd10_code"]);
     expect(liveMatchColumns("CPT", "procedure")).toEqual(["procedures.cpt_code"]);
-    expect(liveMatchColumns("LOINC", "observation")).toEqual(["lab_orders.loinc_code"]);
+    expect(liveMatchColumns("LOINC", "observation")).toEqual([
+      "lab_orders.loinc_code",
+      "lab_results.loinc_code",
+    ]);
   });
 
   it("derives search terms from the name and a slug purpose, without list words", () => {
