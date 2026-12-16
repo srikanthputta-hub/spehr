@@ -279,6 +279,10 @@ export type BleedingConflict = {
  * Bleeding risk, symmetric: a new anticoagulant conflicts with another anticoagulant or an NSAID, and a new
  * NSAID conflicts with an anticoagulant. Rejected / cancelled orders are ignored, and a second order of the
  * SAME drug (same code, or the same name under a different code) is not a conflict.
+ *
+ * With `nsaidOnly`, a new anticoagulant conflicts with an NSAID only: two anticoagulants are left to the
+ * duplicate-anticoagulation drug-pair rule (rule 14, see `ownsDuplicateAnticoagulation`), so one pair of orders
+ * raises one alert. A new NSAID still conflicts with an anticoagulant.
  */
 export function findBleedingConflict(args: {
   code: string;
@@ -286,8 +290,9 @@ export function findBleedingConflict(args: {
   anticoags: MatchableValueSet | undefined;
   nsaids: MatchableValueSet | undefined;
   meds: ActiveMedication[];
+  nsaidOnly?: boolean;
 }): BleedingConflict | null {
-  const { code, name, anticoags, nsaids, meds } = args;
+  const { code, name, anticoags, nsaids, meds, nsaidOnly = false } = args;
   const newIsAnticoag = extensionalContains(anticoags, code);
   const newIsNsaid = extensionalContains(nsaids, code);
   if (!newIsAnticoag && !newIsNsaid) return null;
@@ -300,6 +305,7 @@ export function findBleedingConflict(args: {
     if (mCode === code) continue;
     if (newName && mName.toLowerCase() === newName) continue;
     if (extensionalContains(anticoags, mCode)) {
+      if (nsaidOnly && newIsAnticoag && !newIsNsaid) continue;
       return { name: mName || mCode, code: mCode, kind: "anticoag" };
     }
     if (newIsAnticoag && extensionalContains(nsaids, mCode)) {
@@ -307,6 +313,19 @@ export function findBleedingConflict(args: {
     }
   }
   return null;
+}
+
+/** The published anticoagulant set Rule 2 reads (and the duplicate-anticoagulation rule pairs with itself). */
+export const ANTICOAGULANTS_SET = "Anticoagulants";
+
+/**
+ * Whether a drug-pair rule from value_set_uses owns "two different anticoagulants" (a_set = b_set = Anticoagulants,
+ * rule 14). While one does and the set is available, Rule 2 checks anticoagulant + NSAID only (`nsaidOnly`). Pure.
+ */
+export function ownsDuplicateAnticoagulation(rules: DrugPairAlertRule[]): boolean {
+  return rules.some(
+    (r) => r.aSet.trim() === ANTICOAGULANTS_SET && r.bSet.trim() === ANTICOAGULANTS_SET,
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -629,12 +648,18 @@ export type DrugConditionAlertDraft = {
 /**
  * Drug-condition rules: an active order for a drug in the drug set while a current condition is in the condition
  * set. `orders` is the new order alone or every current order; both sets must be available.
+ *
+ * Which conditions are current depends on the rule's scope: "active" (the default) reads `conditions` (every active
+ * condition row, any category, plus patients.snomed_codes: right for a chronic disease such as CKD); "encounter"
+ * reads `encounterConditions` (active encounter diagnoses plus patients.snomed_codes: an acute condition such as
+ * ischaemic stroke, not one in the medical history). Without `encounterConditions` an encounter rule is silent.
  */
 export function evaluateDrugConditionAlerts(args: {
   rules: DrugConditionAlertRule[];
   sets: (name: string) => MatchableValueSet | undefined;
   orders: ActiveMedication[];
   conditions: CodedFinding[];
+  encounterConditions?: CodedFinding[];
 }): DrugConditionAlertDraft[] {
   const orders = activeOrders(args.orders);
   const out: DrugConditionAlertDraft[] = [];
@@ -642,7 +667,9 @@ export function evaluateDrugConditionAlerts(args: {
     const D = args.sets(rule.drugSet);
     const C = args.sets(rule.conditionSet);
     if (!D || !C) continue;
-    const cond = args.conditions.find((c) => c.code && extensionalContains(C, c.code));
+    const pool =
+      rule.conditionScope === "encounter" ? (args.encounterConditions ?? []) : args.conditions;
+    const cond = pool.find((c) => c.code && extensionalContains(C, c.code));
     if (!cond) continue;
     const condition = {
       code: cond.code,

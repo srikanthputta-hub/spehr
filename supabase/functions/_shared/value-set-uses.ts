@@ -15,7 +15,7 @@
  * | `cohort_tile`       | "Cohort Counts Strip" (src/hooks/useCohortCounts.ts; the set is read by its library name, published) | `tile_key` (stable id), `label` (tile heading after "Admitted · "), `subtitle`, `description` (examples in the hint; may be ""), `order` (int) |
  * | `coding_lookup`     | "Admission Diagnosis Coding" (src/lib/diagnosis-value-set-map.ts) | `keywords` (free-text synonyms, whole-word, case-insensitive), `target_code` (the code looked up inside the set), `order` (int: first matching rule wins) |
  * | `drug_pair_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, active medication orders) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Drug-Drug"), `a_set`, `b_set` (dependency or library names of the two drug sets; equal for "two different drugs of one set"), `rule_order` |
- * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order` |
+ * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order`, optional `condition_scope` ("active", the default: any active condition row, e.g. CKD charted as medical history; "encounter": only this encounter's active diagnoses plus patients.snomed_codes, for an acute condition such as ischaemic stroke) |
  *
  * ## Two-set rules (drug_pair_alert, drug_condition_alert)
  *
@@ -91,8 +91,16 @@ export type DrugConditionAlertConfig = {
   kind: "Clinical-Acuity";
   drug_set: string;
   condition_set: string;
+  /**
+   * Which conditions count as current. "active" (the default when absent): every active condition row, any category,
+   * plus patients.snomed_codes. "encounter": only active encounter diagnoses plus patients.snomed_codes (the same
+   * codes the condition alerts read), so a past stroke in the medical history does not fire.
+   */
+  condition_scope?: ConditionScope;
   rule_order: number;
 };
+export type ConditionScope = "active" | "encounter";
+export const CONDITION_SCOPES: readonly ConditionScope[] = ["active", "encounter"];
 
 export type UseConfigByType = {
   chart_chip: ChartChipConfig;
@@ -197,6 +205,12 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
       for (const n of names)
         if (!text(c[n], 300)) return `${t}.${n} must be a set name (1-300 characters)`;
       if (int(c.rule_order) === null) return `${t}.rule_order must be an integer`;
+      if (
+        t === "drug_condition_alert" &&
+        c.condition_scope !== undefined &&
+        !(CONDITION_SCOPES as readonly unknown[]).includes(c.condition_scope)
+      )
+        return `${t}.condition_scope must be "active" or "encounter"`;
       return null;
     }
   }
@@ -547,6 +561,7 @@ export type DrugConditionAlertRule = {
   kind: "Clinical-Acuity";
   drugSet: string;
   conditionSet: string;
+  conditionScope: ConditionScope;
 };
 
 function groupRules<T extends "drug_pair_alert" | "drug_condition_alert">(
@@ -585,5 +600,6 @@ export function drugConditionAlertRules(
     kind: u.config.kind,
     drugSet: u.config.drug_set,
     conditionSet: u.config.condition_set,
+    conditionScope: u.config.condition_scope ?? "active",
   }));
 }

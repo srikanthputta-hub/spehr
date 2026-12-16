@@ -24,6 +24,14 @@
  * (read by library name), not a second order. Then the acute-pathway sets whose live codes sit on
  * patients.snomed_codes (ACS, febrile neutropenia: order-set triggers; acute PE: condition alert), which the
  * consumers and the live-match check now read.
+ *
+ * Wave 2, step 1 (docs/use-catalogue/wave2.md, branch claude/wave2-catalogue: the STRONG items that work on import
+ * with an existing use kind). The three that still need authoring are orders here, ranked after wave 1 (wave 2,
+ * ranks 18-20): the duplicate inhaled-anticholinergic rule 13, the UTI order-set trigger, and the non-aspirin NSAID x
+ * ACE inhibitor/ARB rule 15 (its partner is the wave 1 RAAS order above, not a second order: a set carries one
+ * drug_pair_alert row, and RAAS's already carries rule 9). The three on already-published sets (CAP order-set
+ * trigger, duplicate anticoagulation rule 14, anticoagulant x ischaemic stroke rule 16) are bound by migration
+ * (20261216120000_wave2_bind_published.sql); their uses are exported below so the tests check them against the SQL.
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -60,6 +68,13 @@ const RAAS = "SPEHR ACE Inhibitors and ARBs";
 const POTASSIUM = "SPEHR Potassium Supplements and Potassium-Sparing Diuretics";
 const NEPHROTOXIC = "SPEHR Nephrotoxic Drugs";
 const RENAL = "SPEHR Renally Cleared Drugs Requiring Dose Adjustment";
+const ANTICHOLINERGIC = "SPEHR Inhaled Anticholinergic Bronchodilators";
+const NSAID = "SPEHR Non-Aspirin NSAIDs";
+const UTI = "SPEHR Urinary Tract Infection";
+/** Published sets the wave 2 migration binds (no authoring). */
+export const ANTICOAGULANTS = "Anticoagulants";
+const STROKE = "SPEHR Ischemic Stroke";
+const CAP = "SPEHR Community Acquired Pneumonia";
 
 const QT_RULE = {
   rule_key: "rule8-qt-prolongation",
@@ -80,6 +95,27 @@ const RAAS_RULE = {
   a_set: RAAS,
   b_set: POTASSIUM,
   rule_order: 9,
+};
+
+const ANTICHOLINERGIC_RULE = {
+  rule_key: "rule13-duplicate-anticholinergic",
+  message:
+    "⚠ Duplicate Anticholinergic Bronchodilator — two different inhaled antimuscarinics are active together: hold the long-acting one while nebulised ipratropium is used; watch for urinary retention and tachycardia",
+  severity: "HIGH",
+  kind: "Drug-Drug",
+  a_set: ANTICHOLINERGIC,
+  b_set: ANTICHOLINERGIC,
+  rule_order: 13,
+};
+const NSAID_RAAS_RULE = {
+  rule_key: "rule15-nsaid-raas-aki",
+  message:
+    "⚠ Kidney Injury Risk — NSAID with an ACE inhibitor or ARB: avoid if possible, otherwise check creatinine and potassium within 48 h; adding a diuretic makes the 'triple whammy'",
+  severity: "HIGH",
+  kind: "Drug-Drug",
+  a_set: NSAID,
+  b_set: RAAS,
+  rule_order: 15,
 };
 
 const drugPair = (name: string, config: Record<string, unknown>): UseSpec => ({
@@ -457,6 +493,136 @@ export const USE_CATALOGUE: readonly CatalogueOrder[] = [
       },
     },
     search: { shape: "one_root", terms: ["Pulmonary embolism"] },
+  },
+  {
+    // One set, both sides of the pair (as QT): two DIFFERENT inhaled antimuscarinics. Keep the codes in live use
+    // (tiotropium 69120, ipratropium 1309404, a precise-ingredient code). Glycopyrronium also comes as an injection
+    // (an anaesthetic antisialagogue): for it keep the inhaled products only, not the ingredient.
+    name: ANTICHOLINERGIC,
+    wave: 2,
+    rank: 18,
+    vocabulary: "RxNorm",
+    consumer_label: "Safety alert: drug pair rule 13",
+    consumer_file: ALERTS_FILE,
+    purpose:
+      "Drug pair rule 13: two different inhaled anticholinergic bronchodilators active together are duplicate therapy",
+    use: drugPair(ANTICHOLINERGIC, ANTICHOLINERGIC_RULE),
+    search: {
+      shape: "members",
+      terms: [
+        "Tiotropium",
+        "Ipratropium",
+        "Umeclidinium",
+        "Aclidinium",
+        "Glycopyrronium",
+        "Revefenacin",
+      ],
+    },
+  },
+  {
+    // Live codes 45816000 (pyelonephritis) and 36689008 (acute pyelonephritis). A list of roots, not one: whether
+    // pyelonephritis sits under 68566005 is for the author to confirm. Infective cystitis, not "Cystitis" (that root
+    // also holds interstitial and radiation cystitis, which need no infection workup).
+    name: UTI,
+    wave: 2,
+    rank: 19,
+    vocabulary: "SNOMED CT",
+    consumer_label: "CDS order set: infection workup",
+    consumer_file: CDS_FILE,
+    purpose: "Order-set trigger: a urinary tract infection suggests the infection-workup order set",
+    use: {
+      use_type: "order_set_trigger",
+      consumer: CDS,
+      value_set_name: UTI,
+      config: { order_set_id: "infection-workup", findings_only: false },
+    },
+    search: {
+      shape: "members",
+      terms: [
+        "Urinary tract infectious disease",
+        "Acute urinary tract infection",
+        "Infective cystitis",
+        "Acute cystitis",
+        "Pyelonephritis",
+        "Acute pyelonephritis",
+      ],
+    },
+  },
+  {
+    // Aspirin is deliberately left out: the published "NSAIDs" set holds aspirin 1191 (cardioprotective 325 mg on
+    // every ACS patient), so it cannot be the partner of an ACE inhibitor/ARB rule. The partner is the wave 1 RAAS
+    // order; this row alone carries rule 15 and it fires once both sets are published.
+    name: NSAID,
+    wave: 2,
+    rank: 20,
+    vocabulary: "RxNorm",
+    consumer_label: "Safety alert: drug pair rule 15",
+    consumer_file: ALERTS_FILE,
+    purpose:
+      "Drug pair rule 15: a non-aspirin NSAID with an ACE inhibitor or ARB raises an acute kidney injury alert",
+    use: drugPair(NSAID, NSAID_RAAS_RULE),
+    search: {
+      shape: "members",
+      terms: [
+        "Ibuprofen",
+        "Naproxen",
+        "Ketorolac",
+        "Diclofenac",
+        "Meloxicam",
+        "Celecoxib",
+        "Indomethacin",
+        "Ketoprofen",
+        "Etodolac",
+        "Nabumetone",
+        "Piroxicam",
+        "Sulindac",
+      ],
+    },
+  },
+];
+
+/**
+ * Wave 2 uses on ALREADY-PUBLISHED sets, bound by 20261216120000_wave2_bind_published.sql (the SQL holds the same rows;
+ * the tests compare them). No order: nothing to author.
+ *   - CAP: a second set for the infection-workup order set, read as bound to "CDS Order Sets".
+ *   - Rule 14: two different anticoagulants. Rule 2 (bleeding risk) leaves that case to this rule while it exists
+ *     (findBleedingConflict with nsaidOnly), so one pair of orders raises one alert, not two.
+ *   - Rule 16: an anticoagulant while an ischaemic stroke is CURRENT: condition_scope "encounter" reads this
+ *     encounter's active diagnoses and the admission codes on patients.snomed_codes (as the stroke condition alert,
+ *     rule 5, does), not a stroke in the medical history.
+ */
+export const WAVE2_PUBLISHED_USES: readonly UseSpec[] = [
+  {
+    use_type: "order_set_trigger",
+    consumer: CDS,
+    value_set_name: CAP,
+    config: { order_set_id: "infection-workup", findings_only: false },
+  },
+  drugPair(ANTICOAGULANTS, {
+    rule_key: "rule14-duplicate-anticoagulant",
+    message:
+      "🔴 Duplicate Anticoagulation — two different anticoagulants are active: stop one unless this is a planned bridge; check platelets, haemoglobin and renal function",
+    severity: "CRITICAL",
+    kind: "Drug-Drug",
+    a_set: ANTICOAGULANTS,
+    b_set: ANTICOAGULANTS,
+    rule_order: 14,
+  }),
+  {
+    use_type: "drug_condition_alert",
+    consumer: ALERTS,
+    value_set_name: ANTICOAGULANTS,
+    config: {
+      rule_key: "rule16-anticoagulant-acute-stroke",
+      message:
+        "⚠ Anticoagulant in Acute Ischaemic Stroke — confirm no thrombolysis in the last 24 h and repeat imaging for haemorrhagic transformation; prefer prophylactic dosing early unless there is a clear indication",
+      severity: "HIGH",
+      kind: "Clinical-Acuity",
+      drug_set: ANTICOAGULANTS,
+      condition_set: STROKE,
+      condition_scope: "encounter",
+      rule_order: 16,
+    },
   },
 ];
 
