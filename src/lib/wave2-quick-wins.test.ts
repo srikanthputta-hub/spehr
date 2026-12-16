@@ -103,7 +103,8 @@ afterEach(() => resetUseWarnings());
 /* ------------------------------------------------------------------ */
 
 describe("wave 2 catalogue orders", () => {
-  const W2 = USE_CATALOGUE.filter((o) => o.wave === 2);
+  // wave 2 step 1 (ranks 18-20); the step 2 lab panels follow them (lab-order-panels.test.ts)
+  const W2 = USE_CATALOGUE.filter((o) => o.wave === 2 && o.rank <= 20);
 
   it("are three, ranked after every wave 1 order, each with a valid use and a search plan", () => {
     expect(W2.map((o) => [o.rank, o.name, o.use.use_type])).toEqual([
@@ -130,7 +131,8 @@ describe("wave 2 catalogue orders", () => {
     // once wave 1 is published, wave 2 is placed in its own rank order
     const wave1Published = new Set(USE_CATALOGUE.filter((o) => o.wave === 1).map((o) => o.name));
     const next = planCatalogueOrders({ deps: [], packets: [], publishedNames: wave1Published });
-    expect(next.actions.map((a) => a.order.name)).toEqual([ANTICHOL, UTI, NSAID]);
+    expect(next.actions.map((a) => a.order.name).slice(0, 3)).toEqual([ANTICHOL, UTI, NSAID]);
+    expect(next.actions.slice(3).every((a) => a.order.use.use_type === "order_panel")).toBe(true);
   });
 
   it("rule 13: inhaled antimuscarinics with themselves, HIGH; glycopyrronium and the live drugs listed", () => {

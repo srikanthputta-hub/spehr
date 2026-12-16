@@ -15,6 +15,7 @@
  * | `cohort_tile`       | "Cohort Counts Strip" (src/hooks/useCohortCounts.ts; the set is read by its library name, published) | `tile_key` (stable id), `label` (tile heading after "Admitted · "), `subtitle`, `description` (examples in the hint; may be ""), `order` (int) |
  * | `coding_lookup`     | "Admission Diagnosis Coding" (src/lib/diagnosis-value-set-map.ts) | `keywords` (free-text synonyms, whole-word, case-insensitive), `target_code` (the code looked up inside the set), `order` (int: first matching rule wins) |
  * | `drug_pair_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, active medication orders) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Drug-Drug"), `a_set`, `b_set` (dependency or library names of the two drug sets; equal for "two different drugs of one set"), `rule_order` |
+ * | `order_panel`       | "Physician Order Panels" (src/components/physician/OrderPanelPicker.tsx, src/lib/order-panels.ts; a published LOINC set, one lab order per member) | `label` (panel name on the picker, <= 40 chars), `description` (<= 200 chars, may be ""), `category` (e.g. "Chemistry", "Hematology", "Cardiac", "Coagulation", "Lipids", "Microbiology"; <= 40 chars), `order` (int, display order), `max_members` (int 1-100: at most this many members are ordered; the picker shows "showing first N") |
  * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order`, optional `condition_scope` ("active", the default: any active condition row, e.g. CKD charted as medical history; "encounter": only this encounter's active diagnoses plus patients.snomed_codes, for an acute condition such as ischaemic stroke) |
  *
  * ## Two-set rules (drug_pair_alert, drug_condition_alert)
@@ -47,6 +48,7 @@ export const USE_TYPES = [
   "coding_lookup",
   "drug_pair_alert",
   "drug_condition_alert",
+  "order_panel",
 ] as const;
 export type UseType = (typeof USE_TYPES)[number];
 
@@ -99,6 +101,20 @@ export type DrugConditionAlertConfig = {
   condition_scope?: ConditionScope;
   rule_order: number;
 };
+export type OrderPanelConfig = {
+  /** The panel's name on the picker (<= 40 characters). */
+  label: string;
+  /** One line under the name (<= 200 characters; may be ""). */
+  description: string;
+  /** Grouping on the picker: "Chemistry", "Hematology", "Cardiac", "Coagulation", "Lipids", "Microbiology", ... */
+  category: string;
+  order: number;
+  /** At most this many members are ordered (1-100); extra codes are not ordered and the picker says so. */
+  max_members: number;
+};
+/** The member cap a panel gets when it has no use row (a published LOINC set listed as before). */
+export const ORDER_PANEL_DEFAULT_MAX_MEMBERS = 25;
+export const ORDER_PANEL_MAX_MEMBERS_LIMIT = 100;
 export type ConditionScope = "active" | "encounter";
 export const CONDITION_SCOPES: readonly ConditionScope[] = ["active", "encounter"];
 
@@ -110,6 +126,7 @@ export type UseConfigByType = {
   coding_lookup: CodingLookupConfig;
   drug_pair_alert: DrugPairAlertConfig;
   drug_condition_alert: DrugConditionAlertConfig;
+  order_panel: OrderPanelConfig;
 };
 
 /** One validated uses row of a given type. */
@@ -213,6 +230,17 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
         return `${t}.condition_scope must be "active" or "encounter"`;
       return null;
     }
+    case "order_panel": {
+      if (!text(c.label, 40)) return "order_panel.label must be 1-40 characters";
+      if (typeof c.description !== "string" || c.description.length > 200)
+        return "order_panel.description must be a string of at most 200 characters";
+      if (!text(c.category, 40)) return "order_panel.category must be 1-40 characters";
+      if (int(c.order) === null) return "order_panel.order must be a non-negative integer";
+      const max = int(c.max_members);
+      if (max === null || max < 1 || max > ORDER_PANEL_MAX_MEMBERS_LIMIT)
+        return `order_panel.max_members must be an integer from 1 to ${ORDER_PANEL_MAX_MEMBERS_LIMIT}`;
+      return null;
+    }
   }
 }
 
@@ -306,6 +334,8 @@ export function describeUseSpec(spec: UseSpec): string {
       return `${String(c.severity)} drug pair alert (${String(c.rule_key)}: ${String(c.a_set)} x ${String(c.b_set)})`;
     case "drug_condition_alert":
       return `${String(c.severity)} drug-condition alert (${String(c.rule_key)}: ${String(c.drug_set)} x ${String(c.condition_set)})`;
+    case "order_panel":
+      return `lab order panel "${String(c.label)}"`;
   }
 }
 
@@ -493,6 +523,8 @@ export const sortChips = (uses: ValueSetUseOf<"chart_chip">[]) =>
 export const sortTiles = (uses: ValueSetUseOf<"cohort_tile">[]) =>
   byOrder(uses, (u) => u.config.order);
 export const sortCodingRules = (uses: ValueSetUseOf<"coding_lookup">[]) =>
+  byOrder(uses, (u) => u.config.order);
+export const sortOrderPanels = (uses: ValueSetUseOf<"order_panel">[]) =>
   byOrder(uses, (u) => u.config.order);
 
 /** Condition-alert rules: rows grouped by rule_key, rules in rule_order, the sets of a rule in set_order. */

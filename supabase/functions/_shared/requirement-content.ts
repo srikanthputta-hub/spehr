@@ -149,6 +149,8 @@ export function chooseVocabulary(req: ContentRequirement): ContentVocabulary {
   const mode = String(req.lookup_mode ?? "");
   const text = ` ${normText(`${req.name} ${req.purpose ?? ""}`)} `;
   if (mode === "drug") return "RxNorm";
+  // a lab set (a catalogue lab order panel) is written in LOINC
+  if (mode === "lab") return "LOINC";
   if (mode === "allergen") return "SNOMED CT";
   const hint = String(req.vocabulary_hint ?? "").toLowerCase();
   if (hint.includes("icd") || / risk adjust| icd /.test(text)) return "ICD-10-CM";
@@ -176,12 +178,21 @@ export function liveMatchColumns(vocab: ContentVocabulary, kind: ConceptKind): s
   if (vocab === "RxNorm") return ["medication_orders.rxnorm_code", "allergies.substance_rxcui"];
   if (vocab === "ICD-10-CM") return ["conditions.icd10_code"];
   if (vocab === "CPT") return ["procedures.cpt_code"];
-  if (vocab === "LOINC") return ["lab_orders.loinc_code"];
+  // lab_results carries the same LOINC code as its order; both count (an imported panel matches orders and results).
+  if (vocab === "LOINC") return ["lab_orders.loinc_code", "lab_results.loinc_code"];
   if (kind === "substance") return ["allergies.substance_snomed"];
   if (kind === "procedure") return ["procedures.snomed_code", "radiology_orders.snomed_code"];
   // patients.snomed_codes (text[]): the admission's coded diagnoses. Acute-pathway codes (ACS, febrile neutropenia,
   // PE, severe sepsis, GI bleed) are often held only there, and the alert and order-set consumers read it too.
   return ["conditions.snomed_code", "patients.snomed_codes"];
+}
+
+/**
+ * A LOINC code written as a search term ("2951-2"): the author looks it up as that exact code (one member per term)
+ * instead of a word search, which returns every specimen and method variant. Pure.
+ */
+export function isLoincCodeTerm(term: unknown): boolean {
+  return /^[0-9]{1,7}-[0-9]$/.test(String(term ?? "").trim());
 }
 
 /** Live-match columns that hold an ARRAY of codes (a record matches when any element does). */

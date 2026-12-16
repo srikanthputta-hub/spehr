@@ -5,16 +5,15 @@ import { listValueSets } from "@/lib/auto-api.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useAutoApiEnabled } from "@/hooks/useAutomationEnabled";
 import { InfoHint } from "@/components/ui/info-hint";
-
-type Code = { code: string; display: string; system?: string };
-type ValueSet = {
-  id: string;
-  name: string;
-  system: string;
-  status: string;
-  codes: Code[];
-  description?: string | null;
-};
+import { loadConsumerSets, loadValueSetUses } from "@/lib/value-set-uses";
+import {
+  ORDER_PANEL_CONSUMER,
+  buildOrderPanels,
+  submitOrderPanel,
+  truncationNote,
+  type OrderPanel,
+  type PanelSetRow,
+} from "@/lib/order-panels";
 
 interface Props {
   mrn: string;
@@ -26,14 +25,16 @@ interface Props {
 
 /**
  * Value-set–driven physician order panel.
- * Lists every published LOINC value set authored in the Custom Value Set
- * Builder, then one-click stages all member codes as PENDING lab_orders
- * pre-coded with their LOINC concept (no separate auto-coder round trip).
+ * Lists the published LOINC sets that have an enabled `order_panel` use for "Physician Order Panels" (label,
+ * category, order and member cap from the use), then every other published LOINC/Mixed set as before, and
+ * one-click stages the members as PENDING lab_orders pre-coded with their LOINC concept. At most the panel's
+ * member cap is ordered, and members the patient already has an active order for are skipped
+ * (src/lib/order-panels.ts).
  */
 export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physicianName }: Props) {
   const autoApi = useAutoApiEnabled();
   const [open, setOpen] = useState(false);
-  const [sets, setSets] = useState<ValueSet[]>([]);
+  const [sets, setSets] = useState<OrderPanel[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -45,17 +46,18 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
   useEffect(() => {
     if (!open || sets.length > 0) return;
     setLoading(true);
-    listValueSets()
-      .then((r) => {
-        const all = (r.items ?? []) as unknown as ValueSet[];
+    Promise.all([
+      listValueSets().then((r) => (r.items ?? []) as unknown as PanelSetRow[]),
+      loadValueSetUses().catch(() => null),
+      loadConsumerSets(ORDER_PANEL_CONSUMER).catch(() => new Map()),
+    ])
+      .then(([library, snap, bound]) => {
         setSets(
-          all.filter(
-            (v) =>
-              v.status === "published" &&
-              (v.system === "LOINC" || v.system === "Mixed") &&
-              Array.isArray(v.codes) &&
-              v.codes.length > 0,
-          ),
+          buildOrderPanels({
+            library,
+            snap,
+            bound: bound as unknown as Map<string, PanelSetRow>,
+          }),
         );
       })
       .finally(() => {
@@ -64,41 +66,39 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
       });
   }, [open, sets.length]);
 
-  const submitPanel = async (panel: ValueSet) => {
-    if (submitLockRef.current.has(panel.id)) return;
-    submitLockRef.current.add(panel.id);
-    setSubmittingId(panel.id);
-    let okCount = 0;
+  const submitPanel = async (panel: OrderPanel) => {
+    if (submitLockRef.current.has(panel.setId)) return;
+    submitLockRef.current.add(panel.setId);
+    setSubmittingId(panel.setId);
     try {
-      // Insert one lab order per code, pre-coded — no separate UMLS round trip.
-      const rows = panel.codes.map((c) => ({
-        patient_mrn: mrn,
-        patient_name: patientName ?? "Unknown",
-        facility_name: facility ?? "Memorial Hospital",
-        requested_by: physicianName ?? "Physician",
-        test_type: c.display,
-        clinical_condition: diagnosis,
-        status: "Pending Collection",
-        loinc_code: c.code,
-        loinc_display: c.display,
-        coding_source: `value-set:${panel.name}`,
-        coded_at: new Date().toISOString(),
-        // `source` is a required column on lab_orders; previously missing
-        // here (masked by an `as any` cast on the insert).
-        source: "physician-order-panel",
-      }));
-      const { data, error } = await supabase.from("lab_orders").insert(rows).select("id");
-      if (error) throw error;
-      okCount = (data ?? []).length;
-      toast.success(`Panel staged: ${panel.name}`, {
-        description: `${okCount} lab orders routed to the lab queue.`,
+      // One lab order per member (up to the panel's cap), pre-coded; members already on order are skipped.
+      const r = await submitOrderPanel(supabase, panel, {
+        mrn,
+        patientName,
+        facility,
+        diagnosis,
+        physicianName,
       });
+      const skipped = r.skipped.length
+        ? ` ${r.skipped.length} already on order: ${r.skipped.map((c) => c.display).join(", ")}.`
+        : "";
+      const capped = r.notOrdered
+        ? ` ${r.notOrdered} codes beyond the panel's cap not ordered.`
+        : "";
+      if (r.ordered === 0)
+        toast.info(`Nothing new to order: ${panel.label}`, {
+          description: `${skipped}${capped}`.trim(),
+        });
+      else
+        toast.success(`Panel staged: ${panel.label}`, {
+          description: `${r.ordered} lab orders routed to the lab queue.${skipped}${capped}`,
+        });
     } catch (e) {
       toast.error("Failed to stage panel", {
         description: e instanceof Error ? e.message : undefined,
       });
     } finally {
-      submitLockRef.current.delete(panel.id);
+      submitLockRef.current.delete(panel.setId);
       setSubmittingId(null);
     }
   };
@@ -145,17 +145,27 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
           )}
           {sets.map((panel) => (
             <div
-              key={panel.id}
+              key={panel.setId}
               className="flex items-start justify-between gap-3 rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2"
             >
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-900 truncate">{panel.name}</div>
+                <div className="text-sm font-semibold text-slate-900 truncate">
+                  {panel.label}
+                  {panel.category && (
+                    <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                      {panel.category}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[11px] text-slate-500">
-                  {panel.system} · {panel.codes.length} codes
+                  {panel.system} · {panel.members.length} codes
                   {panel.description ? ` · ${panel.description}` : ""}
                 </div>
+                {truncationNote(panel) && (
+                  <div className="text-[11px] text-amber-700">{truncationNote(panel)}</div>
+                )}
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {panel.codes.slice(0, 6).map((c) => (
+                  {panel.members.slice(0, 6).map((c) => (
                     <span
                       key={c.code}
                       className="inline-flex items-center gap-1 rounded-full bg-violet-100 text-violet-800 border border-violet-200 px-1.5 py-0.5 text-[10px]"
@@ -164,20 +174,20 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
                       <span className="truncate max-w-[120px]">{c.display}</span>
                     </span>
                   ))}
-                  {panel.codes.length > 6 && (
+                  {panel.members.length > 6 && (
                     <span className="text-[10px] text-slate-500">
-                      +{panel.codes.length - 6} more
+                      +{panel.members.length - 6} more
                     </span>
                   )}
                 </div>
               </div>
               <button
                 type="button"
-                disabled={!autoApi || submittingId === panel.id}
+                disabled={!autoApi || submittingId === panel.setId}
                 onClick={() => submitPanel(panel)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#0c2340] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0c2340]/90 disabled:opacity-50 shrink-0"
               >
-                {submittingId === panel.id ? (
+                {submittingId === panel.setId ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Send className="h-3.5 w-3.5" />

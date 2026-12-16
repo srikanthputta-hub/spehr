@@ -82,6 +82,12 @@ describe("the use catalogue", () => {
       "SPEHR Inhaled Anticholinergic Bronchodilators",
       "SPEHR Urinary Tract Infection",
       "SPEHR Non-Aspirin NSAIDs",
+      "SPEHR Basic Metabolic Panel",
+      "SPEHR Complete Blood Count",
+      "SPEHR Cardiac Markers",
+      "SPEHR Lactate and Inflammatory Markers",
+      "SPEHR Coagulation Panel",
+      "SPEHR Arterial Blood Gas",
     ]);
     expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
@@ -128,15 +134,16 @@ describe("the use catalogue", () => {
       const dep = catalogueDependencyRow(o, "d1");
       const plan = planSearch(contentRequirementOf(dep));
       const drug = o.vocabulary === "RxNorm";
-      expect(dep.lookup_mode, o.name).toBe(drug ? "drug" : "by_name");
+      const lab = o.vocabulary === "LOINC";
+      expect(dep.lookup_mode, o.name).toBe(drug ? "drug" : lab ? "lab" : "by_name");
       expect(plan, o.name).toMatchObject({
         source: "registry",
         shape: o.search.shape,
         vocabulary: o.vocabulary,
-        kind: drug ? "drug" : "condition",
-        // drug sets are searched as SNOMED CT substances, then crosswalked to RxNorm
-        searchVocabulary: "SNOMED CT",
-        rootKind: drug ? "substance" : "condition",
+        kind: drug ? "drug" : lab ? "observation" : "condition",
+        // drug sets are searched as SNOMED CT substances, then crosswalked to RxNorm; lab sets in LOINC itself
+        searchVocabulary: lab ? "LOINC" : "SNOMED CT",
+        rootKind: drug ? "substance" : lab ? "observation" : "condition",
       });
       expect(plan.terms).toEqual(o.search.terms);
     }
@@ -387,6 +394,12 @@ describe("planCatalogueOrders", () => {
       "SPEHR Inhaled Anticholinergic Bronchodilators",
       "SPEHR Urinary Tract Infection",
       "SPEHR Non-Aspirin NSAIDs",
+      "SPEHR Basic Metabolic Panel",
+      "SPEHR Complete Blood Count",
+      "SPEHR Cardiac Markers",
+      "SPEHR Lactate and Inflammatory Markers",
+      "SPEHR Coagulation Panel",
+      "SPEHR Arterial Blood Gas",
     ]);
     expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
     expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({

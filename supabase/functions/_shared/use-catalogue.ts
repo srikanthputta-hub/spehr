@@ -32,6 +32,14 @@
  * drug_pair_alert row, and RAAS's already carries rule 9). The three on already-published sets (CAP order-set
  * trigger, duplicate anticoagulation rule 14, anticoagulant x ischaemic stroke rule 16) are bound by migration
  * (20261216120000_wave2_bind_published.sql); their uses are exported below so the tests check them against the SQL.
+ *
+ * Wave 2, step 2: the six LOINC lab order panels (ranks 21-26), each an `order_panel` use for "Physician Order
+ * Panels" (src/components/physician/OrderPanelPicker.tsx). Their search terms are LOINC CODES, one per analyte: the
+ * content author looks each one up as that exact code in UMLS (source LNC) and checks it is active, so a panel holds
+ * one code per test (the picker inserts one lab order per member) instead of every specimen/method variant a word
+ * search returns. Every code the live lab orders carry for these tests is in its panel (lactate 2524-7, BNP 30934-4,
+ * D-dimer 48065-7, ...: LAB_PANEL_LIVE_CODES, checked by the tests); the rest are the standard panel components.
+ * The orders are placed with lookup_mode "lab", so the author writes LOINC.
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -75,6 +83,47 @@ const UTI = "SPEHR Urinary Tract Infection";
 export const ANTICOAGULANTS = "Anticoagulants";
 const STROKE = "SPEHR Ischemic Stroke";
 const CAP = "SPEHR Community Acquired Pneumonia";
+
+export const PANELS = "Physician Order Panels";
+const PANELS_FILE = "src/components/physician/OrderPanelPicker.tsx";
+
+/**
+ * LOINC codes in live lab_orders / lab_results for each panel's tests (read-only SELECT on 2026-12-16). A panel must
+ * hold every one of them so an imported set matches the live data.
+ */
+export const LAB_PANEL_LIVE_CODES: Record<string, string[]> = {
+  "SPEHR Basic Metabolic Panel": ["2160-0", "2345-7", "2823-3", "2951-2", "3094-0", "17861-6"],
+  "SPEHR Complete Blood Count": ["6690-2", "718-7", "777-3", "751-8"],
+  "SPEHR Cardiac Markers": ["10839-9", "2157-6", "30934-4"],
+  "SPEHR Lactate and Inflammatory Markers": ["2524-7", "33959-8", "1988-5", "4537-7"],
+  "SPEHR Coagulation Panel": ["6301-6", "5902-2", "48065-7"],
+  "SPEHR Arterial Blood Gas": ["2744-1", "2019-8", "2703-7"],
+};
+
+const panel = (
+  name: string,
+  rank: number,
+  label: string,
+  category: string,
+  order: number,
+  description: string,
+  codes: Array<[string, string]>,
+): CatalogueOrder => ({
+  name,
+  wave: 2,
+  rank,
+  vocabulary: "LOINC",
+  consumer_label: `Lab order panel: ${label}`,
+  consumer_file: PANELS_FILE,
+  purpose: `Lab order panel "${label}": one click orders one lab test per member (${codes.map((c) => c[1]).join(", ")})`,
+  use: {
+    use_type: "order_panel",
+    consumer: PANELS,
+    value_set_name: name,
+    config: { label, description, category, order, max_members: 25 },
+  },
+  search: { shape: "members", terms: codes.map((c) => c[0]) },
+});
 
 const QT_RULE = {
   rule_key: "rule8-qt-prolongation",
@@ -579,6 +628,98 @@ export const USE_CATALOGUE: readonly CatalogueOrder[] = [
       ],
     },
   },
+  panel(
+    "SPEHR Basic Metabolic Panel",
+    21,
+    "Basic Metabolic Panel",
+    "Chemistry",
+    10,
+    "Sodium, potassium, chloride, bicarbonate, BUN, creatinine, glucose, calcium",
+    [
+      ["2951-2", "sodium"],
+      ["2823-3", "potassium"],
+      ["2075-0", "chloride"],
+      ["2028-9", "bicarbonate"],
+      ["3094-0", "urea nitrogen"],
+      ["2160-0", "creatinine"],
+      ["2345-7", "glucose"],
+      ["17861-6", "calcium"],
+    ],
+  ),
+  panel(
+    "SPEHR Complete Blood Count",
+    22,
+    "Complete Blood Count",
+    "Hematology",
+    20,
+    "WBC, haemoglobin, haematocrit, platelets, absolute neutrophils",
+    [
+      ["6690-2", "WBC"],
+      ["718-7", "haemoglobin"],
+      ["4544-3", "haematocrit"],
+      ["777-3", "platelets"],
+      ["751-8", "absolute neutrophils"],
+    ],
+  ),
+  // One troponin and one natriuretic peptide (the codes ordered live), not every variant.
+  panel(
+    "SPEHR Cardiac Markers",
+    23,
+    "Cardiac Markers",
+    "Cardiac",
+    30,
+    "Troponin I, CK, CK-MB, BNP: ACS and heart-failure workup",
+    [
+      ["10839-9", "troponin I"],
+      ["2157-6", "creatine kinase"],
+      ["13969-1", "CK-MB"],
+      ["30934-4", "BNP"],
+    ],
+  ),
+  panel(
+    "SPEHR Lactate and Inflammatory Markers",
+    24,
+    "Lactate and Inflammatory Markers",
+    "Inflammatory",
+    40,
+    "Serum lactate, procalcitonin, CRP, ESR: sepsis workup",
+    [
+      ["2524-7", "lactate"],
+      ["33959-8", "procalcitonin"],
+      ["1988-5", "C-reactive protein"],
+      ["4537-7", "ESR"],
+    ],
+  ),
+  panel(
+    "SPEHR Coagulation Panel",
+    25,
+    "Coagulation Panel",
+    "Coagulation",
+    50,
+    "PT, INR, aPTT, fibrinogen, D-dimer",
+    [
+      ["5902-2", "prothrombin time"],
+      ["6301-6", "INR"],
+      ["14979-9", "aPTT"],
+      ["3255-7", "fibrinogen"],
+      ["48065-7", "D-dimer"],
+    ],
+  ),
+  panel(
+    "SPEHR Arterial Blood Gas",
+    26,
+    "Arterial Blood Gas",
+    "Blood Gas",
+    60,
+    "Arterial pH, pCO2, pO2, bicarbonate, O2 saturation",
+    [
+      ["2744-1", "arterial pH"],
+      ["2019-8", "arterial pCO2"],
+      ["2703-7", "arterial pO2"],
+      ["1960-4", "arterial bicarbonate"],
+      ["2708-6", "arterial O2 saturation"],
+    ],
+  ),
 ];
 
 /**

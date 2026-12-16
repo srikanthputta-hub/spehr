@@ -27,6 +27,7 @@ import {
   liveCodeSet,
   liveMatchColumns,
   ARRAY_CODE_COLUMNS,
+  isLoincCodeTerm,
   planDefinition,
   planSearch,
   rankRootHits,
@@ -169,7 +170,25 @@ async function author(
   const roots: RootConcept[] = [];
   const unmatched: string[] = [];
   const multiHit = vocab === "CPT" || vocab === "LOINC";
+  /** LOINC codes already confirmed active while resolving code terms (not checked twice). */
+  const confirmed = new Set<string>();
   for (const term of plan.terms) {
+    if (vocab === "LOINC" && isLoincCodeTerm(term)) {
+      // A code term is that exact LOINC code: looked up (and its activity checked) directly, one member.
+      const code = term.trim();
+      const v = await port.verify("LOINC", code);
+      if (v.outcome === "inconclusive") throw new Retry(v.error);
+      if (v.outcome === "unavailable") return held(v.reason);
+      if (v.outcome === "invalid") {
+        unmatched.push(term);
+        continue;
+      }
+      confirmed.add(code);
+      if (!roots.some((r) => r.code === code))
+        roots.push({ code, display: v.display?.trim() || code, term });
+      if (plan.shape === "one_root") break;
+      continue;
+    }
     const hits = need(await port.search(term, searchSab), `UMLS search for "${term}"`);
     const ranked = rankRootHits(term, hits, plan.rootKind);
     let picked = 0;
@@ -318,7 +337,11 @@ async function author(
   } else if (vocab !== "RxNorm") {
     // RxNav related.json returns current concepts only and the suppress flag was read above, so drug codes are
     // checked by background verification alone.
-    const verdicts = await pool(codes, workers, (c) => port.verify(checkVocab, c.code));
+    const verdicts = await pool(codes, workers, (c) =>
+      confirmed.has(c.code)
+        ? Promise.resolve<CodeCheck>({ outcome: "active" })
+        : port.verify(checkVocab, c.code),
+    );
     const stillActive: ContentCode[] = [];
     for (let i = 0; i < codes.length; i++) {
       const v = verdicts[i];

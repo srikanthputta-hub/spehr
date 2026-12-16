@@ -50,6 +50,24 @@ describe("Will drive", () => {
   it("is a line for a packet with a valid use, and nothing otherwise", () => {
     expect(willDriveFor(packet("hf", { use: HF_USE }))).toBe('Will drive: chart chip "HF"');
     expect(willDriveFor(packet("none", {}))).toBeNull();
+    expect(
+      willDriveFor(
+        packet("bmp", {
+          use: {
+            use_type: "order_panel",
+            consumer: "Physician Order Panels",
+            value_set_name: "SPEHR Basic Metabolic Panel",
+            config: {
+              label: "Basic Metabolic Panel",
+              description: "",
+              category: "Chemistry",
+              order: 10,
+              max_members: 25,
+            },
+          },
+        }),
+      ),
+    ).toBe('Will drive: lab order panel "Basic Metabolic Panel"');
     expect(willDriveFor(packet("bad", { use: { ...HF_USE, config: {} } }))).toBeNull();
   });
 
