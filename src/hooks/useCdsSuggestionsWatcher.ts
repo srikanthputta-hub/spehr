@@ -9,11 +9,20 @@
  *
  * One suggestion per trigger per admission. A new admission for the same
  * MRN clears prior entries (detected via `patients.admission_time`).
+ *
+ * Two data-driven kinds join the four built-in order sets (value_set_uses):
+ *   - order_set_suggestion: an order set defined as data (label, severity, coded items), triggered by its own set's
+ *     codes and by any order_set_trigger row naming its id.
+ *   - care_gap: an admitted patient with a current diagnosis in one set and no order from another (src/lib/care-gaps.ts).
+ * Both are stored in the same per-admission payload (deduped the same way) and, being new, are also written once per
+ * admission to `cds_suggestions`, which the chart's CDS button and protocol modal read (dismiss there sets
+ * `dismissed`; a dismissed or already-shown suggestion is never written again for that admission). The built-in
+ * order sets are stored exactly as before and are not written there.
  */
 
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { ensureValueSetsLoaded } from "@/lib/safety-alerts-engine";
+import { ensureValueSetsLoaded, loadAllPublishedValueSets } from "@/lib/safety-alerts-engine";
 import {
   matchTriggers,
   ORDER_SETS,
@@ -23,8 +32,23 @@ import {
   setAcsCodes,
   setInfectionCodes,
   setSepticShockCodes,
+  dataOrderSetsFrom,
+  matchDataOrderSets,
+  type DataOrderSet,
 } from "@/lib/cds-order-sets";
-import { loadConsumerSets, triggerCodesOf, usesOfType } from "@/lib/value-set-uses";
+import {
+  loadConsumerSets,
+  loadValueSetUses,
+  triggerCodesOf,
+  usesOfType,
+} from "@/lib/value-set-uses";
+import {
+  CARE_GAPS_CONSUMER,
+  careGapSuggestion,
+  careGapSuggestionId,
+  loadCareGapsForMrn,
+  type CareGapSet,
+} from "@/lib/care-gaps";
 
 /**
  * Order-set trigger codes come from published value sets, and which set triggers which order set is data:
@@ -43,6 +67,7 @@ const TRIGGER_TTL_MS = 5 * 60_000;
 /** Codes per order-set id, from the enabled trigger uses whose order_set_id passes `filter`. */
 async function triggerCodesByOrderSet(
   filter: (id: string) => boolean,
+  dataIds?: ReadonlySet<string>,
 ): Promise<Map<string, string[]>> {
   const uses = (await usesOfType("order_set_trigger", DEFAULT_ORDER_SET_TRIGGER_USES)).filter((u) =>
     filter(u.config.order_set_id),
@@ -56,7 +81,9 @@ async function triggerCodesByOrderSet(
     if (!row) continue;
     const id = u.config.order_set_id;
     if (!ORDER_SETS[id]) {
-      console.warn(`[cds] value_set_uses names an unknown order set "${id}"; ignored`);
+      // a data-defined order set picks this row up itself (dataOrderSetTriggers)
+      if (!dataIds?.has(id))
+        console.warn(`[cds] value_set_uses names an unknown order set "${id}"; ignored`);
       continue;
     }
     out.set(id, [...(out.get(id) ?? []), ...triggerCodesOf(row, u.config.findings_only)]);
@@ -82,6 +109,110 @@ async function hydrateTriggerCodes(): Promise<void> {
     triggersHydratePromise = null;
   });
   return triggersHydratePromise;
+}
+
+/** A published set by name: as bound to `consumer`, else the published library set of that name. */
+export async function setResolverFor(
+  consumer: string,
+): Promise<(name: string) => CareGapSet | undefined> {
+  const [bound, lib] = await Promise.all([loadConsumerSets(consumer), loadAllPublishedValueSets()]);
+  return (name) =>
+    (bound.get(name) as CareGapSet | undefined) ??
+    (lib.find((v) => v.name === name) as CareGapSet | undefined);
+}
+
+/**
+ * The data-defined order sets and their trigger codes: each order_set_suggestion row's own set (findings_only as
+ * configured), plus every order_set_trigger row that names a data-defined id. Sets are read as bound to the row's
+ * consumer, else from the published library. Never throws.
+ */
+async function dataOrderSetTriggers(): Promise<{
+  defs: Map<string, DataOrderSet>;
+  triggers: Map<string, Set<string>>;
+}> {
+  const triggers = new Map<string, Set<string>>();
+  try {
+    const suggestionUses = await usesOfType("order_set_suggestion", []);
+    const defs = dataOrderSetsFrom(suggestionUses);
+    if (defs.size === 0) return { defs, triggers };
+    const triggerUses = (
+      await usesOfType("order_set_trigger", DEFAULT_ORDER_SET_TRIGGER_USES)
+    ).filter((u) => defs.has(u.config.order_set_id));
+    const rows = [
+      ...suggestionUses.map((u) => ({
+        consumer: u.consumer,
+        name: u.value_set_name,
+        id: u.config.order_set_id,
+        findingsOnly: u.config.findings_only,
+      })),
+      ...triggerUses.map((u) => ({
+        consumer: u.consumer,
+        name: u.value_set_name,
+        id: u.config.order_set_id,
+        findingsOnly: u.config.findings_only,
+      })),
+    ].filter((r) => defs.has(r.id));
+    const consumers = [...new Set(rows.map((r) => r.consumer))];
+    const resolvers = new Map(
+      await Promise.all(consumers.map(async (c) => [c, await setResolverFor(c)] as const)),
+    );
+    for (const r of rows) {
+      const set = resolvers.get(r.consumer)?.(r.name);
+      if (!set) continue;
+      const codes = triggerCodesOf(set, r.findingsOnly);
+      if (codes.length === 0) continue;
+      const into = triggers.get(r.id) ?? new Set<string>();
+      for (const c of codes) into.add(c);
+      triggers.set(r.id, into);
+    }
+    return { defs, triggers };
+  } catch (e) {
+    console.warn("[cds] data order sets unavailable", e);
+    return { defs: new Map(), triggers };
+  }
+}
+
+/** A row for `cds_suggestions` (what the chart's CDS button reads). */
+type ChartSuggestion = {
+  suggestion_id: string;
+  label: string;
+  severity: string;
+  items: string[];
+  trigger_code: string | null;
+  trigger_display: string | null;
+};
+
+/**
+ * Write each suggestion to `cds_suggestions` unless that patient already has one with the same id for this admission
+ * (shown, or dismissed: either way it is not shown again). Never throws.
+ */
+export async function mirrorToChart(
+  mrn: string,
+  admissionKey: string | null,
+  rows: ChartSuggestion[],
+): Promise<void> {
+  const key = admissionKey ?? "none";
+  for (const r of rows) {
+    try {
+      const { data: prior } = await supabase
+        .from("cds_suggestions")
+        .select("id")
+        .eq("mrn", mrn)
+        .eq("suggestion_id", r.suggestion_id)
+        .eq("admission_key", key)
+        .limit(1);
+      if (Array.isArray(prior) && prior.length > 0) continue;
+      const { error } = await supabase.from("cds_suggestions").insert({
+        mrn,
+        admission_key: key,
+        dismissed: false,
+        ...r,
+      });
+      if (error) console.warn("[cds] could not save the suggestion", error.message);
+    } catch (e) {
+      console.warn("[cds] could not save the suggestion", e);
+    }
+  }
 }
 
 type StoredSuggestion = {
@@ -130,16 +261,74 @@ export function patientSnomedCodes(row: unknown): string[] {
   return (Array.isArray(arr) ? arr : []).map((c) => String(c ?? "").trim()).filter(Boolean);
 }
 
-/** Evaluate the order-set triggers for a patient from their approved NLP codes and current conditions. */
+/**
+ * Evaluate the order-set triggers for a patient from their approved NLP codes and current conditions, then their care
+ * gaps. Each step's failure is logged and does not stop the other.
+ */
 export async function processCdsForMrn(mrn: string) {
-  return processMrn(mrn);
+  await processMrn(mrn).catch((err) => console.warn("[cds] processMrn failed", err));
+  await processCareGaps(mrn).catch((err) => console.warn("[cds] care gaps failed", err));
+}
+
+/**
+ * Care gaps for an ADMITTED patient: each open gap becomes one suggestion per admission (stored with the order-set
+ * suggestions, id `care-gap:<gap_key>`) and is written to cds_suggestions for the chart.
+ */
+async function processCareGaps(mrn: string) {
+  const { data: pat } = await supabase
+    .from("patients")
+    .select("status, admission_time, snomed_codes")
+    .eq("mrn", mrn)
+    .order("admission_time", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (String((pat as { status?: unknown } | null)?.status ?? "").toLowerCase() !== "admitted")
+    return;
+  const gaps = (
+    await loadCareGapsForMrn(
+      mrn,
+      {
+        client: supabase,
+        loadUses: () => loadValueSetUses(),
+        resolveSets: () => setResolverFor(CARE_GAPS_CONSUMER),
+      },
+      pat as { snomed_codes?: unknown },
+    )
+  ).filter((g) => g.status === "open");
+  if (gaps.length === 0) return;
+  const admissionKey = (pat?.admission_time as string | null | undefined) ?? null;
+  const prior = readStored(mrn);
+  const base: StoredPayload =
+    prior && prior.admissionKey === admissionKey
+      ? prior
+      : { version: 1, admissionKey, suggestions: [] };
+  const existing = new Set(base.suggestions.map((s) => s.id));
+  const now = new Date().toISOString();
+  const fresh: ChartSuggestion[] = [];
+  for (const g of gaps) {
+    const id = careGapSuggestionId(g.gapKey);
+    if (existing.has(id)) continue;
+    existing.add(id);
+    base.suggestions.push({
+      id,
+      firedAt: now,
+      triggerCode: g.condition.code,
+      triggerDisplay: g.condition.display,
+    });
+    fresh.push(careGapSuggestion(g));
+  }
+  if (fresh.length === 0) return;
+  writeStored(mrn, base);
+  await mirrorToChart(mrn, admissionKey, fresh);
 }
 
 async function processMrn(mrn: string) {
-  // 1. Value sets (cached for 5 minutes), wired to order sets by value_set_uses.
+  // 1. Value sets (cached for 5 minutes), wired to order sets by value_set_uses; then the data-defined order sets.
+  const data = await dataOrderSetTriggers();
+  const dataIds = new Set(data.defs.keys());
   const [, bundle] = await Promise.all([
     hydrateTriggerCodes(),
-    triggerCodesByOrderSet((id) => id === "sepsis-bundle"),
+    triggerCodesByOrderSet((id) => id === "sepsis-bundle", dataIds),
   ]);
   const sepsis = new Set<string>(bundle.get("sepsis-bundle") ?? []);
   // The matcher takes a high-acuity set but no order set uses it.
@@ -195,7 +384,8 @@ async function processMrn(mrn: string) {
 
   // 4. Merge with stored payload (dedupe per trigger per admission).
   const fired = matchTriggers(Array.from(codes), sepsis, highAcuity);
-  if (fired.length === 0) return;
+  const dataFired = matchDataOrderSets(Array.from(codes), data.triggers, data.defs);
+  if (fired.length === 0 && dataFired.length === 0) return;
 
   const prior = readStored(mrn);
   const base: StoredPayload =
@@ -225,7 +415,31 @@ async function processMrn(mrn: string) {
     base.suggestions = base.suggestions.filter((s) => s.id !== "sepsis-bundle");
     changed = true;
   }
+  // Data-defined order sets, after the built-ins: same dedupe, and written to the chart's suggestions.
+  const fresh: ChartSuggestion[] = [];
+  for (const { id, triggerCode } of dataFired) {
+    const def = data.defs.get(id);
+    if (!def || existing.has(id)) continue;
+    const trigDisplay = CODE_DISPLAY[triggerCode];
+    base.suggestions.push({
+      id,
+      firedAt: now,
+      triggerCode,
+      ...(trigDisplay ? { triggerDisplay: trigDisplay } : {}),
+    });
+    existing.add(id);
+    changed = true;
+    fresh.push({
+      suggestion_id: id,
+      label: def.label,
+      severity: def.severity,
+      items: def.items,
+      trigger_code: triggerCode,
+      trigger_display: trigDisplay ?? null,
+    });
+  }
   if (changed) writeStored(mrn, base);
+  if (fresh.length > 0) await mirrorToChart(mrn, admissionKey, fresh);
 }
 
 export function useCdsSuggestionsWatcher() {
@@ -235,7 +449,7 @@ export function useCdsSuggestionsWatcher() {
     const onApproved = (e: Event) => {
       const mrn = (e as CustomEvent).detail?.mrn;
       if (!mrn) return;
-      void processMrn(String(mrn)).catch((err) => console.warn("[cds] processMrn failed", err));
+      void processCdsForMrn(String(mrn));
     };
     window.addEventListener("nlp:approved", onApproved as EventListener);
     return () => window.removeEventListener("nlp:approved", onApproved as EventListener);

@@ -316,7 +316,8 @@ describe("the drug orders in the catalogue", () => {
     for (const n of [NEPHRO, "SPEHR Renally Cleared Drugs Requiring Dose Adjustment"])
       expect(catalogueUse(n).config).toMatchObject({ drug_set: n, condition_set: CKD });
     const drugs = USE_CATALOGUE.filter((o) => o.vocabulary === "RxNorm");
-    expect(drugs.map((o) => o.rank)).toEqual([10, 11, 12, 13, 14, 18, 20]); // wave 2 after wave 1
+    // wave 2 after wave 1; 27 is SPEHR Statins (a care gap, wave 2 step 3)
+    expect(drugs.map((o) => o.rank)).toEqual([10, 11, 12, 13, 14, 18, 20, 27]);
     const keys = USE_CATALOGUE.map((o) => o.use.config.rule_key).filter(Boolean);
     // pairs share a key; every other rule is unique
     expect(new Set(keys).size).toBe(keys.length - 1);

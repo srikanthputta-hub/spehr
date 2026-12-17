@@ -189,7 +189,8 @@ describe("catalogue lab panels", () => {
       [25, "SPEHR Coagulation Panel"],
       [26, "SPEHR Arterial Blood Gas"],
     ]);
-    const others = USE_CATALOGUE.filter((o) => o.use.use_type !== "order_panel");
+    // every earlier order (the step 3 care gaps and order sets, ranks 27+, come after the panels)
+    const others = USE_CATALOGUE.filter((o) => o.use.use_type !== "order_panel" && o.rank < 27);
     expect(Math.min(...PANEL_ORDERS.map((o) => o.rank))).toBeGreaterThan(
       Math.max(...others.map((o) => o.rank)),
     );

@@ -88,6 +88,14 @@ describe("the use catalogue", () => {
       "SPEHR Lactate and Inflammatory Markers",
       "SPEHR Coagulation Panel",
       "SPEHR Arterial Blood Gas",
+      "SPEHR Statins",
+      "SPEHR Hemoglobin A1c Tests",
+      "SPEHR Cardiac Troponin Tests",
+      "SPEHR Serum Lactate Tests",
+      "SPEHR Atrial Fibrillation with Rapid Ventricular Response",
+      "SPEHR Acute Exacerbation of COPD",
+      "SPEHR Gastrointestinal Hemorrhage",
+      "SPEHR Anaphylaxis",
     ]);
     expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
@@ -400,6 +408,14 @@ describe("planCatalogueOrders", () => {
       "SPEHR Lactate and Inflammatory Markers",
       "SPEHR Coagulation Panel",
       "SPEHR Arterial Blood Gas",
+      "SPEHR Statins",
+      "SPEHR Hemoglobin A1c Tests",
+      "SPEHR Cardiac Troponin Tests",
+      "SPEHR Serum Lactate Tests",
+      "SPEHR Atrial Fibrillation with Rapid Ventricular Response",
+      "SPEHR Acute Exacerbation of COPD",
+      "SPEHR Gastrointestinal Hemorrhage",
+      "SPEHR Anaphylaxis",
     ]);
     expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
     expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({

@@ -6,7 +6,7 @@
  * and by `CdsSuggestionsBanners` which renders them on the patient chart.
  */
 
-import type { ValueSetUseOf } from "../../supabase/functions/_shared/value-set-uses";
+import type { OrderSetItem, ValueSetUseOf } from "../../supabase/functions/_shared/value-set-uses";
 
 export type Severity = "critical" | "red" | "amber";
 
@@ -204,4 +204,75 @@ export function matchTriggers(
   // Order by severity: critical → red → amber.
   const order = ["septic-shock", "acs", "sepsis-bundle", "infection-workup"];
   return order.filter((id) => fired.has(id));
+}
+
+/* ------------------------------------------------------------------ */
+/*  Order sets as data (value_set_uses, use_type order_set_suggestion) */
+/* ------------------------------------------------------------------ */
+
+/** A data-defined order set: the built-in shape plus its coded items. */
+export type DataOrderSet = OrderSet & { codedItems: OrderSetItem[]; source: "data" };
+
+const VOCAB_OF: Record<OrderSetItem["kind"], string | null> = {
+  lab: "LOINC",
+  med: "RxNorm",
+  imaging: "SNOMED CT",
+  nursing: null,
+};
+
+/** One item as a line in the suggestion ("Diltiazem 20 mg IV · IV · RxNorm 3443"). Pure. */
+export function orderSetItemLine(it: OrderSetItem): string {
+  const extras = [it.dose, it.route, it.frequency, it.priority]
+    .map((x) => String(x ?? "").trim())
+    .filter((x) => x && !it.display.toLowerCase().includes(x.toLowerCase()));
+  const vocab = VOCAB_OF[it.kind];
+  const code = it.code && vocab ? `${vocab} ${it.code}` : "";
+  return [it.display, ...extras, code].filter(Boolean).join(" · ");
+}
+
+/**
+ * The data-defined order sets, by id, from the enabled order_set_suggestion uses (the first row of an id wins; a
+ * built-in id never comes from data: validation refuses it, and it is skipped here too). Pure.
+ */
+export function dataOrderSetsFrom(
+  uses: ValueSetUseOf<"order_set_suggestion">[],
+): Map<string, DataOrderSet> {
+  const out = new Map<string, DataOrderSet>();
+  for (const u of uses) {
+    const c = u.config;
+    if (ORDER_SETS[c.order_set_id] || out.has(c.order_set_id)) continue;
+    out.set(c.order_set_id, {
+      id: c.order_set_id,
+      label: c.label,
+      severity: c.severity,
+      items: c.items.map(orderSetItemLine),
+      codedItems: c.items.map((i) => ({ ...i })),
+      source: "data",
+    });
+  }
+  return out;
+}
+
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, red: 1, amber: 2 };
+
+/**
+ * Which data-defined order sets fire for these codes, with the first code that fired each (codes in the order given,
+ * as for the built-ins), by severity then id. `triggers`: order-set id -> its trigger codes. Pure.
+ */
+export function matchDataOrderSets(
+  codes: string[],
+  triggers: Map<string, Set<string>>,
+  defs: Map<string, DataOrderSet>,
+): Array<{ id: string; triggerCode: string }> {
+  const out: Array<{ id: string; triggerCode: string }> = [];
+  for (const [id, set] of triggers) {
+    if (!defs.has(id) || ORDER_SETS[id]) continue;
+    const hit = codes.map((c) => String(c ?? "").trim()).find((c) => c && set.has(c));
+    if (hit) out.push({ id, triggerCode: hit });
+  }
+  return out.sort(
+    (a, b) =>
+      SEVERITY_RANK[defs.get(a.id)!.severity] - SEVERITY_RANK[defs.get(b.id)!.severity] ||
+      a.id.localeCompare(b.id),
+  );
 }

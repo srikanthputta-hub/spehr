@@ -68,6 +68,47 @@ describe("Will drive", () => {
         }),
       ),
     ).toBe('Will drive: lab order panel "Basic Metabolic Panel"');
+    // wave 2 step 3: care gaps and data-defined order sets
+    expect(
+      willDriveFor(
+        packet("statins", {
+          use: {
+            use_type: "care_gap",
+            consumer: "Care Gaps",
+            value_set_name: "SPEHR Statins",
+            config: {
+              gap_key: "statin-acs",
+              message: "No statin after acute coronary syndrome",
+              severity: "MODERATE",
+              condition_set: "SPEHR Acute Coronary Syndrome",
+              expected_set: "SPEHR Statins",
+              lookback_days: 365,
+              rule_order: 10,
+            },
+          },
+        }),
+      ),
+    ).toBe(
+      "Will drive: MODERATE care gap (statin-acs: SPEHR Acute Coronary Syndrome without SPEHR Statins in 365 d)",
+    );
+    expect(
+      willDriveFor(
+        packet("anaphylaxis", {
+          use: {
+            use_type: "order_set_suggestion",
+            consumer: "CDS Order Sets",
+            value_set_name: "SPEHR Anaphylaxis",
+            config: {
+              order_set_id: "anaphylaxis",
+              label: "🔴 Anaphylaxis — emergency order set suggested",
+              severity: "critical",
+              findings_only: false,
+              items: [{ kind: "med", code: "3992", display: "Epinephrine", dose: "0.5 mg" }],
+            },
+          },
+        }),
+      ),
+    ).toBe('Will drive: order set "anaphylaxis" (1 item)');
     expect(willDriveFor(packet("bad", { use: { ...HF_USE, config: {} } }))).toBeNull();
   });
 

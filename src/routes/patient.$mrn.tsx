@@ -42,6 +42,8 @@ import { ConditionFlagChips } from "@/components/patient/ConditionFlagChips";
 import DischargeConformanceBanner from "@/components/patient/DischargeConformanceBanner";
 import SafetyAlertBanner from "@/components/patient/SafetyAlertBanner";
 import ClinicalTriggersBanner from "@/components/patient/ClinicalTriggersBanner";
+import { PreventiveScreeningList } from "@/components/patient/PreventiveScreeningWidget";
+import { cdsButtonLabel } from "@/lib/care-gaps";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { StatusBadge, type StatusBadgeProps } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -2243,20 +2245,7 @@ function HealthMgmtView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Preventive / Screening" />
-        <ul className="divide-y divide-slate-200 text-[12px]">
-          <li className="px-3 py-2 flex justify-between">
-            <span>Influenza Vaccine</span>
-            <span className="text-emerald-700 font-semibold">Up to date</span>
-          </li>
-          <li className="px-3 py-2 flex justify-between">
-            <span>Pneumococcal</span>
-            <span className="text-amber-700 font-semibold">Due</span>
-          </li>
-          <li className="px-3 py-2 flex justify-between">
-            <span>Tobacco Screening</span>
-            <span className="text-emerald-700 font-semibold">Completed</span>
-          </li>
-        </ul>
+        <PreventiveScreeningList mrn={patient.mrn} />
       </section>
     </div>
   );
@@ -2693,7 +2682,7 @@ function PatientChart() {
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-red-600" />
                   </span>
-                  <span>🔴 ACS Protocol</span>
+                  <span>{cdsButtonLabel(cdsSuggestion.label)}</span>
                 </button>
               )}
             </div>

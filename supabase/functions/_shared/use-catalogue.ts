@@ -40,6 +40,23 @@
  * search returns. Every code the live lab orders carry for these tests is in its panel (lactate 2524-7, BNP 30934-4,
  * D-dimer 48065-7, ...: LAB_PANEL_LIVE_CODES, checked by the tests); the rest are the standard panel components.
  * The orders are placed with lookup_mode "lab", so the author writes LOINC.
+ *
+ * Wave 2, step 3: care gaps and data-defined order sets (ranks 27-34).
+ *   - `care_gap` (consumer "Care Gaps", src/lib/care-gaps.ts): a current diagnosis with no order from another set in a
+ *     look-back window. The row belongs to the EXPECTED set, so the order for that set carries it: SPEHR Statins
+ *     (ACS without a statin), SPEHR Hemoglobin A1c Tests (type 2 diabetes without an HbA1c), SPEHR Cardiac Troponin
+ *     Tests (ACS without a troponin), SPEHR Serum Lactate Tests (a sepsis indicator without a lactate). The condition
+ *     sets are published (Type 2 diabetes mellitus, Sepsis Indicators) or a wave 1 order (SPEHR Acute Coronary
+ *     Syndrome). The LOINC test lists are code terms, as the panels.
+ *   - `order_set_suggestion` (consumer "CDS Order Sets"): an order set as data, carried by the diagnosis set that
+ *     triggers it. The four diagnosis sets that still need authoring are orders here (AF with rapid ventricular
+ *     response, acute exacerbation of COPD, GI haemorrhage, anaphylaxis). Every item is a code the app can order:
+ *     the formulary (formulary_catalog, seeded by 20261207170000_formulary_seed.sql), the lab LOINC map
+ *     (src/lib/lab-loinc-map.ts) or the radiology catalogue (RadiologyOrderPanel.tsx), or a nursing instruction.
+ *   - Uses a catalogue order cannot carry (a set carries one use per consumer and kind, and the sets below are published
+ *     or are wave 1 orders whose use is another kind) are seeded by 20261217110000_wave2_care_gaps_seed.sql:
+ *     WAVE2_STEP3_SEEDED_USES (stroke without a statin, AF without an anticoagulant, and the stroke, DKA/HHS and PE
+ *     order sets). They stay silent until every set they name is published.
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -85,6 +102,15 @@ const STROKE = "SPEHR Ischemic Stroke";
 const CAP = "SPEHR Community Acquired Pneumonia";
 
 export const PANELS = "Physician Order Panels";
+export const CARE_GAPS = "Care Gaps";
+const CARE_GAPS_FILE = "src/lib/care-gaps.ts";
+export const STATINS = "SPEHR Statins";
+const ACS = "SPEHR Acute Coronary Syndrome";
+const T2DM = "Type 2 diabetes mellitus";
+const SEPSIS = "Sepsis Indicators";
+const AF = "SPEHR Atrial Fibrillation";
+const DKA = "SPEHR Hyperglycemic Crisis";
+const PE = "SPEHR Acute Pulmonary Embolism";
 const PANELS_FILE = "src/components/physician/OrderPanelPicker.tsx";
 
 /**
@@ -124,6 +150,257 @@ const panel = (
   },
   search: { shape: "members", terms: codes.map((c) => c[0]) },
 });
+
+/* ------------------------------------------------------------------ */
+/*  Wave 2, step 3: order sets as data                                 */
+/* ------------------------------------------------------------------ */
+
+type Item = {
+  kind: "lab" | "med" | "imaging" | "nursing";
+  code?: string;
+  display: string;
+  dose?: string;
+  route?: string;
+  frequency?: string;
+  priority?: string;
+};
+const lab = (code: string, display: string, priority = "STAT"): Item => ({
+  kind: "lab",
+  code,
+  display,
+  priority,
+});
+const med = (
+  code: string,
+  display: string,
+  dose: string,
+  route: string,
+  frequency: string,
+): Item => ({ kind: "med", code, display, dose, route, frequency });
+const imaging = (code: string, display: string, priority = "STAT"): Item => ({
+  kind: "imaging",
+  code,
+  display,
+  priority,
+});
+const nursing = (display: string): Item => ({ kind: "nursing", display });
+
+/**
+ * The seven data-defined order sets of the inventory, by order_set_id: label, severity and items (<= 12). Codes are
+ * from the formulary (RxNorm), the lab LOINC map and the radiology catalogue only (a test checks each against them).
+ * Not orderable in the app and so left out: ABG, tryptase, type and screen, TSH, magnesium, CT pulmonary angiogram
+ * (CT chest stands in), echocardiogram.
+ */
+export const DATA_ORDER_SETS: Record<
+  string,
+  { label: string; severity: "critical" | "red" | "amber"; items: Item[] }
+> = {
+  "acute-ischemic-stroke": {
+    label: "🔴 Acute Ischaemic Stroke — stroke order set suggested",
+    severity: "red",
+    items: [
+      imaging("169069000", "CT head without contrast"),
+      imaging("241601008", "MRI brain", "Routine"),
+      lab("2345-7", "Glucose"),
+      lab("6301-6", "INR"),
+      lab("777-3", "Platelet count"),
+      lab("10839-9", "Troponin I", "Routine"),
+      med("1191", "Aspirin once haemorrhage is excluded", "325 mg", "PO", "once"),
+      med("83367", "Atorvastatin", "80 mg", "PO", "nightly"),
+      med(
+        "6185",
+        "Labetalol if BP above 185/110 before thrombolysis",
+        "20 mg",
+        "IV",
+        "once, may repeat",
+      ),
+      nursing("Bedside swallow screen before anything by mouth"),
+      nursing("Neuro checks and NIHSS every hour"),
+    ],
+  },
+  "af-rapid-ventricular-response": {
+    label: "🔴 AF with Rapid Ventricular Response — rate-control order set suggested",
+    severity: "red",
+    items: [
+      med("3443", "Diltiazem over 2 minutes (rate control)", "20 mg", "IV", "once"),
+      med(
+        "6918",
+        "Metoprolol if diltiazem is unsuitable",
+        "5 mg",
+        "IV",
+        "every 5 min, up to 3 doses",
+      ),
+      lab("2823-3", "Potassium"),
+      lab("10839-9", "Troponin I"),
+      lab("2160-0", "Creatinine"),
+      imaging("399208008", "Chest X-ray", "Routine"),
+      med(
+        "1364430",
+        "Apixaban if CHA2DS2-VASc is 2 or more and no contraindication",
+        "5 mg",
+        "PO",
+        "twice daily",
+      ),
+      nursing("Continuous cardiac monitoring"),
+      nursing("12-lead ECG now and after rate control"),
+    ],
+  },
+  "copd-exacerbation": {
+    label: "⚠ COPD Exacerbation — order set suggested",
+    severity: "amber",
+    items: [
+      med("435", "Albuterol nebulised", "2.5 mg", "Inhaled", "every 4 h"),
+      med("7213", "Ipratropium nebulised", "0.5 mg", "Inhaled", "every 6 h"),
+      med("8640", "Prednisone for 5 days", "40 mg", "PO", "daily"),
+      med("18631", "Azithromycin if sputum is purulent", "500 mg", "PO", "daily"),
+      imaging("399208008", "Chest X-ray"),
+      lab("6690-2", "WBC count", "Routine"),
+      lab("2028-9", "Bicarbonate (CO2)", "Routine"),
+      nursing("Controlled oxygen: target SpO2 88-92%"),
+    ],
+  },
+  "dka-hhs": {
+    label: "🔴 DKA / HHS — insulin-infusion order set suggested",
+    severity: "red",
+    items: [
+      med("9863", "Sodium chloride 0.9% bolus", "1000 mL", "IV", "over 1 h"),
+      med(
+        "253182",
+        "Insulin regular infusion once potassium is 3.3 or above",
+        "0.1 units/kg/h",
+        "IV",
+        "continuous",
+      ),
+      med(
+        "8591",
+        "Potassium chloride in fluids when potassium is below 5.0",
+        "20 mEq",
+        "IV",
+        "per protocol",
+      ),
+      lab("2345-7", "Glucose"),
+      lab("2823-3", "Potassium"),
+      lab("2951-2", "Sodium"),
+      lab("2028-9", "Bicarbonate (CO2)"),
+      lab("2160-0", "Creatinine"),
+      nursing("Hourly capillary glucose and strict fluid balance"),
+      nursing("Add dextrose to the fluids when glucose falls below 250 mg/dL"),
+    ],
+  },
+  "pulmonary-embolism": {
+    label: "🔴 Acute Pulmonary Embolism — PE order set suggested",
+    severity: "red",
+    items: [
+      imaging("169070004", "CT chest (pulmonary angiogram protocol)"),
+      lab("10839-9", "Troponin I"),
+      lab("30934-4", "BNP"),
+      lab("6301-6", "INR"),
+      lab("777-3", "Platelet count"),
+      lab("2160-0", "Creatinine"),
+      med("67108", "Enoxaparin treatment dose", "1 mg/kg", "SubQ", "every 12 h"),
+      med(
+        "5224",
+        "Heparin bolus then infusion if thrombolysis may be needed",
+        "60 units/kg",
+        "IV",
+        "bolus",
+      ),
+      nursing("Continuous SpO2 and blood pressure monitoring"),
+    ],
+  },
+  "gi-bleed": {
+    label: "🔴 GI Bleed — order set suggested",
+    severity: "red",
+    items: [
+      lab("718-7", "Hemoglobin"),
+      lab("777-3", "Platelet count"),
+      lab("6301-6", "INR"),
+      lab("3094-0", "Blood urea nitrogen"),
+      lab("2160-0", "Creatinine"),
+      med("40790", "Pantoprazole", "40 mg", "IV", "every 12 h"),
+      med("9863", "Sodium chloride 0.9%", "1000 mL", "IV", "bolus"),
+      nursing("Two large-bore IV cannulae"),
+      nursing("Hold anticoagulants and antiplatelets; review with the team"),
+      nursing("Repeat haemoglobin every 6 h"),
+    ],
+  },
+  anaphylaxis: {
+    label: "🔴 Anaphylaxis — emergency order set suggested",
+    severity: "critical",
+    items: [
+      med(
+        "3992",
+        "Epinephrine 1 mg/mL into the anterolateral thigh",
+        "0.5 mg",
+        "IM",
+        "every 5 min as needed",
+      ),
+      med("9863", "Sodium chloride 0.9% bolus", "1000 mL", "IV", "stat"),
+      med("3498", "Diphenhydramine", "50 mg", "IV", "once"),
+      med("4278", "Famotidine", "20 mg", "IV", "once"),
+      med("6902", "Methylprednisolone", "125 mg", "IV", "once"),
+      med("435", "Albuterol nebulised for bronchospasm", "2.5 mg", "Inhaled", "as needed"),
+      nursing("Lie flat with legs raised; high-flow oxygen"),
+      nursing("Observe for at least 6 h for a biphasic reaction"),
+    ],
+  },
+};
+
+/** The order_set_suggestion use for one data order set, carried by `setName` (its trigger). */
+export function orderSetSuggestionUse(setName: string, orderSetId: string): UseSpec {
+  const d = DATA_ORDER_SETS[orderSetId];
+  return {
+    use_type: "order_set_suggestion",
+    consumer: CDS,
+    value_set_name: setName,
+    config: {
+      order_set_id: orderSetId,
+      label: d.label,
+      severity: d.severity,
+      findings_only: false,
+      items: d.items.map((i) => ({ ...i })),
+    },
+  };
+}
+
+function orderSetOrder(
+  name: string,
+  rank: number,
+  orderSetId: string,
+  terms: string[],
+): CatalogueOrder {
+  return {
+    name,
+    wave: 2,
+    rank,
+    vocabulary: "SNOMED CT",
+    consumer_label: `CDS order set: ${orderSetId}`,
+    consumer_file: CDS_FILE,
+    purpose: `Order-set suggestion: this diagnosis suggests the "${orderSetId}" order set (defined as data on the use)`,
+    use: orderSetSuggestionUse(name, orderSetId),
+    search: { shape: "one_root", terms },
+  };
+}
+
+function careGapOrder(
+  name: string,
+  rank: number,
+  vocabulary: "RxNorm" | "LOINC",
+  config: Record<string, unknown>,
+  search: CatalogueSearch,
+): CatalogueOrder {
+  return {
+    name,
+    wave: 2,
+    rank,
+    vocabulary,
+    consumer_label: `Care gap: ${String(config.gap_key)}`,
+    consumer_file: CARE_GAPS_FILE,
+    purpose: `Care gap: ${String(config.condition_set)} with no order from this set in ${String(config.lookback_days)} days raises a CDS suggestion and a Preventive / Screening row`,
+    use: { use_type: "care_gap", consumer: CARE_GAPS, value_set_name: name, config: { ...config } },
+    search,
+  };
+}
 
 const QT_RULE = {
   rule_key: "rule8-qt-prolongation",
@@ -720,6 +997,97 @@ export const USE_CATALOGUE: readonly CatalogueOrder[] = [
       ["2708-6", "arterial O2 saturation"],
     ],
   ),
+  careGapOrder(
+    STATINS,
+    27,
+    "RxNorm",
+    {
+      gap_key: "statin-acs",
+      message:
+        "No statin after acute coronary syndrome — start high-intensity atorvastatin 80 mg unless contraindicated (AMI core measure: statin at discharge)",
+      severity: "MODERATE",
+      condition_set: ACS,
+      expected_set: STATINS,
+      lookback_days: 365,
+      rule_order: 10,
+    },
+    {
+      shape: "members",
+      terms: [
+        "Atorvastatin",
+        "Rosuvastatin",
+        "Simvastatin",
+        "Pravastatin",
+        "Lovastatin",
+        "Pitavastatin",
+        "Fluvastatin",
+      ],
+    },
+  ),
+  careGapOrder(
+    "SPEHR Hemoglobin A1c Tests",
+    28,
+    "LOINC",
+    {
+      gap_key: "hba1c-diabetes",
+      message:
+        "No HbA1c for a patient with diabetes — order an HbA1c unless one was done in the last 3 months",
+      severity: "INFO",
+      condition_set: T2DM,
+      expected_set: "SPEHR Hemoglobin A1c Tests",
+      lookback_days: 90,
+      rule_order: 20,
+    },
+    { shape: "members", terms: ["4548-4", "17856-6", "41995-2", "4549-2", "59261-8"] },
+  ),
+  careGapOrder(
+    "SPEHR Cardiac Troponin Tests",
+    29,
+    "LOINC",
+    {
+      gap_key: "troponin-acs",
+      message:
+        "No troponin for acute coronary syndrome — order a troponin now and repeat at 3-6 hours",
+      severity: "HIGH",
+      condition_set: ACS,
+      condition_scope: "encounter",
+      expected_set: "SPEHR Cardiac Troponin Tests",
+      lookback_days: 3,
+      rule_order: 30,
+    },
+    { shape: "members", terms: ["10839-9", "6598-7", "89579-7", "67151-1"] },
+  ),
+  careGapOrder(
+    "SPEHR Serum Lactate Tests",
+    30,
+    "LOINC",
+    {
+      gap_key: "lactate-sepsis",
+      message:
+        "No lactate for suspected sepsis — measure serum lactate within 3 hours and repeat if above 2 mmol/L (SEP-1)",
+      severity: "HIGH",
+      condition_set: SEPSIS,
+      condition_scope: "encounter",
+      expected_set: "SPEHR Serum Lactate Tests",
+      lookback_days: 2,
+      rule_order: 40,
+    },
+    { shape: "members", terms: ["2524-7", "32693-4", "2518-9", "2519-7"] },
+  ),
+  orderSetOrder(
+    "SPEHR Atrial Fibrillation with Rapid Ventricular Response",
+    31,
+    "af-rapid-ventricular-response",
+    ["Atrial fibrillation with rapid ventricular response"],
+  ),
+  orderSetOrder("SPEHR Acute Exacerbation of COPD", 32, "copd-exacerbation", [
+    "Acute exacerbation of chronic obstructive airways disease",
+    "Acute exacerbation of chronic obstructive pulmonary disease",
+  ]),
+  orderSetOrder("SPEHR Gastrointestinal Hemorrhage", 33, "gi-bleed", [
+    "Gastrointestinal hemorrhage",
+  ]),
+  orderSetOrder("SPEHR Anaphylaxis", 34, "anaphylaxis", ["Anaphylaxis"]),
 ];
 
 /**
@@ -765,6 +1133,50 @@ export const WAVE2_PUBLISHED_USES: readonly UseSpec[] = [
       rule_order: 16,
     },
   },
+];
+
+/**
+ * Wave 2, step 3 uses no catalogue order can carry, seeded by 20261217110000_wave2_care_gaps_seed.sql (the SQL holds the
+ * same rows; the tests compare them). Each is silent until every set it names is published.
+ *   - Stroke without a statin: owned by the published SPEHR Ischemic Stroke (SPEHR Statins' own row is the ACS gap).
+ *   - AF without an anticoagulant: owned by the published SPEHR Atrial Fibrillation; both sets are published.
+ *   - The stroke, DKA/HHS and PE order sets: their sets are published (stroke) or wave 1 orders whose use is a
+ *     condition alert (SPEHR Hyperglycemic Crisis, SPEHR Acute Pulmonary Embolism).
+ */
+export const WAVE2_STEP3_SEEDED_USES: readonly UseSpec[] = [
+  {
+    use_type: "care_gap",
+    consumer: CARE_GAPS,
+    value_set_name: STROKE,
+    config: {
+      gap_key: "statin-ischemic-stroke",
+      message:
+        "No statin after ischaemic stroke — start high-intensity atorvastatin unless contraindicated (stroke core measure: statin at discharge)",
+      severity: "MODERATE",
+      condition_set: STROKE,
+      expected_set: STATINS,
+      lookback_days: 365,
+      rule_order: 11,
+    },
+  },
+  {
+    use_type: "care_gap",
+    consumer: CARE_GAPS,
+    value_set_name: AF,
+    config: {
+      gap_key: "anticoagulation-af",
+      message:
+        "Atrial fibrillation without an anticoagulant — calculate CHA2DS2-VASc and HAS-BLED; anticoagulate if the score is 2 or more and there is no contraindication",
+      severity: "MODERATE",
+      condition_set: AF,
+      expected_set: ANTICOAGULANTS,
+      lookback_days: 365,
+      rule_order: 50,
+    },
+  },
+  orderSetSuggestionUse(STROKE, "acute-ischemic-stroke"),
+  orderSetSuggestionUse(DKA, "dka-hhs"),
+  orderSetSuggestionUse(PE, "pulmonary-embolism"),
 ];
 
 const norm = (s: unknown) =>
