@@ -5,7 +5,7 @@
  *   - the care-gap evaluator and loader (pure, and on a fake client);
  *   - data order sets (definitions, matching, item lines);
  *   - the CDS watcher on a fake database: data order sets and care gaps become suggestions once per admission and are
- *     written to cds_suggestions; the built-in order sets are stored as before and not written there;
+ *     written to cds_suggestions; the built-in order sets are stored as before and written there too;
  *   - the Preventive / Screening rows, the chart's CDS button text, and the order-panel picker skipping care-gap sets.
  */
 import { readFileSync } from "node:fs";
@@ -872,7 +872,7 @@ describe("CDS watcher: data order sets and care gaps", () => {
     expect(saved("P3")).toEqual([["pulmonary-embolism", "39579001"]]);
   });
 
-  it("built-in order sets are stored exactly as before and not written to the chart", async () => {
+  it("built-in order sets are stored as before and now also written to the chart, once", async () => {
     const { processCdsForMrn } = await import("@/hooks/useCdsSuggestionsWatcher");
     seedDb([CAP_USE, PE_USE], { patients: [patient("P4", ["385093006", "59282003"])] });
     await processCdsForMrn("P4");
@@ -880,7 +880,10 @@ describe("CDS watcher: data order sets and care gaps", () => {
       ["infection-workup", "385093006"],
       ["pulmonary-embolism", "59282003"],
     ]);
-    expect(chart().map((r) => r[1])).toEqual(["pulmonary-embolism"]);
+    expect(chart().map((r) => r[1]).sort()).toEqual(["infection-workup", "pulmonary-embolism"]);
+    // a second pass on the same admission writes nothing more
+    await processCdsForMrn("P4");
+    expect(chart().map((r) => r[1]).sort()).toEqual(["infection-workup", "pulmonary-embolism"]);
   });
 
   it("no data uses: nothing new happens (CAP alone as today)", async () => {
@@ -888,7 +891,7 @@ describe("CDS watcher: data order sets and care gaps", () => {
     seedDb([CAP_USE], { patients: [patient("P5", ["385093006", "59282003"])] });
     await processCdsForMrn("P5");
     expect(saved("P5")).toEqual([["infection-workup", "385093006"]]);
-    expect(chart()).toEqual([]);
+    expect(chart().map((r) => r[1])).toEqual(["infection-workup"]);
   });
 
   it("an admitted AF patient without an anticoagulant gets the care gap once; with one, or not admitted, nothing", async () => {

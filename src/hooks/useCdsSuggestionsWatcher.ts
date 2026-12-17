@@ -438,8 +438,27 @@ async function processMrn(mrn: string) {
       trigger_display: trigDisplay ?? null,
     });
   }
+  // The built-in order sets that fired are written to the chart's suggestions too (the chart's CDS button reads
+  // cds_suggestions, not the browser storage above). mirrorToChart never writes one the patient already has for this
+  // admission, shown or dismissed, so firing again on every chart open is safe.
+  const builtIn: ChartSuggestion[] = [];
+  for (const id of fired) {
+    const set = ORDER_SETS[id];
+    if (!set) continue;
+    if (id === "sepsis-bundle" && fired.includes("septic-shock")) continue;
+    const trigCode = firstTriggerCode(codeList, id, sepsis, highAcuity);
+    builtIn.push({
+      suggestion_id: id,
+      label: set.label,
+      severity: set.severity,
+      items: set.items,
+      trigger_code: trigCode ?? null,
+      trigger_display: (trigCode ? CODE_DISPLAY[trigCode] : undefined) ?? null,
+    });
+  }
   if (changed) writeStored(mrn, base);
-  if (fresh.length > 0) await mirrorToChart(mrn, admissionKey, fresh);
+  const toChart = [...builtIn, ...fresh];
+  if (toChart.length > 0) await mirrorToChart(mrn, admissionKey, toChart);
 }
 
 export function useCdsSuggestionsWatcher() {
