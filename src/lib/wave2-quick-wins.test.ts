@@ -132,7 +132,11 @@ describe("wave 2 catalogue orders", () => {
     const wave1Published = new Set(USE_CATALOGUE.filter((o) => o.wave === 1).map((o) => o.name));
     const next = planCatalogueOrders({ deps: [], packets: [], publishedNames: wave1Published });
     expect(next.actions.map((a) => a.order.name).slice(0, 3)).toEqual([ANTICHOL, UTI, NSAID]);
-    expect(next.actions.slice(3).every((a) => a.order.use.use_type === "order_panel")).toBe(true);
+    // then the step 2 panels, then (cap permitting) the step 3 care gaps and order sets
+    expect(next.actions.slice(3, 9).every((a) => a.order.use.use_type === "order_panel")).toBe(
+      true,
+    );
+    expect(next.actions.slice(9).map((a) => a.order.use.use_type)).toEqual(["care_gap"]);
   });
 
   it("rule 13: inhaled antimuscarinics with themselves, HIGH; glycopyrronium and the live drugs listed", () => {

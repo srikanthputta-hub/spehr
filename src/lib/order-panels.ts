@@ -7,7 +7,8 @@
  *     consumer (value_set_dependencies), else by its library name.
  *   - "library": a published LOINC/Mixed set with no `order_panel` row at all, listed as it always was (by its own
  *     name), with the default member cap.
- * A set that has an `order_panel` row that is disabled or invalid is not listed (a deliberate off). When the uses table
+ * A set that has an `order_panel` row that is disabled or invalid is not listed (a deliberate off), nor is a set that
+ * carries a `care_gap` row (a test list for a gap, not a panel). When the uses table
  * cannot be read, every set is listed as "library" (today's behaviour).
  *
  * Ordering a panel inserts one PENDING lab order per member, pre-coded with its LOINC code, for at most `maxMembers`
@@ -129,6 +130,12 @@ export function buildOrderPanels(input: {
     const prefix = `${ORDER_PANEL_CONSUMER}|`;
     const suffix = "|order_panel";
     for (const k of input.snap.keys) {
+      // A LOINC set that carries a care gap (an HbA1c or troponin test list) is a monitoring list, not a panel: it is
+      // kept off the picker, so it never orders every test variant it holds.
+      if (k.endsWith("|care_gap")) {
+        governedNames.add(norm(k.split("|").slice(1, -1).join("|")));
+        continue;
+      }
       if (!k.startsWith(prefix) || !k.endsWith(suffix)) continue;
       const name = k.slice(prefix.length, k.length - suffix.length);
       governedNames.add(norm(name));

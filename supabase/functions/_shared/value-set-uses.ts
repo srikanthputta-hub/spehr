@@ -11,12 +11,14 @@
  * |---------------------|-------------------------------------------------------------|---------------|
  * | `chart_chip`        | "Patient Condition Flags" (src/lib/condition-flags.ts)       | `label` (short chip text, <= 12 chars), `title` (tooltip), `order` (int, display order) |
  * | `condition_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, rules over current encounter diagnoses) | `rule_key` (alert rule id, one alert per rule per code), `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `rule_order` (int, evaluation order of rules), `set_order` (int, which set names the alert when several sets of one rule match) |
- * | `order_set_trigger` | "CDS Order Sets" or "Safety Alerts Engine" (src/hooks/useCdsSuggestionsWatcher.ts; the codes come from the set as bound to that consumer) | `order_set_id` (an id in `ORDER_SETS`, src/lib/cds-order-sets.ts: acs, infection-workup, sepsis-bundle, septic-shock), `findings_only` (bool: only SNOMED "(finding)" concepts in the set trigger) |
+ * | `order_set_trigger` | "CDS Order Sets" or "Safety Alerts Engine" (src/hooks/useCdsSuggestionsWatcher.ts; the codes come from the set as bound to that consumer) | `order_set_id` (an id in `ORDER_SETS`, src/lib/cds-order-sets.ts: acs, infection-workup, sepsis-bundle, septic-shock; or the id of a data-defined order set, an `order_set_suggestion` row), `findings_only` (bool: only SNOMED "(finding)" concepts in the set trigger) |
  * | `cohort_tile`       | "Cohort Counts Strip" (src/hooks/useCohortCounts.ts; the set is read by its library name, published) | `tile_key` (stable id), `label` (tile heading after "Admitted · "), `subtitle`, `description` (examples in the hint; may be ""), `order` (int) |
  * | `coding_lookup`     | "Admission Diagnosis Coding" (src/lib/diagnosis-value-set-map.ts) | `keywords` (free-text synonyms, whole-word, case-insensitive), `target_code` (the code looked up inside the set), `order` (int: first matching rule wins) |
  * | `drug_pair_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, active medication orders) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Drug-Drug"), `a_set`, `b_set` (dependency or library names of the two drug sets; equal for "two different drugs of one set"), `rule_order` |
  * | `order_panel`       | "Physician Order Panels" (src/components/physician/OrderPanelPicker.tsx, src/lib/order-panels.ts; a published LOINC set, one lab order per member) | `label` (panel name on the picker, <= 40 chars), `description` (<= 200 chars, may be ""), `category` (e.g. "Chemistry", "Hematology", "Cardiac", "Coagulation", "Lipids", "Microbiology"; <= 40 chars), `order` (int, display order), `max_members` (int 1-100: at most this many members are ordered; the picker shows "showing first N") |
  * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order`, optional `condition_scope` ("active", the default: any active condition row, e.g. CKD charted as medical history; "encounter": only this encounter's active diagnoses plus patients.snomed_codes, for an acute condition such as ischaemic stroke) |
+ * | `care_gap`          | "Care Gaps" (src/lib/care-gaps.ts: a CDS suggestion from src/hooks/useCdsSuggestionsWatcher.ts and the chart's Preventive / Screening widget) | `gap_key` (slug, one suggestion per gap per admission), `message` (<= 300), `severity` ("INFO", "MODERATE" or "HIGH"), `condition_set` (the diagnosis set), `expected_set` (the drug / lab / imaging set an order should come from), `lookback_days` (int 1-3650), `rule_order` (int), optional `condition_scope` (as drug_condition_alert). Fires when a current condition is in condition_set and the patient has NO order from expected_set (not cancelled / rejected) within lookback_days. |
+ * | `order_set_suggestion` | "CDS Order Sets" (src/hooks/useCdsSuggestionsWatcher.ts, src/lib/cds-order-sets.ts) | `order_set_id` (slug, not one of the four built-in ids), `label` (<= 120), `severity` ("critical", "red" or "amber"), `findings_only` (bool), `items` (1-12 of `{ kind: "lab" \| "med" \| "imaging" \| "nursing", code (required except for nursing), display (<= 120), optional dose / route / frequency / priority (<= 60 each) }`). An order set defined as data: the row's own set triggers it, and an `order_set_trigger` row may name its id too. |
  *
  * ## Two-set rules (drug_pair_alert, drug_condition_alert)
  *
@@ -29,6 +31,13 @@
  *
  * Rows are keyed by (consumer, value_set_name, use_type); `value_set_name` is the dependency name the consumer binds
  * (except `cohort_tile`, which is the library set name). `enabled = false` turns a use off.
+ *
+ * ## Care gaps
+ *
+ * A care_gap row belongs to one of the two sets it names (value_set_name = condition_set or expected_set), so a
+ * catalogue order for a drug/lab set carries its gap (SPEHR Statins: ACS without a statin), and a published diagnosis
+ * set can carry another gap with the same expected set (SPEHR Ischemic Stroke: stroke without a statin). The other set
+ * is looked up by name (bound to "Care Gaps", else the published library); the gap is silent until both exist.
  *
  * ## Safety
  *
@@ -49,6 +58,8 @@ export const USE_TYPES = [
   "drug_pair_alert",
   "drug_condition_alert",
   "order_panel",
+  "care_gap",
+  "order_set_suggestion",
 ] as const;
 export type UseType = (typeof USE_TYPES)[number];
 
@@ -118,6 +129,51 @@ export const ORDER_PANEL_MAX_MEMBERS_LIMIT = 100;
 export type ConditionScope = "active" | "encounter";
 export const CONDITION_SCOPES: readonly ConditionScope[] = ["active", "encounter"];
 
+export type CareGapSeverity = "INFO" | "MODERATE" | "HIGH";
+export const CARE_GAP_SEVERITIES: readonly CareGapSeverity[] = ["INFO", "MODERATE", "HIGH"];
+export const CARE_GAP_MAX_LOOKBACK_DAYS = 3650;
+export type CareGapConfig = {
+  /** Stable id (slug): one suggestion per gap per admission. */
+  gap_key: string;
+  message: string;
+  severity: CareGapSeverity;
+  /** The diagnosis set (dependency name for "Care Gaps", else the published library name). */
+  condition_set: string;
+  /** The set an order should come from: drugs (RxNorm), lab tests (LOINC) or imaging/procedures (SNOMED CT, CPT). */
+  expected_set: string;
+  /** An order counts when it was placed within this many days (1-3650). */
+  lookback_days: number;
+  rule_order: number;
+  /** Which conditions are current (as drug_condition_alert); "active" when absent. */
+  condition_scope?: ConditionScope;
+};
+
+export const ORDER_SET_ITEM_KINDS = ["lab", "med", "imaging", "nursing"] as const;
+export type OrderSetItemKind = (typeof ORDER_SET_ITEM_KINDS)[number];
+/** One line of a data-defined order set: a coded lab / med / imaging order, or a nursing instruction. */
+export type OrderSetItem = {
+  kind: OrderSetItemKind;
+  /** LOINC (lab), RxNorm (med), SNOMED CT (imaging); optional for a nursing instruction. */
+  code?: string;
+  display: string;
+  dose?: string;
+  route?: string;
+  frequency?: string;
+  priority?: string;
+};
+export const ORDER_SET_ITEM_DEFAULT_FIELDS = ["dose", "route", "frequency", "priority"] as const;
+export const ORDER_SET_MAX_ITEMS = 12;
+export type OrderSetSeverity = "critical" | "red" | "amber";
+/** The built-in order sets (src/lib/cds-order-sets.ts ORDER_SETS): a data definition cannot replace them. */
+export const BUILT_IN_ORDER_SET_IDS = ["sepsis-bundle", "acs", "septic-shock", "infection-workup"];
+export type OrderSetSuggestionConfig = {
+  order_set_id: string;
+  label: string;
+  severity: OrderSetSeverity;
+  findings_only: boolean;
+  items: OrderSetItem[];
+};
+
 export type UseConfigByType = {
   chart_chip: ChartChipConfig;
   condition_alert: ConditionAlertConfig;
@@ -127,6 +183,8 @@ export type UseConfigByType = {
   drug_pair_alert: DrugPairAlertConfig;
   drug_condition_alert: DrugConditionAlertConfig;
   order_panel: OrderPanelConfig;
+  care_gap: CareGapConfig;
+  order_set_suggestion: OrderSetSuggestionConfig;
 };
 
 /** One validated uses row of a given type. */
@@ -241,8 +299,60 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
         return `order_panel.max_members must be an integer from 1 to ${ORDER_PANEL_MAX_MEMBERS_LIMIT}`;
       return null;
     }
+    case "care_gap": {
+      if (typeof c.gap_key !== "string" || !SLUG.test(c.gap_key))
+        return "care_gap.gap_key must be a lowercase slug";
+      if (!text(c.message, 300)) return "care_gap.message must be 1-300 characters";
+      if (!(CARE_GAP_SEVERITIES as readonly unknown[]).includes(c.severity))
+        return 'care_gap.severity must be "INFO", "MODERATE" or "HIGH"';
+      for (const n of ["condition_set", "expected_set"])
+        if (!text(c[n], 300)) return `care_gap.${n} must be a set name (1-300 characters)`;
+      const days = int(c.lookback_days);
+      if (days === null || days < 1 || days > CARE_GAP_MAX_LOOKBACK_DAYS)
+        return `care_gap.lookback_days must be an integer from 1 to ${CARE_GAP_MAX_LOOKBACK_DAYS}`;
+      if (int(c.rule_order) === null) return "care_gap.rule_order must be an integer";
+      if (
+        c.condition_scope !== undefined &&
+        !(CONDITION_SCOPES as readonly unknown[]).includes(c.condition_scope)
+      )
+        return 'care_gap.condition_scope must be "active" or "encounter"';
+      return null;
+    }
+    case "order_set_suggestion": {
+      if (typeof c.order_set_id !== "string" || !SLUG.test(c.order_set_id))
+        return "order_set_suggestion.order_set_id must be a lowercase slug";
+      if (BUILT_IN_ORDER_SET_IDS.includes(c.order_set_id))
+        return `order_set_suggestion.order_set_id "${c.order_set_id}" is a built-in order set`;
+      if (!text(c.label, 120)) return "order_set_suggestion.label must be 1-120 characters";
+      if (c.severity !== "critical" && c.severity !== "red" && c.severity !== "amber")
+        return 'order_set_suggestion.severity must be "critical", "red" or "amber"';
+      if (typeof c.findings_only !== "boolean")
+        return "order_set_suggestion.findings_only must be true or false";
+      const items = c.items;
+      if (!Array.isArray(items) || items.length === 0 || items.length > ORDER_SET_MAX_ITEMS)
+        return `order_set_suggestion.items must be a list of 1-${ORDER_SET_MAX_ITEMS} items`;
+      for (let i = 0; i < items.length; i++) {
+        const why = orderSetItemProblem(items[i]);
+        if (why) return `order_set_suggestion.items[${i}] ${why}`;
+      }
+      return null;
+    }
   }
 }
+
+/** Why one order-set item is malformed, or null. */
+function orderSetItemProblem(it: unknown): string | null {
+  if (!isObj(it)) return "must be an object";
+  if (!(ORDER_SET_ITEM_KINDS as readonly unknown[]).includes(it.kind))
+    return 'kind must be "lab", "med", "imaging" or "nursing"';
+  if (!text(it.display, 120)) return "display must be 1-120 characters";
+  if (it.kind === "nursing" ? it.code !== undefined && !isCode(it.code) : !isCode(it.code))
+    return "code must be a code";
+  for (const f of ORDER_SET_ITEM_DEFAULT_FIELDS)
+    if (it[f] !== undefined && !text(it[f], 60)) return `${f} must be 1-60 characters`;
+  return null;
+}
+const isCode = (v: unknown) => typeof v === "string" && CODE.test(v);
 
 /** A two-set rule row belongs to one of the drug sets it names. Null when fine. */
 function validateOwnership(type: UseType, name: string, c: Record<string, unknown>): string | null {
@@ -251,6 +361,8 @@ function validateOwnership(type: UseType, name: string, c: Record<string, unknow
     return "drug_pair_alert row must belong to its a_set or b_set (value_set_name)";
   if (type === "drug_condition_alert" && !same(c.drug_set))
     return "drug_condition_alert row must belong to its drug_set (value_set_name)";
+  if (type === "care_gap" && !same(c.condition_set) && !same(c.expected_set))
+    return "care_gap row must belong to its condition_set or expected_set (value_set_name)";
   return null;
 }
 
@@ -336,6 +448,12 @@ export function describeUseSpec(spec: UseSpec): string {
       return `${String(c.severity)} drug-condition alert (${String(c.rule_key)}: ${String(c.drug_set)} x ${String(c.condition_set)})`;
     case "order_panel":
       return `lab order panel "${String(c.label)}"`;
+    case "care_gap":
+      return `${String(c.severity)} care gap (${String(c.gap_key)}: ${String(c.condition_set)} without ${String(c.expected_set)} in ${String(c.lookback_days)} d)`;
+    case "order_set_suggestion": {
+      const n = Array.isArray(c.items) ? c.items.length : 0;
+      return `order set "${String(c.order_set_id)}" (${n} item${n === 1 ? "" : "s"})`;
+    }
   }
 }
 
@@ -634,4 +752,32 @@ export function drugConditionAlertRules(
     conditionSet: u.config.condition_set,
     conditionScope: u.config.condition_scope ?? "active",
   }));
+}
+
+/** A care-gap rule: rows in rule_order, one per gap_key (the first row wins). */
+export type CareGapRule = {
+  gapKey: string;
+  message: string;
+  severity: CareGapSeverity;
+  conditionSet: string;
+  expectedSet: string;
+  lookbackDays: number;
+  conditionScope: ConditionScope;
+};
+
+export function careGapRules(uses: ValueSetUseOf<"care_gap">[]): CareGapRule[] {
+  const out: CareGapRule[] = [];
+  for (const u of byOrder(uses, (x) => x.config.rule_order)) {
+    if (out.some((r) => r.gapKey === u.config.gap_key)) continue;
+    out.push({
+      gapKey: u.config.gap_key,
+      message: u.config.message,
+      severity: u.config.severity,
+      conditionSet: u.config.condition_set,
+      expectedSet: u.config.expected_set,
+      lookbackDays: u.config.lookback_days,
+      conditionScope: u.config.condition_scope ?? "active",
+    });
+  }
+  return out;
 }
