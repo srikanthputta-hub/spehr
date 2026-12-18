@@ -30,6 +30,7 @@
 //    every patient is eligible regardless of admission status.").
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { conditionCategoryFor } from "../_shared/fhir-condition-category.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -727,17 +728,9 @@ function buildCondition(
         },
       ],
     },
-    category: [
-      {
-        coding: [
-          {
-            system: "http://terminology.hl7.org/CodeSystem/condition-category",
-            code: "encounter-diagnosis",
-            display: "Encounter Diagnosis",
-          },
-        ],
-      },
-    ],
+    // from conditions.category (problem-list-item / medical-history -> Problem List Item); no category (the
+    // chief-complaint Condition) stays an encounter diagnosis
+    category: conditionCategoryFor(c.category),
     code: coding.length > 0 ? { coding, text } : { text },
     subject: { reference: `Patient/${mrn}` },
     encounter: { reference: `Encounter/${stableIds.encounter(mrn)}` },
@@ -1449,7 +1442,7 @@ async function buildEntriesForMrn(
     admin
       .from("conditions")
       .select(
-        "display_text, snomed_code, snomed_display, icd10_code, icd10_display, verification_status, clinical_status, coded_at, created_at",
+        "display_text, snomed_code, snomed_display, icd10_code, icd10_display, category, verification_status, clinical_status, coded_at, created_at",
       )
       .eq("mrn", mrn)
       .order("coded_at", { ascending: false })

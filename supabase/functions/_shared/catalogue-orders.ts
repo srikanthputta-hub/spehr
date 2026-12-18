@@ -22,6 +22,8 @@
 
 import { USE_CATALOGUE, type CatalogueOrder } from "./use-catalogue.ts";
 import type { MinimalUmlsClient } from "./value-set-registry.ts";
+import { chooseVocabulary } from "./requirement-content.ts";
+import { contentRequirementOf } from "./requirement-packets.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRow = Record<string, any>;
@@ -163,6 +165,11 @@ export function planCatalogueOrders(input: {
       );
       continue;
     }
+    const vocabProblem = catalogueVocabularyProblem(order);
+    if (vocabProblem) {
+      skip(order.name, vocabProblem);
+      continue;
+    }
     if (open >= cap) {
       skip(order.name, `work-in-progress cap: ${open} of ${cap} orders open`);
       continue;
@@ -175,9 +182,47 @@ export function planCatalogueOrders(input: {
   return plan;
 }
 
-/** How the dependency row says the set is looked up (the content author picks its vocabulary from it). Pure. */
+/**
+ * How the dependency row says the set is looked up (the content author picks its vocabulary from it): a drug set as
+ * "drug" (RxNorm), a lab set as "lab" (LOINC), an ICD-10-CM set as "icd10", a CPT set as "cpt"; a SNOMED CT set by
+ * name. Pure.
+ */
 export function lookupModeOf(order: Pick<CatalogueOrder, "vocabulary">): string {
-  return order.vocabulary === "RxNorm" ? "drug" : order.vocabulary === "LOINC" ? "lab" : "by_name";
+  switch (order.vocabulary) {
+    case "RxNorm":
+      return "drug";
+    case "LOINC":
+      return "lab";
+    case "ICD-10-CM":
+      return "icd10";
+    case "CPT":
+      return "cpt";
+    default:
+      return "by_name";
+  }
+}
+
+/**
+ * Why an order's vocabulary would be mis-read, or null. Pure.
+ *   - The content author must read the order's vocabulary from its dependency row (lookup mode, name and purpose).
+ *   - An ICD-10-CM or CPT order must ALSO read right from its name and purpose alone (as if it were looked up by name):
+ *     a set whose name says "CT" is read as CPT, so an ICD-10-CM set must say "ICD-10" in its name, and a CPT set must
+ *     say CPT or procedure(s).
+ * planCatalogueOrders skips an order with a problem instead of placing it.
+ */
+export function catalogueVocabularyProblem(order: CatalogueOrder): string | null {
+  const row = catalogueDependencyRow(order);
+  const read = chooseVocabulary(contentRequirementOf(row));
+  if (read !== order.vocabulary)
+    return `vocabulary would be read as ${read}, not ${order.vocabulary}`;
+  if (order.vocabulary === "ICD-10-CM" && !/ICD-10/.test(order.name))
+    return 'an ICD-10-CM order must say "ICD-10" in its name';
+  if (order.vocabulary === "ICD-10-CM" || order.vocabulary === "CPT") {
+    const byName = chooseVocabulary(contentRequirementOf({ ...row, lookup_mode: "by_name" }));
+    if (byName !== order.vocabulary)
+      return `by name alone the vocabulary would be read as ${byName}, not ${order.vocabulary}`;
+  }
+  return null;
 }
 
 /** The dependency row an order stands for. Pure. */
@@ -188,8 +233,8 @@ export function catalogueDependencyRow(order: CatalogueOrder, id?: string): AnyR
     consumer_file: order.consumer_file,
     value_set_name: order.name,
     value_set_id: null,
-    // a drug set is looked up as one (the content author then writes RxNorm), a lab set as "lab" (LOINC);
-    // everything else by name
+    // a drug set is looked up as one (the content author then writes RxNorm), a lab set as "lab" (LOINC), an
+    // ICD-10-CM set as "icd10", a CPT set as "cpt"; a SNOMED CT set by name
     lookup_mode: lookupModeOf(order),
     required: false,
     purpose: order.purpose,

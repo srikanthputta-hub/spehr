@@ -107,7 +107,7 @@ export default function CohortCountsStrip({
   }
   return (
     <section
-      className={`flex${tiles.length > 1 ? " gap-2" : ""} ${className}`}
+      className={`flex${tiles.length > 1 ? " flex-wrap gap-2" : ""} ${className}`}
       aria-label={
         tiles.length === 1
           ? `Currently admitted ${tiles[0].label.toLowerCase()} patients`
@@ -136,7 +136,7 @@ function CohortTileView({
   const noun = tile.label.toLowerCase();
   const display = loading && count === null ? "…" : count === null ? "—" : String(count);
   const examples = tile.description ? ` (${tile.description})` : "";
-  const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition coded to the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
+  const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition or admission code in the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
   const list = (
     <PatientList patients={patients} loading={loading} facilityName={facilityName} noun={noun} />
   );

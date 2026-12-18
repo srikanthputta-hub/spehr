@@ -102,6 +102,8 @@ describe("the use catalogue", () => {
       "SPEHR Antiplatelet Agents",
       "SPEHR P2Y12 Inhibitors",
       "SPEHR Mineralocorticoid Receptor Antagonists",
+      "SPEHR Systemic Antibiotics",
+      "SPEHR Blood Culture Procedures",
     ]);
     expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
@@ -111,7 +113,7 @@ describe("the use catalogue", () => {
       expect(reason, o.name).toBeNull();
       expect(spec).toEqual(o.use);
       expect(o.use.value_set_name).toBe(o.name);
-      expect(o.wave).toBe(o.rank <= 17 ? 1 : o.rank <= 34 ? 2 : 3);
+      expect(o.wave).toBe(o.rank <= 17 ? 1 : o.rank <= 34 ? 2 : o.rank <= 40 ? 3 : 4);
       expect(o.search.terms.length).toBeGreaterThan(0);
     }
   });
@@ -149,15 +151,17 @@ describe("the use catalogue", () => {
       const plan = planSearch(contentRequirementOf(dep));
       const drug = o.vocabulary === "RxNorm";
       const lab = o.vocabulary === "LOINC";
-      expect(dep.lookup_mode, o.name).toBe(drug ? "drug" : lab ? "lab" : "by_name");
+      const cpt = o.vocabulary === "CPT";
+      expect(dep.lookup_mode, o.name).toBe(drug ? "drug" : lab ? "lab" : cpt ? "cpt" : "by_name");
       expect(plan, o.name).toMatchObject({
         source: "registry",
         shape: o.search.shape,
         vocabulary: o.vocabulary,
-        kind: drug ? "drug" : lab ? "observation" : "condition",
-        // drug sets are searched as SNOMED CT substances, then crosswalked to RxNorm; lab sets in LOINC itself
-        searchVocabulary: lab ? "LOINC" : "SNOMED CT",
-        rootKind: drug ? "substance" : lab ? "observation" : "condition",
+        kind: drug ? "drug" : lab ? "observation" : cpt ? "procedure" : "condition",
+        // drug sets are searched as SNOMED CT substances, then crosswalked to RxNorm; lab and CPT sets in their own
+        // vocabulary
+        searchVocabulary: lab ? "LOINC" : cpt ? "CPT" : "SNOMED CT",
+        rootKind: drug ? "substance" : lab ? "observation" : cpt ? "procedure" : "condition",
       });
       expect(plan.terms).toEqual(o.search.terms);
     }
@@ -428,6 +432,8 @@ describe("planCatalogueOrders", () => {
       "SPEHR Antiplatelet Agents",
       "SPEHR P2Y12 Inhibitors",
       "SPEHR Mineralocorticoid Receptor Antagonists",
+      "SPEHR Systemic Antibiotics",
+      "SPEHR Blood Culture Procedures",
     ]);
     expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
     expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({

@@ -27,6 +27,7 @@ import {
   liveCodeSet,
   liveMatchColumns,
   ARRAY_CODE_COLUMNS,
+  isCptCodeTerm,
   isLoincCodeTerm,
   planDefinition,
   planSearch,
@@ -170,13 +171,13 @@ async function author(
   const roots: RootConcept[] = [];
   const unmatched: string[] = [];
   const multiHit = vocab === "CPT" || vocab === "LOINC";
-  /** LOINC codes already confirmed active while resolving code terms (not checked twice). */
+  /** LOINC / CPT codes already confirmed active while resolving code terms (not checked twice). */
   const confirmed = new Set<string>();
   for (const term of plan.terms) {
-    if (vocab === "LOINC" && isLoincCodeTerm(term)) {
-      // A code term is that exact LOINC code: looked up (and its activity checked) directly, one member.
+    if ((vocab === "LOINC" && isLoincCodeTerm(term)) || (vocab === "CPT" && isCptCodeTerm(term))) {
+      // A code term is that exact LOINC (or CPT) code: looked up (and its activity checked) directly, one member.
       const code = term.trim();
-      const v = await port.verify("LOINC", code);
+      const v = await port.verify(vocab, code);
       if (v.outcome === "inconclusive") throw new Retry(v.error);
       if (v.outcome === "unavailable") return held(v.reason);
       if (v.outcome === "invalid") {
