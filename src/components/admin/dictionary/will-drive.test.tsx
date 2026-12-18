@@ -109,6 +109,58 @@ describe("Will drive", () => {
         }),
       ),
     ).toBe('Will drive: order set "anaphylaxis" (1 item)');
+    // wave 3: one care_gap row carrying several gaps, and the HRRP cohort tile
+    expect(
+      willDriveFor(
+        packet("antiplatelets", {
+          use: {
+            use_type: "care_gap",
+            consumer: "Care Gaps",
+            value_set_name: "SPEHR Antiplatelet Agents",
+            config: {
+              gap_key: "antiplatelet-acs",
+              message: "No antiplatelet for acute coronary syndrome",
+              severity: "HIGH",
+              condition_set: "SPEHR Acute Coronary Syndrome",
+              expected_set: "SPEHR Antiplatelet Agents",
+              lookback_days: 365,
+              rule_order: 12,
+              gaps: [
+                {
+                  gap_key: "antithrombotic-ischemic-stroke",
+                  message: "No antithrombotic after ischaemic stroke",
+                  severity: "MODERATE",
+                  condition_set: "SPEHR Ischemic Stroke",
+                  expected_set: "SPEHR Antiplatelet Agents",
+                  lookback_days: 365,
+                  rule_order: 15,
+                },
+              ],
+            },
+          },
+        }),
+      ),
+    ).toBe(
+      "Will drive: HIGH care gap (antiplatelet-acs: SPEHR Acute Coronary Syndrome without SPEHR Antiplatelet Agents in 365 d) + 1 more (antithrombotic-ischemic-stroke: SPEHR Ischemic Stroke without SPEHR Antiplatelet Agents)",
+    );
+    expect(
+      willDriveFor(
+        packet("hrrp", {
+          use: {
+            use_type: "cohort_tile",
+            consumer: "Cohort Counts Strip",
+            value_set_name: "SPEHR Readmission Risk Conditions (HRRP)",
+            config: {
+              tile_key: "readmission-risk",
+              label: "Readmission Risk",
+              subtitle: "CMS HRRP conditions value set",
+              description: "acute MI, heart failure, pneumonia, COPD",
+              order: 20,
+            },
+          },
+        }),
+      ),
+    ).toBe('Will drive: cohort tile "Readmission Risk"');
     expect(willDriveFor(packet("bad", { use: { ...HF_USE, config: {} } }))).toBeNull();
   });
 

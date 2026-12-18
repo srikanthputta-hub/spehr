@@ -57,6 +57,20 @@
  *     or are wave 1 orders whose use is another kind) are seeded by 20261217110000_wave2_care_gaps_seed.sql:
  *     WAVE2_STEP3_SEEDED_USES (stroke without a statin, AF without an anticoagulant, and the stroke, DKA/HHS and PE
  *     order sets). They stay silent until every set they name is published.
+ *
+ * Wave 3, step 1 (docs/use-catalogue/wave3.md, branch claude/wave3-catalogue: operations; existing kinds only), ranks
+ * 35-40, after every earlier order, under the unchanged cap:
+ *   - `cohort_tile` "Readmission Risk" (consumer "Cohort Counts Strip"): SPEHR Readmission Risk Conditions (HRRP),
+ *     adopting the draft HRRP packet. The tile now also reads patients.snomed_codes (AMI/ACS and pneumonia live there).
+ *   - `care_gap`: one care_gap row may now carry several gaps (`gaps`; structural gap 1,
+ *     20261218100000_value_set_uses_care_gap_gaps.sql), so each new drug set carries every gap it is expected in:
+ *     SPEHR Beta Blockers (heart failure; ACS), SPEHR Antiplatelet Agents (ACS; ischaemic stroke: the stroke row
+ *     already carries the statin gap), SPEHR P2Y12 Inhibitors (ACS), SPEHR Mineralocorticoid Receptor Antagonists
+ *     (heart failure). SPEHR VTE Risk Conditions is a condition set: its row is the VTE prophylaxis gap with the
+ *     published Anticoagulants as the expected set. The drug lists are RxNorm ingredients (checked on RxNav
+ *     2026-12-18; the author looks each up in UMLS as usual).
+ *   - Gaps whose sets both exist already (heart failure without an ACE inhibitor/ARB; COPD without a maintenance
+ *     inhaler) are seeded by 20261218110000_wave3_care_gaps_seed.sql: WAVE3_SEEDED_USES.
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -112,6 +126,18 @@ const AF = "SPEHR Atrial Fibrillation";
 const DKA = "SPEHR Hyperglycemic Crisis";
 const PE = "SPEHR Acute Pulmonary Embolism";
 const PANELS_FILE = "src/components/physician/OrderPanelPicker.tsx";
+
+/* Wave 3 */
+const COHORT = "Cohort Counts Strip";
+const COHORT_FILE = "src/hooks/useCohortCounts.ts";
+export const HRRP = "SPEHR Readmission Risk Conditions (HRRP)";
+const HF = "SPEHR Heart Failure";
+const COPD = "COPD";
+export const BETA_BLOCKERS = "SPEHR Beta Blockers";
+export const ANTIPLATELETS = "SPEHR Antiplatelet Agents";
+export const P2Y12 = "SPEHR P2Y12 Inhibitors";
+export const MRA = "SPEHR Mineralocorticoid Receptor Antagonists";
+export const VTE_RISK = "SPEHR VTE Risk Conditions";
 
 /**
  * LOINC codes in live lab_orders / lab_results for each panel's tests (read-only SELECT on 2026-12-16). A panel must
@@ -385,19 +411,29 @@ function orderSetOrder(
 function careGapOrder(
   name: string,
   rank: number,
-  vocabulary: "RxNorm" | "LOINC",
+  vocabulary: "RxNorm" | "LOINC" | "SNOMED CT",
   config: Record<string, unknown>,
   search: CatalogueSearch,
+  wave = 2,
 ): CatalogueOrder {
+  const gaps = [config, ...((config.gaps as Array<Record<string, unknown>> | undefined) ?? [])];
+  const isCondition = config.condition_set === name;
   return {
     name,
-    wave: 2,
+    wave,
     rank,
     vocabulary,
-    consumer_label: `Care gap: ${String(config.gap_key)}`,
+    consumer_label: `Care gap: ${gaps.map((g) => String(g.gap_key)).join(", ")}`,
     consumer_file: CARE_GAPS_FILE,
-    purpose: `Care gap: ${String(config.condition_set)} with no order from this set in ${String(config.lookback_days)} days raises a CDS suggestion and a Preventive / Screening row`,
-    use: { use_type: "care_gap", consumer: CARE_GAPS, value_set_name: name, config: { ...config } },
+    purpose: isCondition
+      ? `Care gap: a diagnosis in this set with no order from ${String(config.expected_set)} in ${String(config.lookback_days)} days raises a CDS suggestion and a Preventive / Screening row`
+      : `Care gap: ${gaps.map((g) => String(g.condition_set)).join(" or ")} with no order from this set in ${String(config.lookback_days)} days raises a CDS suggestion and a Preventive / Screening row`,
+    use: {
+      use_type: "care_gap",
+      consumer: CARE_GAPS,
+      value_set_name: name,
+      config: JSON.parse(JSON.stringify(config)),
+    },
     search,
   };
 }
@@ -1088,6 +1124,191 @@ export const USE_CATALOGUE: readonly CatalogueOrder[] = [
     "Gastrointestinal hemorrhage",
   ]),
   orderSetOrder("SPEHR Anaphylaxis", 34, "anaphylaxis", ["Anaphylaxis"]),
+  {
+    // CMS HRRP cohorts. The draft packet (seeded in ICD-10 by admit-patient.ts) is adopted; the content is authored
+    // in SNOMED CT (the tile matches conditions and patients.snomed_codes, both SNOMED). THA/TKA and CABG are
+    // members as procedures; the data holds none today.
+    name: HRRP,
+    wave: 3,
+    rank: 35,
+    vocabulary: "SNOMED CT",
+    consumer_label: "Cohort tile: Readmission Risk",
+    consumer_file: COHORT_FILE,
+    purpose:
+      'Cohort tile "Admitted · Readmission Risk": admitted patients with a CMS HRRP condition (AMI, heart failure, pneumonia, COPD, THA/TKA, CABG)',
+    use: {
+      use_type: "cohort_tile",
+      consumer: COHORT,
+      value_set_name: HRRP,
+      config: {
+        tile_key: "readmission-risk",
+        label: "Readmission Risk",
+        subtitle: "CMS HRRP conditions value set",
+        description:
+          "acute MI, heart failure, pneumonia, COPD, elective hip/knee replacement, CABG",
+        order: 20,
+      },
+    },
+    search: {
+      shape: "members",
+      terms: [
+        "Acute myocardial infarction",
+        "Acute coronary syndrome",
+        "Heart failure",
+        "Pneumonia",
+        "Community acquired pneumonia",
+        "Chronic obstructive lung disease",
+        "Acute exacerbation of chronic obstructive airways disease",
+        "Total hip replacement",
+        "Total knee replacement",
+        "Coronary artery bypass graft",
+      ],
+    },
+    adopts: ["cms-hospital-readmissions-reduction-program-hrrp-conditions-f4c83ff7"],
+  },
+  // The condition side of the VTE gap; the expected set is the published Anticoagulants (heparin 5224, enoxaparin
+  // 67108). 30 days, not the core measure's 2: a medication order counts from when it was placed, so a 2-day window
+  // would reopen the gap on day 3 for a patient on standing prophylaxis.
+  careGapOrder(
+    VTE_RISK,
+    36,
+    "SNOMED CT",
+    {
+      gap_key: "vte-prophylaxis",
+      message:
+        "VTE risk without anticoagulant prophylaxis — assess bleeding risk and start enoxaparin or heparin prophylaxis unless contraindicated (VTE-1)",
+      severity: "MODERATE",
+      condition_set: VTE_RISK,
+      expected_set: ANTICOAGULANTS,
+      lookback_days: 30,
+      rule_order: 60,
+    },
+    {
+      shape: "members",
+      terms: [
+        "Ischemic stroke",
+        "Heart failure",
+        "Sepsis",
+        "Acute coronary syndrome",
+        "Acute exacerbation of chronic obstructive airways disease",
+        "Community acquired pneumonia",
+        "Acute respiratory failure",
+        "Malignant neoplasm of colon",
+        "Malignant neoplasm of lung",
+        "Malignant neoplasm of breast",
+        "Malignant neoplasm of prostate",
+        "Fracture of neck of femur",
+      ],
+    },
+    3,
+  ),
+  careGapOrder(
+    BETA_BLOCKERS,
+    37,
+    "RxNorm",
+    {
+      gap_key: "beta-blocker-hf",
+      message:
+        "Heart failure without a beta blocker — start carvedilol, metoprolol succinate or bisoprolol once euvolaemic unless contraindicated (guideline-directed therapy)",
+      severity: "MODERATE",
+      condition_set: HF,
+      expected_set: BETA_BLOCKERS,
+      lookback_days: 365,
+      rule_order: 71,
+      gaps: [
+        {
+          gap_key: "beta-blocker-acs",
+          message:
+            "No beta blocker after acute coronary syndrome — start an oral beta blocker within 24 hours unless there is heart failure, shock or bradycardia (AMI secondary prevention)",
+          severity: "MODERATE",
+          condition_set: ACS,
+          expected_set: BETA_BLOCKERS,
+          lookback_days: 365,
+          rule_order: 14,
+        },
+      ],
+    },
+    {
+      shape: "members",
+      terms: [
+        "Metoprolol",
+        "Carvedilol",
+        "Bisoprolol",
+        "Atenolol",
+        "Propranolol",
+        "Nebivolol",
+        "Labetalol",
+      ],
+    },
+    3,
+  ),
+  careGapOrder(
+    ANTIPLATELETS,
+    38,
+    "RxNorm",
+    {
+      gap_key: "antiplatelet-acs",
+      message:
+        "No antiplatelet for acute coronary syndrome — give aspirin 162-325 mg now unless contraindicated (AMI core measure: aspirin at arrival and discharge)",
+      severity: "HIGH",
+      condition_set: ACS,
+      expected_set: ANTIPLATELETS,
+      lookback_days: 365,
+      rule_order: 12,
+      gaps: [
+        {
+          gap_key: "antithrombotic-ischemic-stroke",
+          message:
+            "No antithrombotic after ischaemic stroke — start aspirin or clopidogrel once haemorrhage is excluded, or document the anticoagulant if one is indicated (stroke core measure STK-2)",
+          severity: "MODERATE",
+          condition_set: STROKE,
+          expected_set: ANTIPLATELETS,
+          lookback_days: 365,
+          rule_order: 15,
+        },
+      ],
+    },
+    {
+      shape: "members",
+      terms: ["Aspirin", "Clopidogrel", "Prasugrel", "Ticagrelor", "Dipyridamole"],
+    },
+    3,
+  ),
+  careGapOrder(
+    P2Y12,
+    39,
+    "RxNorm",
+    {
+      gap_key: "p2y12-acs",
+      message:
+        "No P2Y12 inhibitor after acute coronary syndrome — add clopidogrel, ticagrelor or prasugrel to aspirin (dual antiplatelet therapy) unless contraindicated",
+      severity: "MODERATE",
+      condition_set: ACS,
+      expected_set: P2Y12,
+      lookback_days: 365,
+      rule_order: 13,
+    },
+    { shape: "members", terms: ["Clopidogrel", "Prasugrel", "Ticagrelor"] },
+    3,
+  ),
+  // INFO: ejection fraction is not in the data, so HFrEF (where an MRA is indicated) cannot be told from HFpEF.
+  careGapOrder(
+    MRA,
+    40,
+    "RxNorm",
+    {
+      gap_key: "mra-hf",
+      message:
+        "Heart failure without a mineralocorticoid receptor antagonist — consider spironolactone or eplerenone if the ejection fraction is reduced and potassium and renal function allow",
+      severity: "INFO",
+      condition_set: HF,
+      expected_set: MRA,
+      lookback_days: 365,
+      rule_order: 72,
+    },
+    { shape: "members", terms: ["Spironolactone", "Eplerenone", "Finerenone"] },
+    3,
+  ),
 ];
 
 /**
@@ -1177,6 +1398,48 @@ export const WAVE2_STEP3_SEEDED_USES: readonly UseSpec[] = [
   orderSetSuggestionUse(STROKE, "acute-ischemic-stroke"),
   orderSetSuggestionUse(DKA, "dka-hhs"),
   orderSetSuggestionUse(PE, "pulmonary-embolism"),
+];
+
+/**
+ * Wave 3, step 1 care gaps whose sets both exist already (published or wave 1/2 orders), seeded by
+ * 20261218110000_wave3_care_gaps_seed.sql (the SQL holds the same rows; the tests compare them). Each is silent until
+ * both of its sets are published.
+ *   - Heart failure without an ACE inhibitor/ARB: owned by SPEHR Heart Failure (a wave 1 order whose use is a chart
+ *     chip; SPEHR ACE Inhibitors and ARBs' own order carries drug pair rule 9).
+ *   - COPD without a maintenance inhaler: owned by the published COPD set (its use is a chart chip); the expected set
+ *     is the wave 2 order SPEHR Inhaled Anticholinergic Bronchodilators (tiotropium).
+ */
+export const WAVE3_SEEDED_USES: readonly UseSpec[] = [
+  {
+    use_type: "care_gap",
+    consumer: CARE_GAPS,
+    value_set_name: HF,
+    config: {
+      gap_key: "acei-arb-hf",
+      message:
+        "Heart failure without an ACE inhibitor, ARB or ARNI — start one unless contraindicated (heart failure core measure: ACEI/ARB for LV systolic dysfunction)",
+      severity: "MODERATE",
+      condition_set: HF,
+      expected_set: RAAS,
+      lookback_days: 365,
+      rule_order: 70,
+    },
+  },
+  {
+    use_type: "care_gap",
+    consumer: CARE_GAPS,
+    value_set_name: COPD,
+    config: {
+      gap_key: "maintenance-inhaler-copd",
+      message:
+        "COPD without a long-acting maintenance bronchodilator — start a long-acting antimuscarinic (tiotropium) before discharge and check inhaler technique",
+      severity: "MODERATE",
+      condition_set: COPD,
+      expected_set: ANTICHOLINERGIC,
+      lookback_days: 365,
+      rule_order: 80,
+    },
+  },
 ];
 
 const norm = (s: unknown) =>

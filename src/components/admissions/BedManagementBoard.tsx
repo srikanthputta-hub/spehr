@@ -4,7 +4,7 @@ import { Loader2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
-import { ISOLATION_SET, withAttributes } from "@/lib/value-set-attributes";
+import { precautionsByMrn } from "@/lib/patient-codes";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 
@@ -119,7 +119,7 @@ export function BedManagementBoard({
     if (mrns.length) {
       const { data: pts } = await supabase
         .from("patients")
-        .select("mrn, first_name, last_name")
+        .select("mrn, first_name, last_name, snomed_codes, admission_time")
         .in("mrn", mrns);
       if (cancelled) return;
       const map: PatientNameMap = {};
@@ -142,13 +142,8 @@ export function BedManagementBoard({
             .from("conditions")
             .select("mrn, snomed_code")
             .in("mrn", mrns);
-          const codeMap = new Map(codes.map((c) => [c.code, c]));
-          const pmap: PrecautionMap = {};
-          for (const c of conds ?? []) {
-            const hit = codeMap.get(String(c.snomed_code));
-            if (hit && !pmap[c.mrn])
-              pmap[c.mrn] = withAttributes(ISOLATION_SET, hit).precaution_type ?? "Contact";
-          }
+          // conditions plus the admission codes on patients.snomed_codes (src/lib/patient-codes.ts)
+          const pmap: PrecautionMap = precautionsByMrn(codes, conds ?? [], pts ?? []);
           if (!cancelledRef.current) setPrecautions(pmap);
         }
       } catch {

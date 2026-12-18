@@ -22,6 +22,7 @@
 
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { patientSnomedCodes } from "@/lib/patient-codes";
 import { ensureValueSetsLoaded, loadAllPublishedValueSets } from "@/lib/safety-alerts-engine";
 import {
   matchTriggers,
@@ -254,12 +255,8 @@ function writeStored(mrn: string, payload: StoredPayload) {
   }
 }
 
-/** The codes on a patients row's `snomed_codes` (text[]), trimmed, empties dropped. Pure. */
-export function patientSnomedCodes(row: unknown): string[] {
-  const arr =
-    row && typeof row === "object" ? (row as { snomed_codes?: unknown }).snomed_codes : null;
-  return (Array.isArray(arr) ? arr : []).map((c) => String(c ?? "").trim()).filter(Boolean);
-}
+/** The codes on a patients row's `snomed_codes` (text[]), trimmed, empties dropped (src/lib/patient-codes.ts). Pure. */
+export { patientSnomedCodes };
 
 /**
  * Evaluate the order-set triggers for a patient from their approved NLP codes and current conditions, then their care

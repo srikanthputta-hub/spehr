@@ -17,7 +17,7 @@
  * | `drug_pair_alert`   | "Safety Alerts Engine" (src/lib/safety-alerts-engine.ts, active medication orders) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Drug-Drug"), `a_set`, `b_set` (dependency or library names of the two drug sets; equal for "two different drugs of one set"), `rule_order` |
  * | `order_panel`       | "Physician Order Panels" (src/components/physician/OrderPanelPicker.tsx, src/lib/order-panels.ts; a published LOINC set, one lab order per member) | `label` (panel name on the picker, <= 40 chars), `description` (<= 200 chars, may be ""), `category` (e.g. "Chemistry", "Hematology", "Cardiac", "Coagulation", "Lipids", "Microbiology"; <= 40 chars), `order` (int, display order), `max_members` (int 1-100: at most this many members are ordered; the picker shows "showing first N") |
  * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order`, optional `condition_scope` ("active", the default: any active condition row, e.g. CKD charted as medical history; "encounter": only this encounter's active diagnoses plus patients.snomed_codes, for an acute condition such as ischaemic stroke) |
- * | `care_gap`          | "Care Gaps" (src/lib/care-gaps.ts: a CDS suggestion from src/hooks/useCdsSuggestionsWatcher.ts and the chart's Preventive / Screening widget) | `gap_key` (slug, one suggestion per gap per admission), `message` (<= 300), `severity` ("INFO", "MODERATE" or "HIGH"), `condition_set` (the diagnosis set), `expected_set` (the drug / lab / imaging set an order should come from), `lookback_days` (int 1-3650), `rule_order` (int), optional `condition_scope` (as drug_condition_alert). Fires when a current condition is in condition_set and the patient has NO order from expected_set (not cancelled / rejected) within lookback_days. |
+ * | `care_gap`          | "Care Gaps" (src/lib/care-gaps.ts: a CDS suggestion from src/hooks/useCdsSuggestionsWatcher.ts and the chart's Preventive / Screening widget) | `gap_key` (slug, one suggestion per gap per admission), `message` (<= 300), `severity` ("INFO", "MODERATE" or "HIGH"), `condition_set` (the diagnosis set), `expected_set` (the drug / lab / imaging set an order should come from), `lookback_days` (int 1-3650), `rule_order` (int), optional `condition_scope` (as drug_condition_alert), optional `gaps` (1-10 more gaps, each with exactly the fields above and no `gaps` of its own; every gap_key in the row distinct). Fires when a current condition is in condition_set and the patient has NO order from expected_set (not cancelled / rejected) within lookback_days. |
  * | `order_set_suggestion` | "CDS Order Sets" (src/hooks/useCdsSuggestionsWatcher.ts, src/lib/cds-order-sets.ts) | `order_set_id` (slug, not one of the four built-in ids), `label` (<= 120), `severity` ("critical", "red" or "amber"), `findings_only` (bool), `items` (1-12 of `{ kind: "lab" \| "med" \| "imaging" \| "nursing", code (required except for nursing), display (<= 120), optional dose / route / frequency / priority (<= 60 each) }`). An order set defined as data: the row's own set triggers it, and an `order_set_trigger` row may name its id too. |
  *
  * ## Two-set rules (drug_pair_alert, drug_condition_alert)
@@ -38,6 +38,10 @@
  * catalogue order for a drug/lab set carries its gap (SPEHR Statins: ACS without a statin), and a published diagnosis
  * set can carry another gap with the same expected set (SPEHR Ischemic Stroke: stroke without a statin). The other set
  * is looked up by name (bound to "Care Gaps", else the published library); the gap is silent until both exist.
+ *
+ * One row may carry several gaps (`gaps`, wave 3): the key stays one row per (consumer, set, kind), so heart failure,
+ * ACS and stroke, which need several gaps each, put the extra ones in `gaps`. Each gap in the row names the row's set
+ * (as condition_set or expected_set), and each is its own rule and suggestion (care-gap:<gap_key>).
  *
  * ## Safety
  *
@@ -146,7 +150,12 @@ export type CareGapConfig = {
   rule_order: number;
   /** Which conditions are current (as drug_condition_alert); "active" when absent. */
   condition_scope?: ConditionScope;
+  /** More gaps carried by the same row (1-10), each a single gap; every gap_key in the row is distinct. */
+  gaps?: CareGapEntry[];
 };
+/** One gap: the single-gap fields of a care_gap config (an entry of `gaps` has no `gaps` of its own). */
+export type CareGapEntry = Omit<CareGapConfig, "gaps">;
+export const CARE_GAP_MAX_EXTRA_GAPS = 10;
 
 export const ORDER_SET_ITEM_KINDS = ["lab", "med", "imaging", "nursing"] as const;
 export type OrderSetItemKind = (typeof ORDER_SET_ITEM_KINDS)[number];
@@ -300,22 +309,22 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
       return null;
     }
     case "care_gap": {
-      if (typeof c.gap_key !== "string" || !SLUG.test(c.gap_key))
-        return "care_gap.gap_key must be a lowercase slug";
-      if (!text(c.message, 300)) return "care_gap.message must be 1-300 characters";
-      if (!(CARE_GAP_SEVERITIES as readonly unknown[]).includes(c.severity))
-        return 'care_gap.severity must be "INFO", "MODERATE" or "HIGH"';
-      for (const n of ["condition_set", "expected_set"])
-        if (!text(c[n], 300)) return `care_gap.${n} must be a set name (1-300 characters)`;
-      const days = int(c.lookback_days);
-      if (days === null || days < 1 || days > CARE_GAP_MAX_LOOKBACK_DAYS)
-        return `care_gap.lookback_days must be an integer from 1 to ${CARE_GAP_MAX_LOOKBACK_DAYS}`;
-      if (int(c.rule_order) === null) return "care_gap.rule_order must be an integer";
-      if (
-        c.condition_scope !== undefined &&
-        !(CONDITION_SCOPES as readonly unknown[]).includes(c.condition_scope)
-      )
-        return 'care_gap.condition_scope must be "active" or "encounter"';
+      const why = careGapEntryProblem(c);
+      if (why) return `care_gap.${why}`;
+      if (c.gaps === undefined) return null;
+      if (!Array.isArray(c.gaps) || c.gaps.length === 0 || c.gaps.length > CARE_GAP_MAX_EXTRA_GAPS)
+        return `care_gap.gaps must be a list of 1-${CARE_GAP_MAX_EXTRA_GAPS} gaps`;
+      const keys = [c.gap_key];
+      for (let i = 0; i < c.gaps.length; i++) {
+        const g = c.gaps[i];
+        if (!isObj(g)) return `care_gap.gaps[${i}] must be an object`;
+        if (g.gaps !== undefined) return `care_gap.gaps[${i}] cannot carry gaps of its own`;
+        const bad = careGapEntryProblem(g);
+        if (bad) return `care_gap.gaps[${i}].${bad}`;
+        if (keys.includes(g.gap_key))
+          return `care_gap.gaps[${i}].gap_key repeats "${String(g.gap_key)}"`;
+        keys.push(g.gap_key);
+      }
       return null;
     }
     case "order_set_suggestion": {
@@ -338,6 +347,27 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
       return null;
     }
   }
+}
+
+/** Why one gap (the single-gap fields of a care_gap config) is malformed, or null (field name first). */
+function careGapEntryProblem(c: Record<string, unknown>): string | null {
+  if (typeof c.gap_key !== "string" || !SLUG.test(c.gap_key))
+    return "gap_key must be a lowercase slug";
+  if (!text(c.message, 300)) return "message must be 1-300 characters";
+  if (!(CARE_GAP_SEVERITIES as readonly unknown[]).includes(c.severity))
+    return 'severity must be "INFO", "MODERATE" or "HIGH"';
+  for (const n of ["condition_set", "expected_set"])
+    if (!text(c[n], 300)) return `${n} must be a set name (1-300 characters)`;
+  const days = int(c.lookback_days);
+  if (days === null || days < 1 || days > CARE_GAP_MAX_LOOKBACK_DAYS)
+    return `lookback_days must be an integer from 1 to ${CARE_GAP_MAX_LOOKBACK_DAYS}`;
+  if (int(c.rule_order) === null) return "rule_order must be an integer";
+  if (
+    c.condition_scope !== undefined &&
+    !(CONDITION_SCOPES as readonly unknown[]).includes(c.condition_scope)
+  )
+    return 'condition_scope must be "active" or "encounter"';
+  return null;
 }
 
 /** Why one order-set item is malformed, or null. */
@@ -363,6 +393,12 @@ function validateOwnership(type: UseType, name: string, c: Record<string, unknow
     return "drug_condition_alert row must belong to its drug_set (value_set_name)";
   if (type === "care_gap" && !same(c.condition_set) && !same(c.expected_set))
     return "care_gap row must belong to its condition_set or expected_set (value_set_name)";
+  if (type === "care_gap" && Array.isArray(c.gaps))
+    for (let i = 0; i < c.gaps.length; i++) {
+      const g = isObj(c.gaps[i]) ? (c.gaps[i] as Record<string, unknown>) : {};
+      if (!same(g.condition_set) && !same(g.expected_set))
+        return `care_gap.gaps[${i}] must name the row's set (value_set_name) as its condition_set or expected_set`;
+    }
   return null;
 }
 
@@ -448,8 +484,12 @@ export function describeUseSpec(spec: UseSpec): string {
       return `${String(c.severity)} drug-condition alert (${String(c.rule_key)}: ${String(c.drug_set)} x ${String(c.condition_set)})`;
     case "order_panel":
       return `lab order panel "${String(c.label)}"`;
-    case "care_gap":
-      return `${String(c.severity)} care gap (${String(c.gap_key)}: ${String(c.condition_set)} without ${String(c.expected_set)} in ${String(c.lookback_days)} d)`;
+    case "care_gap": {
+      const one = `${String(c.severity)} care gap (${String(c.gap_key)}: ${String(c.condition_set)} without ${String(c.expected_set)} in ${String(c.lookback_days)} d)`;
+      const more = Array.isArray(c.gaps) ? (c.gaps as Array<Record<string, unknown>>) : [];
+      if (more.length === 0) return one;
+      return `${one} + ${more.length} more (${more.map((g) => `${String(g.gap_key)}: ${String(g.condition_set)} without ${String(g.expected_set)}`).join("; ")})`;
+    }
     case "order_set_suggestion": {
       const n = Array.isArray(c.items) ? c.items.length : 0;
       return `order set "${String(c.order_set_id)}" (${n} item${n === 1 ? "" : "s"})`;
@@ -754,7 +794,10 @@ export function drugConditionAlertRules(
   }));
 }
 
-/** A care-gap rule: rows in rule_order, one per gap_key (the first row wins). */
+/**
+ * A care-gap rule: every gap of every row (the row's own and those in `gaps`) in rule_order, one per gap_key (the first
+ * in rule order wins; ties keep row order).
+ */
 export type CareGapRule = {
   gapKey: string;
   message: string;
@@ -765,18 +808,25 @@ export type CareGapRule = {
   conditionScope: ConditionScope;
 };
 
+/** The gaps one care_gap config carries: its own, then those in `gaps`. Pure. */
+export function careGapEntriesOf(config: CareGapConfig): CareGapEntry[] {
+  const { gaps, ...own } = config;
+  return [own, ...(Array.isArray(gaps) ? gaps : [])];
+}
+
 export function careGapRules(uses: ValueSetUseOf<"care_gap">[]): CareGapRule[] {
   const out: CareGapRule[] = [];
-  for (const u of byOrder(uses, (x) => x.config.rule_order)) {
-    if (out.some((r) => r.gapKey === u.config.gap_key)) continue;
+  const entries = uses.flatMap((u) => careGapEntriesOf(u.config));
+  for (const g of byOrder(entries, (x) => x.rule_order)) {
+    if (out.some((r) => r.gapKey === g.gap_key)) continue;
     out.push({
-      gapKey: u.config.gap_key,
-      message: u.config.message,
-      severity: u.config.severity,
-      conditionSet: u.config.condition_set,
-      expectedSet: u.config.expected_set,
-      lookbackDays: u.config.lookback_days,
-      conditionScope: u.config.condition_scope ?? "active",
+      gapKey: g.gap_key,
+      message: g.message,
+      severity: g.severity,
+      conditionSet: g.condition_set,
+      expectedSet: g.expected_set,
+      lookbackDays: g.lookback_days,
+      conditionScope: g.condition_scope ?? "active",
     });
   }
   return out;
