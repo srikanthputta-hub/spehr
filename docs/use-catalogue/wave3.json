@@ -1,0 +1,988 @@
+[
+ {
+  "rank": 1,
+  "name": "Specialist Consult Triggers (existing dependency, packet in flight)",
+  "vocabulary": "SNOMED CT",
+  "concept": "Diagnoses that should prompt a specialist consult (stroke -> Neurology, ACS/HF/AF -> Cardiology, sepsis -> ID, PE -> Pulmonology, ...); the specialty per code comes from src/data/value-set-attributes.json.",
+  "roots": [
+   "422504002 Ischemic stroke",
+   "394659003 Acute coronary syndrome",
+   "84114007 Heart failure (16 members, see SEARCH_PLAN_REGISTRY 'specialist consult triggers')"
+  ],
+  "consumer": "Auto Doc — Specialist Consult",
+  "file": "src/components/patient/ClinicalTriggersBanner.tsx:66-122 (consult banner, by library name via loadPublishedValueSetsForConsumer); src/lib/value-set-attributes.ts:21 + src/data/value-set-attributes.json (recommended_specialty)",
+  "replaces_or_enables": "Turns on a dead consumer: the dependency row is UNBOUND, so the consult banner never shows today. No hardcoded list to remove; the 16 codes and specialties are already in the attributes table.",
+  "use_kind": "(none needed: the banner reads the bound dependency directly)",
+  "use_spec": null,
+  "live_table": "conditions.snomed_code (the banner reads conditions only)",
+  "live_matches": "85 pts (20 admitted) via conditions; 284 pts (35 admitted) if patients.snomed_codes were also read",
+  "verdict": "STRONG",
+  "reason": "Real consumer waiting on an unbound dependency, live codes for 13 of 16 members; no new kind.",
+  "ready_on_import": true,
+  "needs": "Finish packet req-specialist-consult-triggers-71ec978c (status authoring_in_vsac). Optional: let the banner read patients.snomed_codes too (structural gap 2)."
+ },
+ {
+  "rank": 2,
+  "name": "SPEHR Readmission Risk Conditions (HRRP)",
+  "vocabulary": "SNOMED CT",
+  "concept": "CMS Hospital Readmissions Reduction Program conditions: AMI, heart failure, pneumonia, COPD (plus elective THA/TKA and CABG as procedures). An 'Admitted · Readmission risk' cohort tile.",
+  "roots": [
+   "57054005 Acute myocardial infarction (+394659003 ACS as admitted)",
+   "84114007 Heart failure",
+   "233604007 Pneumonia; 13645005 COPD"
+  ],
+  "consumer": "Cohort Counts Strip",
+  "file": "src/hooks/useCohortCounts.ts:146-151 (active conditions of admitted patients, set read by library name); src/components/analytics/CohortCountsStrip.tsx",
+  "replaces_or_enables": "NEW tile. Today the strip has one tile (High-Acuity); readmission risk is a standard bed-board/case-management census.",
+  "use_kind": "cohort_tile",
+  "use_spec": {
+   "use_type": "cohort_tile",
+   "consumer": "Cohort Counts Strip",
+   "value_set_name": "SPEHR Readmission Risk Conditions (HRRP)",
+   "config": {
+    "tile_key": "readmission-risk",
+    "label": "Readmission Risk",
+    "subtitle": "CMS HRRP conditions value set",
+    "description": "acute MI, heart failure, pneumonia, COPD",
+    "order": 20
+   }
+  },
+  "live_table": "conditions.snomed_code (tile); patients.snomed_codes (AMI/pneumonia live there)",
+  "live_matches": "Tile as built: 16 admitted (HF 11, COPD 16 overlap); all sources: 25 of 85 admitted, 222 pts total (AMI/ACS 54, COPD 86, HF 31, CAP 28)",
+  "verdict": "STRONG",
+  "reason": "Existing kind, live codes, real census use; a draft packet already exists to adopt.",
+  "ready_on_import": true,
+  "needs": "Adopt draft packet cms-hospital-readmissions-reduction-program-hrrp-conditions-f4c83ff7 (its seeds are ICD-10; author in SNOMED). The tile misses AMI/pneumonia until useCohortCounts also reads patients.snomed_codes (structural gap 2)."
+ },
+ {
+  "rank": 3,
+  "name": "SPEHR VTE Risk Conditions",
+  "vocabulary": "SNOMED CT",
+  "concept": "Inpatient VTE risk factors (Padua/IMPROVE style): acute stroke, heart failure, sepsis, acute respiratory illness, active cancer, hip fracture, ACS. Care gap: admitted with a VTE risk condition and no anticoagulant order in 2 days (VTE-1 core measure).",
+  "roots": [
+   "422504002 Ischemic stroke; 84114007 Heart failure; 91302008 Sepsis",
+   "363346000 Malignant neoplastic disease (active cancer)",
+   "359820003 Fracture of neck of femur; 195951007 AECOPD; 385093006 CAP"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap. No VTE prophylaxis check exists anywhere; the expected set Anticoagulants is already published (includes heparin 5224, enoxaparin 67108).",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR VTE Risk Conditions",
+   "config": {
+    "gap_key": "vte-prophylaxis",
+    "message": "Admitted with a VTE risk factor and no anticoagulant ordered: assess bleeding risk and start pharmacological prophylaxis (enoxaparin 40 mg SC daily or heparin 5000 units SC q8-12h) or document mechanical prophylaxis",
+    "severity": "MODERATE",
+    "condition_set": "SPEHR VTE Risk Conditions",
+    "expected_set": "Anticoagulants",
+    "lookback_days": 2,
+    "rule_order": 60,
+    "condition_scope": "encounter"
+   }
+  },
+  "live_table": "patients.snomed_codes + conditions (condition side); medication_orders.rxnorm_code / ingredient_rxcui (Anticoagulants)",
+  "live_matches": "269 pts (31 admitted) with a risk condition; 248 (26 admitted) have no anticoagulant order",
+  "verdict": "STRONG",
+  "reason": "Largest live gap in the operations areas, existing kind, partner set already published.",
+  "ready_on_import": true,
+  "needs": "Author the condition set (members shape)."
+ },
+ {
+  "rank": 4,
+  "name": "SPEHR Heart Failure x SPEHR ACE Inhibitors and ARBs (both wave 1 orders): HF discharge ACEi/ARB gap",
+  "vocabulary": "SNOMED CT + RxNorm",
+  "concept": "Heart failure with no ACE inhibitor / ARB / ARNI ordered (HF core measure: ACEi/ARB at discharge for LVSD).",
+  "roots": [
+   "existing order 'SPEHR Heart Failure'",
+   "existing order 'SPEHR ACE Inhibitors and ARBs'"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW discharge-planning gap; zero new authoring.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Heart Failure",
+   "config": {
+    "gap_key": "acei-arb-heart-failure",
+    "message": "Heart failure without an ACE inhibitor, ARB or ARNI: start one before discharge unless contraindicated (hyperkalaemia, AKI, angioedema)",
+    "severity": "MODERATE",
+    "condition_set": "SPEHR Heart Failure",
+    "expected_set": "SPEHR ACE Inhibitors and ARBs",
+    "lookback_days": 365,
+    "rule_order": 70
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes; medication_orders (lisinopril 29046 is the only RAAS drug live)",
+  "live_matches": "31 HF pts (11 admitted); 21 (6 admitted) have no ACEi/ARB",
+  "verdict": "STRONG",
+  "reason": "Core measure, real gap, both sets already ordered.",
+  "ready_on_import": true,
+  "needs": "Seed the row by migration on SPEHR Heart Failure (as 20261217110000_wave2_care_gaps_seed.sql did for stroke): the RAAS order's use is drug_pair_alert. Silent until both sets are published."
+ },
+ {
+  "rank": 5,
+  "name": "SPEHR Beta Blockers",
+  "vocabulary": "RxNorm",
+  "concept": "Beta-adrenergic blockers. Care gap: heart failure with no evidence-based beta blocker (carvedilol, metoprolol succinate, bisoprolol).",
+  "roots": [
+   "members: metoprolol 6918, carvedilol 20352, bisoprolol 19484, atenolol 1202, propranolol 8787, nebivolol 31555, labetalol 6185"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap; gives the wave 1 WEAK set 'SPEHR Beta Blockers' a real consumer.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Beta Blockers",
+   "config": {
+    "gap_key": "beta-blocker-heart-failure",
+    "message": "Heart failure without a beta blocker: start carvedilol, metoprolol succinate or bisoprolol once euvolaemic unless contraindicated",
+    "severity": "MODERATE",
+    "condition_set": "SPEHR Heart Failure",
+    "expected_set": "SPEHR Beta Blockers",
+    "lookback_days": 365,
+    "rule_order": 71
+   }
+  },
+  "live_table": "medication_orders.rxnorm_code / ingredient_rxcui",
+  "live_matches": "0 beta-blocker orders live; all 31 HF pts (11 admitted) have the gap (and all 51 ACS pts)",
+  "verdict": "STRONG",
+  "reason": "Guideline-directed therapy with a 100% gap; condition side matches live data.",
+  "ready_on_import": true,
+  "needs": "Author (members shape). The drug side matches nothing until a beta blocker is ordered, which is the point of the gap."
+ },
+ {
+  "rank": 6,
+  "name": "SPEHR Antiplatelet Agents",
+  "vocabulary": "RxNorm",
+  "concept": "Antiplatelet agents. Care gap: acute coronary syndrome with no antiplatelet (AMI core measure: aspirin at arrival/discharge).",
+  "roots": [
+   "members: aspirin 1191, clopidogrel 32968, prasugrel 613391, ticagrelor 1116632"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288; replaces the 'aspirin' substring check in supabase/functions/_shared/discharge-narrative.ts:411-416 (HIGH_ACUITY_RULES)",
+  "replaces_or_enables": "NEW coded gap; the discharge summary's ACS 'missing aspirin' flag matches the med NAME and the chief-complaint text.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Antiplatelet Agents",
+   "config": {
+    "gap_key": "antiplatelet-acs",
+    "message": "Acute coronary syndrome without an antiplatelet: give aspirin 162-325 mg now and continue 81 mg daily at discharge unless contraindicated",
+    "severity": "HIGH",
+    "condition_set": "SPEHR Acute Coronary Syndrome",
+    "expected_set": "SPEHR Antiplatelet Agents",
+    "lookback_days": 365,
+    "rule_order": 72
+   }
+  },
+  "live_table": "medication_orders (aspirin 1191: 35 pts)",
+  "live_matches": "51 ACS pts (4 admitted); 37 (4 admitted) have no antiplatelet",
+  "verdict": "STRONG",
+  "reason": "Core measure, real gap; gives the wave 1 WEAK 'SPEHR Antiplatelet Agents' set a consumer.",
+  "ready_on_import": true,
+  "needs": "Author (members shape)."
+ },
+ {
+  "rank": 7,
+  "name": "SPEHR P2Y12 Inhibitors",
+  "vocabulary": "RxNorm",
+  "concept": "P2Y12 inhibitors. Care gap: ACS with no P2Y12 inhibitor (dual antiplatelet therapy at discharge).",
+  "roots": [
+   "members: clopidogrel 32968, prasugrel 613391, ticagrelor 1116632"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap (DAPT after ACS).",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR P2Y12 Inhibitors",
+   "config": {
+    "gap_key": "p2y12-acs",
+    "message": "Acute coronary syndrome without a P2Y12 inhibitor: add ticagrelor or clopidogrel to aspirin (DAPT for 12 months) unless bleeding risk is prohibitive",
+    "severity": "MODERATE",
+    "condition_set": "SPEHR Acute Coronary Syndrome",
+    "expected_set": "SPEHR P2Y12 Inhibitors",
+    "lookback_days": 365,
+    "rule_order": 73
+   }
+  },
+  "live_table": "medication_orders",
+  "live_matches": "0 P2Y12 orders live; all 51 ACS pts (4 admitted) have the gap",
+  "verdict": "STRONG",
+  "reason": "Guideline gap on the largest acute cohort; condition side live.",
+  "ready_on_import": true,
+  "needs": "Author (members shape)."
+ },
+ {
+  "rank": 8,
+  "name": "COPD (published) x SPEHR Inhaled Anticholinergic Bronchodilators (wave 2 order): COPD discharge inhaler gap",
+  "vocabulary": "SNOMED CT + RxNorm",
+  "concept": "COPD with no long-acting maintenance bronchodilator ordered (discharge on LAMA/LABA after an exacerbation).",
+  "roots": [
+   "existing published 'COPD'",
+   "existing order 'SPEHR Inhaled Anticholinergic Bronchodilators' (tiotropium 69120 live)"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap; zero new authoring.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "COPD",
+   "config": {
+    "gap_key": "maintenance-inhaler-copd",
+    "message": "COPD without a long-acting bronchodilator: start a LAMA (e.g. tiotropium) before discharge and check inhaler technique",
+    "severity": "MODERATE",
+    "condition_set": "COPD",
+    "expected_set": "SPEHR Inhaled Anticholinergic Bronchodilators",
+    "lookback_days": 365,
+    "rule_order": 74
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes; medication_orders (tiotropium 69120: 61 pts)",
+  "live_matches": "86 COPD pts (18 admitted); 24 (2 admitted) without a maintenance inhaler",
+  "verdict": "STRONG",
+  "reason": "Real gap, both sets exist or are ordered.",
+  "ready_on_import": true,
+  "needs": "Seed the row by migration on the published 'COPD' set (its use today is chart_chip). Silent until the wave 2 anticholinergic set is published."
+ },
+ {
+  "rank": 9,
+  "name": "SPEHR Mineralocorticoid Receptor Antagonists",
+  "vocabulary": "RxNorm",
+  "concept": "Mineralocorticoid receptor antagonists. Care gap: heart failure without spironolactone/eplerenone (GDMT).",
+  "roots": [
+   "members: spironolactone 9997, eplerenone 298869, finerenone 2562811 (verify)"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Mineralocorticoid Receptor Antagonists",
+   "config": {
+    "gap_key": "mra-heart-failure",
+    "message": "Heart failure without a mineralocorticoid receptor antagonist: consider spironolactone if eGFR > 30 and potassium < 5.0",
+    "severity": "INFO",
+    "condition_set": "SPEHR Heart Failure",
+    "expected_set": "SPEHR Mineralocorticoid Receptor Antagonists",
+    "lookback_days": 365,
+    "rule_order": 75
+   }
+  },
+  "live_table": "medication_orders",
+  "live_matches": "0 MRA orders live; all 31 HF pts (11 admitted) have the gap",
+  "verdict": "STRONG",
+  "reason": "Guideline gap, condition side live; lower rank because HFrEF vs HFpEF is not coded.",
+  "ready_on_import": true,
+  "needs": "Author (members shape). INFO severity because ejection fraction is not in the data."
+ },
+ {
+  "rank": 10,
+  "name": "SPEHR Acute Coronary Syndrome (wave 1 order) x SPEHR Beta Blockers: ACS beta-blocker gap",
+  "vocabulary": "SNOMED CT + RxNorm",
+  "concept": "ACS with no beta blocker (AMI secondary prevention).",
+  "roots": [
+   "existing order 'SPEHR Acute Coronary Syndrome'",
+   "SPEHR Beta Blockers (this wave)"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Acute Coronary Syndrome",
+   "config": {
+    "gap_key": "beta-blocker-acs",
+    "message": "Acute coronary syndrome without a beta blocker: start oral metoprolol within 24 h unless heart failure, shock or bradycardia",
+    "severity": "MODERATE",
+    "condition_set": "SPEHR Acute Coronary Syndrome",
+    "expected_set": "SPEHR Beta Blockers",
+    "lookback_days": 365,
+    "rule_order": 76
+   }
+  },
+  "live_table": "patients.snomed_codes (394659003); medication_orders",
+  "live_matches": "51 ACS pts (4 admitted), all without a beta blocker",
+  "verdict": "STRONG",
+  "reason": "Real gap, no extra authoring beyond SPEHR Beta Blockers.",
+  "ready_on_import": true,
+  "needs": "Seed the row by migration on SPEHR Acute Coronary Syndrome (its catalogue use is order_set_trigger; SPEHR Beta Blockers' own row is the HF gap)."
+ },
+ {
+  "rank": 11,
+  "name": "SPEHR Ischemic Stroke (published) x SPEHR Antiplatelet Agents: stroke discharge antithrombotic gap",
+  "vocabulary": "SNOMED CT + RxNorm",
+  "concept": "Ischaemic stroke discharged without an antithrombotic (STK-2).",
+  "roots": [
+   "existing published 'SPEHR Ischemic Stroke'",
+   "SPEHR Antiplatelet Agents (this wave)"
+  ],
+  "consumer": "Care Gaps",
+  "file": "src/lib/care-gaps.ts:239-300 (loadCareGapsForMrn: conditions + patients.snomed_codes vs medication_orders); read by src/components/patient/PreventiveScreeningWidget.tsx:22 and src/hooks/useCdsSuggestionsWatcher.ts:288",
+  "replaces_or_enables": "NEW gap; replaces the 'aspirin' substring in discharge-narrative.ts:417-422.",
+  "use_kind": "care_gap",
+  "use_spec": {
+   "use_type": "care_gap",
+   "consumer": "Care Gaps",
+   "value_set_name": "SPEHR Ischemic Stroke",
+   "config": {
+    "gap_key": "antithrombotic-ischemic-stroke",
+    "message": "Ischaemic stroke without an antithrombotic: start aspirin (or anticoagulation if AF) by end of day 2 unless thrombolysed in the last 24 h",
+    "severity": "HIGH",
+    "condition_set": "SPEHR Ischemic Stroke",
+    "expected_set": "SPEHR Antiplatelet Agents",
+    "lookback_days": 365,
+    "rule_order": 77
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes; medication_orders",
+  "live_matches": "45 stroke pts (3 admitted); all 45 without aspirin/clopidogrel",
+  "verdict": "STRONG",
+  "reason": "Core measure, 100% gap.",
+  "ready_on_import": false,
+  "needs": "Cannot be stored today: value_set_uses is UNIQUE (consumer, value_set_name, use_type) and both owners already carry a care_gap row (stroke: statin gap; antiplatelets: ACS gap). Add gap_key to the key, or allow a care_gap row on a third alias (structural gap 1)."
+ },
+ {
+  "rank": 12,
+  "name": "SPEHR Readmission Risk Conditions (HRRP): post-discharge follow-up rule",
+  "vocabulary": "SNOMED CT",
+  "concept": "HRRP conditions need a follow-up visit within 7 days of discharge (HF 7-day follow-up; AMI/COPD/pneumonia transitional care).",
+  "roots": [
+   "same set as the cohort tile"
+  ],
+  "consumer": "Discharge Follow-Up Scheduling (new consumer name)",
+  "file": "supabase/functions/ghost-discharge-worker/index.ts:140-200 (maybeScheduleRecall: random recall_rate, every patient PCP at DEFAULT_FOLLOW_UP_DAYS) + :609 (followUpDays); supabase/functions/_shared/discharge-narrative.ts:182 (DEFAULT_FOLLOW_UP_DAYS = 7), :947-957 (Follow-Up Care text); src/routes/patient.$mrn.tsx:3228 (DischargeDialog default 'Follow up with PCP in 7 days')",
+  "replaces_or_enables": "Replaces the coin flip (system_settings.recall_rate 0.3) and the one-size 7-day PCP visit: an HRRP patient always gets a recall appointment, with the right specialty and window, and the discharge text says so.",
+  "use_kind": "follow_up_rule (PROPOSED)",
+  "use_spec": {
+   "use_type": "follow_up_rule",
+   "consumer": "Discharge Follow-Up Scheduling",
+   "value_set_name": "SPEHR Readmission Risk Conditions (HRRP)",
+   "config": {
+    "rule_key": "hrrp-7-day",
+    "days": 7,
+    "specialty": "Primary Care",
+    "always_schedule": true,
+    "service_type": "Post-discharge follow-up (readmission risk)",
+    "order": 10
+   }
+  },
+  "live_table": "fhir_appointments (origin 'recall', 556 rows); patients.snomed_codes + conditions",
+  "live_matches": "146 discharged HRRP pts; 67 have no follow-up appointment at all; 27 HRRP pts were readmitted via recall",
+  "verdict": "STRONG",
+  "reason": "Live appointments table and a real scheduler; the rule decides who gets a visit and when.",
+  "ready_on_import": false,
+  "needs": "New kind follow_up_rule {rule_key, days 1-90, specialty, always_schedule, service_type, order}; reader in ghost-discharge-worker maybeScheduleRecall and in buildDischargeMarkdown's Follow-Up Care. Shortest matching days wins. Note the 36 h purge: appointment days are compressed by recall_offset settings in the simulation."
+ },
+ {
+  "rank": 13,
+  "name": "Type 2 diabetes mellitus (published): diabetes follow-up rule",
+  "vocabulary": "SNOMED CT",
+  "concept": "Diabetes needs a follow-up visit (PCP/endocrinology) within 14 days of discharge, with an HbA1c.",
+  "roots": [
+   "existing published 'Type 2 diabetes mellitus'"
+  ],
+  "consumer": "Discharge Follow-Up Scheduling (new consumer name)",
+  "file": "supabase/functions/ghost-discharge-worker/index.ts:140-200 (maybeScheduleRecall: random recall_rate, every patient PCP at DEFAULT_FOLLOW_UP_DAYS) + :609 (followUpDays); supabase/functions/_shared/discharge-narrative.ts:182 (DEFAULT_FOLLOW_UP_DAYS = 7), :947-957 (Follow-Up Care text); src/routes/patient.$mrn.tsx:3228 (DischargeDialog default 'Follow up with PCP in 7 days')",
+  "replaces_or_enables": "NEW diagnosis-specific follow-up; zero authoring.",
+  "use_kind": "follow_up_rule (PROPOSED)",
+  "use_spec": {
+   "use_type": "follow_up_rule",
+   "consumer": "Discharge Follow-Up Scheduling",
+   "value_set_name": "Type 2 diabetes mellitus",
+   "config": {
+    "rule_key": "diabetes-14-day",
+    "days": 14,
+    "specialty": "Endocrinology",
+    "always_schedule": false,
+    "service_type": "Diabetes follow-up",
+    "order": 30
+   }
+  },
+  "live_table": "conditions.snomed_code (44054006)",
+  "live_matches": "98 pts (13 admitted)",
+  "verdict": "STRONG",
+  "reason": "Published set, live codes; needs the follow_up_rule kind only.",
+  "ready_on_import": false,
+  "needs": "follow_up_rule kind + reader (as above)."
+ },
+ {
+  "rank": 14,
+  "name": "SPEHR Ischemic Stroke (published): stroke neurology follow-up rule",
+  "vocabulary": "SNOMED CT",
+  "concept": "Ischaemic stroke needs neurology / stroke-clinic follow-up within 14 days.",
+  "roots": [
+   "existing published 'SPEHR Ischemic Stroke'"
+  ],
+  "consumer": "Discharge Follow-Up Scheduling (new consumer name)",
+  "file": "supabase/functions/ghost-discharge-worker/index.ts:140-200 (maybeScheduleRecall: random recall_rate, every patient PCP at DEFAULT_FOLLOW_UP_DAYS) + :609 (followUpDays); supabase/functions/_shared/discharge-narrative.ts:182 (DEFAULT_FOLLOW_UP_DAYS = 7), :947-957 (Follow-Up Care text); src/routes/patient.$mrn.tsx:3228 (DischargeDialog default 'Follow up with PCP in 7 days')",
+  "replaces_or_enables": "NEW; zero authoring.",
+  "use_kind": "follow_up_rule (PROPOSED)",
+  "use_spec": {
+   "use_type": "follow_up_rule",
+   "consumer": "Discharge Follow-Up Scheduling",
+   "value_set_name": "SPEHR Ischemic Stroke",
+   "config": {
+    "rule_key": "stroke-14-day",
+    "days": 14,
+    "specialty": "Neurology",
+    "always_schedule": true,
+    "service_type": "Stroke clinic follow-up",
+    "order": 20
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes (422504002)",
+  "live_matches": "46 pts (7 admitted)",
+  "verdict": "STRONG",
+  "reason": "Published set, live codes.",
+  "ready_on_import": false,
+  "needs": "follow_up_rule kind + reader."
+ },
+ {
+  "rank": 15,
+  "name": "Nursing-board alert pill: Sepsis Indicators, SPEHR Ischemic Stroke (published) + SPEHR Acute Coronary Syndrome, SPEHR Hyperglycemic Crisis (wave 1 orders)",
+  "vocabulary": "SNOMED CT",
+  "concept": "The diagnosis-driven status pill on the nursing board (Sepsis Watch, Cath Lab Alert, Stroke Alert, ABG/Insulin Protocol).",
+  "roots": [
+   "existing sets; no new authoring"
+  ],
+  "consumer": "Nursing Board Alert Pill (new consumer name)",
+  "file": "src/routes/nursing-board.tsx:79-87 (classifyAlert: substring 'sepsis' / 'stemi' / 'stroke' on chief_complaint) + :163-177",
+  "replaces_or_enables": "Replaces a free-text keyword match on chief_complaint with the patient's codes. Example: 'crushing substernal chest pressure' never says 'stemi', so ACS patients show 'Stable'.",
+  "use_kind": "board_alert (PROPOSED)",
+  "use_spec": {
+   "use_type": "board_alert",
+   "consumer": "Nursing Board Alert Pill",
+   "value_set_name": "SPEHR Acute Coronary Syndrome",
+   "config": {
+    "alert_key": "cath-lab",
+    "label": "Cath Lab Alert",
+    "status": "critical",
+    "order": 20
+   }
+  },
+  "live_table": "patients.snomed_codes + conditions (admitted)",
+  "live_matches": "Admitted now: ACS codes 7 vs text 'stemi' 0; stroke codes 6 vs text 'stroke' 2; sepsis and DKA 0 either way",
+  "verdict": "STRONG",
+  "reason": "Zero authoring, real consumer, the keyword path misses most live cases.",
+  "ready_on_import": false,
+  "needs": "New kind board_alert {alert_key, label, status critical|warning, order}: one row per set (Sepsis Indicators 10, SPEHR Acute Coronary Syndrome 20, SPEHR Ischemic Stroke 30, SPEHR Hyperglycemic Crisis 40); keyword fallback kept when no row. Rows on published sets seeded by migration."
+ },
+ {
+  "rank": 16,
+  "name": "SPEHR Fall Risk Conditions (wave 1 order) + Fall (published): fall-precautions nursing task",
+  "vocabulary": "SNOMED CT",
+  "concept": "Fall precautions (bed alarm, non-slip socks, hourly rounding, Morse scale each shift).",
+  "roots": [
+   "existing order 'SPEHR Fall Risk Conditions'",
+   "existing published 'Fall'"
+  ],
+  "consumer": "Nursing Board Tasks (new consumer name)",
+  "file": "src/routes/nursing-board.tsx:319 and :542 (task: \"—\" hardcoded for every row)",
+  "replaces_or_enables": "NEW: fills the empty Task column on the nursing board.",
+  "use_kind": "nursing_task (PROPOSED)",
+  "use_spec": {
+   "use_type": "nursing_task",
+   "consumer": "Nursing Board Tasks",
+   "value_set_name": "SPEHR Fall Risk Conditions",
+   "config": {
+    "task_key": "fall-precautions",
+    "label": "Fall precautions",
+    "detail": "Bed alarm on, non-slip socks, hourly rounding, Morse fall scale each shift",
+    "order": 10
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes (syncope 271594007, near syncope 427461000, fall 1912002, osteoporosis 64859006, hip fracture, confusional state)",
+  "live_matches": "45 pts (7 admitted)",
+  "verdict": "STRONG",
+  "reason": "Real empty slot on the board; set already ordered; live codes.",
+  "ready_on_import": false,
+  "needs": "New kind nursing_task {task_key, label <= 24, detail <= 200, order}; reader in nursing-board toRow (first matching rows, joined). The Fall set's row seeded by migration."
+ },
+ {
+  "rank": 17,
+  "name": "SPEHR Aspiration Risk Conditions",
+  "vocabulary": "SNOMED CT",
+  "concept": "Aspiration risk: acute stroke, dysphagia, reduced consciousness (overdose, drowsiness, confusion), facial/bulbar weakness. Nursing task: aspiration precautions, swallow screen before oral intake, HOB 30 degrees.",
+  "roots": [
+   "40739000 Dysphagia",
+   "422504002 Ischemic stroke",
+   "419284004 Altered mental status (+1149222004 Overdose, 8011004 Dysarthria)"
+  ],
+  "consumer": "Nursing Board Tasks (new consumer name)",
+  "file": "src/routes/nursing-board.tsx:319 and :542 (task: \"—\" hardcoded for every row)",
+  "replaces_or_enables": "NEW nursing task (no aspiration check exists).",
+  "use_kind": "nursing_task (PROPOSED)",
+  "use_spec": {
+   "use_type": "nursing_task",
+   "consumer": "Nursing Board Tasks",
+   "value_set_name": "SPEHR Aspiration Risk Conditions",
+   "config": {
+    "task_key": "aspiration",
+    "label": "Aspiration precautions",
+    "detail": "Swallow screen before any oral intake; head of bed at 30 degrees; suction at bedside",
+    "order": 20
+   }
+  },
+  "live_table": "patients.snomed_codes + conditions",
+  "live_matches": "68 pts (10 admitted)",
+  "verdict": "STRONG",
+  "reason": "Live codes; standard stroke/overdose nursing protocol.",
+  "ready_on_import": false,
+  "needs": "nursing_task kind + reader; author (members shape)."
+ },
+ {
+  "rank": 18,
+  "name": "Anticoagulants (published): anticoagulant discharge counselling",
+  "vocabulary": "RxNorm",
+  "concept": "Patients on an anticoagulant need bleeding-risk counselling and follow-up (INR clinic for warfarin) in the discharge instructions.",
+  "roots": [
+   "existing published 'Anticoagulants'"
+  ],
+  "consumer": "Discharge Instructions (new consumer name)",
+  "file": "supabase/functions/_shared/discharge-narrative.ts:968-975 (Patient Education & Counseling: the same generic lines for every patient)",
+  "replaces_or_enables": "NEW: diagnosis/drug-specific lines in Patient Education & Counseling instead of identical text for everyone.",
+  "use_kind": "discharge_instruction (PROPOSED)",
+  "use_spec": {
+   "use_type": "discharge_instruction",
+   "consumer": "Discharge Instructions",
+   "value_set_name": "Anticoagulants",
+   "config": {
+    "instruction_key": "anticoagulant",
+    "match_on": "medication_orders",
+    "text": "You are taking a blood thinner. Watch for bleeding (black stools, blood in urine, unusual bruising), avoid NSAIDs such as ibuprofen, and do not stop it without talking to your doctor.",
+    "order": 10
+   }
+  },
+  "live_table": "medication_orders.rxnorm_code / ingredient_rxcui",
+  "live_matches": "43 pts (6 admitted, 37 discharged)",
+  "verdict": "STRONG",
+  "reason": "Zero authoring; live orders.",
+  "ready_on_import": false,
+  "needs": "New kind discharge_instruction {instruction_key, text <= 400, match_on conditions|medication_orders, order}; reader in buildDischargeMarkdown. Row seeded by migration (Anticoagulants already carries two Safety Alerts uses)."
+ },
+ {
+  "rank": 19,
+  "name": "SPEHR Heart Failure (wave 1 order): heart-failure discharge education",
+  "vocabulary": "SNOMED CT",
+  "concept": "HF discharge instructions (daily weights, 2 g sodium, fluid limit, when to call: HF-1).",
+  "roots": [
+   "existing order 'SPEHR Heart Failure'"
+  ],
+  "consumer": "Discharge Instructions (new consumer name)",
+  "file": "supabase/functions/_shared/discharge-narrative.ts:968-975 (Patient Education & Counseling: the same generic lines for every patient)",
+  "replaces_or_enables": "NEW diagnosis-specific instructions.",
+  "use_kind": "discharge_instruction (PROPOSED)",
+  "use_spec": {
+   "use_type": "discharge_instruction",
+   "consumer": "Discharge Instructions",
+   "value_set_name": "SPEHR Heart Failure",
+   "config": {
+    "instruction_key": "heart-failure",
+    "match_on": "conditions",
+    "text": "Weigh yourself every morning. Call your doctor if you gain more than 2 lb in a day or 5 lb in a week, or if swelling or breathlessness gets worse. Limit salt to 2 g a day.",
+    "order": 20
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes",
+  "live_matches": "31 pts (11 admitted)",
+  "verdict": "STRONG",
+  "reason": "Live codes; set already ordered.",
+  "ready_on_import": false,
+  "needs": "discharge_instruction kind + reader; row seeded by migration."
+ },
+ {
+  "rank": 20,
+  "name": "COPD (published): COPD discharge education",
+  "vocabulary": "SNOMED CT",
+  "concept": "COPD discharge instructions (inhaler technique, action plan, smoking cessation).",
+  "roots": [
+   "existing published 'COPD'"
+  ],
+  "consumer": "Discharge Instructions (new consumer name)",
+  "file": "supabase/functions/_shared/discharge-narrative.ts:968-975 (Patient Education & Counseling: the same generic lines for every patient)",
+  "replaces_or_enables": "NEW diagnosis-specific instructions.",
+  "use_kind": "discharge_instruction (PROPOSED)",
+  "use_spec": {
+   "use_type": "discharge_instruction",
+   "consumer": "Discharge Instructions",
+   "value_set_name": "COPD",
+   "config": {
+    "instruction_key": "copd",
+    "match_on": "conditions",
+    "text": "Use your maintenance inhaler every day, even when you feel well. Follow your COPD action plan and seek care if breathlessness or sputum colour worsens. Stopping smoking is the most effective treatment.",
+    "order": 30
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes",
+  "live_matches": "86 pts (18 admitted)",
+  "verdict": "STRONG",
+  "reason": "Published set, live codes.",
+  "ready_on_import": false,
+  "needs": "discharge_instruction kind + reader."
+ },
+ {
+  "rank": null,
+  "name": "Isolation Precaution Diagnoses (existing dependency, packet in flight)",
+  "vocabulary": "SNOMED CT",
+  "concept": "Contact / droplet / airborne precaution diagnoses (MRSA, C. difficile, TB, measles, varicella, influenza, COVID-19); precaution type per code from value-set-attributes.json.",
+  "roots": [
+   "266096002 MRSA infection",
+   "186431008 C. difficile infection",
+   "56717001 Tuberculosis (7 members)"
+  ],
+  "consumer": "Auto Admin — Isolation/Status Flags",
+  "file": "src/components/admissions/BedManagementBoard.tsx:131-156 (precaution badge) + :346; src/components/patient/ClinicalTriggersBanner.tsx:68-129",
+  "replaces_or_enables": "Turns on the bed-board isolation badge and chart banner (dependency unbound today).",
+  "use_kind": "(none needed)",
+  "use_spec": null,
+  "live_table": "conditions.snomed_code",
+  "live_matches": "0 pts: no isolation diagnosis anywhere (conditions, patients.snomed_codes, diagnosis or complaint text)",
+  "verdict": "WEAK",
+  "reason": "Real consumers, but the simulation never generates an infectious-isolation case; finish the in-flight packet, nothing more.",
+  "ready_on_import": true,
+  "needs": "Finish packet req-isolation-precaution-diagnoses-18385be2; a scenario that seeds MRSA / C. diff / influenza would make it visible."
+ },
+ {
+  "rank": null,
+  "name": "Presenting-complaint sets (10 published) -> department routing",
+  "vocabulary": "SNOMED CT",
+  "concept": "Department / specialty implied by the coded presenting complaint (Chest pain -> Cardiology, Dyspnea -> Pulmonology, Abdominal pain/GERD -> GI, Slurred speech/Weakness of face/Confusional state -> Neurology, Fall -> Traumatology).",
+  "roots": [
+   "existing published sets"
+  ],
+  "consumer": "Department Routing (new consumer name)",
+  "file": "src/lib/chief-complaints.ts:496-538 (routeDepartment: substring keywords); called from src/hooks/useAIAutomation.ts:779, src/lib/auto-doc.server.ts:239,1321, src/lib/facility-specialties.ts:74",
+  "replaces_or_enables": "Would replace the keyword router that sets patients.assigned_department (which picks the attending).",
+  "use_kind": "department_route (PROPOSED)",
+  "use_spec": {
+   "use_type": "department_route",
+   "consumer": "Department Routing",
+   "value_set_name": "Chest pain",
+   "config": {
+    "department": "Cardiology",
+    "order": 10
+   }
+  },
+  "live_table": "conditions + patients.snomed_codes; patients.assigned_department",
+  "live_matches": "Admitted: Chest pain 7, Dyspnea 9, GERD 6, Abdominal pain 3, Fever 10, Confusional state 1; the keyword router already agrees for all but 3",
+  "verdict": "WEAK",
+  "reason": "Works, but the keyword router is already right on live data; value only once intake is coded before routing.",
+  "ready_on_import": false,
+  "needs": "department_route kind; routing runs on chief_complaint text before codes exist, so the reader must run after coding."
+ },
+ {
+  "rank": null,
+  "name": "ESI triage level by presenting complaint (High Acuity ED Presentations + 10 complaint sets)",
+  "vocabulary": "SNOMED CT",
+  "concept": "Emergency Severity Index level 1-5 suggested by presenting complaint.",
+  "roots": [
+   "existing published sets"
+  ],
+  "consumer": "(none: no ESI field or triage screen)",
+  "file": "src/lib/chief-complaints.ts:59-67 (acuity on the random complaint generator only; read by nothing)",
+  "replaces_or_enables": "Would need an ESI column and a triage display.",
+  "use_kind": "triage_level (PROPOSED)",
+  "use_spec": null,
+  "live_table": "patients (no esi column)",
+  "live_matches": "High Acuity 132 pts (10 admitted); presenting-complaint sets 4-58 pts each",
+  "verdict": "WEAK",
+  "reason": "Codes match, but no consumer stores or shows a triage level; High Acuity already drives an alert and a cohort tile.",
+  "ready_on_import": false,
+  "needs": "patients.esi_level (or encounter field) + display on the admissions board, then a triage_level kind."
+ },
+ {
+  "rank": null,
+  "name": "Confusional state (published): delirium-screening nursing task",
+  "vocabulary": "SNOMED CT",
+  "concept": "CAM / CAM-ICU delirium screen each shift.",
+  "roots": [
+   "existing published 'Confusional state'"
+  ],
+  "consumer": "Nursing Board Tasks (new consumer name)",
+  "file": "src/routes/nursing-board.tsx:319 and :542 (task: \"—\" hardcoded for every row)",
+  "replaces_or_enables": "NEW nursing task.",
+  "use_kind": "nursing_task (PROPOSED)",
+  "use_spec": {
+   "use_type": "nursing_task",
+   "consumer": "Nursing Board Tasks",
+   "value_set_name": "Confusional state",
+   "config": {
+    "task_key": "delirium-screen",
+    "label": "CAM each shift",
+    "detail": "Delirium screen (CAM) every shift; reorient, sleep hygiene, avoid sedatives",
+    "order": 30
+   }
+  },
+  "live_table": "conditions",
+  "live_matches": "4 pts (0 admitted); 18 (4 admitted) if altered mental status 419284004 and overdose were included",
+  "verdict": "WEAK",
+  "reason": "Few live matches: the AMS scenario code 419284004 is not in the published set.",
+  "ready_on_import": false,
+  "needs": "nursing_task kind; add 419284004 to the set or author a wider delirium-risk set."
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Suicide and Self-Harm Risk",
+  "vocabulary": "SNOMED CT",
+  "concept": "Suicidal ideation, self-harm, intentional overdose: 1:1 sitter, ligature-safe room, C-SSRS.",
+  "roots": [
+   "6471006 Suicidal thoughts",
+   "1149222004 Overdose (intent not coded)",
+   "708079007 Illicit drug overdose"
+  ],
+  "consumer": "Nursing Board Tasks (new consumer name)",
+  "file": "src/routes/nursing-board.tsx:319 and :542 (task: \"—\" hardcoded for every row)",
+  "replaces_or_enables": "NEW sitter / behavioural-risk task.",
+  "use_kind": "nursing_task (PROPOSED)",
+  "use_spec": null,
+  "live_table": "patients.snomed_codes + conditions",
+  "live_matches": "15 pts (2 admitted), all overdoses; no suicidal-ideation code",
+  "verdict": "WEAK",
+  "reason": "Overdose is not suicide risk without intent; no true self-harm codes live.",
+  "ready_on_import": false,
+  "needs": "nursing_task kind and a scenario with coded intent."
+ },
+ {
+  "rank": null,
+  "name": "SPEHR ICU-Level Conditions",
+  "vocabulary": "SNOMED CT",
+  "concept": "Conditions that usually need ICU or step-down (septic shock, acute respiratory failure, DKA, massive PE, anaphylaxis, overdose with reduced consciousness).",
+  "roots": [
+   "76571007 Septic shock",
+   "65710008 Acute respiratory failure",
+   "420422005 Diabetic ketoacidosis"
+  ],
+  "consumer": "Department Routing (new consumer name)",
+  "file": "src/lib/chief-complaints.ts:533 (routeDepartment: 'icu', 'septic', 'unresponsive' -> Intensive Care Unit)",
+  "replaces_or_enables": "Level-of-care suggestion; no unit / bed type exists to act on it.",
+  "use_kind": "department_route (PROPOSED)",
+  "use_spec": null,
+  "live_table": "patients.snomed_codes + conditions",
+  "live_matches": "88 pts (9 admitted)",
+  "verdict": "WEAK",
+  "reason": "Matches data, but beds have no unit or level of care, so nothing can be routed.",
+  "ready_on_import": false,
+  "needs": "A unit / level-of-care column on bed_management, then department_route or a level_of_care kind."
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Telemetry Monitoring Indications",
+  "vocabulary": "SNOMED CT",
+  "concept": "ACS, arrhythmia, syncope, PE, decompensated HF: admit to telemetry.",
+  "roots": [
+   "394659003 ACS",
+   "49436004 Atrial fibrillation",
+   "271594007 Syncope"
+  ],
+  "consumer": "(none)",
+  "file": "src/routes/patient.$mrn.tsx:422-470 (LiveTelemetry shows simulated vitals for every patient)",
+  "replaces_or_enables": "Would gate the telemetry panel or a telemetry bed request.",
+  "use_kind": "(none fits)",
+  "use_spec": null,
+  "live_table": "patients.snomed_codes + conditions",
+  "live_matches": "176 pts (24 admitted)",
+  "verdict": "WEAK",
+  "reason": "Matches data, no consumer: telemetry is shown for everyone and beds have no type.",
+  "ready_on_import": false,
+  "needs": "A telemetry bed attribute or a monitoring order to drive."
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Inpatient Only Procedures (Starter Set) (published)",
+  "vocabulary": "CPT",
+  "concept": "CMS inpatient-only procedures: recommend inpatient (not observation) status.",
+  "roots": [
+   "existing published set (CABG 33510, valve replacement, transplant ...)"
+  ],
+  "consumer": "Auto Admin — Isolation/Status Flags",
+  "file": "src/components/patient/ClinicalTriggersBanner.tsx:131-134,186-204",
+  "replaces_or_enables": "Already bound and read.",
+  "use_kind": "(none needed)",
+  "use_spec": null,
+  "live_table": "procedures.cpt_code",
+  "live_matches": "0: procedures hold only 9 CPT codes (99284, 87040, 71046, 93010, 80053, 70450, 74177, 73630, 72100)",
+  "verdict": "WEAK",
+  "reason": "Bound and working, but no surgical procedures exist in the data.",
+  "ready_on_import": true,
+  "needs": "Nothing to author; listed so it is not re-ordered."
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Airborne Isolation Diagnoses (negative-pressure room)",
+  "vocabulary": "SNOMED CT",
+  "concept": "TB, measles, varicella, disseminated zoster: negative-pressure room.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "0",
+  "verdict": "SKIP",
+  "reason": "bed_management has no room type and no isolation diagnosis is live; the Airborne subset is already an attribute of Isolation Precaution Diagnoses.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Enhanced Terminal Cleaning Diagnoses (bed turnover level)",
+  "vocabulary": "SNOMED CT",
+  "concept": "C. difficile, norovirus, Candida auris: sporicidal terminal clean.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "0",
+  "verdict": "SKIP",
+  "reason": "Every bed runs the same Cleaning -> Disinfecting -> Making Bed cycle (migration 20260928000000_advance_bed_turnover_server_side.sql:31-42); no per-patient turnover level to set, and no matching diagnosis is live.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Observation-Appropriate Presentations",
+  "vocabulary": "SNOMED CT",
+  "concept": "Chest pain rule-out, syncope, TIA: observation vs inpatient status.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "n/a",
+  "verdict": "SKIP",
+  "reason": "patients has no admission class; status is only Admitted / Discharged.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Elective THA/TKA and CABG (HRRP procedures)",
+  "vocabulary": "SNOMED CT / CPT",
+  "concept": "Elective hip/knee arthroplasty and CABG readmission cohorts.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "0 procedures",
+  "verdict": "SKIP",
+  "reason": "No arthroplasty or CABG procedure rows; knee OA 9 pts and a post-arthroplasty scenario only. Keep them as members of the HRRP set instead.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Restraint Indications",
+  "vocabulary": "SNOMED CT",
+  "concept": "Conditions that may need restraints / restraint monitoring.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "n/a",
+  "verdict": "SKIP",
+  "reason": "No restraint order, flowsheet or consumer; restraint use is an order, not a diagnosis list.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Central Venous Catheter Procedures (central-line care bundle)",
+  "vocabulary": "SNOMED CT / CPT",
+  "concept": "Central line in place: CLABSI bundle tasks.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "0",
+  "verdict": "SKIP",
+  "reason": "No line-insertion procedures in the data (procedures hold 9 CPT codes).",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Pressure Injury Risk Conditions",
+  "vocabulary": "SNOMED CT",
+  "concept": "Braden-driven pressure-injury prevention.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "0",
+  "verdict": "SKIP",
+  "reason": "Wave 1 SKIP stands: no pressure-injury codes live and no Braden data.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "SPEHR Transport / Sitter Needs",
+  "vocabulary": "SNOMED CT",
+  "concept": "Conditions needing monitored transport or a sitter.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "n/a",
+  "verdict": "SKIP",
+  "reason": "No transport or sitter workflow exists to drive.",
+  "ready_on_import": false,
+  "needs": ""
+ },
+ {
+  "rank": null,
+  "name": "Post-discharge follow-up (draft packet, single concept 406151001)",
+  "vocabulary": "SNOMED CT",
+  "concept": "Encounter reason 'post-discharge follow-up'.",
+  "roots": [],
+  "consumer": "(none)",
+  "file": "",
+  "replaces_or_enables": "",
+  "use_kind": "",
+  "use_spec": null,
+  "live_table": "",
+  "live_matches": "5 condition rows",
+  "verdict": "SKIP",
+  "reason": "Single concept, no consumer; the recall readmission is already marked by patients.admission_source = 'recall'.",
+  "ready_on_import": false,
+  "needs": ""
+ }
+]
