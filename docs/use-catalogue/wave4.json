@@ -1,0 +1,1141 @@
+[
+  {
+    "rank": 1,
+    "name": "SPEHR Chronic Condition Risk Adjustment Diagnoses (existing published set): invoice risk-adjustment lines",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Chronic HCC diagnoses (diabetes, COPD, AF, HF, CKD 3-4) that earn a risk-adjustment documentation line on the discharge invoice.",
+    "roots": [
+      "existing set, 8 codes: E11.22, E11.65, E11.9, I48.91, I50.9, J44.9, N18.30, N18.4"
+    ],
+    "consumer": "Auto Admin — Invoice Risk-Adjustment Coding",
+    "file": "src/lib/auto-doc.server.ts:1417-1421 (loads custom_value_sets WHERE clinical_application='Billing') + :1523 matchBillingValueSets; src/lib/billing-pricing.ts:650-674 + :862-873 (one $60 'Diagnosis-Related Risk Adjustment' line per matched ICD-10)",
+    "replaces_or_enables": "ENABLES the risk-adjustment lines that have never been written: 0 of 7,885 fhir_charge_items have code_system ICD-10. The dependency row is bound to this set by value_set_id, but the loader ignores dependencies and filters on clinical_application = 'Billing', which no published set has (this one is NULL). Per matched code: +1 ChargeItem (code = ICD-10, codeSystem 'ICD-10', category 'admin', $60), subtotal +$60, tax +$3, total +$63; the FHIR Invoice gains a lineItem; the finance-board Risk Adjustment Coverage Gaps panel drops the invoice.",
+    "use_kind": "risk_adjustment_line (PROPOSED)",
+    "use_spec": {
+      "use_type": "risk_adjustment_line",
+      "consumer": "Auto Admin — Invoice Risk-Adjustment Coding",
+      "value_set_name": "Chronic Condition Risk-Adjustment Diagnoses",
+      "config": {
+        "unit_price": 60,
+        "label": "Diagnosis-Related Risk Adjustment",
+        "category": "admin",
+        "order": 10
+      }
+    },
+    "live_table": "conditions.icd10_code (patients.icd10_codes only when a patient has no ICD-10 condition row)",
+    "live_matches": "923 invoices: 186 (20%) would carry 211 lines (E11.9 68, J44.9 53, I48.91 50, I50.9 28, E11.65 12) = +$12,660 subtotal, +$13,293 with tax. Only the 37 'issued' invoices are regenerated (balanced ones are skipped): 15 of them change, 18 lines, +$1,134. 38 admitted patients already carry a matching code, so their invoices get the lines at discharge.",
+    "verdict": "STRONG",
+    "reason": "Zero authoring: the set is published, bound, and holds the live codes; only the loader looks in the wrong place.",
+    "ready_on_import": true,
+    "needs": "Either a one-row data fix (clinical_application = 'Billing' on the published set; the current loader then picks it up with no code change), or the proposed kind with auto-doc.server.ts loading by consumer via loadPublishedValueSetsForConsumer. Do not add the set under a name matching /charge\\s*master/ (that slot is the charge master)."
+  },
+  {
+    "rank": 2,
+    "name": "SPEHR Chronic Condition Risk Adjustment Diagnoses (existing published set): finance-board coverage-gap panel",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Same set, second consumer: which discharged patients count as 'chronic' on the Risk Adjustment Coverage Gaps panel.",
+    "roots": [
+      "existing set (8 codes)"
+    ],
+    "consumer": "Finance board: Risk Adjustment Coverage Gaps",
+    "file": "src/routes/finance-board.tsx:599 CHRONIC_RE = /diabet|heart failure|chf|copd|renal|chronic kidney|dialysis/i, tested at :646 against patients.diagnosis / chief_complaint",
+    "replaces_or_enables": "REPLACES the regex on free text. patients.diagnosis is the ACUTE admitting diagnosis (e.g. 'Severe Sepsis'), so the regex misses most chronic patients: on invoiced patients it hits 63, the set hits 213 (37 both, 26 regex-only, 176 set-only).",
+    "use_kind": "risk_adjustment_line (PROPOSED; same row as rank 1)",
+    "use_spec": null,
+    "live_table": "conditions.icd10_code / patients.icd10_codes",
+    "live_matches": "213 invoiced patients by code vs 63 by regex",
+    "verdict": "STRONG",
+    "reason": "Real consumer with a hardcoded regex that disagrees with the coded data by 3x.",
+    "ready_on_import": false,
+    "needs": "Code change in finance-board.tsx to read the set (same proposed kind or the same Billing loader) and conditions.icd10_code instead of patients.diagnosis."
+  },
+  {
+    "rank": 3,
+    "name": "SPEHR Nonspecific Principal Diagnosis Codes",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Symptom and ill-defined codes that a coder must not report as the principal diagnosis when a specific diagnosis exists (R69 illness unspecified, R50.9 fever, R06.00 dyspnoea, R11.2, R10.9, R07.9, R53.83, R52 ...).",
+    "roots": [
+      "R69 Illness, unspecified",
+      "R00-R99 Symptoms, signs and abnormal findings (chapter 18) as members, not a hierarchy root"
+    ],
+    "consumer": "Auto Admin — Invoice principal diagnosis",
+    "file": "src/lib/auto-doc.server.ts:1477-1486 (primary = earliest active condition with an ICD-10 code) -> fhir_invoices.primary_diagnosis_icd10",
+    "replaces_or_enables": "NEW coding edit: skip codes in the set when choosing the principal diagnosis; fall back to the admission's specific code (patients.icd10_codes) or the next specific condition.",
+    "use_kind": "principal_dx_exclusion (PROPOSED)",
+    "use_spec": {
+      "use_type": "principal_dx_exclusion",
+      "consumer": "Auto Admin — Invoice principal diagnosis",
+      "value_set_name": "SPEHR Nonspecific Principal Diagnosis Codes",
+      "config": {
+        "fallback": [
+          "patients.icd10_codes",
+          "conditions"
+        ],
+        "order": 10
+      }
+    },
+    "live_table": "fhir_invoices.primary_diagnosis_icd10 (from conditions.icd10_code)",
+    "live_matches": "732 of 923 invoices (79%) have an R-code principal diagnosis, 479 of them R69; 325 of those patients have a specific admission code on patients.icd10_codes and 238 a specific condition row",
+    "verdict": "STRONG",
+    "reason": "Largest coding defect in the data; one set, one reader.",
+    "needs": "Proposed kind + reader in auto-doc.server.ts. Note patients.icd10_codes is an expansion (structural gap 4): pick its first code, not every code.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 4,
+    "name": "SPEHR CT Abdomen and Pelvis (existing published set): contrast-aware CPT",
+    "vocabulary": "CPT",
+    "concept": "CT abdomen/pelvis without (74176), with (74177), without-then-with (74178) contrast.",
+    "roots": [
+      "existing set, 3 codes: 74176, 74177, 74178"
+    ],
+    "consumer": "Auto Admin — Invoice Imaging Charges",
+    "file": "src/lib/billing-pricing.ts:545-559 resolveGovernedImagingCpt (always picks the code whose display says 'without contrast') + :579-588 IMAGING_PRICE_BY_CPT (no 74177 entry)",
+    "replaces_or_enables": "FIXES the 74176 vs 74177 conflict: every CT A/P report says 'with intravenous and oral contrast' (18 of 18) and procedures carries 74177 for 15 patients, yet 45 invoice lines say 74176. Choosing by contrast changes those lines to 74177; with today's price map that drops each line from $640 to the $350 default unless 74177 is priced.",
+    "use_kind": "imaging_cpt (PROPOSED)",
+    "use_spec": {
+      "use_type": "imaging_cpt",
+      "consumer": "Auto Admin — Invoice Imaging Charges",
+      "value_set_name": "CT Abdomen and Pelvis",
+      "config": {
+        "snomed_codes": [
+          "169071000"
+        ],
+        "contrast": {
+          "none": "74176",
+          "with": "74177",
+          "without_then_with": "74178"
+        },
+        "default": "74177",
+        "advanced": true,
+        "unit_price": {
+          "74176": 640,
+          "74177": 690,
+          "74178": 760
+        }
+      }
+    },
+    "live_table": "radiology_orders.snomed_code 169071000 + report_text; procedures.cpt_code",
+    "live_matches": "18 live CT A/P orders, all contrast; 45 billed 74176 lines (40 + 5); 15 patients with a 74177 procedure, 7 of them billed 74176",
+    "verdict": "STRONG",
+    "reason": "Set already published and bound; the consumer picks the wrong member.",
+    "ready_on_import": false,
+    "needs": "A contrast flag on the order (radiology_orders has none; the technique is only in report_text) and the code to choose by it; add 74177/74178 to IMAGING_PRICE_BY_CPT or carry prices on the use."
+  },
+  {
+    "rank": 5,
+    "name": "SPEHR Imaging Procedure CPT Codes",
+    "vocabulary": "CPT",
+    "concept": "CPT for every exam the radiology board performs: X-ray (71046, 72100, 73110, 73502, 73560, 73610, 71100), US (76700, 93306 echo, 93970 venous duplex), CT (70450, 70490/70491, 71250, 71275 CTA chest, 74176-74178), MRI (70551, 72141, 72148).",
+    "roots": [
+      "members: the CPT codes above (one per exam/contrast state)"
+    ],
+    "consumer": "Auto Admin — Invoice Imaging Charges",
+    "file": "src/lib/billing-pricing.ts:473-519 (IMAGING_CPT_BY_SNOMED, 8 exams + IMAGING_CPT_BY_EXAM regex) + :528-576 (governed lookup, CT A/P only) + :822-840 (one CPT line per radiology_orders row; no hit = no charge)",
+    "replaces_or_enables": "REPLACES the 8-exam literal map and the exam-name regex with a governed SNOMED->CPT table, and ENABLES charges for exams that bill nothing today: echo, CTA chest, CT neck, lumbar spine/wrist/hip/ankle/rib X-ray, venous Doppler (32 of 136 live orders, 24%). Also fixes 'MRI Spine' billing as cervical 72141 for lumbar patients (8 of 9 have M51/M54).",
+    "use_kind": "imaging_cpt (PROPOSED)",
+    "use_spec": {
+      "use_type": "imaging_cpt",
+      "consumer": "Auto Admin — Invoice Imaging Charges",
+      "value_set_name": "SPEHR Imaging Procedure CPT Codes",
+      "config": {
+        "map": {
+          "40701008": "93306",
+          "411251000119104": "71275",
+          "169068008": "70491",
+          "840361000": "72100",
+          "713024005": "73110",
+          "783628002": "73502",
+          "1290459008": "73610",
+          "1251531008": "71100",
+          "431218003": "93970"
+        },
+        "advanced_prefixes": [
+          "70",
+          "71250",
+          "71275",
+          "72141",
+          "72148",
+          "74"
+        ]
+      }
+    },
+    "live_table": "radiology_orders.snomed_code (136 rows, 16 exams); procedures.cpt_code",
+    "live_matches": "104 orders billable today; 32 orders produce no charge line (echo 15, CTA chest 4, lumbar XR 4, CT neck 2, wrist 2, hip 2, Doppler 1, ankle 1, rib 1)",
+    "verdict": "STRONG",
+    "reason": "Real revenue leak and a hardcoded map in the invoice path.",
+    "needs": "Proposed kind (SNOMED->CPT map on the use; the set holds the CPT codes) and prices; CatalogueOrder.vocabulary must allow 'CPT' (requirement-content already authors CPT).",
+    "ready_on_import": false
+  },
+  {
+    "rank": 6,
+    "name": "SPEHR Billable Procedure CPT Codes",
+    "vocabulary": "CPT",
+    "concept": "Procedures recorded in procedures.cpt_code that a hospital charges: ED E/M (99284/99285), ECG interpretation (93010), blood culture (87040), CMP (80053), plain films and CT not ordered through radiology.",
+    "roots": [
+      "members: 99283, 99284, 99285, 93010, 87040, 80053, 80048, 85025, 71046, 70450, 74177, 72100, 73630"
+    ],
+    "consumer": "Auto Admin — Invoice charge capture",
+    "file": "src/lib/auto-doc.server.ts:1392-1433 (reads medication_orders, lab_orders, radiology_orders, conditions; never procedures) + src/lib/billing-pricing.ts:680-876 composeCharges",
+    "replaces_or_enables": "NEW charge capture from procedures: one CPT line per procedure in the set, skipping a CPT already billed from radiology_orders (bundling/dedupe).",
+    "use_kind": "charge_capture (PROPOSED)",
+    "use_spec": {
+      "use_type": "charge_capture",
+      "consumer": "Auto Admin — Invoice charge capture",
+      "value_set_name": "SPEHR Billable Procedure CPT Codes",
+      "config": {
+        "source": "procedures",
+        "unit_price": {
+          "99284": 420,
+          "99285": 640,
+          "93010": 95,
+          "87040": 130,
+          "80053": 95
+        },
+        "default_price": 150,
+        "dedupe_against": [
+          "imaging"
+        ],
+        "category": "consultation"
+      }
+    },
+    "live_table": "procedures.cpt_code (496 rows)",
+    "live_matches": "unbilled on invoiced patients: 99284 213, 87040 40, 80053 27, 93010 26, 71046 22 (34 minus 12 already billed), 70450 18 (28 minus 10), 74177 14, 72100 14, 73630 13",
+    "verdict": "STRONG",
+    "reason": "Every invoiced ED patient misses the ED visit charge; codes are live.",
+    "needs": "Proposed kind + reader in generateInvoiceForPatient; prices on the use.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 7,
+    "name": "SPEHR CT Head Medical Necessity Diagnoses ICD-10",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Diagnoses that support CT head (claim edit / ABN check): stroke and TIA, intracranial haemorrhage, head injury, syncope, fall, altered mental status, seizure, headache red flags.",
+    "roots": [
+      "I60-I69 Cerebrovascular diseases",
+      "S06 Intracranial injury",
+      "R55 Syncope",
+      "R41.0 Disorientation",
+      "R40 Somnolence/coma",
+      "G45 TIA",
+      "R56 Convulsions",
+      "W19 Fall"
+    ],
+    "consumer": "Auto Admin — Invoice claim edits",
+    "file": "src/lib/billing-pricing.ts:822-840 (imaging ChargeItem: reasonIcd10Code = radiology_orders.indication_icd10_code, NULL on every row) + :300-311 (urn:spehr:imaging-reason-icd10 extension)",
+    "replaces_or_enables": "NEW: the CT head line (70450/70551) gets its linked diagnosis (reasonIcd10Code) from the patient's codes in the set, and a claim-edit flag when none match. Today every advanced-imaging line has no reason code.",
+    "use_kind": "charge_indication (PROPOSED)",
+    "use_spec": {
+      "use_type": "charge_indication",
+      "consumer": "Auto Admin — Invoice claim edits",
+      "value_set_name": "SPEHR CT Head Medical Necessity Diagnoses ICD-10",
+      "config": {
+        "cpt_codes": [
+          "70450",
+          "70460",
+          "70470",
+          "70551"
+        ],
+        "on_missing": "flag",
+        "message": "CT head without a supporting diagnosis (head injury, stroke/TIA, syncope, altered mental status, seizure)",
+        "order": 10
+      }
+    },
+    "live_table": "conditions.icd10_code / patients.icd10_codes x fhir_charge_items 70450",
+    "live_matches": "29 CT head lines: 27 have a supporting code (I63.9 mostly), 2 would fail the edit",
+    "verdict": "STRONG",
+    "reason": "Live codes on both sides; fills a reason field the FHIR ChargeItem already carries.",
+    "needs": "Proposed kind + reader in composeCharges. Keep 'ICD-10' in the name: chooseVocabulary reads ' ct ' as CPT otherwise.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 8,
+    "name": "SPEHR CT Abdomen Pelvis Medical Necessity Diagnoses ICD-10",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Diagnoses that support CT abdomen/pelvis: appendicitis, pyelonephritis/UTI, GI bleed, hernia, cholecystitis, bowel obstruction, abdominal pain, colorectal cancer, diverticulitis.",
+    "roots": [
+      "K35-K38 Appendix",
+      "N10 Acute pyelonephritis",
+      "K92 GI haemorrhage",
+      "K40-K46 Hernia",
+      "K80-K81 Gallbladder",
+      "R10 Abdominal pain",
+      "C18-C20 Colorectal cancer",
+      "K57 Diverticular disease"
+    ],
+    "consumer": "Auto Admin — Invoice claim edits",
+    "file": "src/lib/billing-pricing.ts:822-840 (imaging ChargeItem: reasonIcd10Code = radiology_orders.indication_icd10_code, NULL on every row) + :300-311 (urn:spehr:imaging-reason-icd10 extension)",
+    "replaces_or_enables": "NEW: linked diagnosis on CT A/P lines (74176-74178) and a flag when none supports the study.",
+    "use_kind": "charge_indication (PROPOSED)",
+    "use_spec": {
+      "use_type": "charge_indication",
+      "consumer": "Auto Admin — Invoice claim edits",
+      "value_set_name": "SPEHR CT Abdomen Pelvis Medical Necessity Diagnoses ICD-10",
+      "config": {
+        "cpt_codes": [
+          "74176",
+          "74177",
+          "74178"
+        ],
+        "on_missing": "flag",
+        "message": "CT abdomen/pelvis without a supporting abdominal diagnosis",
+        "order": 20
+      }
+    },
+    "live_table": "conditions.icd10_code / patients.icd10_codes x fhir_charge_items 74176",
+    "live_matches": "40 CT A/P lines: 33 supported (K35.x, N10, K92.2, K40.x, C18.9, R10.x), 7 would fail",
+    "verdict": "STRONG",
+    "reason": "Live on both sides; same reader as rank 7.",
+    "needs": "Same as rank 7.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 9,
+    "name": "SPEHR VTE Risk Conditions",
+    "vocabulary": "SNOMED CT",
+    "concept": "Medical inpatients at high VTE risk (VTE-1 / STK-1 denominator, Padua-style): active cancer, heart failure, acute stroke, sepsis, acute COPD exacerbation, pneumonia, acute respiratory failure, hip fracture, chemotherapy.",
+    "roots": [
+      "363346000 Malignant neoplastic disease",
+      "84114007 Heart failure",
+      "422504002 Ischemic stroke",
+      "91302008 Sepsis",
+      "195951007 Acute exacerbation of COPD",
+      "385093006 Community acquired pneumonia",
+      "65710008 Acute respiratory failure",
+      "5913000 Fracture of neck of femur"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap: high-VTE-risk inpatient with no anticoagulant (prophylactic or treatment) ordered in 2 days. Expected set is the published 'Anticoagulants'.",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR VTE Risk Conditions",
+      "config": {
+        "gap_key": "vte-prophylaxis",
+        "message": "No VTE prophylaxis for a high-risk inpatient — start enoxaparin 40 mg daily or heparin 5,000 units every 8-12 h unless bleeding risk; else mechanical prophylaxis (VTE-1)",
+        "severity": "HIGH",
+        "condition_set": "SPEHR VTE Risk Conditions",
+        "expected_set": "Anticoagulants",
+        "lookback_days": 2,
+        "rule_order": 60,
+        "condition_scope": "active"
+      }
+    },
+    "live_table": "conditions.snomed_code + patients.snomed_codes x medication_orders.rxnorm_code",
+    "live_matches": "255 patients in the set (39 admitted); 232 with no anticoagulant order (34 admitted)",
+    "verdict": "STRONG",
+    "reason": "Biggest live quality gap, existing kind, partner set published.",
+    "ready_on_import": true,
+    "needs": "members search plan (8 roots). Rule 16 (anticoagulant in acute stroke) may fire on the treatment-dose response; the message points to prophylactic dosing."
+  },
+  {
+    "rank": 10,
+    "name": "SPEHR Systemic Antibacterial Agents",
+    "vocabulary": "RxNorm",
+    "concept": "Systemic antibacterials (beta-lactams, macrolides, fluoroquinolones, glycopeptides, aminoglycosides, metronidazole, tetracyclines). Care gap: sepsis with no antibiotic (SEP-1: broad-spectrum antibiotic within 3 h).",
+    "roots": [
+      "members: penicillins, cephalosporins, carbapenems, piperacillin-tazobactam, vancomycin, azithromycin, levofloxacin, ciprofloxacin, metronidazole, doxycycline, gentamicin, linezolid"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap on the published Sepsis Indicators set. Also the coded replacement for 'antibiotic' / 'vancomycin' name matching in the discharge completeness check (discharge-narrative.ts:422-427).",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR Systemic Antibacterial Agents",
+      "config": {
+        "gap_key": "antibiotic-sepsis",
+        "message": "Suspected sepsis with no antibiotic ordered — give broad-spectrum IV antibiotics within 1 hour after blood cultures (SEP-1)",
+        "severity": "HIGH",
+        "condition_set": "Sepsis Indicators",
+        "expected_set": "SPEHR Systemic Antibacterial Agents",
+        "lookback_days": 2,
+        "rule_order": 45,
+        "condition_scope": "encounter"
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code (42 live antibacterial codes, mostly penicillins)",
+    "live_matches": "21 sepsis patients (1 admitted): 20 with no antibacterial order; CAP 24 (6 admitted): 20 without (row on the CAP set, seeded)",
+    "verdict": "STRONG",
+    "reason": "Core sepsis measure; existing kind; partner published; real gap.",
+    "ready_on_import": true,
+    "needs": "members search plan; second row (CAP without antibiotic) seeded by migration on the published SPEHR Community Acquired Pneumonia set."
+  },
+  {
+    "rank": 11,
+    "name": "SPEHR Blood Culture Procedures",
+    "vocabulary": "CPT",
+    "concept": "Blood culture collection (87040 bacterial blood culture; 87075/87076 anaerobic if present). Care gap: sepsis or CAP without blood cultures (SEP-1).",
+    "roots": [
+      "87040 Culture, bacterial; blood, aerobic"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap; wave 2 rated this WEAK because nothing read procedures.cpt_code. care-gaps.ts now routes CPT sets to procedures (:95), so it works on import.",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR Blood Culture Procedures",
+      "config": {
+        "gap_key": "blood-culture-sepsis",
+        "message": "Suspected sepsis with no blood cultures — draw two sets before the first antibiotic dose (SEP-1)",
+        "severity": "HIGH",
+        "condition_set": "Sepsis Indicators",
+        "expected_set": "SPEHR Blood Culture Procedures",
+        "lookback_days": 2,
+        "rule_order": 44,
+        "condition_scope": "encounter"
+      }
+    },
+    "live_table": "procedures.cpt_code 87040",
+    "live_matches": "47 blood cultures (10 admitted pts); sepsis 15 of 21 without; CAP 15 of 24 without",
+    "verdict": "STRONG",
+    "reason": "Existing kind now reads procedures; live codes; core measure.",
+    "ready_on_import": true,
+    "needs": "CatalogueOrder.vocabulary must allow 'CPT'; the name contains 'procedures', so chooseVocabulary already picks CPT."
+  },
+  {
+    "rank": 12,
+    "name": "SPEHR Antithrombotic Agents",
+    "vocabulary": "RxNorm",
+    "concept": "Antiplatelets plus anticoagulants (STK-2: antithrombotic at discharge for ischaemic stroke).",
+    "roots": [
+      "members: aspirin, clopidogrel, ticagrelor, prasugrel, dipyridamole, cilostazol, apixaban, rivaroxaban, dabigatran, edoxaban, warfarin, heparin, enoxaparin"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap: ischaemic stroke with no antithrombotic. Row belongs to this set (SPEHR Ischemic Stroke already carries its statin gap row).",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR Antithrombotic Agents",
+      "config": {
+        "gap_key": "antithrombotic-stroke",
+        "message": "Ischaemic stroke without antithrombotic therapy — start aspirin (or anticoagulation for AF) once haemorrhage is excluded (STK-2)",
+        "severity": "MODERATE",
+        "condition_set": "SPEHR Ischemic Stroke",
+        "expected_set": "SPEHR Antithrombotic Agents",
+        "lookback_days": 365,
+        "rule_order": 12
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "49 stroke patients (7 admitted): 26 with no antiplatelet or anticoagulant (0 admitted)",
+    "verdict": "STRONG",
+    "reason": "Core stroke measure, existing kind, partner published.",
+    "ready_on_import": true,
+    "needs": "members search plan."
+  },
+  {
+    "rank": 13,
+    "name": "SPEHR Antiplatelet Agents (wave 1 set): ACS aspirin gap",
+    "vocabulary": "RxNorm",
+    "concept": "Aspirin and P2Y12 inhibitors. Care gap: acute coronary syndrome without antiplatelet (AMI: aspirin at arrival and discharge).",
+    "roots": [
+      "members: aspirin, clopidogrel, ticagrelor, prasugrel"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "Gives the wave 1 WEAK set a consumer. Also the coded form of requiredMeds ['aspirin'] in the discharge check (discharge-narrative.ts:411-415).",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR Antiplatelet Agents",
+      "config": {
+        "gap_key": "antiplatelet-acs",
+        "message": "Acute coronary syndrome without antiplatelet therapy — give aspirin 162-325 mg now unless contraindicated (AMI core measure)",
+        "severity": "HIGH",
+        "condition_set": "SPEHR Acute Coronary Syndrome",
+        "expected_set": "SPEHR Antiplatelet Agents",
+        "lookback_days": 365,
+        "rule_order": 13
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code (aspirin 1191, clopidogrel 236991)",
+    "live_matches": "50 ACS patients (8 admitted): 35 without (0 admitted)",
+    "verdict": "STRONG",
+    "reason": "Core AMI measure with a real gap.",
+    "ready_on_import": false,
+    "needs": "SPEHR Acute Coronary Syndrome (wave 1 order) published too."
+  },
+  {
+    "rank": 14,
+    "name": "Type 2 diabetes mellitus (existing published set) x SPEHR Statins: statin gap",
+    "vocabulary": "SNOMED CT + RxNorm",
+    "concept": "Diabetes aged 40-75 without a statin (HEDIS SPD).",
+    "roots": [
+      "existing 'Type 2 diabetes mellitus' (14 codes); wave 2 'SPEHR Statins'"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap owned by the published diabetes set (it carries no care_gap row; the HbA1c gap belongs to the HbA1c set).",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "Type 2 diabetes mellitus",
+      "config": {
+        "gap_key": "statin-diabetes",
+        "message": "Diabetes without a statin — start moderate-intensity statin for age 40-75 unless contraindicated (HEDIS SPD)",
+        "severity": "INFO",
+        "condition_set": "Type 2 diabetes mellitus",
+        "expected_set": "SPEHR Statins",
+        "lookback_days": 365,
+        "rule_order": 21
+      }
+    },
+    "live_table": "conditions.snomed_code x medication_orders.rxnorm_code",
+    "live_matches": "83 diabetic patients (15 admitted): 67 without a statin (11 admitted)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring; seed one row.",
+    "needs": "Seed by migration; fires once SPEHR Statins (wave 2) is published. Age is not checked by care_gap.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 15,
+    "name": "SPEHR ACE Inhibitors and ARBs (wave 1) x SPEHR Heart Failure (wave 1): HF RAAS gap",
+    "vocabulary": "RxNorm + SNOMED CT",
+    "concept": "Heart failure without ACE inhibitor / ARB / ARNI (HF core measure for LVSD).",
+    "roots": [
+      "wave 1 sets"
+    ],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "NEW care gap; no authoring.",
+    "use_kind": "care_gap",
+    "use_spec": {
+      "use_type": "care_gap",
+      "consumer": "Care Gaps",
+      "value_set_name": "SPEHR ACE Inhibitors and ARBs",
+      "config": {
+        "gap_key": "raas-heart-failure",
+        "message": "Heart failure without an ACE inhibitor, ARB or ARNI — start one unless contraindicated (check potassium and creatinine)",
+        "severity": "MODERATE",
+        "condition_set": "SPEHR Heart Failure",
+        "expected_set": "SPEHR ACE Inhibitors and ARBs",
+        "lookback_days": 365,
+        "rule_order": 22
+      }
+    },
+    "live_table": "medication_orders.rxnorm_code (lisinopril 29046)",
+    "live_matches": "34 HF patients (6 admitted): 24 without (5 admitted)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring once both wave 1 sets are published.",
+    "needs": "Seed by migration (the RAAS order already carries drug_pair rule 9). No LVEF in the data, so the gap cannot be limited to LVSD.",
+    "ready_on_import": false
+  },
+  {
+    "rank": 16,
+    "name": "SPEHR HRRP Readmission Conditions",
+    "vocabulary": "ICD-10-CM",
+    "concept": "CMS HRRP cohorts: AMI, heart failure, pneumonia, COPD, CABG, elective hip/knee arthroplasty.",
+    "roots": [
+      "I21 Acute myocardial infarction",
+      "I50 Heart failure",
+      "J18 Pneumonia, unspecified organism",
+      "J44 COPD",
+      "Z96.64 / Z96.65 hip/knee joint replacement"
+    ],
+    "consumer": "Discharge recall scheduling (ghost-discharge-worker)",
+    "file": "supabase/functions/ghost-discharge-worker/index.ts:139-160 maybeScheduleRecall (recall on Math.random() < recall_rate, default 0.3); request already filed by src/lib/admit-patient.ts:597-650 ('CMS Hospital Readmissions Reduction Program (HRRP) Conditions', awaiting_steward)",
+    "replaces_or_enables": "NEW: HRRP discharges always get a follow-up appointment within 7 days (enhanced discharge planning) instead of a 30% coin toss; the open terminology request has no reader today.",
+    "use_kind": "discharge_followup (PROPOSED)",
+    "use_spec": {
+      "use_type": "discharge_followup",
+      "consumer": "Discharge recall scheduling",
+      "value_set_name": "SPEHR HRRP Readmission Conditions",
+      "config": {
+        "follow_up_days": 7,
+        "always_schedule": true,
+        "label": "HRRP condition: 7-day follow-up",
+        "order": 10
+      }
+    },
+    "live_table": "conditions.icd10_code",
+    "live_matches": "J44.9 53, I50.9 28 on invoiced patients (J18.9 28 and I24.9 54 sit only on patients.icd10_codes)",
+    "verdict": "STRONG",
+    "reason": "Real consumer with a random rule, an existing pending request to adopt, live codes.",
+    "needs": "Proposed kind + reader; adopt the pending HRRP request instead of authoring a duplicate. Add J18.9/I21 matching against patients.icd10_codes (live-match check reads conditions only).",
+    "ready_on_import": false
+  },
+  {
+    "rank": 17,
+    "name": "COPD (existing published set): COPD registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "COPD registry cohort of admitted patients.",
+    "roots": [
+      "existing 'COPD' (46 codes)"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile (today one tile: High-Acuity).",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "COPD",
+      "config": {
+        "tile_key": "copd-registry",
+        "label": "COPD",
+        "subtitle": "COPD value set",
+        "description": "COPD and acute exacerbations on the problem list",
+        "order": 20
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "14 admitted (21 with patients.snomed_codes)",
+    "verdict": "STRONG",
+    "reason": "Zero authoring, live admitted count.",
+    "ready_on_import": true,
+    "needs": "One value_set_uses row by migration."
+  },
+  {
+    "rank": 18,
+    "name": "Type 2 diabetes mellitus (existing published set): diabetes registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Diabetes registry cohort.",
+    "roots": [
+      "existing set (14 codes)"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "Type 2 diabetes mellitus",
+      "config": {
+        "tile_key": "diabetes-registry",
+        "label": "Diabetes",
+        "subtitle": "Type 2 diabetes mellitus value set",
+        "description": "type 2 diabetes with or without complications",
+        "order": 30
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "15 admitted",
+    "verdict": "STRONG",
+    "reason": "Zero authoring, live.",
+    "ready_on_import": true,
+    "needs": "One row by migration."
+  },
+  {
+    "rank": 19,
+    "name": "SPEHR Ischemic Stroke (existing published set): stroke (STK) cohort tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Stroke core-measure cohort.",
+    "roots": [
+      "existing set (6 codes)"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "SPEHR Ischemic Stroke",
+      "config": {
+        "tile_key": "stroke-cohort",
+        "label": "Stroke",
+        "subtitle": "SPEHR Ischemic Stroke value set",
+        "description": "acute ischaemic stroke (STK measures)",
+        "order": 40
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "7 admitted",
+    "verdict": "STRONG",
+    "reason": "Zero authoring, live.",
+    "ready_on_import": true,
+    "needs": "One row by migration."
+  },
+  {
+    "rank": 20,
+    "name": "SPEHR Atrial Fibrillation (existing published set): AF registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "AF registry cohort (anticoagulation monitoring).",
+    "roots": [
+      "existing set (5 codes)"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "SPEHR Atrial Fibrillation",
+      "config": {
+        "tile_key": "af-registry",
+        "label": "AF",
+        "subtitle": "SPEHR Atrial Fibrillation value set",
+        "description": "atrial fibrillation, paroxysmal or persistent",
+        "order": 50
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "6 admitted",
+    "verdict": "STRONG",
+    "reason": "Zero authoring, live.",
+    "ready_on_import": true,
+    "needs": "One row by migration."
+  },
+  {
+    "rank": 21,
+    "name": "SPEHR Heart Failure (wave 1 order): HF registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Heart failure registry cohort (HF core measures, HRRP).",
+    "roots": [
+      "84114007 Heart failure"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "SPEHR Heart Failure",
+      "config": {
+        "tile_key": "hf-registry",
+        "label": "Heart Failure",
+        "subtitle": "SPEHR Heart Failure value set",
+        "description": "heart failure of any type",
+        "order": 60
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "6 admitted",
+    "verdict": "STRONG",
+    "reason": "Live; set already ordered (wave 1).",
+    "ready_on_import": false,
+    "needs": "Seed after the wave 1 set is published (its catalogue order carries the chart chip)."
+  },
+  {
+    "rank": 22,
+    "name": "SPEHR Malignant Neoplastic Disease (wave 1 order): cancer registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Active cancer registry cohort.",
+    "roots": [
+      "363346000 Malignant neoplastic disease"
+    ],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "use_spec": {
+      "use_type": "cohort_tile",
+      "consumer": "Cohort Counts Strip",
+      "value_set_name": "SPEHR Malignant Neoplastic Disease",
+      "config": {
+        "tile_key": "cancer-registry",
+        "label": "Oncology",
+        "subtitle": "SPEHR Malignant Neoplastic Disease value set",
+        "description": "breast, colon, lung, prostate and other active cancers",
+        "order": 70
+      }
+    },
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "11 admitted via conditions (15 with patients.snomed_codes)",
+    "verdict": "STRONG",
+    "reason": "Largest chronic admitted cohort after diabetes/COPD.",
+    "ready_on_import": false,
+    "needs": "Seed after the wave 1 set is published."
+  },
+  {
+    "rank": 23,
+    "name": "SPEHR HCC Risk-Adjustment Diagnoses (revision of the published set)",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Add the chronic HCC codes the patients actually carry: ischaemic stroke I63.9, cancers (C18.9, C34.90, C50.919, C61), COPD with exacerbation J44.1, diabetes with ketoacidosis E11.10/E11.11.",
+    "roots": [
+      "I63 Cerebral infarction",
+      "C18 / C34 / C50 / C61 malignant neoplasms",
+      "J44.1",
+      "E11.1"
+    ],
+    "consumer": "Auto Admin — Invoice Risk-Adjustment Coding",
+    "file": "src/lib/auto-doc.server.ts:1417-1421 (loads custom_value_sets WHERE clinical_application='Billing') + :1523 matchBillingValueSets; src/lib/billing-pricing.ts:650-674 + :862-873 (one $60 'Diagnosis-Related Risk Adjustment' line per matched ICD-10)",
+    "replaces_or_enables": "More risk-adjustment lines once rank 1 is wired.",
+    "use_kind": "risk_adjustment_line (PROPOSED)",
+    "use_spec": null,
+    "live_table": "conditions.icd10_code / patients.icd10_codes",
+    "live_matches": "extra lines on invoices: I63.9 45, J44.1 13, C50.919 12, C18.9 12, C34.90 10, C61 5 (about +97 lines, +$6,100 with tax)",
+    "verdict": "STRONG",
+    "reason": "Live codes; extends a set with a real consumer.",
+    "needs": "Rank 1 first. Do NOT add acute codes (A41.9, R65.2x, I26.x, J96.x): patients.icd10_codes stores sibling expansions (structural gap 4) and every sibling would bill $60.",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Spine MRI Medical Necessity Diagnoses ICD-10",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Back pain with radiculopathy, disc herniation, metastatic spine disease, cord compression.",
+    "roots": [
+      "M51",
+      "M54",
+      "C79.51",
+      "G95.2"
+    ],
+    "consumer": "Auto Admin — Invoice claim edits",
+    "file": "src/lib/billing-pricing.ts:822-840 (imaging ChargeItem: reasonIcd10Code = radiology_orders.indication_icd10_code, NULL on every row) + :300-311 (urn:spehr:imaging-reason-icd10 extension)",
+    "replaces_or_enables": "Linked diagnosis on MRI spine lines.",
+    "use_kind": "charge_indication (PROPOSED)",
+    "live_table": "fhir_charge_items 72141 x patient ICD-10",
+    "live_matches": "9 lines, 8 supported",
+    "verdict": "WEAK",
+    "reason": "Small; fix the cervical/lumbar CPT first (rank 5).",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR CT Chest Medical Necessity Diagnoses ICD-10",
+    "vocabulary": "ICD-10-CM",
+    "concept": "Lung cancer, pulmonary nodule, pneumonia complication, PE, post-op chest infection.",
+    "roots": [],
+    "consumer": "Auto Admin — Invoice claim edits",
+    "file": "src/lib/billing-pricing.ts:822-840 (imaging ChargeItem: reasonIcd10Code = radiology_orders.indication_icd10_code, NULL on every row) + :300-311 (urn:spehr:imaging-reason-icd10 extension)",
+    "replaces_or_enables": "Linked diagnosis on CT chest lines.",
+    "use_kind": "charge_indication (PROPOSED)",
+    "live_table": "fhir_charge_items 71250",
+    "live_matches": "3 lines, 3 supported",
+    "verdict": "WEAK",
+    "reason": "Would never fire.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Evidence-Based Heart Failure Beta Blockers",
+    "vocabulary": "RxNorm",
+    "concept": "Carvedilol, metoprolol succinate, bisoprolol (HF measure).",
+    "roots": [],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "Care gap: HF without evidence-based beta blocker.",
+    "use_kind": "care_gap",
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "0 orders of any member (only metoprolol tartrate, 3); gap would fire on 34 of 34 HF patients",
+    "verdict": "WEAK",
+    "reason": "The set itself matches nothing in the data; the gap is uninformative in the simulation.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Systemic Corticosteroids: COPD exacerbation gap",
+    "vocabulary": "RxNorm",
+    "concept": "Prednisone, methylprednisolone, hydrocortisone, dexamethasone (HEDIS PCE).",
+    "roots": [],
+    "consumer": "Care Gaps",
+    "file": "src/lib/care-gaps.ts:103 evaluateCareGaps + :239 loadCareGapsForMrn (orders from medication_orders / lab_orders / radiology_orders / procedures by the expected set's vocabulary, :88-96); fired by src/hooks/useCdsSuggestionsWatcher.ts:309-318 and the chart Preventive / Screening widget",
+    "replaces_or_enables": "Care gap: COPD exacerbation without a systemic steroid.",
+    "use_kind": "care_gap",
+    "live_table": "medication_orders.rxnorm_code",
+    "live_matches": "0 steroid orders; 36 AECOPD patients (7 admitted) all without",
+    "verdict": "WEAK",
+    "reason": "Set matches no live order.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Chronic Kidney Disease (wave 1): CKD registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "CKD registry cohort.",
+    "roots": [],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "0 admitted (18 discharged)",
+    "verdict": "WEAK",
+    "reason": "Tile would read 0 today.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "Sepsis Indicators (existing published set): SEP-1 cohort tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Sepsis cohort.",
+    "roots": [],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "0 via conditions; 1 admitted via patients.snomed_codes",
+    "verdict": "WEAK",
+    "reason": "The tile reader ignores patients.snomed_codes, where sepsis lives (structural gap 6).",
+    "needs": "Make useCohortCounts read patients.snomed_codes first.",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Community Acquired Pneumonia (existing published set): pneumonia cohort tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Pneumonia cohort.",
+    "roots": [],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "0 via conditions; 6 admitted via patients.snomed_codes",
+    "verdict": "WEAK",
+    "reason": "Same reader gap as sepsis.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "Hypertension (existing published set): hypertension registry tile",
+    "vocabulary": "SNOMED CT",
+    "concept": "Hypertension cohort.",
+    "roots": [],
+    "consumer": "Cohort Counts Strip",
+    "file": "src/hooks/useCohortCounts.ts:132-151 (admitted patients x conditions.snomed_code, active; patients.snomed_codes NOT read); src/components/analytics/CohortCountsStrip.tsx:92",
+    "replaces_or_enables": "NEW tile.",
+    "use_kind": "cohort_tile",
+    "live_table": "conditions.snomed_code (admitted)",
+    "live_matches": "44 of 85 admitted",
+    "verdict": "WEAK",
+    "reason": "Half of all inpatients: not a useful registry tile.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Drug Charge Tiers",
+    "vocabulary": "RxNorm",
+    "concept": "Drug price classes (IV antimicrobials, anticoagulants, insulin, oral generics) as sets instead of a regex.",
+    "roots": [],
+    "consumer": "Auto Admin — Invoice medication charges",
+    "file": "src/lib/billing-pricing.ts:63-132 (MED_PRICE_BY_RXNORM + MED_PRICE_BY_NAME regex) used at :745-764",
+    "replaces_or_enables": "Replaces the name regex.",
+    "use_kind": "charge_class (PROPOSED)",
+    "live_table": "fhir_charge_items medication (1,824 lines)",
+    "live_matches": "tiotropium 123 lines, anastrozole 22, alendronate 20, bicalutamide 13 and every penicillin artefact bill the $38 default",
+    "verdict": "WEAK",
+    "reason": "Pricing mostly works through the regex; value is cosmetic. Map bugs: 4815 is keyed as heparin but heparin is 5224 live, 9863 is keyed as ondansetron but is sodium chloride, furosemide is 4603 live not 3640.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Inpatient Charge Master Codes",
+    "vocabulary": "CPT",
+    "concept": "Hospital E/M (99221-99233), nursing/room revenue codes, pharmacy dispensing, venipuncture.",
+    "roots": [],
+    "consumer": "Auto Admin — Invoice charge master",
+    "file": "src/lib/auto-doc.server.ts:1506-1521 (first Billing set named /charge\\s*master/, codes with internal_category) + billing-pricing.ts:603-643",
+    "replaces_or_enables": "Real codes on RB-101, NC-220, MD-350, RX-601 and lab lines.",
+    "use_kind": "charge_master (PROPOSED)",
+    "live_table": "fhir_charge_items code_system internal (5,511 lines)",
+    "live_matches": "every invoice has 4-5 internal-coded lines",
+    "verdict": "WEAK",
+    "reason": "Totals do not change; needs an internal_category attribute per code and UB-04 revenue codes, which UMLS does not carry.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Heart Failure ICD-10 (and similar ICD-10 admission sets)",
+    "vocabulary": "ICD-10-CM",
+    "concept": "ICD-10 targets for admission-diagnosis coding (HF I50.9, COPD J44.1, sepsis A41.9, pneumonia J18.9).",
+    "roots": [],
+    "consumer": "Admission Diagnosis Coding",
+    "file": "src/lib/diagnosis-value-set-map.ts:76-102 + :165-206; src/lib/admit-patient.ts:236-244, :466-505 (writes match.code into conditions.icd10_code)",
+    "replaces_or_enables": "ICD-10 admission coding that lands in the right column.",
+    "use_kind": "coding_lookup",
+    "live_table": "conditions.icd10_code",
+    "live_matches": "0 rows ever written by this path (coding_source 'admission-diagnosis-value-set-match')",
+    "verdict": "WEAK",
+    "reason": "Only the manual Admit modal runs it; simulated admissions bypass it. Fix the SNOMED-into-icd10_code bug first (structural gap 3).",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "Inpatient-Only Procedures (existing published set)",
+    "vocabulary": "CPT",
+    "concept": "CMS inpatient-only CPT list.",
+    "roots": [],
+    "consumer": "Auto Admin — Isolation/Status Flags",
+    "file": "src/components/patient/ClinicalTriggersBanner.tsx:79 + :98-106 (procedures.cpt_code)",
+    "replaces_or_enables": "Already wired.",
+    "use_kind": "(none; read by name)",
+    "live_table": "procedures.cpt_code",
+    "live_matches": "0 of 496 procedures",
+    "verdict": "WEAK",
+    "reason": "Published and read, but no simulated patient has a surgery.",
+    "needs": "",
+    "use_spec": null,
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Hospital-Acquired Conditions / PSI (CLABSI, CAUTI, pressure injury, falls with injury, post-op sepsis)",
+    "vocabulary": "ICD-10-CM / SNOMED CT",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "T81.49XA 3, T84.53XA 4 pts (patients.icd10_codes only); no device, line or catheter data",
+    "verdict": "SKIP",
+    "reason": "No present-on-admission flag, no device data, no consumer; the J95.82x/T80.5 hits are expansion artefacts.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Reportable / Notifiable Conditions",
+    "vocabulary": "SNOMED CT / ICD-10-CM",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "0",
+    "verdict": "SKIP",
+    "reason": "No notifiable disease in the data and no public-health reporting path.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Patient Education Topics by Diagnosis",
+    "vocabulary": "SNOMED CT",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "n/a",
+    "verdict": "SKIP",
+    "reason": "No education consumer: the discharge note's 'Patient Education' section is fixed text (discharge-narrative.ts:968-976) and the portal lives in another project.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "FHIR Condition / Observation category mapping sets",
+    "vocabulary": "SNOMED CT / LOINC",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "n/a",
+    "verdict": "SKIP",
+    "reason": "Categories are fixed per source table (fhir-outbound-poll/index.ts:577-738); not a code-list decision. The real defect is structural gap 9.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Allergy Category (medication / food / environment)",
+    "vocabulary": "SNOMED CT",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "5 substances, all medications",
+    "verdict": "SKIP",
+    "reason": "inferAllergyCategory (fhir-bundle.ts:1826-1846) already classifies every live substance correctly.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR ED Throughput Measures",
+    "vocabulary": "",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "n/a",
+    "verdict": "SKIP",
+    "reason": "Time-based (door-to-provider, LOS); no code list decides it.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Blood Pressure Control (HEDIS CBP)",
+    "vocabulary": "LOINC",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "32 vitals rows",
+    "verdict": "SKIP",
+    "reason": "Needs vitals thresholds, not a set; no consumer.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  },
+  {
+    "rank": null,
+    "name": "SPEHR Hemoglobin A1c Tests (wave 2)",
+    "vocabulary": "LOINC",
+    "concept": "",
+    "consumer": "(none)",
+    "file": "",
+    "replaces_or_enables": "",
+    "use_kind": "",
+    "live_table": "",
+    "live_matches": "lab_orders and lab_results are empty right now (purge)",
+    "verdict": "SKIP",
+    "reason": "Already ordered in wave 2; not repeated.",
+    "roots": [],
+    "use_spec": null,
+    "needs": "",
+    "ready_on_import": false
+  }
+]
