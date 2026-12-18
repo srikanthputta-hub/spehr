@@ -316,7 +316,7 @@ describe("wave 2 step 3 catalogue orders", () => {
       [33, "SPEHR Gastrointestinal Hemorrhage", "order_set_suggestion"],
       [34, "SPEHR Anaphylaxis", "order_set_suggestion"],
     ]);
-    const earlier = USE_CATALOGUE.filter((o) => !STEP3.includes(o));
+    const earlier = USE_CATALOGUE.filter((o) => o.wave <= 2 && !STEP3.includes(o));
     expect(Math.min(...STEP3.map((o) => o.rank))).toBeGreaterThan(
       Math.max(...earlier.map((o) => o.rank)),
     );
@@ -390,7 +390,10 @@ describe("wave 2 step 3 catalogue orders", () => {
       ),
     ).toBe(false);
     const next = planCatalogueOrders({ deps: [], packets: [], publishedNames: earlier });
-    expect(next.actions.map((a) => a.order.name)).toEqual(STEP3.map((o) => o.name));
+    // (wave 3 orders follow, up to the cap)
+    expect(next.actions.map((a) => a.order.name).slice(0, STEP3.length)).toEqual(
+      STEP3.map((o) => o.name),
+    );
   });
 });
 
@@ -880,10 +883,18 @@ describe("CDS watcher: data order sets and care gaps", () => {
       ["infection-workup", "385093006"],
       ["pulmonary-embolism", "59282003"],
     ]);
-    expect(chart().map((r) => r[1]).sort()).toEqual(["infection-workup", "pulmonary-embolism"]);
+    expect(
+      chart()
+        .map((r) => r[1])
+        .sort(),
+    ).toEqual(["infection-workup", "pulmonary-embolism"]);
     // a second pass on the same admission writes nothing more
     await processCdsForMrn("P4");
-    expect(chart().map((r) => r[1]).sort()).toEqual(["infection-workup", "pulmonary-embolism"]);
+    expect(
+      chart()
+        .map((r) => r[1])
+        .sort(),
+    ).toEqual(["infection-workup", "pulmonary-embolism"]);
   });
 
   it("no data uses: nothing new happens (CAP alone as today)", async () => {

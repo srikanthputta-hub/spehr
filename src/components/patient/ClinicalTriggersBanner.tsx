@@ -9,9 +9,12 @@
  *  - "Isolation Precaution Diagnoses" → suggest Contact / Droplet / Airborne
  *  - "Inpatient-Only Procedures (Starter Set)" → suggest inpatient status
  *
+ * Diagnoses are the union of conditions.snomed_code and the admission codes on patients.snomed_codes
+ * (src/lib/patient-codes.ts): most scenario codes live only on the patient row.
+ *
  * Purely additive — never replaces existing routing / admission logic.
  */
-import { CONSULT_SET, ISOLATION_SET, withAttributes } from "@/lib/value-set-attributes";
+import { consultHitsFor, isolationHitsFor, loadDiagnosisCodesForMrn } from "@/lib/patient-codes";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert, Stethoscope, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -94,12 +97,12 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [{ data: conds }, { data: procs }] = await Promise.all([
-        supabase.from("conditions").select("snomed_code").eq("mrn", mrn),
+      const [dx, { data: procs }] = await Promise.all([
+        loadDiagnosisCodesForMrn(supabase, mrn),
         supabase.from("procedures").select("snomed_code, cpt_code").eq("mrn", mrn),
       ]);
       if (cancelled) return;
-      setDxCodes(new Set((conds ?? []).map((c) => String(c.snomed_code ?? "")).filter(Boolean)));
+      setDxCodes(dx);
       setProcCodes(
         new Set(
           (procs ?? [])
@@ -115,17 +118,11 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   }, [mrn]);
 
   const consultHits = useMemo<CodeEntry[]>(
-    () =>
-      (specialist?.codes ?? [])
-        .filter((c) => dxCodes.has(c.code))
-        .map((c) => withAttributes(CONSULT_SET, c)),
+    () => consultHitsFor(specialist?.codes, dxCodes),
     [specialist, dxCodes],
   );
   const isolationHits = useMemo<CodeEntry[]>(
-    () =>
-      (isolation?.codes ?? [])
-        .filter((c) => dxCodes.has(c.code))
-        .map((c) => withAttributes(ISOLATION_SET, c)),
+    () => isolationHitsFor(isolation?.codes, dxCodes),
     [isolation, dxCodes],
   );
   const inpatientHits = useMemo<CodeEntry[]>(

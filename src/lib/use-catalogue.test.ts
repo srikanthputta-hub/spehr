@@ -96,6 +96,12 @@ describe("the use catalogue", () => {
       "SPEHR Acute Exacerbation of COPD",
       "SPEHR Gastrointestinal Hemorrhage",
       "SPEHR Anaphylaxis",
+      "SPEHR Readmission Risk Conditions (HRRP)",
+      "SPEHR VTE Risk Conditions",
+      "SPEHR Beta Blockers",
+      "SPEHR Antiplatelet Agents",
+      "SPEHR P2Y12 Inhibitors",
+      "SPEHR Mineralocorticoid Receptor Antagonists",
     ]);
     expect(FIRST).toHaveLength(6);
     const ranks = USE_CATALOGUE.map((o) => o.rank);
@@ -105,7 +111,7 @@ describe("the use catalogue", () => {
       expect(reason, o.name).toBeNull();
       expect(spec).toEqual(o.use);
       expect(o.use.value_set_name).toBe(o.name);
-      expect(o.wave).toBe(o.rank <= 17 ? 1 : 2);
+      expect(o.wave).toBe(o.rank <= 17 ? 1 : o.rank <= 34 ? 2 : 3);
       expect(o.search.terms.length).toBeGreaterThan(0);
     }
   });
@@ -416,6 +422,12 @@ describe("planCatalogueOrders", () => {
       "SPEHR Acute Exacerbation of COPD",
       "SPEHR Gastrointestinal Hemorrhage",
       "SPEHR Anaphylaxis",
+      "SPEHR Readmission Risk Conditions (HRRP)",
+      "SPEHR VTE Risk Conditions",
+      "SPEHR Beta Blockers",
+      "SPEHR Antiplatelet Agents",
+      "SPEHR P2Y12 Inhibitors",
+      "SPEHR Mineralocorticoid Receptor Antagonists",
     ]);
     expect(plan.skipped.every((s) => /work-in-progress cap: 10 of 10/.test(s.reason))).toBe(true);
     expect(catalogueDependencyRow(byName("SPEHR QT Prolonging Drugs"))).toMatchObject({

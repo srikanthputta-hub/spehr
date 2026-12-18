@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { sortTiles, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
+import { patientSnomedCodes, type CodesClient } from "@/lib/patient-codes";
 
 /**
  * Cohort tiles — each counts CURRENTLY ADMITTED patients whose active
- * conditions include at least one SNOMED code from one published value set.
+ * conditions, or admission codes on patients.snomed_codes (where AMI/ACS and
+ * pneumonia live), include at least one SNOMED code from one published value set.
  * Which tiles exist is data: `value_set_uses` rows of use_type "cohort_tile"
  * for consumer COHORT_TILE_CONSUMER (the set is read by its library name).
  * The built-in tile, used when that table cannot answer, is High-Acuity:
@@ -120,45 +122,57 @@ export interface HighAcuityPatient {
 
 export type CohortPatient = HighAcuityPatient;
 
-async function loadAdmittedCohort(
+/**
+ * The admitted patients in a cohort: an active condition row with a set code, or a set code on the patient row's
+ * snomed_codes. Sorted by last name. Null when a read fails. Exported for tests (client and code loader injectable).
+ */
+export async function loadAdmittedCohort(
   valueSetName: string,
   facilityName?: string,
+  client: CodesClient = supabase,
+  loadCodes: (name: string) => Promise<string[]> = loadCohortCodes,
 ): Promise<HighAcuityPatient[] | null> {
-  const codes = await loadCohortCodes(valueSetName);
+  const codes = await loadCodes(valueSetName);
   if (codes.length === 0) return [];
+  const codeSet = new Set(codes);
 
-  // 1) Currently-admitted patients (optionally facility-scoped).
-  let q = supabase
+  // 1) Currently-admitted patients (optionally facility-scoped), with their admission codes.
+  let q = client
     .from("patients")
-    .select("mrn, first_name, last_name, name, room")
+    .select("mrn, first_name, last_name, name, room, snomed_codes")
     .eq("status", "Admitted");
   if (facilityName) q = q.eq("facility_name", facilityName);
   const { data: admitted, error: aerr } = await q;
   if (aerr) return null;
   const byMrn = new Map<string, HighAcuityPatient>();
-  for (const r of (admitted ?? []) as Array<HighAcuityPatient & { mrn: string | null }>) {
-    if (r.mrn) byMrn.set(r.mrn, { ...r, mrn: r.mrn });
+  const seen = new Set<string>();
+  for (const r of (admitted ?? []) as Array<
+    HighAcuityPatient & { mrn: string | null; snomed_codes?: unknown }
+  >) {
+    if (!r.mrn) continue;
+    byMrn.set(r.mrn, {
+      mrn: r.mrn,
+      first_name: r.first_name,
+      last_name: r.last_name,
+      name: r.name,
+      room: r.room,
+    });
+    if (patientSnomedCodes(r).some((c) => codeSet.has(c))) seen.add(r.mrn);
   }
   if (byMrn.size === 0) return [];
 
-  // 2) Distinct admitted MRNs with an active high-acuity condition.
-  const { data: conds, error: cerr } = await supabase
+  // 2) Distinct admitted MRNs with an active condition in the set.
+  const { data: conds, error: cerr } = await client
     .from("conditions")
     .select("mrn")
     .in("snomed_code", codes)
     .eq("clinical_status", "active")
     .in("mrn", Array.from(byMrn.keys()));
   if (cerr) return null;
-  const matched: HighAcuityPatient[] = [];
-  const seen = new Set<string>();
   for (const r of (conds ?? []) as Array<{ mrn: string | null }>) {
-    if (!r.mrn || seen.has(r.mrn)) continue;
-    const p = byMrn.get(r.mrn);
-    if (p) {
-      seen.add(r.mrn);
-      matched.push(p);
-    }
+    if (r.mrn && byMrn.has(r.mrn)) seen.add(r.mrn);
   }
+  const matched = [...seen].map((m) => byMrn.get(m)!);
   matched.sort((a, b) => {
     const an = (a.last_name || a.name || "").toLowerCase();
     const bn = (b.last_name || b.name || "").toLowerCase();
