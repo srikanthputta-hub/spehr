@@ -19,6 +19,12 @@ import { BoardLists, willDriveFor } from "./AuthoringBoard";
 import { normalizePacket } from "@/lib/vsac-packets";
 import { readUseSpec } from "@/lib/vsac-finish";
 import { revisionPacket } from "@/lib/test-support/revision-packet";
+import {
+  ANTIBIOTICS,
+  BLOOD_CULTURES,
+  USE_CATALOGUE,
+  WAVE4_SEEDED_USES,
+} from "../../../../supabase/functions/_shared/use-catalogue";
 
 const HF_USE = {
   use_type: "chart_chip",
@@ -162,6 +168,27 @@ describe("Will drive", () => {
       ),
     ).toBe('Will drive: cohort tile "Readmission Risk"');
     expect(willDriveFor(packet("bad", { use: { ...HF_USE, config: {} } }))).toBeNull();
+  });
+
+  it("wave 4: the antibiotic and blood-culture orders, and the seeded diabetes gap and registry tiles", () => {
+    const order = (n: string) => USE_CATALOGUE.find((o) => o.name === n)!;
+    expect(willDriveFor(packet("antibiotics", { use: order(ANTIBIOTICS).use }))).toBe(
+      "Will drive: HIGH care gap (antibiotic-sepsis: Sepsis Indicators without SPEHR Systemic Antibiotics in 14 d) + 1 more (antibiotic-cap: SPEHR Community Acquired Pneumonia without SPEHR Systemic Antibiotics)",
+    );
+    expect(willDriveFor(packet("cultures", { use: order(BLOOD_CULTURES).use }))).toBe(
+      "Will drive: HIGH care gap (blood-culture-sepsis: Sepsis Indicators without SPEHR Blood Culture Procedures in 7 d)",
+    );
+    expect(
+      WAVE4_SEEDED_USES.map((u) => willDriveFor(packet(u.value_set_name, { use: u }))),
+    ).toEqual([
+      "Will drive: INFO care gap (statin-diabetes: Type 2 diabetes mellitus without SPEHR Statins in 365 d)",
+      'Will drive: cohort tile "COPD"',
+      'Will drive: cohort tile "Diabetes"',
+      'Will drive: cohort tile "Stroke"',
+      'Will drive: cohort tile "AF"',
+      'Will drive: cohort tile "Heart Failure"',
+      'Will drive: cohort tile "Oncology"',
+    ]);
   });
 
   it("shows on the To author row, under the existing caption, keeping the row's test id", () => {

@@ -84,6 +84,8 @@ export function vocabularyHint(dep: AnyRow): string | null {
   const text = `${dep.value_set_name ?? ""} ${dep.purpose ?? ""}`.toLowerCase();
   if (mode === "drug") return "RxNorm";
   if (mode === "lab") return "LOINC";
+  if (mode === "icd10") return "ICD-10-CM";
+  if (mode === "cpt") return "CPT";
   if (/\bicd|risk-adjust|diagnos/.test(text) && /risk-adjust|icd/.test(text)) return "ICD-10-CM";
   if (/procedure|cpt|imaging|ct |mri/.test(text)) return null;
   if (mode === "allergen") return "SNOMED CT";

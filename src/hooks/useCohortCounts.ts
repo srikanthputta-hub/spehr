@@ -64,14 +64,49 @@ export function cohortTilesFromUses(uses: ValueSetUseOf<"cohort_tile">[]): Cohor
 
 export const DEFAULT_COHORT_TILES: CohortTile[] = cohortTilesFromUses(DEFAULT_COHORT_TILE_USES);
 
-/** The tiles to show (built-in until value_set_uses answers, and if it cannot). */
+/**
+ * The names of the published library sets, or null when the read fails. Never throws. Exported for tests (client
+ * injectable).
+ */
+export async function loadPublishedSetNames(
+  client: CodesClient = supabase,
+): Promise<Set<string> | null> {
+  try {
+    const { data, error } = await client
+      .from("custom_value_sets")
+      .select("name")
+      .eq("status", "published");
+    if (error || !Array.isArray(data)) return null;
+    return new Set((data as Array<{ name?: unknown }>).map((r) => String(r?.name ?? "")));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The tiles whose set is published: a tile seeded for a set still being authored (SPEHR Heart Failure, SPEHR
+ * Malignant Neoplastic Disease) stays hidden until it is, instead of reading 0. When the names cannot be read
+ * (`published` null) every tile is shown, as before. Pure.
+ */
+export function visibleCohortTiles(
+  tiles: CohortTile[],
+  published: Set<string> | null,
+): CohortTile[] {
+  if (!published) return tiles;
+  return tiles.filter((t) => published.has(t.valueSetName));
+}
+
+/** The tiles to show (built-in until value_set_uses answers, and if it cannot); only tiles whose set is published. */
 export function useCohortTiles(): CohortTile[] {
   const [tiles, setTiles] = useState<CohortTile[]>(DEFAULT_COHORT_TILES);
   useEffect(() => {
     let cancelled = false;
-    usesFor("cohort_tile", COHORT_TILE_CONSUMER, DEFAULT_COHORT_TILE_USES)
-      .then((uses) => {
-        if (!cancelled) setTiles(cohortTilesFromUses(uses));
+    Promise.all([
+      usesFor("cohort_tile", COHORT_TILE_CONSUMER, DEFAULT_COHORT_TILE_USES),
+      loadPublishedSetNames(),
+    ])
+      .then(([uses, published]) => {
+        if (!cancelled) setTiles(visibleCohortTiles(cohortTilesFromUses(uses), published));
       })
       .catch(() => {});
     return () => {

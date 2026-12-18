@@ -152,12 +152,17 @@ export function chooseVocabulary(req: ContentRequirement): ContentVocabulary {
   // a lab set (a catalogue lab order panel) is written in LOINC
   if (mode === "lab") return "LOINC";
   if (mode === "allergen") return "SNOMED CT";
+  // a catalogue ICD-10-CM or CPT order says so in its lookup mode (catalogue-orders.ts lookupModeOf)
+  if (mode === "icd10") return "ICD-10-CM";
+  if (mode === "cpt") return "CPT";
   const hint = String(req.vocabulary_hint ?? "").toLowerCase();
   if (hint.includes("icd") || / risk adjust| icd /.test(text)) return "ICD-10-CM";
   if (hint.includes("rxnorm")) return "RxNorm";
+  // "SNOMED CT" names a code system, not a CT scan: it must not read as CPT
+  const cptText = text.replace(/ snomed ct /g, " snomed ");
   if (
     hint.includes("cpt") ||
-    / (cpt|imaging|ct|mri|x ray|ultrasound|charge|charges|procedures?) /.test(text)
+    / (cpt|imaging|ct|mri|x ray|ultrasound|charge|charges|procedures?) /.test(cptText)
   )
     return "CPT";
   if (hint.includes("loinc") || / (loinc|lab|labs|laboratory|panel) /.test(text)) return "LOINC";
@@ -193,6 +198,14 @@ export function liveMatchColumns(vocab: ContentVocabulary, kind: ConceptKind): s
  */
 export function isLoincCodeTerm(term: unknown): boolean {
   return /^[0-9]{1,7}-[0-9]$/.test(String(term ?? "").trim());
+}
+
+/**
+ * A CPT code written as a search term ("87040"; Category II/III codes end in F/T): the author looks it up as that exact
+ * code (one member per term) instead of a word search, which returns every neighbouring procedure. Pure.
+ */
+export function isCptCodeTerm(term: unknown): boolean {
+  return /^[0-9]{4}[0-9FT]$/.test(String(term ?? "").trim());
 }
 
 /** Live-match columns that hold an ARRAY of codes (a record matches when any element does). */

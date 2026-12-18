@@ -359,7 +359,10 @@ describe("wave 3 catalogue orders", () => {
     const first = planCatalogueOrders({ deps: [], packets: [], publishedNames: new Set() });
     expect(first.actions.some((a) => a.order.wave === 3)).toBe(false);
     const next = planCatalogueOrders({ deps: [], packets: [], publishedNames: earlier });
-    expect(next.actions.map((a) => a.order.name)).toEqual(WAVE3.map((o) => o.name));
+    expect(next.actions.filter((a) => a.order.wave === 3).map((a) => a.order.name)).toEqual(
+      WAVE3.map((o) => o.name),
+    );
+    expect(next.actions.findIndex((a) => a.order.wave > 3)).toBeGreaterThanOrEqual(WAVE3.length);
     // the HRRP draft is adopted, not duplicated
     const hrrp = {
       id: "p1",

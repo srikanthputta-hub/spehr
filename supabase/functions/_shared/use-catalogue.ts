@@ -71,6 +71,22 @@
  *     2026-12-18; the author looks each up in UMLS as usual).
  *   - Gaps whose sets both exist already (heart failure without an ACE inhibitor/ARB; COPD without a maintenance
  *     inhaler) are seeded by 20261218110000_wave3_care_gaps_seed.sql: WAVE3_SEEDED_USES.
+ *
+ * Wave 4, step 1 (docs/use-catalogue/wave4.md, branch claude/wave4-catalogue: finance, coding, quality and population
+ * health; existing kinds only, nothing that changes an invoice, a charge line, a billing code or a total), ranks 41-42:
+ *   - `care_gap`: SPEHR Systemic Antibiotics (RxNorm) carries two gaps: suspected sepsis (the published Sepsis
+ *     Indicators) and community-acquired pneumonia (the published SPEHR Community Acquired Pneumonia) with no
+ *     antibiotic ordered. SPEHR Blood Culture Procedures (CPT 87040, the code procedures.cpt_code carries) carries
+ *     suspected sepsis with no blood culture; care-gaps.ts reads procedures for a CPT expected set (by the set's
+ *     vocabulary, not its name). It is the first CPT catalogue order: `vocabulary` now also allows "ICD-10-CM" and
+ *     "CPT", placed with lookup mode "icd10" / "cpt" (catalogue-orders.ts lookupModeOf), and a CPT search term that is a
+ *     code ("87040") is looked up as that exact code, as a LOINC code term is. An ICD-10-CM order must say "ICD-10" in
+ *     its name (catalogueVocabularyProblem): a name that says "CT" is otherwise read as CPT. No ICD-10-CM order and no
+ *     billing or claim-edit order is placed.
+ *   - Seeded by 20261218130000_wave4_care_gaps_cohort_tiles_seed.sql (WAVE4_SEEDED_USES): type 2 diabetes without a
+ *     statin (owned by the published Type 2 diabetes mellitus; SPEHR Statins is the wave 2 order), and six registry
+ *     tiles on the Cohort Counts Strip: COPD, diabetes, stroke and AF (published sets), heart failure and cancer (wave 1
+ *     orders; the strip hides a tile until its set is published).
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -83,7 +99,11 @@ export type CatalogueOrder = {
   wave: number;
   /** Rank within the wave (lower is placed first). */
   rank: number;
-  vocabulary: "SNOMED CT" | "RxNorm" | "LOINC";
+  /**
+   * The code system the set is authored in. ICD-10-CM and CPT orders are placed with lookup mode "icd10" / "cpt"; an
+   * ICD-10-CM order must say "ICD-10" in its name (catalogue-orders.ts catalogueVocabularyProblem).
+   */
+  vocabulary: "SNOMED CT" | "RxNorm" | "LOINC" | "ICD-10-CM" | "CPT";
   /** Human label of the consumer (as on the board). */
   consumer_label: string;
   consumer_file: string;
@@ -138,6 +158,11 @@ export const ANTIPLATELETS = "SPEHR Antiplatelet Agents";
 export const P2Y12 = "SPEHR P2Y12 Inhibitors";
 export const MRA = "SPEHR Mineralocorticoid Receptor Antagonists";
 export const VTE_RISK = "SPEHR VTE Risk Conditions";
+
+/* Wave 4 */
+export const ANTIBIOTICS = "SPEHR Systemic Antibiotics";
+export const BLOOD_CULTURES = "SPEHR Blood Culture Procedures";
+const MALIGNANCY = "SPEHR Malignant Neoplastic Disease";
 
 /**
  * LOINC codes in live lab_orders / lab_results for each panel's tests (read-only SELECT on 2026-12-16). A panel must
@@ -411,7 +436,7 @@ function orderSetOrder(
 function careGapOrder(
   name: string,
   rank: number,
-  vocabulary: "RxNorm" | "LOINC" | "SNOMED CT",
+  vocabulary: "RxNorm" | "LOINC" | "SNOMED CT" | "CPT",
   config: Record<string, unknown>,
   search: CatalogueSearch,
   wave = 2,
@@ -1309,6 +1334,100 @@ export const USE_CATALOGUE: readonly CatalogueOrder[] = [
     { shape: "members", terms: ["Spironolactone", "Eplerenone", "Finerenone"] },
     3,
   ),
+  // Systemic antibacterials, listed as ingredients (a class expansion can exceed the authoring's substance cap and
+  // drop the drugs actually ordered: live orders are mostly penicillins, plus ceftriaxone, azithromycin and
+  // metronidazole). 14 days, not SEP-1's 3 hours: a medication order counts from when it was placed, so a short window
+  // would reopen the gap mid-course for a patient whose antibiotics were started on arrival.
+  careGapOrder(
+    ANTIBIOTICS,
+    41,
+    "RxNorm",
+    {
+      gap_key: "antibiotic-sepsis",
+      message:
+        "Suspected sepsis with no antibiotic ordered — give broad-spectrum IV antibiotics within 1 hour, after blood cultures (SEP-1)",
+      severity: "HIGH",
+      condition_set: SEPSIS,
+      condition_scope: "encounter",
+      expected_set: ANTIBIOTICS,
+      lookback_days: 14,
+      rule_order: 45,
+      gaps: [
+        {
+          gap_key: "antibiotic-cap",
+          message:
+            "Community-acquired pneumonia with no antibiotic ordered — start empiric antibiotics (e.g. ceftriaxone plus azithromycin) within 4 hours of arrival",
+          severity: "HIGH",
+          condition_set: CAP,
+          condition_scope: "encounter",
+          expected_set: ANTIBIOTICS,
+          lookback_days: 14,
+          rule_order: 46,
+        },
+      ],
+    },
+    {
+      shape: "members",
+      terms: [
+        "Penicillin G",
+        "Penicillin V",
+        "Amoxicillin",
+        "Ampicillin",
+        "Nafcillin",
+        "Oxacillin",
+        "Dicloxacillin",
+        "Piperacillin",
+        "Ticarcillin",
+        "Carbenicillin",
+        "Cefazolin",
+        "Cephalexin",
+        "Cefuroxime",
+        "Ceftriaxone",
+        "Ceftazidime",
+        "Cefepime",
+        "Meropenem",
+        "Imipenem",
+        "Ertapenem",
+        "Aztreonam",
+        "Vancomycin",
+        "Linezolid",
+        "Daptomycin",
+        "Azithromycin",
+        "Clarithromycin",
+        "Doxycycline",
+        "Levofloxacin",
+        "Ciprofloxacin",
+        "Moxifloxacin",
+        "Metronidazole",
+        "Clindamycin",
+        "Gentamicin",
+        "Sulfamethoxazole",
+        "Trimethoprim",
+      ],
+    },
+    4,
+  ),
+  // CPT 87040 (bacterial blood culture), the code every live blood culture carries in procedures.cpt_code (47 rows,
+  // 2026-12-18). A code term: looked up as that exact CPT code, one member. 7 days: cultures are drawn on arrival and
+  // a procedure counts from when it was performed.
+  careGapOrder(
+    BLOOD_CULTURES,
+    42,
+    "CPT",
+    {
+      gap_key: "blood-culture-sepsis",
+      message:
+        "Suspected sepsis with no blood cultures — draw two sets before the first antibiotic dose (SEP-1)",
+      severity: "HIGH",
+      condition_set: SEPSIS,
+      condition_scope: "encounter",
+      expected_set: BLOOD_CULTURES,
+      lookback_days: 7,
+      rule_order: 44,
+    },
+    { shape: "members", terms: ["87040"] },
+    4,
+  ),
 ];
 
 /**
@@ -1440,6 +1559,60 @@ export const WAVE3_SEEDED_USES: readonly UseSpec[] = [
       rule_order: 80,
     },
   },
+];
+
+const tile = (
+  name: string,
+  tileKey: string,
+  label: string,
+  description: string,
+  order: number,
+): UseSpec => ({
+  use_type: "cohort_tile",
+  consumer: COHORT,
+  value_set_name: name,
+  config: { tile_key: tileKey, label, subtitle: `${name} value set`, description, order },
+});
+
+/**
+ * Wave 4, step 1 uses on sets that exist already, seeded by 20261218130000_wave4_care_gaps_cohort_tiles_seed.sql (the
+ * SQL holds the same rows; the tests compare them).
+ *   - Type 2 diabetes without a statin: owned by the published Type 2 diabetes mellitus (its HbA1c gap belongs to the
+ *     HbA1c order; SPEHR Statins' own row is the ACS gap). Silent until SPEHR Statins is published. Age is not checked.
+ *   - Registry tiles (consumer "Cohort Counts Strip", read by library name; admitted patients with an active condition
+ *     or an admission code in the set): COPD, Type 2 diabetes mellitus, SPEHR Ischemic Stroke, SPEHR Atrial
+ *     Fibrillation (published), SPEHR Heart Failure and SPEHR Malignant Neoplastic Disease (wave 1 orders whose own use
+ *     is a chart chip; the strip shows their tiles once they are published). After High-Acuity (10) and Readmission
+ *     Risk (20).
+ */
+export const WAVE4_SEEDED_USES: readonly UseSpec[] = [
+  {
+    use_type: "care_gap",
+    consumer: CARE_GAPS,
+    value_set_name: T2DM,
+    config: {
+      gap_key: "statin-diabetes",
+      message:
+        "Diabetes without a statin — start a moderate-intensity statin for age 40-75 unless contraindicated (HEDIS statin therapy for diabetes)",
+      severity: "INFO",
+      condition_set: T2DM,
+      expected_set: STATINS,
+      lookback_days: 365,
+      rule_order: 21,
+    },
+  },
+  tile(COPD, "copd-registry", "COPD", "COPD and acute exacerbations", 30),
+  tile(T2DM, "diabetes-registry", "Diabetes", "type 2 diabetes with or without complications", 40),
+  tile(STROKE, "stroke-cohort", "Stroke", "acute ischaemic stroke (stroke core measures)", 50),
+  tile(AF, "af-registry", "AF", "atrial fibrillation, paroxysmal or persistent", 60),
+  tile(HF, "hf-registry", "Heart Failure", "heart failure of any type", 70),
+  tile(
+    MALIGNANCY,
+    "cancer-registry",
+    "Oncology",
+    "breast, colon, lung, prostate and other active cancers",
+    80,
+  ),
 ];
 
 const norm = (s: unknown) =>
