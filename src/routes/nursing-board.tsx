@@ -32,6 +32,12 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
 import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
+import {
+  loadBoardExtras,
+  nursingTaskCell,
+  type BoardAlertMatch,
+  type BoardExtras,
+} from "../../supabase/functions/_shared/operations-uses";
 
 export const Route = createFileRoute("/nursing-board")({
   component: Dashboard,
@@ -101,6 +107,7 @@ function computeClinicalAlert({
   bp,
   rr,
   temp,
+  coded,
 }: {
   dx: string | null | undefined;
   hr?: number;
@@ -108,6 +115,11 @@ function computeClinicalAlert({
   bp?: string;
   rr?: number;
   temp?: number;
+  /**
+   * The pill a board_alert use gives this patient's diagnosis codes (operations-uses.ts), or null. It replaces the
+   * chief-complaint keyword pill; vitals alerts still come first, and without it the keyword pill is unchanged.
+   */
+  coded?: BoardAlertMatch | null;
 }): ClinicalAlertInfo {
   let sys: number | undefined;
   let dia: number | undefined;
@@ -160,7 +172,11 @@ function computeClinicalAlert({
     return { label: "🩺 Elevated BP", status: "info", severity: "none" };
   }
 
-  // Fall back to diagnosis-driven pill when vitals are within range.
+  // Fall back to diagnosis-driven pill when vitals are within range: the
+  // patient's codes first (board_alert uses), then the keyword match.
+  if (coded) {
+    return { label: coded.label, status: coded.severity, severity: coded.severity };
+  }
   const kind = classifyAlert(dx);
   if (kind === "sepsis") {
     return { label: "🚨 Sepsis Watch", status: "critical", severity: "critical" };
@@ -184,6 +200,7 @@ function ClinicalAlertPill(props: {
   bp?: string;
   rr?: number;
   temp?: number;
+  coded?: BoardAlertMatch | null;
 }) {
   const { label, status } = computeClinicalAlert(props);
   return <StatusBadge status={status} label={label} />;
@@ -362,6 +379,12 @@ function Dashboard() {
   });
   const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
   const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
+  // Codes per admitted patient (patients.snomed_codes; conditions are read by
+  // loadBoardExtras) and what the nursing_task / board_alert uses make of them.
+  const [codeRows, setCodeRows] = useState<Array<{ mrn: string; snomed_codes: string[] | null }>>(
+    [],
+  );
+  const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
   const automationEnabled = useAutomationEnabled();
   const { gate } = useRolePermissions("RN");
 
@@ -451,6 +474,27 @@ function Dashboard() {
     };
   }, [facility]);
 
+  // Re-read only when the set of patients or their codes change (not on every
+  // vitals update). No uses: the map stays empty and the board is as before.
+  const codeKey = useMemo(
+    () =>
+      codeRows
+        .map((r) => `${r.mrn}:${(r.snomed_codes ?? []).join(",")}`)
+        .sort()
+        .join("|"),
+    [codeRows],
+  );
+  useEffect(() => {
+    let cancelled = false;
+    void loadBoardExtras(supabase, codeRows).then((m) => {
+      if (!cancelled) setBoardExtras(m);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codeKey]);
+
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -499,7 +543,7 @@ function Dashboard() {
           const res = await supabase
             .from("patients")
             .select(
-              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time",
+              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes",
             )
             .in("mrn", mrns);
           return { data: res.data, error: res.error };
@@ -515,6 +559,7 @@ function Dashboard() {
       }
       const patientByMrn = new Map<string, NonNullable<typeof data>[number]>();
       for (const p of data ?? []) patientByMrn.set(p.mrn, p);
+      setCodeRows((data ?? []).map((p) => ({ mrn: p.mrn, snomed_codes: p.snomed_codes ?? null })));
       // Build one row per occupied bed. If clinical/intake data hasn't
       // initialized yet, surface a minimal "Initializing…" placeholder
       // so the row count still matches the bed tally exactly.
@@ -748,9 +793,10 @@ function Dashboard() {
             bp: p.bp,
             rr: p.rr,
             temp: p.temp,
+            coded: boardExtras.get(p.mrn)?.alert ?? null,
           }).severity === "critical",
       ).length,
-    [facilityPatients],
+    [facilityPatients, boardExtras],
   );
 
   if (!ready) {
@@ -881,20 +927,21 @@ function Dashboard() {
                   <th className="px-3 py-2 font-bold">Admitted</th>
                   <th className="px-3 py-2 font-bold">Live Vitals</th>
                   <th className="px-3 py-2 font-bold">Clinical Alerts</th>
+                  <th className="px-3 py-2 font-bold">Tasks</th>
                   <th className="px-3 py-2 font-bold text-right pr-4">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && (
                   <tr>
-                    <td colSpan={8} className="p-4">
-                      <TableSkeleton rows={5} columns={8} />
+                    <td colSpan={9} className="p-4">
+                      <TableSkeleton rows={5} columns={9} />
                     </td>
                   </tr>
                 )}
                 {!loading && fetchError && (
                   <tr>
-                    <td colSpan={8} className="px-5 py-10 text-center text-sm">
+                    <td colSpan={9} className="px-5 py-10 text-center text-sm">
                       <div className="inline-flex items-center gap-2 text-critical">
                         <AlertTriangle className="h-4 w-4" />
                         Unable to load patients — {fetchError}
@@ -904,7 +951,7 @@ function Dashboard() {
                 )}
                 {!loading && !fetchError && rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-5 py-8">
+                    <td colSpan={9} className="px-5 py-8">
                       <EmptyState
                         title="Floor census empty"
                         description={`No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`}
@@ -916,6 +963,7 @@ function Dashboard() {
                   !fetchError &&
                   rows.map((p, i) => {
                     const room = p.room?.trim() || "—";
+                    const extras = boardExtras.get(p.mrn);
                     const alert = computeClinicalAlert({
                       dx: p.diagnosis,
                       hr: p.hr,
@@ -923,6 +971,7 @@ function Dashboard() {
                       bp: p.bp,
                       rr: p.rr,
                       temp: p.temp,
+                      coded: extras?.alert ?? null,
                     });
                     const hasSafetyAlert = alertMrns.has(p.mrn);
                     const rowSeverity: AlertSeverity = hasSafetyAlert ? "critical" : alert.severity;
@@ -969,6 +1018,7 @@ function Dashboard() {
                               bp={p.bp}
                               rr={p.rr}
                               temp={p.temp}
+                              coded={extras?.alert ?? null}
                             />
                             {hasSafetyAlert && (
                               <StatusBadge
@@ -978,6 +1028,21 @@ function Dashboard() {
                               />
                             )}
                           </span>
+                        </td>
+                        <td
+                          className="px-3 py-2 align-middle text-[11.5px] text-slate-700 max-w-[200px]"
+                          data-testid="nursing-task-cell"
+                        >
+                          <div
+                            className="truncate"
+                            title={
+                              extras?.tasks.length
+                                ? extras.tasks.map((t) => `${t.label} — ${t.dueHint}`).join("\n")
+                                : undefined
+                            }
+                          >
+                            {extras?.tasks.length ? nursingTaskCell(extras.tasks) : p.task}
+                          </div>
                         </td>
                         <td className="px-3 py-2 align-middle text-right pr-4">
                           <div className="inline-flex items-center gap-1.5">
