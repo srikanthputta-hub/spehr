@@ -19,6 +19,10 @@
  * | `drug_condition_alert` | "Safety Alerts Engine" (active medication orders x current conditions) | `rule_key`, `message`, `severity` ("HIGH" or "CRITICAL"), `kind` (always "Clinical-Acuity"), `drug_set`, `condition_set`, `rule_order`, optional `condition_scope` ("active", the default: any active condition row, e.g. CKD charted as medical history; "encounter": only this encounter's active diagnoses plus patients.snomed_codes, for an acute condition such as ischaemic stroke) |
  * | `care_gap`          | "Care Gaps" (src/lib/care-gaps.ts: a CDS suggestion from src/hooks/useCdsSuggestionsWatcher.ts and the chart's Preventive / Screening widget) | `gap_key` (slug, one suggestion per gap per admission), `message` (<= 300), `severity` ("INFO", "MODERATE" or "HIGH"), `condition_set` (the diagnosis set), `expected_set` (the drug / lab / imaging set an order should come from), `lookback_days` (int 1-3650), `rule_order` (int), optional `condition_scope` (as drug_condition_alert), optional `gaps` (1-10 more gaps, each with exactly the fields above and no `gaps` of its own; every gap_key in the row distinct). Fires when a current condition is in condition_set and the patient has NO order from expected_set (not cancelled / rejected) within lookback_days. |
  * | `order_set_suggestion` | "CDS Order Sets" (src/hooks/useCdsSuggestionsWatcher.ts, src/lib/cds-order-sets.ts) | `order_set_id` (slug, not one of the four built-in ids), `label` (<= 120), `severity` ("critical", "red" or "amber"), `findings_only` (bool), `items` (1-12 of `{ kind: "lab" \| "med" \| "imaging" \| "nursing", code (required except for nursing), display (<= 120), optional dose / route / frequency / priority (<= 60 each) }`). An order set defined as data: the row's own set triggers it, and an `order_set_trigger` row may name its id too. |
+ * | `follow_up_rule`    | "Discharge Follow-Up" (supabase/functions/_shared/operations-uses.ts, read by ghost-discharge-worker's recall scheduler and the discharge summary's Follow-Up Care) | `rule_key` (slug), `label` (<= 120, why: "Heart failure / AMI / COPD / pneumonia (HRRP)"), `specialty` (<= 60, e.g. "Cardiology", "Neurology", "Primary Care"), `within_days` (int 1-90), `severity` ("INFO", "MODERATE" or "HIGH"). A diagnosis in the row's set books the recall visit with that specialty within that many days; the shortest matching window wins. |
+ * | `discharge_instruction` | "Discharge Instructions" (operations-uses.ts, read into the discharge summary's Patient Education & Counseling) | `instruction_key` (slug), `title` (<= 80), `text` (<= 600), `audience` ("patient", "caregiver" or "patient_and_caregiver"), optional `order` (int). The row's set is matched on the patient's medication orders when it is an RxNorm set, else on the diagnoses. |
+ * | `nursing_task`      | "Nursing Board Tasks" (src/routes/nursing-board.tsx, Tasks column) | `task_key` (slug), `label` (<= 40), `due_hint` (<= 60, e.g. "Every shift"), optional `order` (int). |
+ * | `board_alert`       | "Nursing Board Alert Pill" (src/routes/nursing-board.tsx, Clinical Alerts pill) | `pill_key` (slug), `label` (<= 40), `severity` ("critical" or "warning"), optional `order` (int). A diagnosis code in the set shows the pill; the chief-complaint keyword pill stays the fallback. |
  *
  * ## Two-set rules (drug_pair_alert, drug_condition_alert)
  *
@@ -64,6 +68,10 @@ export const USE_TYPES = [
   "order_panel",
   "care_gap",
   "order_set_suggestion",
+  "follow_up_rule",
+  "discharge_instruction",
+  "nursing_task",
+  "board_alert",
 ] as const;
 export type UseType = (typeof USE_TYPES)[number];
 
@@ -183,6 +191,56 @@ export type OrderSetSuggestionConfig = {
   items: OrderSetItem[];
 };
 
+export type FollowUpRuleConfig = {
+  /** Stable id (slug). */
+  rule_key: string;
+  /** Why the visit is needed (<= 120), quoted in the discharge summary. */
+  label: string;
+  /** Who sees the patient (<= 60): "Cardiology", "Neurology", "Primary Care", ... */
+  specialty: string;
+  /** The visit is booked within this many days of discharge (1-90). */
+  within_days: number;
+  severity: CareGapSeverity;
+};
+export const FOLLOW_UP_MAX_DAYS = 90;
+
+export type InstructionAudience = "patient" | "caregiver" | "patient_and_caregiver";
+export const INSTRUCTION_AUDIENCES: readonly InstructionAudience[] = [
+  "patient",
+  "caregiver",
+  "patient_and_caregiver",
+];
+export const INSTRUCTION_MAX_TEXT = 600;
+export type DischargeInstructionConfig = {
+  instruction_key: string;
+  /** Heading of the block (<= 80). */
+  title: string;
+  /** The instruction itself (<= 600), plain text. */
+  text: string;
+  audience: InstructionAudience;
+  /** Display order (lower first); absent sorts last. */
+  order?: number;
+};
+
+export type NursingTaskConfig = {
+  task_key: string;
+  /** Short text for the Tasks column (<= 40). */
+  label: string;
+  /** When it is due (<= 60): "Every shift", "Before any oral intake", ... */
+  due_hint: string;
+  order?: number;
+};
+
+export type BoardAlertSeverity = "critical" | "warning";
+export type BoardAlertConfig = {
+  pill_key: string;
+  /** Pill text (<= 40). */
+  label: string;
+  severity: BoardAlertSeverity;
+  /** Which pill wins when several match (lower first, after severity); absent sorts last. */
+  order?: number;
+};
+
 export type UseConfigByType = {
   chart_chip: ChartChipConfig;
   condition_alert: ConditionAlertConfig;
@@ -194,6 +252,10 @@ export type UseConfigByType = {
   order_panel: OrderPanelConfig;
   care_gap: CareGapConfig;
   order_set_suggestion: OrderSetSuggestionConfig;
+  follow_up_rule: FollowUpRuleConfig;
+  discharge_instruction: DischargeInstructionConfig;
+  nursing_task: NursingTaskConfig;
+  board_alert: BoardAlertConfig;
 };
 
 /** One validated uses row of a given type. */
@@ -346,6 +408,49 @@ function validateConfig(type: UseType, c: Record<string, unknown>): string | nul
       }
       return null;
     }
+    case "follow_up_rule": {
+      if (typeof c.rule_key !== "string" || !SLUG.test(c.rule_key))
+        return "follow_up_rule.rule_key must be a lowercase slug";
+      if (!text(c.label, 120)) return "follow_up_rule.label must be 1-120 characters";
+      if (!text(c.specialty, 60)) return "follow_up_rule.specialty must be 1-60 characters";
+      const days = int(c.within_days);
+      if (days === null || days < 1 || days > FOLLOW_UP_MAX_DAYS)
+        return `follow_up_rule.within_days must be an integer from 1 to ${FOLLOW_UP_MAX_DAYS}`;
+      if (!(CARE_GAP_SEVERITIES as readonly unknown[]).includes(c.severity))
+        return 'follow_up_rule.severity must be "INFO", "MODERATE" or "HIGH"';
+      return null;
+    }
+    case "discharge_instruction": {
+      if (typeof c.instruction_key !== "string" || !SLUG.test(c.instruction_key))
+        return "discharge_instruction.instruction_key must be a lowercase slug";
+      if (!text(c.title, 80)) return "discharge_instruction.title must be 1-80 characters";
+      if (!text(c.text, INSTRUCTION_MAX_TEXT))
+        return `discharge_instruction.text must be 1-${INSTRUCTION_MAX_TEXT} characters`;
+      if (!(INSTRUCTION_AUDIENCES as readonly unknown[]).includes(c.audience))
+        return 'discharge_instruction.audience must be "patient", "caregiver" or "patient_and_caregiver"';
+      if (c.order !== undefined && int(c.order) === null)
+        return "discharge_instruction.order must be a non-negative integer";
+      return null;
+    }
+    case "nursing_task": {
+      if (typeof c.task_key !== "string" || !SLUG.test(c.task_key))
+        return "nursing_task.task_key must be a lowercase slug";
+      if (!text(c.label, 40)) return "nursing_task.label must be 1-40 characters";
+      if (!text(c.due_hint, 60)) return "nursing_task.due_hint must be 1-60 characters";
+      if (c.order !== undefined && int(c.order) === null)
+        return "nursing_task.order must be a non-negative integer";
+      return null;
+    }
+    case "board_alert": {
+      if (typeof c.pill_key !== "string" || !SLUG.test(c.pill_key))
+        return "board_alert.pill_key must be a lowercase slug";
+      if (!text(c.label, 40)) return "board_alert.label must be 1-40 characters";
+      if (c.severity !== "critical" && c.severity !== "warning")
+        return 'board_alert.severity must be "critical" or "warning"';
+      if (c.order !== undefined && int(c.order) === null)
+        return "board_alert.order must be a non-negative integer";
+      return null;
+    }
   }
 }
 
@@ -494,6 +599,14 @@ export function describeUseSpec(spec: UseSpec): string {
       const n = Array.isArray(c.items) ? c.items.length : 0;
       return `order set "${String(c.order_set_id)}" (${n} item${n === 1 ? "" : "s"})`;
     }
+    case "follow_up_rule":
+      return `${String(c.severity)} discharge follow-up (${String(c.rule_key)}: ${String(c.specialty)} within ${String(c.within_days)} d)`;
+    case "discharge_instruction":
+      return `discharge instruction "${String(c.title)}" (${String(c.audience).replace(/_/g, " ")})`;
+    case "nursing_task":
+      return `nursing board task "${String(c.label)}" (${String(c.due_hint)})`;
+    case "board_alert":
+      return `${String(c.severity)} nursing board pill "${String(c.label)}"`;
   }
 }
 
@@ -831,3 +944,25 @@ export function careGapRules(uses: ValueSetUseOf<"care_gap">[]): CareGapRule[] {
   }
   return out;
 }
+
+/* ------------------------------------------------------------------ */
+/*  Operations kinds (wave 3, step 2)                                  */
+/*  follow_up_rule, discharge_instruction, nursing_task, board_alert   */
+/* ------------------------------------------------------------------ */
+
+/** One row of an operations kind: the set it matches on and its config. Every row is kept (one key may sit on several sets). */
+export type SetRule<C> = { setName: string; config: C };
+
+const asRules = <T extends UseType>(uses: ValueSetUseOf<T>[]): SetRule<UseConfigByType[T]>[] =>
+  uses.map((u) => ({ setName: u.value_set_name, config: u.config }));
+
+export const followUpRules = (uses: ValueSetUseOf<"follow_up_rule">[]) => asRules(uses);
+export const dischargeInstructionRules = (uses: ValueSetUseOf<"discharge_instruction">[]) =>
+  byOrder(asRules(uses), (r) => r.config.order ?? 10_001);
+export const nursingTaskRules = (uses: ValueSetUseOf<"nursing_task">[]) =>
+  byOrder(asRules(uses), (r) => r.config.order ?? 10_001);
+export const boardAlertRules = (uses: ValueSetUseOf<"board_alert">[]) =>
+  byOrder(
+    asRules(uses),
+    (r) => (r.config.severity === "critical" ? 0 : 20_000) + (r.config.order ?? 10_001),
+  );

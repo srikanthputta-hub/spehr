@@ -51,6 +51,14 @@ import {
   type NarrativeVitals,
 } from "../_shared/discharge-narrative.ts";
 import {
+  decideRecall,
+  followUpDaysFor,
+  loadDischargeExtras,
+  NO_DISCHARGE_EXTRAS,
+  type DischargeExtras,
+  type FollowUpMatch,
+} from "../_shared/operations-uses.ts";
+import {
   buildDischargeTransactionBundle,
   type DischargeLab as FhirDischargeLab,
   type DischargeMed as FhirDischargeMed,
@@ -144,6 +152,9 @@ async function maybeScheduleRecall(
   dischargeTimeMs: number,
   compositionId: string | undefined,
   followUpDays: number = DEFAULT_FOLLOW_UP_DAYS,
+  // A matching follow_up_rule (operations-uses.ts): skips the recall_rate coin flip and books the rule's specialty.
+  // Null: the old behaviour (coin flip, PCP).
+  followUp: FollowUpMatch | null = null,
 ): Promise<{
   id: string;
   start: string;
@@ -154,13 +165,23 @@ async function maybeScheduleRecall(
 } | null> {
   try {
     const settings = await fetchRecallSettings(admin);
-    if (!settings.recall_enabled) return null;
-    if (!(Math.random() < settings.recall_rate)) return null;
-    // Chain-breaker: a patient currently admitted BECAUSE of a recall does
-    // not get another recall scheduled on this discharge.
-    if (patient.admission_source === "recall") return null;
-    const facility = patient.facility_name as string | null;
-    if (!facility) return null;
+    // decideRecall keeps the old checks in the old order (enabled, coin flip,
+    // chain-breaker: a patient currently admitted BECAUSE of a recall does not
+    // get another one, facility); a matching follow-up rule only skips the
+    // coin flip.
+    const decision = decideRecall({
+      recallEnabled: settings.recall_enabled,
+      recallRate: settings.recall_rate,
+      roll: Math.random(),
+      admissionSource: patient.admission_source ?? null,
+      facility: patient.facility_name ?? null,
+      followUp,
+      days: followUpDays,
+      primaryCarePhysician: patient.primary_care_physician ?? null,
+      chiefComplaint: patient.chief_complaint ?? null,
+    });
+    if (!decision.schedule) return null;
+    const facility = patient.facility_name as string;
 
     const start = roundToNearest15Min(new Date(dischargeTimeMs + followUpDays * 24 * 3_600_000));
     const end = new Date(start.getTime() + 30 * 60_000);
@@ -168,7 +189,7 @@ async function maybeScheduleRecall(
     const id = sanitizeFhirId(`recall-${mrn}-${Math.floor(dischargeTimeMs / 1000)}`);
     const patientName =
       [patient.first_name, patient.last_name].filter(Boolean).join(" ") || patient.name || mrn;
-    const description = `Post-discharge follow-up for ${patient.chief_complaint ?? "recent admission"}`;
+    const description = decision.description;
 
     const { error } = await admin.from("fhir_appointments").insert({
       fhir_id: id,
@@ -177,7 +198,7 @@ async function maybeScheduleRecall(
       facility_name: facility,
       patient_mrn: mrn,
       patient_name: patientName,
-      practitioner_name: patient.primary_care_physician ?? null,
+      practitioner_name: decision.practitioner,
       service_type: "Post-discharge follow-up",
       description,
       start_time: start.toISOString(),
@@ -198,7 +219,7 @@ async function maybeScheduleRecall(
       id,
       start: start.toISOString(),
       end: end.toISOString(),
-      practitioner: patient.primary_care_physician ?? undefined,
+      practitioner: decision.practitioner ?? undefined,
       facility,
       description,
     };
@@ -357,7 +378,7 @@ async function fetchClinicalContext(
     admin
       .from("medication_orders")
       .select(
-        "id, drug_name, medication_name, dose, route, status, ordered_by, ordering_physician, administered_at, rxnorm_code, rxnorm_display, frequency",
+        "id, drug_name, medication_name, dose, route, status, ordered_by, ordering_physician, administered_at, rxnorm_code, rxnorm_display, frequency, ingredient_rxcui",
       )
       .eq("patient_mrn", mrn),
     admin
@@ -445,10 +466,15 @@ async function buildSummaryForMrn(
   opts: {
     clinicianNote?: string | null;
     publishedValueSets?: MatchableValueSet[];
-    followUpDays?: number;
+    /** The interval the clinician's note states (parseFollowUpDays), or null. */
+    clinicianDays?: number | null;
   } = {},
 ): Promise<{
   summary: string | null;
+  /** Follow-up rule and instruction blocks from value_set_uses (none: the old text and recall). */
+  extras: DischargeExtras;
+  /** The interval quoted in Follow-Up Care, and the recall date's offset. */
+  followUpDays: number;
   patient: any | null;
   meds: NarrativeMed[];
   labs: NarrativeLab[];
@@ -474,7 +500,23 @@ async function buildSummaryForMrn(
     procedures: rawProcedures,
     vitals: rawVitals,
   } = await fetchClinicalContext(admin, mrn);
-  if (!patient) return { summary: null, patient: null, ...empty };
+  if (!patient)
+    return {
+      summary: null,
+      patient: null,
+      extras: NO_DISCHARGE_EXTRAS,
+      followUpDays: DEFAULT_FOLLOW_UP_DAYS,
+      ...empty,
+    };
+
+  // Coded discharge uses: a follow-up rule for the patient's diagnoses (its specialty and window) and instruction
+  // blocks. Never throws; no rule leaves the narrative and the recall as they were.
+  const extras = await loadDischargeExtras(admin, { mrn, patient, meds: rawMeds });
+  const followUpDays = followUpDaysFor(
+    extras.followUp,
+    opts.clinicianDays ?? null,
+    DEFAULT_FOLLOW_UP_DAYS,
+  );
 
   const meds: NarrativeMed[] = rawMeds.map((m: any) => ({
     medication_name: m.medication_name ?? m.drug_name ?? null,
@@ -574,9 +616,21 @@ async function buildSummaryForMrn(
     opts.clinicianNote ?? null,
     vitals,
     opts.publishedValueSets ?? [],
-    opts.followUpDays ?? DEFAULT_FOLLOW_UP_DAYS,
+    followUpDays,
+    extras,
   );
-  return { summary, patient, meds, labs, allergies, imaging, procedures, vitals };
+  return {
+    summary,
+    extras,
+    followUpDays,
+    patient,
+    meds,
+    labs,
+    allergies,
+    imaging,
+    procedures,
+    vitals,
+  };
 }
 
 async function processMrn(
@@ -609,10 +663,14 @@ async function processMrn(
   // connection to that number at all).
   const override =
     typeof (opts as any).override === "string" ? String((opts as any).override).trim() : "";
-  const followUpDays = parseFollowUpDays(override) ?? DEFAULT_FOLLOW_UP_DAYS;
+  // A matching follow_up_rule (Discharge Follow-Up) sets the window instead of
+  // the default; a sooner interval stated in the note still wins.
+  const clinicianDays = parseFollowUpDays(override);
   const publishedValueSets = await fetchPublishedValueSets(admin);
   const {
     summary: autoSummary,
+    extras,
+    followUpDays,
     patient,
     meds,
     labs,
@@ -621,7 +679,7 @@ async function processMrn(
   } = await buildSummaryForMrn(admin, mrn, {
     clinicianNote: override.length > 0 ? override : null,
     publishedValueSets,
-    followUpDays,
+    clinicianDays,
   });
   if (!patient) return { mrn, ok: false, reason: "no_patient_row" };
   if (!autoSummary) return { mrn, ok: false, reason: "summary_build_failed" };
@@ -689,6 +747,7 @@ async function processMrn(
       dischargeTimeMs,
       undefined,
       followUpDays,
+      extras.followUp,
     );
 
     await admin

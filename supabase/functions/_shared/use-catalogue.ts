@@ -87,6 +87,12 @@
  *     statin (owned by the published Type 2 diabetes mellitus; SPEHR Statins is the wave 2 order), and six registry
  *     tiles on the Cohort Counts Strip: COPD, diabetes, stroke and AF (published sets), heart failure and cancer (wave 1
  *     orders; the strip hides a tile until its set is published).
+ *
+ * Wave 3, step 2 (docs/use-catalogue/wave3.md: the PROPOSED kinds, structural gaps 5 and 7): four operations kinds,
+ * follow_up_rule, discharge_instruction, nursing_task and board_alert (operations-uses.ts). Every set they use exists
+ * already (published, or a wave 1 / wave 3 order whose own use is another kind), so there is no new order: the rows are
+ * seeded by 20261218150000_wave3_operations_uses_seed.sql (WAVE3_STEP2_SEEDED_USES). Aspiration precautions use the
+ * published SPEHR Ischemic Stroke rather than a new "SPEHR Aspiration Risk Conditions" order.
  */
 
 import type { UseSpec } from "./value-set-uses.ts";
@@ -1640,3 +1646,152 @@ export function catalogueUseFor(
   const o = catalogueOrderFor(dep.consumer, dep.value_set_name, catalogue);
   return o ? { ...o.use, config: { ...o.use.config } } : null;
 }
+
+export const FOLLOW_UP = "Discharge Follow-Up";
+export const DISCHARGE_INSTRUCTIONS = "Discharge Instructions";
+export const NURSING_TASKS = "Nursing Board Tasks";
+export const BOARD_ALERT = "Nursing Board Alert Pill";
+const FALL_RISK = "SPEHR Fall Risk Conditions";
+const FALL = "Fall";
+
+const FALL_TASK = {
+  task_key: "fall-precautions",
+  label: "Fall precautions",
+  due_hint: "Every shift: Morse scale, bed alarm, hourly rounding",
+  order: 10,
+};
+
+/**
+ * Wave 3, step 2 uses, seeded by 20261218150000_wave3_operations_uses_seed.sql (the SQL holds the same rows; the tests
+ * compare them). Each is silent until its set is published (HRRP, SPEHR Heart Failure, SPEHR Fall Risk Conditions and
+ * SPEHR Acute Coronary Syndrome are orders still being authored).
+ *   - Discharge Follow-Up (follow_up_rule): HRRP conditions, a 7-day transitional-care visit; type 2 diabetes,
+ *     endocrinology within 14 days; ischaemic stroke, neurology within 14 days. The shortest matching window wins.
+ *   - Discharge Instructions (discharge_instruction): anticoagulant counselling (matched on medication orders: the set
+ *     is RxNorm), heart-failure self-care, COPD inhalers and smoking cessation.
+ *   - Nursing Board Tasks (nursing_task): fall precautions (SPEHR Fall Risk Conditions and the published Fall, one
+ *     task key), aspiration precautions (SPEHR Ischemic Stroke).
+ *   - Nursing Board Alert Pill (board_alert): the three coded pills the keyword match tried to find (sepsis, ACS,
+ *     stroke), with the board's own labels and precedence.
+ */
+export const WAVE3_STEP2_SEEDED_USES: readonly UseSpec[] = [
+  {
+    use_type: "follow_up_rule",
+    consumer: FOLLOW_UP,
+    value_set_name: HRRP,
+    config: {
+      rule_key: "hrrp-transitional-care",
+      label:
+        "readmission-risk condition (AMI, heart failure, COPD or pneumonia): transitional care visit",
+      specialty: "Primary Care",
+      within_days: 7,
+      severity: "HIGH",
+    },
+  },
+  {
+    use_type: "follow_up_rule",
+    consumer: FOLLOW_UP,
+    value_set_name: T2DM,
+    config: {
+      rule_key: "diabetes-follow-up",
+      label: "type 2 diabetes: medication review and HbA1c",
+      specialty: "Endocrinology",
+      within_days: 14,
+      severity: "MODERATE",
+    },
+  },
+  {
+    use_type: "follow_up_rule",
+    consumer: FOLLOW_UP,
+    value_set_name: STROKE,
+    config: {
+      rule_key: "stroke-neurology",
+      label: "ischaemic stroke: stroke clinic review of secondary prevention",
+      specialty: "Neurology",
+      within_days: 14,
+      severity: "HIGH",
+    },
+  },
+  {
+    use_type: "discharge_instruction",
+    consumer: DISCHARGE_INSTRUCTIONS,
+    value_set_name: ANTICOAGULANTS,
+    config: {
+      instruction_key: "anticoagulant-counselling",
+      title: "Taking a blood thinner",
+      text: "Take your blood thinner exactly as prescribed and do not stop it unless your doctor tells you to. Get care right away for black or bloody stools, blood in your urine, vomiting blood, a nosebleed that will not stop, or a bad fall or head injury. Do not take aspirin or NSAIDs such as ibuprofen unless your doctor approves. Tell every doctor and dentist that you take it. If you take warfarin, keep your INR blood test appointments and keep the vitamin K in your diet steady.",
+      audience: "patient",
+      order: 10,
+    },
+  },
+  {
+    use_type: "discharge_instruction",
+    consumer: DISCHARGE_INSTRUCTIONS,
+    value_set_name: HF,
+    config: {
+      instruction_key: "heart-failure-self-care",
+      title: "Heart failure: daily self-care",
+      text: "Weigh yourself every morning after using the bathroom and before breakfast, and write it down. Call your doctor if you gain more than 2 to 3 pounds in a day or 5 pounds in a week. Keep sodium under 2,000 mg a day and follow any fluid limit you were given. Take your heart medicines every day. Call your doctor for more swelling in your legs or belly, more shortness of breath, or needing more pillows to sleep. Call 911 for chest pain, severe breathlessness or fainting.",
+      audience: "patient_and_caregiver",
+      order: 20,
+    },
+  },
+  {
+    use_type: "discharge_instruction",
+    consumer: DISCHARGE_INSTRUCTIONS,
+    value_set_name: COPD,
+    config: {
+      instruction_key: "copd-self-care",
+      title: "COPD: inhalers and breathing",
+      text: "Use your inhalers exactly as prescribed; your inhaler technique was checked before discharge. Rinse your mouth after a steroid inhaler and carry your rescue inhaler at all times. Follow your COPD action plan: call your doctor if you need the rescue inhaler more often, your sputum changes colour, or you are more short of breath than usual. If you smoke, stopping is the most important thing you can do; ask about nicotine replacement and free quitline support (1-800-QUIT-NOW).",
+      audience: "patient",
+      order: 30,
+    },
+  },
+  {
+    use_type: "nursing_task",
+    consumer: NURSING_TASKS,
+    value_set_name: FALL_RISK,
+    config: { ...FALL_TASK },
+  },
+  {
+    use_type: "nursing_task",
+    consumer: NURSING_TASKS,
+    value_set_name: FALL,
+    config: { ...FALL_TASK },
+  },
+  {
+    use_type: "nursing_task",
+    consumer: NURSING_TASKS,
+    value_set_name: STROKE,
+    config: {
+      task_key: "aspiration-precautions",
+      label: "Aspiration precautions",
+      due_hint: "Swallow screen before any oral intake; HOB 30 degrees",
+      order: 20,
+    },
+  },
+  {
+    use_type: "board_alert",
+    consumer: BOARD_ALERT,
+    value_set_name: SEPSIS,
+    config: { pill_key: "sepsis-watch", label: "🚨 Sepsis Watch", severity: "critical", order: 10 },
+  },
+  {
+    use_type: "board_alert",
+    consumer: BOARD_ALERT,
+    value_set_name: ACS,
+    config: {
+      pill_key: "cath-lab-alert",
+      label: "❤️ Cath Lab Alert",
+      severity: "critical",
+      order: 20,
+    },
+  },
+  {
+    use_type: "board_alert",
+    consumer: BOARD_ALERT,
+    value_set_name: STROKE,
+    config: { pill_key: "stroke-alert", label: "🧠 Stroke Alert", severity: "critical", order: 30 },
+  },
+];

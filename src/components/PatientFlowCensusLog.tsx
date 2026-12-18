@@ -7,12 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Printer, FileText, Brain } from "lucide-react";
 import {
   buildDischargeMarkdown,
+  DEFAULT_FOLLOW_UP_DAYS,
+  parseFollowUpDays,
   type MatchableValueSet,
   type NarrativeImaging,
   type NarrativeProcedure,
   type NarrativeVitals,
 } from "@/lib/discharge-narrative";
 import { InfoHint } from "@/components/ui/info-hint";
+import {
+  followUpDaysFor,
+  loadDischargeExtras,
+  NO_DISCHARGE_EXTRAS,
+  type DischargeExtras,
+} from "../../supabase/functions/_shared/operations-uses";
 
 interface PatientRow {
   id: string;
@@ -148,6 +156,20 @@ function DischargeSummaryModal({
   const [vitals, setVitals] = useState<NarrativeVitals | null>(null);
   const [valueSets, setValueSets] = useState<MatchableValueSet[]>([]);
   const [chartLoading, setChartLoading] = useState(true);
+  // Coded follow-up rule and instruction blocks (the same loader the discharge worker uses), so this rebuilt
+  // narrative says what the stored one says. None: the narrative is exactly as before.
+  const [extras, setExtras] = useState<DischargeExtras>(NO_DISCHARGE_EXTRAS);
+
+  useEffect(() => {
+    if (!patient.mrn) return;
+    let cancelled = false;
+    void loadDischargeExtras(supabase, { mrn: patient.mrn, patient }).then((x) => {
+      if (!cancelled) setExtras(x);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [patient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -452,6 +474,7 @@ function DischargeSummaryModal({
                 procedures={procedures}
                 vitals={vitals}
                 valueSets={valueSets}
+                extras={extras}
                 clinicianNote={clinicianNote}
                 isDischarged={isDischarged}
                 los={los}
@@ -611,6 +634,7 @@ function ClinicalNarrative({
   procedures,
   vitals,
   valueSets,
+  extras,
   clinicianNote,
   isDischarged,
   los,
@@ -623,6 +647,7 @@ function ClinicalNarrative({
   procedures: ProcedureRow[];
   vitals: NarrativeVitals | null;
   valueSets: MatchableValueSet[];
+  extras: DischargeExtras;
   clinicianNote: string | null;
   isDischarged: boolean;
   los: string;
@@ -667,6 +692,11 @@ function ClinicalNarrative({
     clinicianNote,
     vitals,
     valueSets,
+    // Only a matching follow-up rule changes the interval (as in the worker); otherwise the default, as before.
+    extras.followUp
+      ? followUpDaysFor(extras.followUp, parseFollowUpDays(clinicianNote), DEFAULT_FOLLOW_UP_DAYS)
+      : DEFAULT_FOLLOW_UP_DAYS,
+    extras,
   );
   // Real data for the signature block — never a fabricated name, but not a
   // blank unlabeled line either: the most recent ordering clinician on

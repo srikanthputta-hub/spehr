@@ -42,6 +42,7 @@ import {
   type CodedAllergy,
   type MatchableValueSet,
 } from "./safety-alerts-matching.ts";
+import type { DischargeExtras } from "./operations-uses.ts";
 
 export type { MatchableValueSet };
 
@@ -634,6 +635,12 @@ export function buildDischargeMarkdown(
    * Also the value ghost-discharge-worker's recall scheduler uses for the
    * actual appointment date, so the two stay in sync. */
   followUpDays: number = DEFAULT_FOLLOW_UP_DAYS,
+  /**
+   * Coded discharge uses (operations-uses.ts loadDischargeExtras): a matching `follow_up_rule` names who the
+   * follow-up is with (its window is already in `followUpDays`), and `discharge_instruction` blocks are appended to
+   * Patient Education & Counseling. Absent or empty: the text is exactly as before.
+   */
+  extras?: DischargeExtras | null,
 ): string {
   const intro = clinicalIntro(patient.age, patient.gender, patient.chief_complaint);
   // Final diagnosis comes from Auto Doc's clinical deduction. Fall back to
@@ -947,11 +954,20 @@ export function buildDischargeMarkdown(
   lines.push("**Follow-Up Care**");
   {
     const pcp = (patient.primary_care_physician ?? "").trim();
-    lines.push(
-      pcp
-        ? `- Schedule follow-up with **${pcp}** within ${followUpDays} days of discharge.`
-        : `- Schedule follow-up with **Primary Care Provider within ${followUpDays} days** of discharge.`,
-    );
+    const rule = extras?.followUp ?? null;
+    if (rule) {
+      const primary = /^primary care|^pcp$/i.test(rule.specialty.trim());
+      const who = primary && pcp ? `${pcp} (${rule.specialty})` : rule.specialty;
+      lines.push(
+        `- Schedule follow-up with **${who}** within ${followUpDays} days of discharge (${rule.label}).`,
+      );
+    } else {
+      lines.push(
+        pcp
+          ? `- Schedule follow-up with **${pcp}** within ${followUpDays} days of discharge.`
+          : `- Schedule follow-up with **Primary Care Provider within ${followUpDays} days** of discharge.`,
+      );
+    }
   }
   lines.push(
     "- Specialty follow-up as clinically indicated; appointments to be confirmed by the patient.",
@@ -973,10 +989,32 @@ export function buildDischargeMarkdown(
   lines.push(
     "- A written copy of these instructions was provided to the patient and primary contact.",
   );
+  for (const line of dischargeInstructionLines(extras?.instructions ?? [])) lines.push(line);
 
   return lines.join("\n");
 }
 
 function capitalize(s: string): string {
   return s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+const AUDIENCE_NOTE: Record<string, string> = {
+  patient: "",
+  caregiver: " (for caregivers)",
+  patient_and_caregiver: " (patient and caregivers)",
+};
+
+/**
+ * The Patient Education & Counseling lines for coded discharge instructions: one bullet per block, title in bold,
+ * the text on one line. Empty for none. Pure.
+ */
+export function dischargeInstructionLines(
+  instructions: DischargeExtras["instructions"] | null | undefined,
+): string[] {
+  return (instructions ?? []).map((i) => {
+    const text = String(i.text ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return `- **${String(i.title ?? "").trim()}**${AUDIENCE_NOTE[i.audience] ?? ""}: ${text}`;
+  });
 }
