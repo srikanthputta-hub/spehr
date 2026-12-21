@@ -6,7 +6,7 @@ import {
   suggestedRootConceptForStorage,
 } from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
-import { readServerEnv, debugServerEnvContext } from "@/integrations/supabase/env.server";
+import { readServerEnv, debugServerEnvContext, readPublishableKey } from "@/integrations/supabase/env.server";
 
 /**
  * AUTO API server functions — back the QA Governance Queue, Custom Value
@@ -37,7 +37,7 @@ function client() {
   // readServerEnv() reads the live Cloudflare binding straight off the
   // current request instead, which is immune to that.
   const SUPABASE_URL = readServerEnv("SUPABASE_URL");
-  const SUPABASE_PUBLISHABLE_KEY = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
+  const SUPABASE_PUBLISHABLE_KEY = readPublishableKey();
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     const missing = [
       ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
