@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { defineTool } from "../define-tool";
-import { readServerEnv } from "@/integrations/supabase/env.server";
+import { readServerEnv, readPublishableKey } from "@/integrations/supabase/env.server";
 import { z } from "zod";
 
 export default defineTool({
@@ -22,7 +22,7 @@ export default defineTool({
     // instead of process.env — see env.server.ts.
     const supabase = createClient(
       readServerEnv("SUPABASE_URL")!,
-      readServerEnv("SUPABASE_PUBLISHABLE_KEY")!,
+      readPublishableKey()!,
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
     let q = supabase

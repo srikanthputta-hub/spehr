@@ -79,6 +79,21 @@ export function readServerEnv(name: string): string | undefined {
 }
 
 /**
+ * The Supabase publishable (anon) key for server code. It is a public key, the same one the browser bundle ships, so
+ * when the Worker has no SUPABASE_PUBLISHABLE_KEY binding (the live deployment lists SUPABASE_URL, the service-role
+ * key and a few others, but not this one: the Cohort Query failed with "Missing Supabase environment variable(s):
+ * SUPABASE_PUBLISHABLE_KEY") it falls back to the VITE_ copy that the build inlines for the browser client.
+ */
+export function readPublishableKey(): string | undefined {
+  return (
+    readServerEnv("SUPABASE_PUBLISHABLE_KEY") ||
+    readServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
+    (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+    undefined
+  );
+}
+
+/**
  * TEMPORARY diagnostic, added after readServerEnv() was deployed and the
  * Cohort Query env-var error still reproduced live — meaning the
  * request.runtime.cloudflare.env lookup this module was built around isn't

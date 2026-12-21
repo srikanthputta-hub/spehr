@@ -3,7 +3,7 @@ import { createMiddleware } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
-import { readServerEnv } from "./env.server";
+import { readServerEnv, readPublishableKey } from "./env.server";
 
 export const requireSupabaseAuth = createMiddleware({ type: "function" }).server(
   async ({ next }) => {
@@ -11,7 +11,7 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
     // instead of process.env, which this Workers deployment does not
     // reliably populate outside an active request's I/O context.
     const SUPABASE_URL = readServerEnv("SUPABASE_URL");
-    const SUPABASE_PUBLISHABLE_KEY = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
+    const SUPABASE_PUBLISHABLE_KEY = readPublishableKey();
 
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const missing = [

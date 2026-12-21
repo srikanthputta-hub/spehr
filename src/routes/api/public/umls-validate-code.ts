@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { corsHeadersFor, rejectDisallowedOrigin } from "@/lib/cors-allowlist";
-import { readServerEnv } from "@/integrations/supabase/env.server";
+import { readServerEnv, readPublishableKey } from "@/integrations/supabase/env.server";
 
 /**
  * Value-set $validate-code proxy.
@@ -95,7 +95,7 @@ export const Route = createFileRoute("/api/public/umls-validate-code")({
         // the Cohort Query bug), so it's left on process.env.
         const apiKey = process.env.UMLS_API_KEY;
         const supabaseUrl = readServerEnv("SUPABASE_URL");
-        const supabaseKey = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
+        const supabaseKey = readPublishableKey();
         if (!supabaseUrl || !supabaseKey)
           return json({ ok: false, error: "Supabase not configured" }, 500, cors);
 
