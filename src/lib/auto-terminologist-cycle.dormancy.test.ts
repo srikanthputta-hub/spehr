@@ -18,6 +18,12 @@ type Opts = {
   trackingStartedDaysAgo?: number | null;
   kept?: Array<{ target_value_set_id: string; daysAgo: number }>;
   openDeprecateRequests?: Set<string>;
+  /** names of value sets with an enabled value_set_uses row */
+  uses?: string[];
+  /** open retirement proposals already on the board */
+  proposals?: Array<{ id: string; target_value_set_id: string }>;
+  /** every update made to terminology_requests: { id, patch } */
+  updates?: Array<{ id: string; patch: Record<string, unknown> }>;
   insertCalls: Array<Record<string, unknown>>;
 };
 
@@ -33,6 +39,17 @@ function makeClient(o: Opts) {
       if (table === "value_set_dependencies") {
         return {
           select: () => ({ not: () => Promise.resolve({ data: o.deps ?? [], error: null }) }),
+        };
+      }
+      if (table === "value_set_uses") {
+        return {
+          select: () => ({
+            eq: () =>
+              Promise.resolve({
+                data: (o.uses ?? []).map((value_set_name) => ({ value_set_name })),
+                error: null,
+              }),
+          }),
         };
       }
       if (table === "value_set_reads") {
@@ -72,8 +89,15 @@ function makeClient(o: Opts) {
       }
       if (table === "terminology_requests") {
         return {
+          update: (patch: Record<string, unknown>) => ({
+            eq: (_col: string, id: string) => {
+              o.updates?.push({ id, patch });
+              return Promise.resolve({ error: null });
+            },
+          }),
           select: () => ({
             eq: () => ({
+              in: () => Promise.resolve({ data: o.proposals ?? [], error: null }),
               eq: (col: string, val: string) => {
                 if (col === "status") {
                   return Promise.resolve({
@@ -191,6 +215,49 @@ describe("runValueSetDormancyPass", () => {
       vsRow("vs-1", "Penicillin Class Drugs", 20),
     ]);
     expect(result.dormancyFlagged).toBe(0);
+  });
+
+  it("leaves a set alone when it has an enabled use row (a chip, an alert, a care gap...)", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({ uses: ["Fall"], insertCalls });
+    const result = await runValueSetDormancyPass(client, [vsRow("vs-1", "Fall", 20)]);
+    expect(result.dormancyFlagged).toBe(0);
+    expect(insertCalls).toHaveLength(0);
+  });
+
+  it("leaves a set bound to the Safety Alerts Engine alone: it is read on an event and keeps no read record", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const client = makeClient({
+      deps: [{ value_set_id: "vs-1", consumer: "Safety Alerts Engine · Drug-Allergy" }],
+      trackingStartedDaysAgo: 30,
+      insertCalls,
+    });
+    const result = await runValueSetDormancyPass(client, [
+      vsRow("vs-1", "Penicillin Class Drugs", 20),
+    ]);
+    expect(result.dormancyFlagged).toBe(0);
+    expect(insertCalls).toHaveLength(0);
+  });
+
+  it("closes an open proposal for a set that has since come into use, and leaves the others open", async () => {
+    const insertCalls: Array<Record<string, unknown>> = [];
+    const updates: Array<{ id: string; patch: Record<string, unknown> }> = [];
+    const client = makeClient({
+      uses: ["Confusional state"],
+      proposals: [
+        { id: "req-used", target_value_set_id: "vs-1" },
+        { id: "req-unused", target_value_set_id: "vs-2" },
+      ],
+      updates,
+      insertCalls,
+    });
+    await runValueSetDormancyPass(client, [
+      vsRow("vs-1", "Confusional state", 20),
+      vsRow("vs-2", "Backache", 20),
+    ]);
+    expect(updates.map((u) => u.id)).toEqual(["req-used"]);
+    expect(updates[0].patch).toMatchObject({ status: "kept" });
+    expect(String(updates[0].patch.quality_gate_notes)).toContain("now in use");
   });
 
   it("leaves a set alone for 30 days after a steward chose Keep, then proposes again", async () => {
