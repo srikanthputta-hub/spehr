@@ -23,6 +23,8 @@ import {
   makeInvoiceNo,
   summarizeCharges,
   matchBillingValueSets,
+  deriveContrastFromText,
+  CT_ABD_PELVIS_SNOMED,
   type BuildChargesInput,
 } from "./billing-pricing";
 
@@ -1121,6 +1123,29 @@ async function orderImagingForMrn(
         errors.push(msg);
       } else {
         inserted++;
+        // CT abdomen/pelvis: record the contrast state the composed report
+        // states, so billing picks 74177/74176 from the flag. A separate
+        // best-effort update (not part of the insert) so the order is still
+        // created before the `contrast` column exists; errors are ignored.
+        if (img.snomed === CT_ABD_PELVIS_SNOMED || /ct\s*abd/i.test(img.examType)) {
+          const contrast = deriveContrastFromText(
+            img.examType,
+            composed.report,
+            composed.impression,
+          );
+          if (contrast !== null) {
+            try {
+              await sb
+                .from("radiology_orders")
+                .update({ contrast } as never)
+                .eq("patient_mrn", mrn)
+                .eq("exam_type", img.examType)
+                .is("contrast", null);
+            } catch {
+              /* best-effort */
+            }
+          }
+        }
       }
     } else if (!(existing as any).svcreq_fhir_id) {
       await sb
@@ -1402,12 +1427,20 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
       .select("medication_name,drug_name,drug,rxnorm_code,status,administered_at")
       .eq("patient_mrn", mrn),
     sb.from("lab_orders").select("test_type,loinc_code,status,collected_at").eq("patient_mrn", mrn),
-    sb
-      .from("radiology_orders")
-      .select(
-        "snomed_code,exam_type,modality,body_part,status,ordered_at,indication_icd10_code,indication_icd10_display",
-      )
-      .eq("patient_mrn", mrn),
+    // `contrast` (+ `report_text` to derive it when NULL) picks CT
+    // abdomen/pelvis 74176 vs 74177. Retries without `contrast` if the
+    // column is not there yet (migration 20261221120000 not applied), so
+    // imaging lines never drop out; the CPT is then derived from the text.
+    (async () => {
+      const base =
+        "snomed_code,exam_type,modality,body_part,status,ordered_at,indication_icd10_code,indication_icd10_display,report_text";
+      const first = await sb
+        .from("radiology_orders")
+        .select(`${base},contrast`)
+        .eq("patient_mrn", mrn);
+      if (!first.error) return first;
+      return sb.from("radiology_orders").select(base).eq("patient_mrn", mrn);
+    })(),
     sb
       .from("conditions")
       .select("icd10_code, icd10_display, onset_date, created_at, clinical_status")
@@ -1465,6 +1498,8 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
       ordered_at: r.ordered_at ?? null,
       indication_icd10_code: r.indication_icd10_code ?? null,
       indication_icd10_display: r.indication_icd10_display ?? null,
+      contrast: typeof r.contrast === "boolean" ? r.contrast : null,
+      report_text: r.report_text ?? null,
     }));
 
   // ICD-10 codes for this MRN — prefer discrete conditions rows (fetched
