@@ -1997,6 +1997,8 @@ export async function runValueSetStalenessPass(
 /* ------------------------------------------------------------------ */
 
 const DORMANCY_CONSUMER = "Auto Terminologist · Dormancy Sweep";
+/** Consumers that read a set only when an event triggers them and keep no read record (alerts are purged). */
+const EVENT_DRIVEN_CONSUMERS = /^safety alerts engine/i;
 
 export async function runValueSetDormancyPass(
   client: MinimalUmlsClient,
@@ -2077,6 +2079,49 @@ export async function runValueSetDormancyPass(
         keptRecently.add(r.target_value_set_id);
     }
 
+    // A set with an enabled value_set_uses row is used by design (chart chip, alert, order set, care gap...), and a
+    // set bound to the Safety Alerts Engine is read when an order or condition triggers a rule, which leaves no read
+    // record and whose alerts are purged after the retention window: neither is ever "unused".
+    const { data: useRows } = await client
+      .from("value_set_uses")
+      .select("value_set_name")
+      .eq("enabled", true);
+    const hasUse = new Set<string>(
+      ((useRows ?? []) as Array<{ value_set_name?: string }>).map((r) =>
+        String(r.value_set_name ?? "").trim().toLowerCase(),
+      ),
+    );
+    const inUse = (vs: SweepValueSetRow): boolean =>
+      hasRead.has(vs.id) ||
+      hasUse.has(String(vs.name ?? "").trim().toLowerCase()) ||
+      (consumersOf.get(vs.id) ?? []).some((c) => EVENT_DRIVEN_CONSUMERS.test(c)) ||
+      (!!vs.name && alertText.includes(String(vs.name).toLowerCase()));
+
+    // A proposal filed earlier for a set that has since come into use is closed, not left on the board.
+    try {
+      const { data: openRows } = await client
+        .from("terminology_requests")
+        .select("id, target_value_set_id")
+        .eq("request_type", "deprecate")
+        .in("status", ["pending", "awaiting_steward", "drafted"]);
+      const byId = new Map(publishedVs.map((v) => [v.id, v]));
+      for (const r of (openRows ?? []) as Array<{ id: string; target_value_set_id: string | null }>) {
+        const vs = r.target_value_set_id ? byId.get(r.target_value_set_id) : undefined;
+        if (!vs || !inUse(vs)) continue;
+        await client
+          .from("terminology_requests")
+          .update({
+            status: "kept",
+            resolved_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            quality_gate_notes: "Closed automatically: the set is now in use",
+          })
+          .eq("id", r.id);
+      }
+    } catch (e) {
+      console.warn("[auto-term] closing stale retirement proposals failed", e);
+    }
+
     for (const vs of publishedVs) {
       try {
         const publishedAt = vs.published_at ? new Date(vs.published_at).getTime() : 0;
@@ -2084,8 +2129,7 @@ export async function runValueSetDormancyPass(
         if (!publishedAt) continue;
         if (now - publishedAt < VALUE_SET_DORMANCY_GRACE_MS) continue; // too new
         if (keptRecently.has(vs.id)) continue;
-        if (hasRead.has(vs.id)) continue;
-        if (vs.name && alertText.includes(String(vs.name).toLowerCase())) continue;
+        if (inUse(vs)) continue;
 
         const consumers = consumersOf.get(vs.id) ?? [];
         let why: string;
