@@ -448,6 +448,15 @@ export interface BuildChargesInput {
     ordered_at?: string | null;
     indication_icd10_code?: string | null;
     indication_icd10_display?: string | null;
+    /**
+     * `radiology_orders.contrast` — whether the study used (IV) contrast.
+     * Only consulted for CT abdomen/pelvis (74176 vs 74177). When NULL the
+     * contrast state is derived from `exam_type` / `report_text` /
+     * `impression` (see `deriveContrastFromText`).
+     */
+    contrast?: boolean | null;
+    report_text?: string | null;
+    impression?: string | null;
   }>;
   /**
    * Published VSAC value sets covering specific imaging exams (e.g. "CT
@@ -465,6 +474,54 @@ export interface BuildChargesInput {
   }>;
 }
 
+/** SNOMED code of the "CT Abdomen/Pelvis" exam (RadiologyOrderPanel catalog). */
+export const CT_ABD_PELVIS_SNOMED = "169071000";
+const CT_ABD_PELVIS_EXAM_RE = /ct\s*abdomen|ct\s*abd/i;
+const CT_ABD_PELVIS_WITH_CONTRAST = {
+  cpt: "74177",
+  description: "CT abdomen and pelvis with contrast material",
+  advanced: true,
+} as const;
+
+// Same rules as public.radiology_text_contrast() in
+// supabase/migrations/20261221120000_radiology_orders_contrast.sql — keep
+// the two in step. "with contrast", "with IV/intravenous ... contrast",
+// "IV/intravenous contrast" or "contrast-enhanced" says contrast was given;
+// "without (IV/oral) contrast", "non-contrast" or "no (IV/oral) contrast"
+// says it was not, and wins over a positive mention.
+const CONTRAST_POSITIVE_RE =
+  /\b(?:with\s+(?:(?:iv|intravenous)\b[^.;\n]{0,30})?contrast|(?:iv|intravenous)\s+contrast|contrast[- ]enhanced)\b/i;
+const CONTRAST_NEGATIVE_RE =
+  /\b(?:without\s+(?:(?:iv|intravenous|oral)\s+)?contrast|non[- ]?contrast|no\s+(?:(?:iv|intravenous|oral)\s+)?contrast)\b/i;
+
+/**
+ * Contrast state stated by free text (exam name, report, impression):
+ * true when it says contrast was given and nowhere says it was not, false
+ * when it says without/non-/no contrast, null when it says neither.
+ */
+export function deriveContrastFromText(...texts: Array<string | null | undefined>): boolean | null {
+  const t = texts.filter((x) => typeof x === "string" && x.length > 0).join("\n");
+  if (!t) return null;
+  if (CONTRAST_NEGATIVE_RE.test(t)) return false;
+  if (CONTRAST_POSITIVE_RE.test(t)) return true;
+  return null;
+}
+
+/**
+ * The contrast state billing uses for an imaging order: the recorded
+ * `contrast` flag when set, else what the exam name / report text say,
+ * else false ("without contrast" — the pre-flag default).
+ */
+export function resolveImagingContrast(order: {
+  contrast?: boolean | null;
+  exam_type?: string | null;
+  report_text?: string | null;
+  impression?: string | null;
+}): boolean {
+  if (typeof order.contrast === "boolean") return order.contrast;
+  return deriveContrastFromText(order.exam_type, order.report_text, order.impression) ?? false;
+}
+
 /**
  * SNOMED procedure code → { CPT, description, advanced? }.
  * "advanced" flags studies (CT/MRI) that require payer prior authorization,
@@ -480,8 +537,9 @@ const IMAGING_CPT_BY_SNOMED: Record<
   "169070004": { cpt: "71250", description: "CT chest without contrast", advanced: true },
   // CT head w/o contrast
   "169069000": { cpt: "70450", description: "CT head without contrast", advanced: true },
-  // CT abdomen/pelvis w/o contrast
-  "169071000": {
+  // CT abdomen/pelvis w/o contrast (the with-contrast variant, 74177, is
+  // CT_ABD_PELVIS_WITH_CONTRAST below, picked by the order's contrast flag)
+  [CT_ABD_PELVIS_SNOMED]: {
     cpt: "74176",
     description: "CT abdomen and pelvis without contrast",
     advanced: true,
@@ -503,7 +561,7 @@ const IMAGING_CPT_BY_EXAM: Array<
   [/ct\s*chest/i, { cpt: "71250", description: "CT chest without contrast", advanced: true }],
   [/ct\s*head/i, { cpt: "70450", description: "CT head without contrast", advanced: true }],
   [
-    /ct\s*abdomen|ct\s*abd/i,
+    CT_ABD_PELVIS_EXAM_RE,
     { cpt: "74176", description: "CT abdomen and pelvis without contrast", advanced: true },
   ],
   [/mri\s*brain/i, { cpt: "70551", description: "MRI brain without contrast", advanced: true }],
@@ -525,53 +583,61 @@ const IMAGING_CPT_BY_EXAM: Array<
  * then, every other exam keeps resolving from the static maps below
  * exactly as before.
  */
-const GOVERNED_IMAGING_VALUE_SET_BY_SNOMED: Record<string, string> = {
-  // "CT Abdomen/Pelvis" (RADIOLOGY_CATALOG) — governed by the real,
-  // published VSAC value set "CT Abdomen and Pelvis"
-  // (OID 2.16.840.1.113762.1.4.1078.1244), 44 codes, Optum.
-  "169071000": "CT Abdomen and Pelvis",
+const GOVERNED_IMAGING_VALUE_SET_BY_SNOMED: Record<string, string[]> = {
+  // "CT Abdomen/Pelvis" (RADIOLOGY_CATALOG) — governed by the published
+  // value set bound as "CT Abdomen and Pelvis" in value_set_dependencies
+  // (the set itself is now named "SPEHR CT Abdomen and Pelvis" and holds
+  // CPT 74176 / 74177 / 74178).
+  [CT_ABD_PELVIS_SNOMED]: ["CT Abdomen and Pelvis", "SPEHR CT Abdomen and Pelvis"],
 };
 
 /**
  * Resolve an imaging exam's CPT code from a published VSAC value set
  * instead of the static maps below, when one is wired for that exam
- * (`GOVERNED_IMAGING_VALUE_SET_BY_SNOMED`). Picks the CPT-system code
- * whose display says "without contrast", matching the existing static
- * default (`radiology-board`'s SNOMED is contrast-agnostic, so without a
- * recorded contrast flag on the order, "without contrast" stays the
- * conservative default) — same code value the static map already had,
- * just sourced from governed terminology instead of a bare literal.
+ * (`GOVERNED_IMAGING_VALUE_SET_BY_SNOMED`). Picks the CPT-system member
+ * matching the order's contrast state: the code whose display says "with
+ * contrast" (74177) when contrast was given, else the plain "without
+ * contrast" code (74176) — never the without-then-with code (74178).
  */
 function resolveGovernedImagingCpt(
   snomed: string,
   valueSets: BuildChargesInput["radiologyValueSets"] | undefined,
+  contrast = false,
 ): { cpt: string; description: string } | null {
-  const vsName = GOVERNED_IMAGING_VALUE_SET_BY_SNOMED[snomed];
-  if (!vsName || !valueSets?.length) return null;
-  const vs = valueSets.find((v) => String(v?.name ?? "").trim() === vsName);
+  const vsNames = GOVERNED_IMAGING_VALUE_SET_BY_SNOMED[snomed];
+  if (!vsNames || !valueSets?.length) return null;
+  const vs = valueSets.find((v) => vsNames.includes(String(v?.name ?? "").trim()));
   const codes = Array.isArray(vs?.codes) ? vs!.codes : [];
-  const hit = codes.find(
-    (c) =>
-      /cpt/i.test(String(c?.system ?? "")) && /without contrast/i.test(String(c?.display ?? "")),
-  );
+  const hit = codes.find((c) => {
+    if (!/cpt/i.test(String(c?.system ?? ""))) return false;
+    const d = String(c?.display ?? "");
+    return contrast
+      ? /\bwith contrast/i.test(d) && !/without/i.test(d)
+      : /without contrast/i.test(d) && !/followed by/i.test(d);
+  });
   if (!hit?.code) return null;
   return { cpt: String(hit.code), description: String(hit.display ?? "") };
 }
 
 function lookupImagingCpt(
-  snomed?: string | null,
-  examType?: string | null,
+  order: NonNullable<BuildChargesInput["imagingOrders"]>[number],
   radiologyValueSets?: BuildChargesInput["radiologyValueSets"],
 ): { cpt: string; description: string; advanced: boolean } | null {
-  const s = String(snomed ?? "").trim();
+  const s = String(order.snomed ?? "").trim();
   if (s && IMAGING_CPT_BY_SNOMED[s]) {
-    const governed = resolveGovernedImagingCpt(s, radiologyValueSets);
-    return governed
-      ? { ...IMAGING_CPT_BY_SNOMED[s], cpt: governed.cpt, description: governed.description }
-      : IMAGING_CPT_BY_SNOMED[s];
+    // Only CT abdomen/pelvis has a contrast-dependent CPT here.
+    const contrast = s === CT_ABD_PELVIS_SNOMED && resolveImagingContrast(order);
+    const base = contrast ? CT_ABD_PELVIS_WITH_CONTRAST : IMAGING_CPT_BY_SNOMED[s];
+    const governed = resolveGovernedImagingCpt(s, radiologyValueSets, contrast);
+    return governed ? { ...base, cpt: governed.cpt, description: governed.description } : base;
   }
-  const e = String(examType ?? "");
-  if (e) for (const [re, hit] of IMAGING_CPT_BY_EXAM) if (re.test(e)) return hit;
+  const e = String(order.exam_type ?? "");
+  if (e)
+    for (const [re, hit] of IMAGING_CPT_BY_EXAM)
+      if (re.test(e))
+        return re === CT_ABD_PELVIS_EXAM_RE && resolveImagingContrast(order)
+          ? CT_ABD_PELVIS_WITH_CONTRAST
+          : hit;
   return null;
 }
 
@@ -582,7 +648,9 @@ const IMAGING_PRICE_BY_CPT: Record<string, number> = {
   "76700": 320, // US abdomen
   "70450": 480, // CT head
   "71250": 520, // CT chest
-  "74176": 640, // CT abd/pelvis
+  "74176": 640, // CT abd/pelvis without contrast
+  "74177": 640, // CT abd/pelvis with contrast (priced as 74176 so no invoice total falls)
+  "74178": 640, // CT abd/pelvis without then with contrast
   "70551": 720, // MRI brain
   "72141": 780, // MRI c-spine
 };
@@ -822,7 +890,7 @@ export function composeCharges(input: BuildChargesInput): PricedCharge[] {
   // Imaging — one ChargeItem per radiology_orders row. Uses real CPT
   // codes so payer-side adjudication and prior-auth analytics can match.
   for (const r of input.imagingOrders ?? []) {
-    const hit = lookupImagingCpt(r.snomed, r.exam_type, input.radiologyValueSets);
+    const hit = lookupImagingCpt(r, input.radiologyValueSets);
     if (!hit) continue;
     const unit = IMAGING_PRICE_BY_CPT[hit.cpt] ?? 350;
     out.push({

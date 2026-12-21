@@ -2648,6 +2648,7 @@ export type Database = {
         Row: {
           body_part: string | null;
           clinical_indication: string | null;
+          contrast: boolean | null;
           created_at: string;
           created_by_type: Database["public"]["Enums"]["provenance_origin"];
           exam_type: string;
@@ -2679,6 +2680,7 @@ export type Database = {
         Insert: {
           body_part?: string | null;
           clinical_indication?: string | null;
+          contrast?: boolean | null;
           created_at?: string;
           created_by_type?: Database["public"]["Enums"]["provenance_origin"];
           exam_type: string;
@@ -2710,6 +2712,7 @@ export type Database = {
         Update: {
           body_part?: string | null;
           clinical_indication?: string | null;
+          contrast?: boolean | null;
           created_at?: string;
           created_by_type?: Database["public"]["Enums"]["provenance_origin"];
           exam_type?: string;

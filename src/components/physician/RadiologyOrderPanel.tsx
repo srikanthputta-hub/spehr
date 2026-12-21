@@ -100,6 +100,9 @@ export function RadiologyOrderPanel({
   const [open, setOpen] = useState(false);
   const [examIdx, setExamIdx] = useState(0);
   const [indication, setIndication] = useState(diagnosis ?? "");
+  // CT only: "with contrast" checkbox. Unchecked = unspecified (NULL); the
+  // contrast state is then taken from the report when it comes back.
+  const [withContrast, setWithContrast] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Synchronous re-entrancy lock — a `useRef` rather than the `submitting`
   // state above. React batches/defers state updates, so a second click
@@ -153,6 +156,16 @@ export function RadiologyOrderPanel({
         .select("id")
         .single();
       if (error) throw error;
+
+      // Best-effort, like the ICD-10 stamp below: record "with contrast"
+      // on CT orders (drives CT abdomen/pelvis 74177 vs 74176 billing).
+      if (chosen.modality === "CT" && withContrast && data?.id) {
+        const { error: contrastErr } = await supabase
+          .from("radiology_orders")
+          .update({ contrast: true })
+          .eq("id", data.id);
+        if (contrastErr) console.warn("[radiology] contrast flag not saved", contrastErr.message);
+      }
 
       // Best-effort: resolve the free-text clinical indication to ICD-10
       // via UMLS. Runs after the insert so we can stamp the row; won't
@@ -251,6 +264,7 @@ export function RadiologyOrderPanel({
         description: `Routed to imaging queue · order ${data?.id?.slice(0, 8)}`,
       });
       setIndication(diagnosis ?? "");
+      setWithContrast(false);
     } catch (e) {
       toast.error("Failed to submit radiology order", {
         description: e instanceof Error ? e.message : undefined,
@@ -308,6 +322,18 @@ export function RadiologyOrderPanel({
               <span className="font-medium text-slate-700">
                 {RADIOLOGY_CATALOG[examIdx].bodyPart}
               </span>
+              {RADIOLOGY_CATALOG[examIdx].modality === "CT" && (
+                <label className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={withContrast}
+                    onChange={(e) => setWithContrast(e.target.checked)}
+                    className="h-3.5 w-3.5"
+                  />
+                  With IV contrast
+                  <span className="text-slate-400">(optional)</span>
+                </label>
+              )}
             </div>
           </div>
           <label className="block">
