@@ -27,6 +27,9 @@ import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
 import { VitalSign } from "@/components/patient/VitalSign";
 import { getPatient as getSeedPatient } from "@/lib/patients";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
+import { authorizeDischarge } from "@/lib/worklist-data";
+import { CriticalResultsBadge } from "@/components/worklists/CriticalResultsBadge";
+import { DischargeChecklist } from "@/components/worklists/DischargeChecklist";
 import { MEDICATION_CATALOG, LAB_CATALOG } from "@/constants/clinical-catalog";
 import {
   Dialog,
@@ -196,6 +199,8 @@ function PhysicianBoard() {
   const [savingProgressNote, setSavingProgressNote] = useState(false);
   const [disposition, setDisposition] = useState("Discharge to Home");
   const [dischargeLoading, setDischargeLoading] = useState(false);
+  const [dischargeReady, setDischargeReady] = useState(false);
+  const [dischargeReason, setDischargeReason] = useState("");
   const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -238,6 +243,8 @@ function PhysicianBoard() {
     setNotePin("");
     setDisposition("Discharge to Home");
     setDischargeLoading(false);
+    setDischargeReady(false);
+    setDischargeReason("");
   }, [actionsMrn]);
 
   useEffect(() => {
@@ -485,7 +492,8 @@ function PhysicianBoard() {
         }
       />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">
-        <div className="lg:col-span-3">
+        <div className="space-y-3 lg:col-span-3">
+          <CriticalResultsBadge facility={facility} />
           <CohortCountsStrip facilityName={facility} />
         </div>
         {/* Patient list */}
@@ -1309,6 +1317,17 @@ function PhysicianBoard() {
                         <option>Transfer to SNF</option>
                       </select>
                     </div>
+                    <DischargeChecklist mrn={p.mrn} role="MD" onReady={setDischargeReady} />
+                    <div>
+                      <Label htmlFor="disposition-reason">Reason (required)</Label>
+                      <Input
+                        id="disposition-reason"
+                        value={dischargeReason}
+                        onChange={(e) => setDischargeReason(e.target.value)}
+                        placeholder="For example: goals met, stable on oral treatment"
+                        className="mt-1"
+                      />
+                    </div>
                     <DialogFooter className="gap-2">
                       <Button
                         type="button"
@@ -1319,10 +1338,22 @@ function PhysicianBoard() {
                       </Button>
                       <Button
                         type="button"
-                        disabled={dischargeLoading}
+                        disabled={dischargeLoading || !dischargeReady || !dischargeReason.trim()}
                         onClick={async () => {
                           const mrn = p.mrn;
                           setDischargeLoading(true);
+                          try {
+                            await authorizeDischarge(mrn, `${disposition}: ${dischargeReason}`, {
+                              name: md.name,
+                              role: "MD",
+                            });
+                          } catch (error) {
+                            toast.error("Discharge stopped", {
+                              description: error instanceof Error ? error.message : undefined,
+                            });
+                            setDischargeLoading(false);
+                            return;
+                          }
                           try {
                             // Delegate to ghost-discharge-worker: builds the
                             // rich narrative from real medication_orders /
