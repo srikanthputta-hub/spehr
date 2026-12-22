@@ -19,23 +19,25 @@ import {
 import { toast } from "sonner";
 import { type CodeStatus } from "@/lib/patients";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
-import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { InfoHint } from "@/components/ui/info-hint";
-import { StatusBadge, type StatusBadgeProps } from "@/components/common/StatusBadge";
+import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
-import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
+import { computeClinicalAlert, type AlertSeverity } from "@/lib/clinical-alert";
+import { VITAL_INFO, type VitalKey, type VitalsPatient, type VitalsReading } from "@/lib/vitals";
+import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { VitalSign } from "@/components/patient/VitalSign";
+import { presentingComplaint } from "@/lib/clinical-scenarios";
 import {
   loadBoardExtras,
   nursingTaskCell,
-  type BoardAlertMatch,
   type BoardExtras,
 } from "../../supabase/functions/_shared/operations-uses";
 
@@ -57,12 +59,10 @@ interface PatientRow {
   age: number;
   sex: string;
   code: CodeStatus;
+  /** The presenting complaint shown on the board. */
   diagnosis: string;
-  hr: number;
-  bp: string;
-  o2: number;
-  rr: number;
-  temp: number;
+  /** What the shared vitals model reads from; null until the patient record has loaded. */
+  vitals: VitalsPatient | null;
   task: string;
   medsDue: number;
   facility: string;
@@ -82,219 +82,23 @@ function normalizeCode(s: string | null | undefined): CodeStatus {
 // longer maps to an actively admitted patient) is shared from
 // @/lib/admit-patient — it used to be duplicated here verbatim.
 
-type AlertKind = "sepsis" | "stemi" | "dka" | "stroke" | "pending";
-function classifyAlert(dx: string | null | undefined): AlertKind {
-  const d = (dx ?? "").toLowerCase();
-  if (d.includes("sepsis")) return "sepsis";
-  if (d.includes("stemi")) return "stemi";
-  if (mentionsHyperglycemicCrisis(d)) return "dka";
-  if (d.includes("stroke")) return "stroke";
-  return "pending";
-}
-
-type AlertSeverity = "critical" | "warning" | "none";
-
-interface ClinicalAlertInfo {
-  label: string;
-  status: StatusBadgeProps["status"];
-  severity: AlertSeverity;
-}
-
-function computeClinicalAlert({
-  dx,
-  hr,
-  o2,
-  bp,
-  rr,
-  temp,
-  coded,
-}: {
-  dx: string | null | undefined;
-  hr?: number;
-  o2?: number;
-  bp?: string;
-  rr?: number;
-  temp?: number;
-  /**
-   * The pill a board_alert use gives this patient's diagnosis codes (operations-uses.ts), or null. It replaces the
-   * chief-complaint keyword pill; vitals alerts still come first, and without it the keyword pill is unchanged.
-   */
-  coded?: BoardAlertMatch | null;
-}): ClinicalAlertInfo {
-  let sys: number | undefined;
-  let dia: number | undefined;
-  if (bp) {
-    const [s, d] = bp.split("/").map((n) => parseInt(n, 10));
-    if (!isNaN(s)) sys = s;
-    if (!isNaN(d)) dia = d;
-  }
-
-  // Severity-ordered, vitals-driven alerts (override the diagnosis pill).
-  // Order matters: every "critical" branch is checked first, then every
-  // "warning" branch, then the non-urgent "info" reading — so an abnormal
-  // respiratory rate (warning) can never be hidden behind a merely-elevated
-  // BP reading (info), and vice versa.
-  if ((typeof sys === "number" && sys > 180) || (typeof dia === "number" && dia > 120)) {
-    return { label: "🆘 Hypertensive Crisis", status: "critical", severity: "critical" };
-  }
-  if (typeof o2 === "number" && o2 < 90) {
-    return { label: "🫁 Hypoxia Alert", status: "critical", severity: "critical" };
-  }
-  if (typeof temp === "number" && temp < 95.0) {
-    return { label: "🥶 Hypothermia", status: "critical", severity: "critical" };
-  }
-  if (typeof sys === "number" && sys < 90) {
-    return { label: "📉 Hypotension", status: "critical", severity: "critical" };
-  }
-  if (typeof temp === "number" && temp > 100.4) {
-    return { label: "🌡️ Fever", status: "warning", severity: "warning" };
-  }
-  if (typeof hr === "number" && hr < 60) {
-    return { label: "🐢 Bradycardia", status: "warning", severity: "warning" };
-  }
-  if (typeof hr === "number" && hr > 100) {
-    return { label: "⚡ Tachycardia", status: "warning", severity: "warning" };
-  }
-  if (typeof rr === "number" && rr < 12) {
-    return { label: "💨 Bradypnea", status: "warning", severity: "warning" };
-  }
-  if (typeof rr === "number" && rr > 20) {
-    return { label: "💨 Tachypnea", status: "warning", severity: "warning" };
-  }
-  if (typeof o2 === "number" && o2 < 95) {
-    return { label: "🫁 Low SpO₂", status: "warning", severity: "warning" };
-  }
-  // AHA/ACC Stage 1+ elevated BP (≥130 systolic or ≥80 diastolic) that
-  // hasn't crossed into crisis territory. This is a live-reading
-  // observation, not a chronic diagnosis — labeled "Elevated BP" (not
-  // "Hypertension") so it can't be mistaken for a condition chip.
-  if ((typeof sys === "number" && sys >= 130) || (typeof dia === "number" && dia >= 80)) {
-    return { label: "🩺 Elevated BP", status: "info", severity: "none" };
-  }
-
-  // Fall back to diagnosis-driven pill when vitals are within range: the
-  // patient's codes first (board_alert uses), then the keyword match.
-  if (coded) {
-    return { label: coded.label, status: coded.severity, severity: coded.severity };
-  }
-  const kind = classifyAlert(dx);
-  if (kind === "sepsis") {
-    return { label: "🚨 Sepsis Watch", status: "critical", severity: "critical" };
-  }
-  switch (kind) {
-    case "stemi":
-      return { label: "❤️ Cath Lab Alert", status: "critical", severity: "critical" };
-    case "dka":
-      return { label: "🩸 ABG / Insulin Protocol", status: "warning", severity: "warning" };
-    case "stroke":
-      return { label: "🧠 Stroke Alert", status: "critical", severity: "critical" };
-    default:
-      return { label: "🟢 Stable", status: "success", severity: "none" };
-  }
-}
-
-function ClinicalAlertPill(props: {
-  dx: string | null | undefined;
-  hr?: number;
-  o2?: number;
-  bp?: string;
-  rr?: number;
-  temp?: number;
-  coded?: BoardAlertMatch | null;
-}) {
+function ClinicalAlertPill(props: Parameters<typeof computeClinicalAlert>[0]) {
   const { label, status } = computeClinicalAlert(props);
   return <StatusBadge status={status} label={label} />;
 }
 
-function LiveVitals({
-  hr,
-  bp,
-  spo2,
-  rr,
-  temp,
-}: {
-  hr: number;
-  bp: string;
-  spo2: number;
-  rr: number;
-  temp: number;
-}) {
-  const [sysStr, diaStr] = bp.split("/");
-  const sys = parseInt(sysStr, 10) || 0;
-  const dia = parseInt(diaStr, 10) || 0;
-  const hrCritical = hr > 100 || hr < 60;
-  const sysCritical = sys < 90 || sys > 180 || dia > 120;
-  const sysWarn = !sysCritical && (sys >= 130 || dia >= 80);
-  const spo2Critical = spo2 < 90;
-  const spo2Warn = !spo2Critical && spo2 < 95;
-  const rrAlert = rr < 12 || rr > 20;
-  const tempCritical = temp < 95.0;
-  const tempWarn = !tempCritical && temp > 100.4;
+const BOARD_VITALS: VitalKey[] = ["hr", "bp", "spo2", "rr", "temp"];
+
+/** Live vitals for a row, each with its unit and H / L flag; "—" until the patient record has loaded. */
+function LiveVitals({ reading }: { reading: VitalsReading | null }) {
   return (
-    <div className="font-mono text-[11.5px] leading-tight tabular-nums">
-      <div>
-        <span className="text-slate-400">HR </span>
-        <span
-          className={
-            hrCritical ? "text-red-600 font-extrabold animate-pulse" : "text-emerald-600 font-bold"
-          }
-        >
-          {hr}
-        </span>
-        <span className="text-slate-400"> bpm</span>
-      </div>
-      <div>
-        <span className="text-slate-400">BP </span>
-        <span
-          className={
-            sysCritical
-              ? "text-red-600 font-extrabold animate-pulse"
-              : sysWarn
-                ? "text-amber-600 font-bold"
-                : "text-slate-800 font-semibold"
-          }
-        >
-          {sys}
-        </span>
-        <span className="text-slate-500">/{dia}</span>
-      </div>
-      <div>
-        <span className="text-slate-400">SpO₂ </span>
-        <span
-          className={
-            spo2Critical
-              ? "text-red-600 font-extrabold animate-pulse"
-              : spo2Warn
-                ? "text-amber-600 font-bold"
-                : "text-cyan-600 font-bold"
-          }
-        >
-          {spo2}
-        </span>
-        <span className="text-slate-400">%</span>
-      </div>
-      <div>
-        <span className="text-slate-400">RR </span>
-        <span className={rrAlert ? "text-amber-600 font-bold" : "text-slate-700 font-semibold"}>
-          {rr}
-        </span>
-        <span className="text-slate-400"> /min</span>
-      </div>
-      <div>
-        <span className="text-slate-400">T </span>
-        <span
-          className={
-            tempCritical
-              ? "text-red-600 font-extrabold animate-pulse"
-              : tempWarn
-                ? "text-amber-600 font-bold"
-                : "text-slate-700 font-semibold"
-          }
-        >
-          {temp.toFixed(1)}
-        </span>
-        <span className="text-slate-400">°F</span>
-      </div>
+    <div className="font-mono text-[11.5px] leading-tight tabular-nums whitespace-nowrap">
+      {BOARD_VITALS.map((k) => (
+        <div key={k}>
+          <span className="text-slate-500">{VITAL_INFO[k].label} </span>
+          <VitalSign reading={reading} vital={k} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -309,6 +113,7 @@ type ToRowPatient = Pick<
   | "gender"
   | "code_status"
   | "chief_complaint"
+  | "diagnosis"
   | "hr"
   | "bp_systolic"
   | "bp_diastolic"
@@ -329,17 +134,13 @@ function toRow(p: ToRowPatient): PatientRow {
     age: p.age,
     sex: p.gender,
     code: normalizeCode(p.code_status),
-    diagnosis: p.chief_complaint,
-    hr: p.hr,
-    bp: `${p.bp_systolic}/${p.bp_diastolic}`,
-    o2: p.spo2,
+    diagnosis: presentingComplaint(p.chief_complaint),
+    vitals: p,
     task: "—",
     medsDue: p.meds_due_count ?? 1,
     facility: p.facility_name ?? "Memorial Hospital",
     unreadLabs: !!p.unread_labs_alert,
     admittedAt: p.admission_time ?? null,
-    rr: p.rr ?? 0,
-    temp: p.temp ?? 0,
   };
 }
 
@@ -361,13 +162,6 @@ function Dashboard() {
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const initialLoadRef = useRef(true);
-  // Each patient's own clinically-seeded vitals (as last loaded from the
-  // `patients` table) — the anchor the live-vitals simulation below
-  // mean-reverts toward, so the simulated readings stay grounded in that
-  // patient's actual case instead of drifting off on an unbounded walk.
-  const vitalsBaselineRef = useRef<
-    Map<string, { hr: number; sys: number; dia: number; o2: number; rr: number; temp: number }>
-  >(new Map());
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
   const [discharging, setDischarging] = useState<PatientRow | null>(null);
@@ -385,7 +179,7 @@ function Dashboard() {
     [],
   );
   const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
-  const automationEnabled = useAutomationEnabled();
+  const vitalsNow = useVitalsClock();
   const { gate } = useRolePermissions("RN");
 
   useEffect(() => {
@@ -498,6 +292,10 @@ function Dashboard() {
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
+    // Another facility is a new board: show the loading state, not the previous facility's rows or zero alerts.
+    initialLoadRef.current = true;
+    setLoading(true);
+    setPatients([]);
     const load = async () => {
       if (initialLoadRef.current) setLoading(true);
       setFetchError(null);
@@ -543,7 +341,7 @@ function Dashboard() {
           const res = await supabase
             .from("patients")
             .select(
-              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes",
+              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes",
             )
             .in("mrn", mrns);
           return { data: res.data, error: res.error };
@@ -579,11 +377,7 @@ function Dashboard() {
           sex: "",
           code: "Full Code",
           diagnosis: "Awaiting intake",
-          hr: 0,
-          bp: "—/—",
-          o2: 0,
-          rr: 0,
-          temp: 0,
+          vitals: null,
           task: "—",
           medsDue: 0,
           facility,
@@ -597,18 +391,6 @@ function Dashboard() {
         if (a.admittedAt && b.admittedAt) return b.admittedAt.localeCompare(a.admittedAt);
         return (a.room ?? "").localeCompare(b.room ?? "");
       });
-      for (const row of rows) {
-        if (row.hr <= 0) continue; // skip "Initializing…" placeholders — no real vitals yet
-        const [s, d] = row.bp.split("/").map((n) => parseInt(n, 10));
-        vitalsBaselineRef.current.set(row.mrn, {
-          hr: row.hr,
-          sys: isNaN(s) ? 120 : s,
-          dia: isNaN(d) ? 80 : d,
-          o2: row.o2,
-          rr: row.rr || 16,
-          temp: row.temp || 98.6,
-        });
-      }
       setPatients(rows);
       setLoading(false);
       initialLoadRef.current = false;
@@ -658,14 +440,6 @@ function Dashboard() {
         { event: "UPDATE", schema: "public", table: "patients" },
         (payload) => {
           const p = payload.new as Database["public"]["Tables"]["patients"]["Row"];
-          vitalsBaselineRef.current.set(p.mrn, {
-            hr: p.hr,
-            sys: p.bp_systolic,
-            dia: p.bp_diastolic,
-            o2: p.spo2,
-            rr: p.rr || 16,
-            temp: p.temp || 98.6,
-          });
           setPatients((prev) =>
             prev.map((row) =>
               row.mrn === p.mrn
@@ -676,12 +450,8 @@ function Dashboard() {
                     age: p.age,
                     sex: p.gender,
                     code: normalizeCode(p.code_status),
-                    diagnosis: p.chief_complaint,
-                    hr: p.hr,
-                    bp: `${p.bp_systolic}/${p.bp_diastolic}`,
-                    o2: p.spo2,
-                    rr: p.rr ?? row.rr,
-                    temp: p.temp ?? row.temp,
+                    diagnosis: presentingComplaint(p.chief_complaint),
+                    vitals: p,
                     medsDue: p.meds_due_count ?? row.medsDue,
                   }
                 : row,
@@ -715,47 +485,6 @@ function Dashboard() {
     };
   }, [ready]);
 
-  useEffect(() => {
-    if (!ready || !automationEnabled) return;
-    // Mean-reverting random walk (Ornstein-Uhlenbeck style): each tick takes
-    // a small step and is pulled back 35% of the way toward that patient's
-    // own seeded baseline. This keeps the "live" feed physiologically
-    // plausible — a stroke patient's BP hovers near their actual crisis-range
-    // baseline instead of independently re-randomizing every tick and
-    // teleporting a back-pain patient from 128/88 to 80/81 in a minute.
-    const jitter = (range: number) => (Math.random() * 2 - 1) * range;
-    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-    const REVERT = 0.35;
-    const id = setInterval(() => {
-      setPatients((prev) =>
-        prev.map((p) => {
-          const baseline = vitalsBaselineRef.current.get(p.mrn);
-          if (!baseline) return p; // no real vitals loaded yet — don't invent any
-          const [sysStr, diaStr] = p.bp.split("/");
-          const curSys = parseInt(sysStr, 10) || baseline.sys;
-          const curDia = parseInt(diaStr, 10) || baseline.dia;
-          const nextHr = Math.round(p.hr + REVERT * (baseline.hr - p.hr) + jitter(2));
-          const nextSys = Math.round(curSys + REVERT * (baseline.sys - curSys) + jitter(2.5));
-          const nextDia = Math.round(curDia + REVERT * (baseline.dia - curDia) + jitter(1.5));
-          const nextO2 = Math.round(p.o2 + REVERT * (baseline.o2 - p.o2) + jitter(0.8));
-          const nextRr = Math.round(p.rr + REVERT * (baseline.rr - p.rr) + jitter(0.6));
-          const nextTemp = Number(
-            (p.temp + REVERT * (baseline.temp - p.temp) + jitter(0.08)).toFixed(1),
-          );
-          return {
-            ...p,
-            hr: clamp(nextHr, 30, 180),
-            bp: `${clamp(nextSys, 60, 220)}/${clamp(nextDia, 35, 140)}`,
-            o2: clamp(nextO2, 70, 100),
-            rr: clamp(nextRr, 6, 40),
-            temp: clamp(nextTemp, 92, 106),
-          };
-        }),
-      );
-    }, 4000);
-    return () => clearInterval(id);
-  }, [ready, automationEnabled]);
-
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list = patients.filter((p) => p.facility === facility);
@@ -777,26 +506,18 @@ function Dashboard() {
     [patients, facility],
   );
 
-  // Single source of truth: count rows whose computed alert is the SAME
-  // "critical" severity shown in that row's own Clinical Alerts badge
-  // (hypertensive crisis, hypoxia <90%, hypothermia <95°F, hypotension <90
-  // systolic), instead of a separate ad hoc "HR > 115" rule that disagreed
-  // with the badges actually rendered below.
+  // Counts the rows whose own Clinical Alerts badge is critical, from the same reading at the same clock time.
   const criticalAlertCount = useMemo(
     () =>
       facilityPatients.filter(
         (p) =>
           computeClinicalAlert({
             dx: p.diagnosis,
-            hr: p.hr,
-            o2: p.o2,
-            bp: p.bp,
-            rr: p.rr,
-            temp: p.temp,
+            vitals: currentVitals(p.vitals, vitalsNow),
             coded: boardExtras.get(p.mrn)?.alert ?? null,
           }).severity === "critical",
       ).length,
-    [facilityPatients, boardExtras],
+    [facilityPatients, boardExtras, vitalsNow],
   );
 
   if (!ready) {
@@ -863,10 +584,14 @@ function Dashboard() {
           <StatCard
             icon={AlertTriangle}
             label="Critical Alerts"
-            value={`${criticalAlertCount}`}
+            value={loading ? "—" : `${criticalAlertCount}`}
             tone="red"
-            sub="Hypertensive crisis · Hypoxia <90% · Hypotension · Hypothermia"
-            info="Counts patients whose Clinical Alerts badge below is currently critical — SpO₂ < 90%, systolic BP > 180 or diastolic > 120 (hypertensive crisis), systolic BP < 90 (hypotension), or temp < 95°F (hypothermia). Same threshold logic that renders each row's badge, so this tile and the per-patient alerts always agree."
+            sub={
+              loading
+                ? "Loading vital signs…"
+                : "Critical vital signs or a stroke, sepsis or STEMI alert"
+            }
+            info="Counts patients whose Clinical Alerts badge below is currently critical: SpO₂ < 90%, systolic BP > 180 or diastolic > 120 (hypertensive crisis), systolic BP < 90 (hypotension), temp < 95°F (hypothermia), respiratory rate < 9 or > 29, or a critical diagnosis alert (stroke, sepsis, STEMI). A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row's badge."
           />
           <CohortCountsStrip facilityName={facility} variant="card" />
           <StatCard
@@ -964,13 +689,10 @@ function Dashboard() {
                   rows.map((p, i) => {
                     const room = p.room?.trim() || "—";
                     const extras = boardExtras.get(p.mrn);
+                    const reading = currentVitals(p.vitals, vitalsNow);
                     const alert = computeClinicalAlert({
                       dx: p.diagnosis,
-                      hr: p.hr,
-                      o2: p.o2,
-                      bp: p.bp,
-                      rr: p.rr,
-                      temp: p.temp,
+                      vitals: reading,
                       coded: extras?.alert ?? null,
                     });
                     const hasSafetyAlert = alertMrns.has(p.mrn);
@@ -1007,17 +729,13 @@ function Dashboard() {
                           {fmtAdmitted(p.admittedAt)}
                         </td>
                         <td className="px-3 py-2 align-middle">
-                          <LiveVitals hr={p.hr} bp={p.bp} spo2={p.o2} rr={p.rr} temp={p.temp} />
+                          <LiveVitals reading={reading} />
                         </td>
                         <td className="px-3 py-2 align-middle">
                           <span className="inline-flex items-center gap-1.5">
                             <ClinicalAlertPill
                               dx={p.diagnosis}
-                              hr={p.hr}
-                              o2={p.o2}
-                              bp={p.bp}
-                              rr={p.rr}
-                              temp={p.temp}
+                              vitals={reading}
                               coded={extras?.alert ?? null}
                             />
                             {hasSafetyAlert && (

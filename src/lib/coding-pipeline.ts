@@ -18,6 +18,8 @@
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { toBillableIcd10 } from "@/lib/icd10-billable";
+import { fToC, vitalsAt } from "@/lib/vitals";
 import type { PostgrestError } from "@supabase/supabase-js";
 import {
   resolveChv,
@@ -197,7 +199,7 @@ export async function runSixStreamPipeline(
     const { data: patient } = await supabase
       .from("patients")
       .select(
-        "mrn, name, first_name, last_name, chief_complaint, hpi_location, hpi_character, past_medical_history, status, facility_name, allergies",
+        "mrn, name, first_name, last_name, chief_complaint, hpi_location, hpi_character, past_medical_history, status, facility_name, allergies, diagnosis, admission_time",
       )
       .eq("mrn", mrn)
       .maybeSingle();
@@ -709,10 +711,12 @@ export async function runSixStreamPipeline(
       if (Object.keys(merged).length) vRow = merged;
     }
     // Final fallback for automation-admitted patients: no vitals row,
-    // no observations, patient is Admitted → synthesize a normal-adult
-    // baseline so Stream E always emits LOINC chips and downstream FHIR
-    // sync has a real row to push.
+    // no observations, patient is Admitted → store the shared vitals model's
+    // admission reading (the same numbers the chart shows for that time) so
+    // Stream E always emits LOINC chips and downstream FHIR sync has a row
+    // to push.
     let vSynthesized = false;
+    let vReadingTime = Date.now();
     if (!useForm) {
       const vRowSnapshot = vRow;
       const hasAny =
@@ -725,15 +729,20 @@ export async function runSixStreamPipeline(
         // Auto-admissions typically set status='Admitted'; also proceed if
         // status is missing (some seed paths omit it).
         if (isAdmitted || !patient.status) {
-          vRow = {
-            hr: 78,
-            bp_systolic: 122,
-            bp_diastolic: 78,
-            spo2: 98,
-            rr: 16,
-            temp_c: 37.0,
-          };
-          vSynthesized = true;
+          const admitted = Date.parse(patient.admission_time ?? "");
+          vReadingTime = Number.isNaN(admitted) ? Date.now() : admitted;
+          const v = vitalsAt(patient, vReadingTime);
+          if (v) {
+            vRow = {
+              hr: v.hr,
+              bp_systolic: v.sys,
+              bp_diastolic: v.dia,
+              spo2: v.spo2,
+              rr: v.rr,
+              temp_c: fToC(v.tempF),
+            };
+            vSynthesized = true;
+          }
         }
       }
     }
@@ -809,7 +818,7 @@ export async function runSixStreamPipeline(
                 loinc_code: codes.join(","),
                 loinc_display: displays.join(","),
                 loinc_map: loincMap,
-                recorded_at: new Date().toISOString(),
+                recorded_at: new Date(vReadingTime).toISOString(),
               });
             }
           }
@@ -1220,7 +1229,7 @@ export async function upsertCondition(row: {
     display_text: row.display_text,
     snomed_code: row.snomed_code,
     snomed_display: row.snomed_display,
-    icd10_code: row.icd10_code,
+    icd10_code: toBillableIcd10(row.icd10_code),
     icd10_display: row.icd10_display,
     category: row.category,
     clinical_status: "active",

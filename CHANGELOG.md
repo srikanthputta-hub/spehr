@@ -10,6 +10,15 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Simulated data and chart content are coherent (QA B-004 to B-007, B-011 to B-015, B-028, B-034, B-035). One vitals
+  model (`src/lib/vitals.ts`) feeds the nursing board, physician board, telemetry strip, "Vitals: Current" and the
+  flowsheet, with units, reference ranges and H / L / critical text; a missing value is unknown, never critical.
+  Differentials, care goals, diet, precautions, nursing priorities and teaching come from the patient's diagnosis
+  scenario. The allergy strip lists every allergy type, the problem list is built from active conditions plus the
+  working diagnosis, the discharge note starts empty with required pending-results and medication reconciliation
+  checks, and hemoglobin uses a range by sex. Migration `20261222170000_data_realism.sql` makes generated names match
+  sex, spreads birthdays over the year, avoids repeated names in a facility, fits history to age, and replaces
+  non-billable ICD-10-CM codes.
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
   and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
   settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration

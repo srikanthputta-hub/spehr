@@ -229,7 +229,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 94,
+     "sys": 138,
+     "dia": 86,
+     "spo2": 96,
+     "rr": 18,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "NSTEMI or unstable angina",
+      "likelihood": "High",
+      "rationale": "Pressure-like chest pain with cardiac risk factors; serial troponin and ECG separate the two."
+     },
+     {
+      "dx": "Pulmonary embolism",
+      "likelihood": "Low",
+      "rationale": "Consider when pain is pleuritic or hypoxia is out of proportion."
+     },
+     {
+      "dx": "Aortic dissection",
+      "likelihood": "Low",
+      "rationale": "Exclude when pain is tearing or pulses are unequal, before anticoagulation."
+     }
+    ],
+    "goals": [
+     "Chest pain 0/10 without recurrence",
+     "Troponin trend and serial ECGs completed",
+     "Heart rate below 100 and systolic pressure 100 to 140 mmHg"
+    ],
+    "nursing": [
+     "Continuous telemetry; ECG with any recurrent pain",
+     "Bleeding checks while on heparin"
+    ],
+    "diet": "Cardiac diet: 2 g sodium, low saturated fat",
+    "activity": "Bed rest with bathroom privileges until pain free",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "High-intensity statin and antiplatelet teaching",
+     "Cardiac rehabilitation referral"
+    ]
+   }
   },
   {
    "key": "copd_exac",
@@ -383,7 +426,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 132,
+     "dia": 76,
+     "spo2": 91,
+     "rr": 24,
+     "tempF": 98.9
+    },
+    "differential": [
+     {
+      "dx": "COPD exacerbation, infectious trigger",
+      "likelihood": "High",
+      "rationale": "Increased dyspnea, cough and sputum on known COPD."
+     },
+     {
+      "dx": "Community-acquired pneumonia",
+      "likelihood": "Moderate",
+      "rationale": "Chest X-ray separates a new infiltrate from an exacerbation alone."
+     },
+     {
+      "dx": "Acute heart failure",
+      "likelihood": "Low",
+      "rationale": "Check BNP and volume status when orthopnea or edema is present."
+     }
+    ],
+    "goals": [
+     "SpO\u2082 88 to 92% on titrated oxygen",
+     "Respiratory rate below 24 without accessory muscle use",
+     "Bronchodilator interval at least 4 hours"
+    ],
+    "nursing": [
+     "Titrate oxygen to target; avoid over-oxygenation",
+     "Peak flow or work of breathing with each nebulizer"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Inhaler technique review",
+     "Smoking cessation, influenza and pneumococcal vaccination"
+    ],
+    "consults": [
+     "Respiratory Therapy"
+    ]
+   }
   },
   {
    "key": "stroke",
@@ -521,7 +610,60 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 86,
+     "sys": 166,
+     "dia": 92,
+     "spo2": 96,
+     "rr": 17,
+     "tempF": 98.6
+    },
+    "differential": [
+     {
+      "dx": "Acute ischemic stroke",
+      "likelihood": "High",
+      "rationale": "Sudden focal deficit; last known well time and CT decide reperfusion treatment."
+     },
+     {
+      "dx": "Intracranial hemorrhage",
+      "likelihood": "Moderate",
+      "rationale": "Cannot be told apart at the bedside; non-contrast CT is required first."
+     },
+     {
+      "dx": "Stroke mimic: hypoglycemia, seizure or complex migraine",
+      "likelihood": "Low",
+      "rationale": "Bedside glucose and seizure history before treatment."
+     }
+    ],
+    "goals": [
+     "Neurologic status stable or improving on serial NIHSS",
+     "Swallow screen passed before any oral intake",
+     "Blood pressure within the permissive range ordered by neurology (at or below 220/120, or 185/110 if thrombolysis is planned)",
+     "Glucose 140 to 180 mg/dL"
+    ],
+    "nursing": [
+     "Neuro checks and NIHSS every 15 minutes, then hourly per protocol",
+     "Aspiration precautions; head of bed as ordered",
+     "VTE prophylaxis with pneumatic compression"
+    ],
+    "diet": "Nil by mouth until bedside swallow screen is passed",
+    "activity": "Bed rest until neurology clears mobilization",
+    "precautions": "Fall + Aspiration",
+    "healthMaintenance": [
+     "Antithrombotic and statin therapy for secondary prevention",
+     "Blood pressure control and smoking cessation",
+     "Stroke warning signs (BE-FAST) teaching"
+    ],
+    "consults": [
+     "Speech-Language Pathology (swallow evaluation)",
+     "Physical Therapy",
+     "Occupational Therapy"
+    ],
+    "loc": "Alert, focal deficit present; see NIHSS",
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "appendicitis",
@@ -660,7 +802,52 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 124,
+     "dia": 74,
+     "spo2": 98,
+     "rr": 18,
+     "tempF": 100.6
+    },
+    "differential": [
+     {
+      "dx": "Acute appendicitis",
+      "likelihood": "High",
+      "rationale": "Migratory right lower quadrant pain with fever."
+     },
+     {
+      "dx": "Ureteral stone",
+      "likelihood": "Moderate",
+      "rationale": "Hematuria and colicky flank pain favor a stone."
+     },
+     {
+      "dx": "Ovarian pathology or mesenteric adenitis",
+      "likelihood": "Low",
+      "rationale": "Ultrasound when imaging is equivocal."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "Afebrile and no peritoneal signs",
+     "Surgical decision documented"
+    ],
+    "nursing": [
+     "Serial abdominal examinations",
+     "Pre-operative antibiotics on time"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Wound care and return precautions after surgery"
+    ],
+    "consults": [
+     "General Surgery"
+    ]
+   }
   },
   {
    "key": "pneumonia",
@@ -806,7 +993,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 100,
+     "sys": 122,
+     "dia": 72,
+     "spo2": 92,
+     "rr": 23,
+     "tempF": 101.2
+    },
+    "differential": [
+     {
+      "dx": "Community-acquired bacterial pneumonia",
+      "likelihood": "High",
+      "rationale": "Fever, productive cough and focal findings."
+     },
+     {
+      "dx": "Influenza or COVID-19",
+      "likelihood": "Moderate",
+      "rationale": "Respiratory viral testing changes isolation and treatment."
+     },
+     {
+      "dx": "Heart failure or pulmonary embolism",
+      "likelihood": "Low",
+      "rationale": "Consider if hypoxia is out of proportion to the infiltrate."
+     }
+    ],
+    "goals": [
+     "SpO\u2082 at or above 92% on the lowest oxygen flow",
+     "Afebrile for 24 hours",
+     "First antibiotic dose given and cultures drawn if ordered"
+    ],
+    "nursing": [
+     "Incentive spirometry every hour while awake",
+     "Oxygen titration and respiratory assessment every 4 hours"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Droplet until viral testing returns",
+    "healthMaintenance": [
+     "Pneumococcal and influenza vaccination",
+     "Smoking cessation"
+    ],
+    "consults": [
+     "Respiratory Therapy"
+    ]
+   }
   },
   {
    "key": "sepsis",
@@ -933,7 +1166,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 114,
+     "sys": 92,
+     "dia": 54,
+     "spo2": 94,
+     "rr": 23,
+     "tempF": 101.8
+    },
+    "differential": [
+     {
+      "dx": "Sepsis, urinary source",
+      "likelihood": "High",
+      "rationale": "Fever, hypotension and altered mentation; confirm with urinalysis and cultures."
+     },
+     {
+      "dx": "Sepsis from another source",
+      "likelihood": "Moderate",
+      "rationale": "Lungs, abdomen, skin and lines need review."
+     },
+     {
+      "dx": "Hypovolemia or adrenal insufficiency",
+      "likelihood": "Low",
+      "rationale": "Consider when hypotension persists without an infectious source."
+     }
+    ],
+    "goals": [
+     "MAP at or above 65 mmHg",
+     "Lactate falling on repeat",
+     "Infectious source identified: cultures and imaging",
+     "Urine output at or above 0.5 mL/kg/h"
+    ],
+    "nursing": [
+     "Hour-1 bundle: cultures before antibiotics, lactate, fluids",
+     "Vital signs every 15 to 30 minutes until stable"
+    ],
+    "diet": "Nil by mouth until hemodynamically stable",
+    "activity": "Bed rest",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Vaccination review",
+     "Sepsis recovery and return precautions"
+    ],
+    "loc": "Drowsy, arousable",
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "pyelo",
@@ -1064,7 +1343,49 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 120,
+     "dia": 72,
+     "spo2": 98,
+     "rr": 18,
+     "tempF": 101.4
+    },
+    "differential": [
+     {
+      "dx": "Acute pyelonephritis",
+      "likelihood": "High",
+      "rationale": "Fever and flank pain with urinary symptoms."
+     },
+     {
+      "dx": "Obstructing ureteral stone",
+      "likelihood": "Moderate",
+      "rationale": "Infection with obstruction needs urgent drainage; image if no improvement."
+     },
+     {
+      "dx": "Lower urinary tract infection",
+      "likelihood": "Low",
+      "rationale": "Usually without fever or flank tenderness."
+     }
+    ],
+    "goals": [
+     "Afebrile within 48 to 72 hours of antibiotics",
+     "Tolerating oral fluids",
+     "Urine culture reviewed and antibiotic adjusted"
+    ],
+    "nursing": [
+     "Strict intake and output",
+     "Encourage oral fluids"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Hydration and urinary symptom teaching"
+    ]
+   }
   },
   {
    "key": "gastroenteritis",
@@ -1187,7 +1508,49 @@
      ]
     }
    ],
-   "imaging": []
+   "imaging": [],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 108,
+     "dia": 66,
+     "spo2": 98,
+     "rr": 17,
+     "tempF": 99.4
+    },
+    "differential": [
+     {
+      "dx": "Viral gastroenteritis",
+      "likelihood": "High",
+      "rationale": "Vomiting and diarrhea without localizing abdominal signs."
+     },
+     {
+      "dx": "Bacterial or C. difficile colitis",
+      "likelihood": "Moderate",
+      "rationale": "Test stool if bloody, febrile or recent antibiotics."
+     },
+     {
+      "dx": "Medication or metabolic cause",
+      "likelihood": "Low",
+      "rationale": "Review metformin, new drugs and glucose."
+     }
+    ],
+    "goals": [
+     "No orthostatic symptoms",
+     "Tolerating oral fluids without vomiting",
+     "Electrolytes within range"
+    ],
+    "nursing": [
+     "Intake, output and stool chart",
+     "Orthostatic vital signs before mobilizing"
+    ],
+    "diet": "Clear liquids, advance as tolerated",
+    "activity": "Ambulate with assist",
+    "precautions": "Contact (enteric) + Fall",
+    "healthMaintenance": [
+     "Hand hygiene and food safety teaching"
+    ]
+   }
   },
   {
    "key": "hyperglycemia",
@@ -1312,7 +1675,54 @@
      ]
     }
    ],
-   "imaging": []
+   "imaging": [],
+   "care": {
+    "vitals": {
+     "hr": 106,
+     "sys": 108,
+     "dia": 66,
+     "spo2": 97,
+     "rr": 20,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Hyperosmolar hyperglycemic state",
+      "likelihood": "High",
+      "rationale": "Marked hyperglycemia with volume depletion in type 2 diabetes."
+     },
+     {
+      "dx": "Diabetic ketoacidosis",
+      "likelihood": "Moderate",
+      "rationale": "Ketones, anion gap and pH separate the two."
+     },
+     {
+      "dx": "Infection as the trigger",
+      "likelihood": "Moderate",
+      "rationale": "Urinalysis and chest imaging when fever or leukocytosis is present."
+     }
+    ],
+    "goals": [
+     "Glucose falling 50 to 75 mg/dL per hour",
+     "Potassium 4.0 to 5.0 mmol/L during insulin",
+     "Anion gap closed and mentation normal"
+    ],
+    "nursing": [
+     "Hourly glucose during insulin infusion",
+     "Potassium and electrolytes every 2 to 4 hours"
+    ],
+    "diet": "Nil by mouth during insulin infusion, then consistent-carbohydrate diet",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Diabetes self-management education and A1c follow-up",
+     "Annual eye, foot and kidney screening"
+    ],
+    "consults": [
+     "Diabetes Education",
+     "Nutrition Services"
+    ]
+   }
   },
   {
    "key": "anaphylaxis",
@@ -1414,7 +1824,50 @@
      ]
     }
    ],
-   "imaging": []
+   "imaging": [],
+   "care": {
+    "vitals": {
+     "hr": 112,
+     "sys": 96,
+     "dia": 56,
+     "spo2": 93,
+     "rr": 24,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Anaphylaxis",
+      "likelihood": "High",
+      "rationale": "Skin and airway or circulatory involvement after a new exposure."
+     },
+     {
+      "dx": "Angioedema without anaphylaxis",
+      "likelihood": "Moderate",
+      "rationale": "Swelling without urticaria; review ACE inhibitor use."
+     },
+     {
+      "dx": "Severe asthma or vasovagal reaction",
+      "likelihood": "Low",
+      "rationale": "Consider when skin findings are absent."
+     }
+    ],
+    "goals": [
+     "Airway patent without stridor",
+     "Systolic pressure above 100 mmHg",
+     "No biphasic reaction during observation"
+    ],
+    "nursing": [
+     "Airway and vital signs every 15 minutes, then hourly",
+     "Epinephrine available at the bedside"
+    ],
+    "diet": "Nil by mouth until airway is secure",
+    "activity": "Bed rest, supine with legs raised if hypotensive",
+    "precautions": "Allergy alert",
+    "healthMaintenance": [
+     "Epinephrine auto-injector training",
+     "Allergy referral and medical alert identification"
+    ]
+   }
   },
   {
    "key": "syncope",
@@ -1531,7 +1984,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 74,
+     "sys": 112,
+     "dia": 68,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Vasovagal or orthostatic syncope",
+      "likelihood": "High",
+      "rationale": "Prodrome or upright posture before the event."
+     },
+     {
+      "dx": "Cardiac arrhythmia",
+      "likelihood": "Moderate",
+      "rationale": "Telemetry and ECG; higher risk with structural heart disease."
+     },
+     {
+      "dx": "Volume depletion or anemia",
+      "likelihood": "Moderate",
+      "rationale": "Orthostatic readings and hemoglobin."
+     }
+    ],
+    "goals": [
+     "No recurrent syncope",
+     "Orthostatic vital signs negative",
+     "No significant arrhythmia on telemetry"
+    ],
+    "nursing": [
+     "Orthostatic vital signs each shift",
+     "Telemetry review"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Hydration and position-change teaching",
+     "Driving advice until evaluated"
+    ]
+   }
   },
   {
    "key": "opioid_od",
@@ -1656,7 +2152,57 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 66,
+     "sys": 106,
+     "dia": 64,
+     "spo2": 92,
+     "rr": 10,
+     "tempF": 97.6
+    },
+    "differential": [
+     {
+      "dx": "Opioid toxicity",
+      "likelihood": "High",
+      "rationale": "Drowsiness and slow breathing with access to opioids."
+     },
+     {
+      "dx": "Co-ingestion: acetaminophen, alcohol or sedatives",
+      "likelihood": "Moderate",
+      "rationale": "Acetaminophen level and toxicology are needed."
+     },
+     {
+      "dx": "Metabolic or intracranial cause",
+      "likelihood": "Low",
+      "rationale": "Glucose first; CT if no response to naloxone."
+     }
+    ],
+    "goals": [
+     "Respiratory rate at or above 12 per minute",
+     "Arousable and protecting the airway",
+     "Intent assessed and safety plan completed"
+    ],
+    "nursing": [
+     "Continuous pulse oximetry and capnography",
+     "Sedation score every 15 minutes after naloxone",
+     "Safety observation until cleared"
+    ],
+    "diet": "Nil by mouth until fully alert",
+    "activity": "Bed rest until alert",
+    "precautions": "Aspiration + Fall + Safety observation",
+    "healthMaintenance": [
+     "Naloxone kit and overdose education",
+     "Addiction medicine or behavioral health referral"
+    ],
+    "consults": [
+     "Social Work",
+     "Behavioral Health"
+    ],
+    "loc": "Drowsy, arousable to voice",
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "back_pain",
@@ -1758,7 +2304,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 80,
+     "sys": 126,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Mechanical low back pain or strain",
+      "likelihood": "High",
+      "rationale": "Onset after a fall without neurologic deficit."
+     },
+     {
+      "dx": "Vertebral compression fracture",
+      "likelihood": "Moderate",
+      "rationale": "Older age, osteoporosis or midline tenderness."
+     },
+     {
+      "dx": "Cauda equina or disc herniation",
+      "likelihood": "Low",
+      "rationale": "Exclude saddle anesthesia, retention and leg weakness."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10 with movement",
+     "Walking independently or at baseline",
+     "No new neurologic deficit"
+    ],
+    "nursing": [
+     "Lower-limb neurologic check each shift",
+     "Multimodal analgesia before mobilizing"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Fall-prevention review",
+     "Bone density review where age-appropriate"
+    ],
+    "consults": [
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "afib_rvr",
@@ -1920,7 +2512,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 118,
+     "sys": 122,
+     "dia": 76,
+     "spo2": 96,
+     "rr": 18,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Atrial fibrillation with rapid ventricular response",
+      "likelihood": "High",
+      "rationale": "Irregular tachycardia on ECG."
+     },
+     {
+      "dx": "Atrial flutter or supraventricular tachycardia",
+      "likelihood": "Moderate",
+      "rationale": "ECG or rate slowing shows the rhythm."
+     },
+     {
+      "dx": "Secondary cause: thyrotoxicosis, infection or ischemia",
+      "likelihood": "Moderate",
+      "rationale": "TSH, electrolytes and troponin."
+     }
+    ],
+    "goals": [
+     "Resting heart rate below 110",
+     "Anticoagulation decision documented (CHA\u2082DS\u2082-VASc)",
+     "Potassium above 4.0 and magnesium above 2.0"
+    ],
+    "nursing": [
+     "Continuous telemetry",
+     "Bleeding checks while anticoagulated"
+    ],
+    "diet": "Cardiac diet: 2 g sodium, low saturated fat",
+    "activity": "Activity as tolerated",
+    "precautions": "Fall + Bleeding",
+    "healthMaintenance": [
+     "Anticoagulant adherence teaching",
+     "Stroke warning signs teaching"
+    ]
+   }
   },
   {
    "key": "hf_exac",
@@ -2091,7 +2726,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 94,
+     "sys": 142,
+     "dia": 84,
+     "spo2": 92,
+     "rr": 22,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Acute decompensated heart failure",
+      "likelihood": "High",
+      "rationale": "Edema, dyspnea and weight gain with known heart failure."
+     },
+     {
+      "dx": "Ischemia or arrhythmia as the trigger",
+      "likelihood": "Moderate",
+      "rationale": "ECG and troponin."
+     },
+     {
+      "dx": "Pneumonia or COPD exacerbation",
+      "likelihood": "Low",
+      "rationale": "Chest X-ray and BNP help separate these."
+     }
+    ],
+    "goals": [
+     "Net negative 1 to 2 L per day",
+     "Weight falling toward dry weight",
+     "SpO\u2082 at or above 92% on room air or baseline oxygen"
+    ],
+    "nursing": [
+     "Daily weight, strict intake and output",
+     "Potassium and creatinine daily during diuresis"
+    ],
+    "diet": "2 g sodium diet with 1.5 to 2 L fluid restriction",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Daily home weights and low-sodium diet teaching",
+     "Heart failure clinic visit within 7 days of discharge"
+    ],
+    "ivLock": true,
+    "consults": [
+     "Nutrition Services"
+    ]
+   }
   },
   {
    "key": "htn_urgency",
@@ -2223,7 +2905,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 84,
+     "sys": 176,
+     "dia": 104,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Hypertensive urgency",
+      "likelihood": "High",
+      "rationale": "Severe elevation without acute organ injury so far."
+     },
+     {
+      "dx": "Hypertensive emergency",
+      "likelihood": "Moderate",
+      "rationale": "Exclude with troponin, creatinine and neurologic examination."
+     },
+     {
+      "dx": "Pain, withdrawal or missed medication",
+      "likelihood": "Moderate",
+      "rationale": "Common reversible contributors."
+     }
+    ],
+    "goals": [
+     "Blood pressure lowered gradually over 24 to 48 hours",
+     "No new chest pain, neurologic deficit or visual change"
+    ],
+    "nursing": [
+     "Blood pressure every 1 to 2 hours, both arms once",
+     "Neurologic check with each reading"
+    ],
+    "diet": "Low-sodium (2 g) diet",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Home blood pressure monitoring",
+     "Medication adherence and low-sodium teaching"
+    ],
+    "ivLock": true
+   }
   },
   {
    "key": "svt",
@@ -2336,7 +3061,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 124,
+     "sys": 116,
+     "dia": 72,
+     "spo2": 98,
+     "rr": 18,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Paroxysmal supraventricular tachycardia",
+      "likelihood": "High",
+      "rationale": "Sudden-onset regular palpitations."
+     },
+     {
+      "dx": "Atrial flutter or fibrillation",
+      "likelihood": "Moderate",
+      "rationale": "ECG during symptoms."
+     },
+     {
+      "dx": "Sinus tachycardia: anemia, thyroid or stimulants",
+      "likelihood": "Moderate",
+      "rationale": "Hemoglobin, TSH and history."
+     }
+    ],
+    "goals": [
+     "Sinus rhythm below 100 per minute",
+     "No syncope or chest pain"
+    ],
+    "nursing": [
+     "Continuous telemetry",
+     "ECG before and after any conversion"
+    ],
+    "diet": "Cardiac diet: 2 g sodium, low saturated fat, no caffeine",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Vagal maneuver teaching",
+     "Caffeine and stimulant review"
+    ],
+    "ivLock": true
+   }
   },
   {
    "key": "sternal_wound",
@@ -2467,7 +3235,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 124,
+     "dia": 74,
+     "spo2": 96,
+     "rr": 18,
+     "tempF": 101.0
+    },
+    "differential": [
+     {
+      "dx": "Superficial sternal wound infection",
+      "likelihood": "High",
+      "rationale": "Redness and drainage with a stable sternum."
+     },
+     {
+      "dx": "Deep sternal infection or mediastinitis",
+      "likelihood": "Moderate",
+      "rationale": "Fever, sternal instability or CT collection."
+     },
+     {
+      "dx": "Sterile dehiscence",
+      "likelihood": "Low",
+      "rationale": "Cultures negative and inflammatory markers low."
+     }
+    ],
+    "goals": [
+     "Wound culture obtained before antibiotics where possible",
+     "Afebrile with falling inflammatory markers",
+     "Sternum stable"
+    ],
+    "nursing": [
+     "Wound assessment and dressing each shift",
+     "Sternal precautions"
+    ],
+    "diet": "Consistent-carbohydrate diet, high protein",
+    "activity": "Ambulate with assist with sternal precautions",
+    "precautions": "Contact if draining + Sternal",
+    "healthMaintenance": [
+     "Glucose control for wound healing",
+     "Cardiac rehabilitation referral"
+    ],
+    "consults": [
+     "Wound Care",
+     "Nutrition Services"
+    ]
+   }
   },
   {
    "key": "febrile_neutropenia",
@@ -2615,7 +3430,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 108,
+     "sys": 108,
+     "dia": 64,
+     "spo2": 96,
+     "rr": 19,
+     "tempF": 101.8
+    },
+    "differential": [
+     {
+      "dx": "Bacterial infection with neutropenia",
+      "likelihood": "High",
+      "rationale": "Fever after chemotherapy is treated as infection until excluded."
+     },
+     {
+      "dx": "Central line infection",
+      "likelihood": "Moderate",
+      "rationale": "Paired peripheral and line cultures."
+     },
+     {
+      "dx": "Viral or fungal infection, or drug fever",
+      "likelihood": "Low",
+      "rationale": "Consider if fever persists on antibiotics."
+     }
+    ],
+    "goals": [
+     "First antibiotic dose within 60 minutes",
+     "Afebrile for 48 hours",
+     "Neutrophil count recovering"
+    ],
+    "nursing": [
+     "Temperature every 4 hours; no rectal temperatures",
+     "Line site and oral mucosa inspection each shift"
+    ],
+    "diet": "Food-safety (low-microbial) diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Neutropenic",
+    "healthMaintenance": [
+     "Fever action plan during chemotherapy",
+     "Growth factor review with oncology"
+    ],
+    "consults": [
+     "Oncology Pharmacy"
+    ]
+   }
   },
   {
    "key": "breast_mass",
@@ -2717,7 +3578,51 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 76,
+     "sys": 122,
+     "dia": 74,
+     "spo2": 98,
+     "rr": 15,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Breast carcinoma",
+      "likelihood": "Moderate",
+      "rationale": "A new solid lump needs tissue diagnosis."
+     },
+     {
+      "dx": "Fibroadenoma or benign cyst",
+      "likelihood": "Moderate",
+      "rationale": "Ultrasound characterizes the lesion."
+     },
+     {
+      "dx": "Fat necrosis or abscess",
+      "likelihood": "Low",
+      "rationale": "Consider after trauma or with redness."
+     }
+    ],
+    "goals": [
+     "Diagnostic imaging completed",
+     "Biopsy plan agreed with the patient"
+    ],
+    "nursing": [
+     "Emotional support and clear next-step information"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "Family cancer history and genetic risk review"
+    ],
+    "consults": [
+     "Breast Surgery",
+     "Social Work"
+    ]
+   }
   },
   {
    "key": "chemo_toxicity",
@@ -2849,7 +3754,53 @@
      ]
     }
    ],
-   "imaging": []
+   "imaging": [],
+   "care": {
+    "vitals": {
+     "hr": 100,
+     "sys": 104,
+     "dia": 64,
+     "spo2": 97,
+     "rr": 17,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Chemotherapy-related nausea and mucositis",
+      "likelihood": "High",
+      "rationale": "Timing after treatment with poor intake."
+     },
+     {
+      "dx": "Dehydration with electrolyte disturbance",
+      "likelihood": "High",
+      "rationale": "Orthostasis and creatinine rise."
+     },
+     {
+      "dx": "Infection or bowel obstruction",
+      "likelihood": "Low",
+      "rationale": "Consider with fever, distension or persistent vomiting."
+     }
+    ],
+    "goals": [
+     "Tolerating oral fluids",
+     "Nausea controlled",
+     "Creatinine and potassium within range"
+    ],
+    "nursing": [
+     "Oral care every 4 hours",
+     "Intake and output; daily weight"
+    ],
+    "diet": "Soft, bland diet with oral supplements",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Antiemetic plan for the next cycle",
+     "Nutrition follow-up"
+    ],
+    "consults": [
+     "Oncology Nutrition"
+    ]
+   }
   },
   {
    "key": "neck_mass",
@@ -2966,7 +3917,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 82,
+     "sys": 122,
+     "dia": 74,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Lymphoma",
+      "likelihood": "Moderate",
+      "rationale": "Night sweats or weight loss with a painless node."
+     },
+     {
+      "dx": "Metastatic head and neck or lung cancer",
+      "likelihood": "Moderate",
+      "rationale": "Smoking history and a firm fixed node."
+     },
+     {
+      "dx": "Reactive or infectious lymphadenitis",
+      "likelihood": "Low",
+      "rationale": "Tender node with recent infection."
+     }
+    ],
+    "goals": [
+     "Cross-sectional imaging completed",
+     "Tissue sampling arranged",
+     "Airway without compromise"
+    ],
+    "nursing": [
+     "Watch for stridor or trouble swallowing",
+     "Weekly weight"
+    ],
+    "diet": "Soft diet if swallowing is painful, otherwise regular",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "Tobacco and alcohol cessation"
+    ],
+    "consults": [
+     "Otolaryngology",
+     "Oncology Nutrition"
+    ]
+   }
   },
   {
    "key": "bone_mets",
@@ -3098,7 +4095,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 84,
+     "sys": 126,
+     "dia": 76,
+     "spo2": 97,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Skeletal metastases",
+      "likelihood": "High",
+      "rationale": "Bone pain with known prostate cancer."
+     },
+     {
+      "dx": "Spinal cord compression",
+      "likelihood": "Moderate",
+      "rationale": "Urgent MRI for weakness, sensory level or retention."
+     },
+     {
+      "dx": "Hypercalcemia or pathological fracture",
+      "likelihood": "Moderate",
+      "rationale": "Calcium and targeted imaging."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "No new neurologic deficit",
+     "Calcium within range"
+    ],
+    "nursing": [
+     "Lower-limb strength and bladder check each shift",
+     "Bowel regimen with opioids"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate with assist; log-roll until the spine is cleared",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Bone-protective therapy review",
+     "Vitamin D and calcium review"
+    ],
+    "consults": [
+     "Palliative Care",
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "lung_ca_prog",
@@ -3228,7 +4272,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 92,
+     "sys": 118,
+     "dia": 72,
+     "spo2": 93,
+     "rr": 20,
+     "tempF": 98.6
+    },
+    "differential": [
+     {
+      "dx": "Progression of lung cancer",
+      "likelihood": "High",
+      "rationale": "Increasing fatigue and hoarseness."
+     },
+     {
+      "dx": "Recurrent laryngeal nerve involvement",
+      "likelihood": "Moderate",
+      "rationale": "Hoarse voice suggests mediastinal disease."
+     },
+     {
+      "dx": "Hypercalcemia, hyponatremia or infection",
+      "likelihood": "Moderate",
+      "rationale": "Check electrolytes and chest imaging."
+     }
+    ],
+    "goals": [
+     "SpO\u2082 at or above 90%",
+     "Symptoms controlled",
+     "Goals of care discussed"
+    ],
+    "nursing": [
+     "Aspiration screen while the voice is hoarse",
+     "Energy conservation"
+    ],
+    "diet": "High-calorie diet with supplements after swallow screen",
+    "activity": "Ambulate with assist",
+    "precautions": "Fall + Aspiration",
+    "healthMaintenance": [
+     "Tobacco cessation support",
+     "Advance care planning"
+    ],
+    "consults": [
+     "Palliative Care",
+     "Oncology Nutrition"
+    ]
+   }
   },
   {
    "key": "lgi_bleed",
@@ -3360,7 +4451,55 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 104,
+     "sys": 104,
+     "dia": 62,
+     "spo2": 98,
+     "rr": 18,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Bleeding from the known colon tumor",
+      "likelihood": "High",
+      "rationale": "Rectal bleeding with colorectal cancer."
+     },
+     {
+      "dx": "Diverticular or angiodysplastic bleeding",
+      "likelihood": "Moderate",
+      "rationale": "Painless bleeding; colonoscopy or CT angiography localizes it."
+     },
+     {
+      "dx": "Brisk upper GI bleeding",
+      "likelihood": "Low",
+      "rationale": "Consider with hemodynamic instability or raised urea."
+     }
+    ],
+    "goals": [
+     "Hemoglobin above 7 g/dL (8 g/dL with cardiac disease)",
+     "Heart rate below 100 and systolic pressure above 100",
+     "No further visible bleeding for 24 hours"
+    ],
+    "nursing": [
+     "Stool chart: volume, color and frequency",
+     "Two large-bore IV lines; type and screen current",
+     "Hemoglobin every 6 hours while bleeding"
+    ],
+    "diet": "Nil by mouth until bleeding is assessed, then clear liquids",
+    "activity": "Bed rest with bathroom assistance",
+    "precautions": "Fall + Bleeding",
+    "healthMaintenance": [
+     "Hold NSAIDs and review anticoagulants",
+     "Iron replacement and oncology follow-up"
+    ],
+    "consults": [
+     "Gastroenterology",
+     "General Surgery"
+    ]
+   }
   },
   {
    "key": "dvt",
@@ -3486,7 +4625,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 90,
+     "sys": 124,
+     "dia": 74,
+     "spo2": 97,
+     "rr": 17,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Lower-extremity deep vein thrombosis",
+      "likelihood": "High",
+      "rationale": "Unilateral swelling with active cancer."
+     },
+     {
+      "dx": "Cellulitis",
+      "likelihood": "Moderate",
+      "rationale": "Warmth, redness and fever."
+     },
+     {
+      "dx": "Lymphedema or a ruptured Baker cyst",
+      "likelihood": "Low",
+      "rationale": "Ultrasound separates these."
+     }
+    ],
+    "goals": [
+     "Anticoagulation at therapeutic dose",
+     "No chest pain, dyspnea or fall in SpO\u2082",
+     "Limb swelling reducing"
+    ],
+    "nursing": [
+     "Bilateral calf circumference daily",
+     "Bleeding checks while anticoagulated"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Bleeding",
+    "healthMaintenance": [
+     "Anticoagulant safety teaching",
+     "Pulmonary embolism warning signs"
+    ]
+   }
   },
   {
    "key": "resp_failure",
@@ -3641,7 +4823,55 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 108,
+     "sys": 134,
+     "dia": 78,
+     "spo2": 88,
+     "rr": 28,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Exacerbation of chronic lung disease",
+      "likelihood": "High",
+      "rationale": "Rising oxygen need with known COPD."
+     },
+     {
+      "dx": "Pneumonia",
+      "likelihood": "Moderate",
+      "rationale": "Chest X-ray and inflammatory markers."
+     },
+     {
+      "dx": "Pulmonary edema or pulmonary embolism",
+      "likelihood": "Moderate",
+      "rationale": "BNP, bedside ultrasound or CT angiography."
+     }
+    ],
+    "goals": [
+     "SpO\u2082 88 to 92% on titrated support",
+     "pH above 7.35 with stable PaCO\u2082",
+     "Respiratory rate below 25"
+    ],
+    "nursing": [
+     "Continuous pulse oximetry; blood gas after support changes",
+     "Ventilation mask skin checks every 4 hours"
+    ],
+    "diet": "Nil by mouth while on non-invasive ventilation",
+    "activity": "Bed rest, head of bed at 30 to 45 degrees",
+    "precautions": "Fall + Aspiration",
+    "healthMaintenance": [
+     "Home oxygen evaluation",
+     "Pulmonary rehabilitation and vaccination"
+    ],
+    "consults": [
+     "Respiratory Therapy"
+    ],
+    "loc": "Alert, anxious with dyspnea",
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "asthma",
@@ -3759,7 +4989,53 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 108,
+     "sys": 126,
+     "dia": 76,
+     "spo2": 93,
+     "rr": 25,
+     "tempF": 98.6
+    },
+    "differential": [
+     {
+      "dx": "Acute asthma exacerbation",
+      "likelihood": "High",
+      "rationale": "Wheeze not relieved by the usual inhaler."
+     },
+     {
+      "dx": "Pneumonia or pneumothorax",
+      "likelihood": "Moderate",
+      "rationale": "Chest X-ray with fever or unilateral findings."
+     },
+     {
+      "dx": "Vocal cord dysfunction or anaphylaxis",
+      "likelihood": "Low",
+      "rationale": "Consider with stridor or a new exposure."
+     }
+    ],
+    "goals": [
+     "Peak flow above 70% of predicted",
+     "SpO\u2082 at or above 94%",
+     "Speaks in full sentences"
+    ],
+    "nursing": [
+     "Peak flow before and after bronchodilators",
+     "Watch for fatigue or a silent chest"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "Written asthma action plan and inhaler technique",
+     "Trigger avoidance and influenza vaccination"
+    ],
+    "consults": [
+     "Respiratory Therapy"
+    ]
+   }
   },
   {
    "key": "pe",
@@ -3893,7 +5169,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 112,
+     "sys": 116,
+     "dia": 72,
+     "spo2": 91,
+     "rr": 24,
+     "tempF": 99.0
+    },
+    "differential": [
+     {
+      "dx": "Acute pulmonary embolism",
+      "likelihood": "High",
+      "rationale": "Sudden dyspnea or pleuritic pain after immobility."
+     },
+     {
+      "dx": "Pneumonia or pleurisy",
+      "likelihood": "Moderate",
+      "rationale": "Fever and consolidation on imaging."
+     },
+     {
+      "dx": "Acute coronary syndrome or pneumothorax",
+      "likelihood": "Low",
+      "rationale": "ECG, troponin and chest X-ray."
+     }
+    ],
+    "goals": [
+     "SpO\u2082 at or above 92%",
+     "Systolic pressure above 100 mmHg",
+     "Therapeutic anticoagulation reached"
+    ],
+    "nursing": [
+     "Telemetry and oxygen titration",
+     "Bleeding checks while anticoagulated"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Bed rest until anticoagulated, then as tolerated",
+    "precautions": "Bleeding + Fall",
+    "healthMaintenance": [
+     "Anticoagulant teaching and duration plan",
+     "Travel and immobility advice"
+    ]
+   }
   },
   {
    "key": "ams",
@@ -4047,7 +5366,52 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 92,
+     "sys": 132,
+     "dia": 78,
+     "spo2": 95,
+     "rr": 17,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Metabolic encephalopathy: glucose, sodium or uremia",
+      "likelihood": "High",
+      "rationale": "Diabetes and kidney disease make this most likely; check glucose first."
+     },
+     {
+      "dx": "Infection or sepsis",
+      "likelihood": "Moderate",
+      "rationale": "Cultures, urinalysis and chest imaging."
+     },
+     {
+      "dx": "Intracranial event, seizure or intoxication",
+      "likelihood": "Moderate",
+      "rationale": "CT head and toxicology."
+     }
+    ],
+    "goals": [
+     "Cause identified",
+     "Orientation back to baseline",
+     "Airway protected"
+    ],
+    "nursing": [
+     "Neuro checks and Glasgow Coma Scale every hour",
+     "Delirium precautions; bedside glucose"
+    ],
+    "diet": "Nil by mouth until alert and swallow screen is passed",
+    "activity": "Bed rest",
+    "precautions": "Aspiration + Fall + Delirium",
+    "healthMaintenance": [
+     "Medication review for sedatives",
+     "Caregiver education on early warning signs"
+    ],
+    "loc": "Obtunded, responds to stimulation",
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "wrist_fx",
@@ -4149,7 +5513,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 84,
+     "sys": 132,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Distal radius fracture",
+      "likelihood": "High",
+      "rationale": "Fall on an outstretched hand with deformity."
+     },
+     {
+      "dx": "Scaphoid or other carpal fracture",
+      "likelihood": "Moderate",
+      "rationale": "Snuffbox tenderness."
+     },
+     {
+      "dx": "Wrist sprain",
+      "likelihood": "Low",
+      "rationale": "No fracture on imaging."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "Fingers warm with normal sensation and movement",
+     "Alignment acceptable after reduction"
+    ],
+    "nursing": [
+     "Neurovascular check of the hand every 2 to 4 hours",
+     "Elevate the limb; cast or splint check"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate; non-weight-bearing on the injured arm",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Osteoporosis evaluation",
+     "Home fall-prevention review"
+    ],
+    "consults": [
+     "Orthopedics",
+     "Occupational Therapy"
+    ]
+   }
   },
   {
    "key": "hip_fx",
@@ -4286,7 +5697,55 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 90,
+     "sys": 138,
+     "dia": 78,
+     "spo2": 96,
+     "rr": 17,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Proximal femur fracture",
+      "likelihood": "High",
+      "rationale": "Low-energy fall with hip pain and inability to bear weight."
+     },
+     {
+      "dx": "Pelvic or acetabular fracture",
+      "likelihood": "Moderate",
+      "rationale": "Pain with a normal hip film; CT or MRI."
+     },
+     {
+      "dx": "Soft-tissue injury",
+      "likelihood": "Low",
+      "rationale": "Only when imaging excludes a fracture."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10 at rest",
+     "Surgery within 24 to 48 hours when fit",
+     "No delirium or pressure injury"
+    ],
+    "nursing": [
+     "Neurovascular check of the leg every 4 hours",
+     "Pressure-area care and delirium screen each shift"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Bed rest, non-weight-bearing on the injured leg",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Osteoporosis treatment after fracture",
+     "Home safety and fall-prevention review"
+    ],
+    "consults": [
+     "Orthopedics",
+     "Physical Therapy"
+    ],
+    "mobility": "Bed rest, assist x2"
+   }
   },
   {
    "key": "knee_oa",
@@ -4411,7 +5870,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 76,
+     "sys": 132,
+     "dia": 78,
+     "spo2": 98,
+     "rr": 15,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Advanced knee osteoarthritis",
+      "likelihood": "High",
+      "rationale": "Chronic pain and swelling with activity."
+     },
+     {
+      "dx": "Crystal arthritis flare",
+      "likelihood": "Moderate",
+      "rationale": "Acute swelling; aspirate if hot."
+     },
+     {
+      "dx": "Meniscal or ligament injury",
+      "likelihood": "Low",
+      "rationale": "Locking or instability."
+     }
+    ],
+    "goals": [
+     "Pre-operative tests complete",
+     "Pain controlled for daily activities",
+     "Medication plan before surgery agreed"
+    ],
+    "nursing": [
+     "Knee range of motion and gait assessment",
+     "Pre-operative teaching"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Activity as tolerated",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Weight management and strengthening",
+     "Dental and skin infection check before surgery"
+    ],
+    "consults": [
+     "Orthopedics",
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "ankle_sprain",
@@ -4458,7 +5964,52 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 80,
+     "sys": 122,
+     "dia": 72,
+     "spo2": 99,
+     "rr": 15,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Lateral ankle ligament sprain",
+      "likelihood": "High",
+      "rationale": "Inversion injury with lateral swelling."
+     },
+     {
+      "dx": "Malleolar or fifth metatarsal fracture",
+      "likelihood": "Moderate",
+      "rationale": "Apply the Ottawa ankle rules."
+     },
+     {
+      "dx": "Syndesmotic injury",
+      "likelihood": "Low",
+      "rationale": "Pain above the ankle or on squeeze test."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "Safe walking with support",
+     "Neurovascular status normal"
+    ],
+    "nursing": [
+     "Ice, compression and elevation",
+     "Crutch teaching"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Weight-bearing as tolerated with brace or crutches",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Ankle strengthening and balance exercises"
+    ],
+    "consults": [
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "wrist_sprain",
@@ -4505,7 +6056,48 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 78,
+     "sys": 122,
+     "dia": 72,
+     "spo2": 98,
+     "rr": 15,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Wrist ligament sprain",
+      "likelihood": "High",
+      "rationale": "Swelling after a fall with normal films."
+     },
+     {
+      "dx": "Occult scaphoid fracture",
+      "likelihood": "Moderate",
+      "rationale": "Snuffbox tenderness; splint and repeat imaging."
+     },
+     {
+      "dx": "Distal radius fracture",
+      "likelihood": "Low",
+      "rationale": "Exclude on X-ray."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "Hand neurovascular status normal"
+    ],
+    "nursing": [
+     "Splint fit and skin check",
+     "Elevation and ice"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "As tolerated; splint the injured wrist",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "Repeat imaging in 10 to 14 days if snuffbox tenderness persists"
+    ]
+   }
   },
   {
    "key": "shoulder_disloc",
@@ -4559,7 +6151,52 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 94,
+     "sys": 130,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 17,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Anterior glenohumeral dislocation",
+      "likelihood": "High",
+      "rationale": "Loss of shoulder contour after lifting."
+     },
+     {
+      "dx": "Associated fracture",
+      "likelihood": "Moderate",
+      "rationale": "Films before and after reduction."
+     },
+     {
+      "dx": "Rotator cuff or axillary nerve injury",
+      "likelihood": "Moderate",
+      "rationale": "Check strength and deltoid sensation."
+     }
+    ],
+    "goals": [
+     "Joint reduced and confirmed on X-ray",
+     "Axillary nerve and distal pulses intact",
+     "Pain below 4/10"
+    ],
+    "nursing": [
+     "Sedation monitoring during reduction",
+     "Neurovascular check before and after reduction"
+    ],
+    "diet": "Nil by mouth until reduction is complete",
+    "activity": "Sling; no overhead activity",
+    "precautions": "Standard",
+    "healthMaintenance": [
+     "Rotator cuff rehabilitation to prevent recurrence"
+    ],
+    "consults": [
+     "Orthopedics"
+    ]
+   }
   },
   {
    "key": "post_arthroplasty",
@@ -4670,7 +6307,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 82,
+     "sys": 130,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.8
+    },
+    "differential": [
+     {
+      "dx": "Mechanical loosening or bursitis",
+      "likelihood": "High",
+      "rationale": "Activity-related pain after hip replacement."
+     },
+     {
+      "dx": "Prosthetic joint infection",
+      "likelihood": "Moderate",
+      "rationale": "CRP and ESR; aspirate if raised."
+     },
+     {
+      "dx": "Periprosthetic fracture",
+      "likelihood": "Low",
+      "rationale": "Exclude on imaging."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10 with walking",
+     "Infection excluded",
+     "Weight-bearing status confirmed"
+    ],
+    "nursing": [
+     "Hip precautions",
+     "Wound and temperature check each shift"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate with assist and hip precautions",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Fall prevention",
+     "Infection warning signs around the joint"
+    ],
+    "consults": [
+     "Orthopedics",
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "pji",
@@ -4800,7 +6484,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 100,
+     "sys": 126,
+     "dia": 74,
+     "spo2": 97,
+     "rr": 18,
+     "tempF": 101.2
+    },
+    "differential": [
+     {
+      "dx": "Prosthetic joint infection",
+      "likelihood": "High",
+      "rationale": "Fever and swelling around a replaced knee."
+     },
+     {
+      "dx": "Crystal arthritis in a prosthetic joint",
+      "likelihood": "Low",
+      "rationale": "Crystals on aspiration."
+     },
+     {
+      "dx": "Cellulitis or hematoma",
+      "likelihood": "Moderate",
+      "rationale": "Superficial changes without an effusion."
+     }
+    ],
+    "goals": [
+     "Joint aspirated before antibiotics if stable",
+     "Afebrile with falling CRP",
+     "Surgical plan documented"
+    ],
+    "nursing": [
+     "Knee circumference and wound check each shift",
+     "Antibiotics on schedule after cultures"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Non-weight-bearing until orthopedic review",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Glucose control",
+     "Dental care and early treatment of skin infection"
+    ],
+    "consults": [
+     "Orthopedics",
+     "Infectious Diseases"
+    ]
+   }
   },
   {
    "key": "acute_monoarthritis",
@@ -4930,7 +6661,52 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 92,
+     "sys": 128,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 17,
+     "tempF": 100.4
+    },
+    "differential": [
+     {
+      "dx": "Septic arthritis",
+      "likelihood": "High",
+      "rationale": "A hot swollen joint is infected until aspiration shows otherwise."
+     },
+     {
+      "dx": "Gout",
+      "likelihood": "Moderate",
+      "rationale": "Urate crystals and prior attacks."
+     },
+     {
+      "dx": "Pseudogout",
+      "likelihood": "Moderate",
+      "rationale": "Older age with chondrocalcinosis."
+     }
+    ],
+    "goals": [
+     "Synovial fluid sent before antibiotics",
+     "Pain below 4/10",
+     "Afebrile"
+    ],
+    "nursing": [
+     "Joint assessment each shift",
+     "Rest and elevate the joint"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Rest the affected joint",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Uric acid follow-up when crystals are confirmed"
+    ],
+    "consults": [
+     "Orthopedics"
+    ]
+   }
   },
   {
    "key": "disc_herniation",
@@ -4990,7 +6766,50 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 80,
+     "sys": 126,
+     "dia": 76,
+     "spo2": 99,
+     "rr": 16,
+     "tempF": 98.2
+    },
+    "differential": [
+     {
+      "dx": "Lumbar disc herniation with radiculopathy",
+      "likelihood": "High",
+      "rationale": "Leg pain after lifting in a nerve-root pattern."
+     },
+     {
+      "dx": "Muscle strain",
+      "likelihood": "Moderate",
+      "rationale": "No radicular signs."
+     },
+     {
+      "dx": "Cauda equina syndrome",
+      "likelihood": "Low",
+      "rationale": "Emergency MRI for saddle anesthesia or retention."
+     }
+    ],
+    "goals": [
+     "Leg pain below 4/10",
+     "No motor weakness or urinary retention"
+    ],
+    "nursing": [
+     "Lower-limb strength, reflexes and bladder check each shift"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate as tolerated; avoid lifting and twisting",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Core strengthening and safe lifting technique"
+    ],
+    "consults": [
+     "Physical Therapy"
+    ]
+   }
   },
   {
    "key": "rib_fx",
@@ -5093,7 +6912,54 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 96,
+     "sys": 130,
+     "dia": 78,
+     "spo2": 94,
+     "rr": 21,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Multiple rib fractures",
+      "likelihood": "High",
+      "rationale": "Chest wall pain after a crash."
+     },
+     {
+      "dx": "Pneumothorax or hemothorax",
+      "likelihood": "Moderate",
+      "rationale": "Repeat chest imaging with any change."
+     },
+     {
+      "dx": "Pulmonary contusion or solid-organ injury",
+      "likelihood": "Moderate",
+      "rationale": "Lower rib fractures need abdominal assessment."
+     }
+    ],
+    "goals": [
+     "Pain controlled enough to cough and breathe deeply",
+     "Incentive spirometry above 1000 mL",
+     "SpO\u2082 at or above 94%"
+    ],
+    "nursing": [
+     "Incentive spirometry every hour while awake",
+     "Respiratory assessment every 2 to 4 hours"
+    ],
+    "diet": "Regular diet, as tolerated",
+    "activity": "Ambulate with assist early",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Seat-belt and driving safety",
+     "Pneumonia warning signs"
+    ],
+    "consults": [
+     "Respiratory Therapy",
+     "Trauma Surgery"
+    ]
+   }
   },
   {
    "key": "hernia",
@@ -5189,7 +7055,51 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 80,
+     "sys": 128,
+     "dia": 76,
+     "spo2": 98,
+     "rr": 16,
+     "tempF": 98.4
+    },
+    "differential": [
+     {
+      "dx": "Reducible inguinal hernia",
+      "likelihood": "High",
+      "rationale": "Groin bulge that varies with straining."
+     },
+     {
+      "dx": "Incarcerated or strangulated hernia",
+      "likelihood": "Moderate",
+      "rationale": "Tender, irreducible bulge or vomiting is an emergency."
+     },
+     {
+      "dx": "Lymphadenopathy or testicular pathology",
+      "likelihood": "Low",
+      "rationale": "Ultrasound when unclear."
+     }
+    ],
+    "goals": [
+     "Hernia reducible without skin change",
+     "Pain below 4/10",
+     "No signs of obstruction"
+    ],
+    "nursing": [
+     "Groin check each shift; report a hard, tender or red bulge"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Ambulate; no heavy lifting",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Constipation and chronic cough management"
+    ],
+    "consults": [
+     "General Surgery"
+    ]
+   }
   },
   {
    "key": "cholecystitis",
@@ -5326,7 +7236,51 @@
       }
      ]
     }
-   ]
+   ],
+   "care": {
+    "vitals": {
+     "hr": 98,
+     "sys": 130,
+     "dia": 78,
+     "spo2": 97,
+     "rr": 18,
+     "tempF": 100.8
+    },
+    "differential": [
+     {
+      "dx": "Acute cholecystitis",
+      "likelihood": "High",
+      "rationale": "Right upper quadrant pain after a fatty meal with fever."
+     },
+     {
+      "dx": "Common bile duct stone or cholangitis",
+      "likelihood": "Moderate",
+      "rationale": "Jaundice or raised bilirubin."
+     },
+     {
+      "dx": "Pancreatitis or peptic ulcer disease",
+      "likelihood": "Moderate",
+      "rationale": "Lipase and history."
+     }
+    ],
+    "goals": [
+     "Pain below 4/10",
+     "Afebrile on antibiotics",
+     "Surgical timing decided"
+    ],
+    "nursing": [
+     "Abdominal assessment and temperature every 4 hours"
+    ],
+    "diet": "Nil by mouth pending surgical decision",
+    "activity": "Ambulate with assist",
+    "precautions": "Standard + Fall",
+    "healthMaintenance": [
+     "Low-fat diet until surgery"
+    ],
+    "consults": [
+     "General Surgery"
+    ]
+   }
   }
  ]
 }
