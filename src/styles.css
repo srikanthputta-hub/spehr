@@ -45,6 +45,21 @@
   --color-neutral: var(--neutral);
   --color-neutral-soft: var(--neutral-soft);
 
+  /* Network dashboard. Defined under .nd-root only (see below). */
+  --color-nd-bg: var(--nd-bg);
+  --color-nd-card: var(--nd-card);
+  --color-nd-ink: var(--nd-ink);
+  --color-nd-ink-2: var(--nd-ink-2);
+  --color-nd-line: var(--nd-line);
+  --color-nd-line-2: var(--nd-line-2);
+  --color-nd-hover: var(--nd-hover);
+  --color-nd-mark: var(--nd-mark);
+  --color-nd-mark-soft: var(--nd-mark-soft);
+  --color-nd-accent: var(--nd-accent);
+  --color-nd-good: var(--nd-good);
+  --color-nd-watch: var(--nd-watch);
+  --color-nd-act: var(--nd-act);
+
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", monospace;
@@ -135,6 +150,55 @@
   --info-soft: oklch(0.3 0.05 240);
   --neutral: oklch(0.68 0.02 260);
   --neutral-soft: oklch(0.28 0.01 260);
+}
+
+/* Network dashboard tokens. Dark mode is <div class="nd-root dark">, so the app's own .dark tokens apply inside it
+   too; the rest of the page keeps the light theme. State text is the app's status colour pulled toward the ink
+   colour, which keeps it above 4.5:1 on both the card and the soft status backgrounds. */
+.nd-root {
+  color-scheme: light;
+  --nd-bg: #f5f7fa;
+  --nd-card: #ffffff;
+  --nd-ink: #131c2e;
+  --nd-ink-2: #56617a;
+  --nd-line: #e2e7ee;
+  --nd-line-2: #c4ccd8;
+  --nd-hover: #f0f3f8;
+  --nd-mark: #35527c;
+  --nd-mark-soft: #dfe6f0;
+  --nd-out: #9db3d3;
+  --nd-accent: #0b7a71;
+  --nd-memorial: #0d9488;
+  --nd-city: #2f6fdb;
+  --nd-jude: #d9822b;
+  --nd-county: #7c5cd6;
+  --nd-srik: #c2427f;
+  --nd-good: color-mix(in oklab, var(--success) 82%, var(--nd-ink));
+  --nd-watch: color-mix(in oklab, var(--warning) 62%, var(--nd-ink));
+  --nd-act: color-mix(in oklab, var(--critical) 80%, var(--nd-ink));
+}
+.nd-root.dark {
+  color-scheme: dark;
+  --nd-bg: #0d121c;
+  --nd-card: #161d2b;
+  --nd-ink: #eaeef6;
+  --nd-ink-2: #a3aec3;
+  --nd-line: #263044;
+  --nd-line-2: #3b475f;
+  --nd-hover: #1e2738;
+  --nd-mark: #86a3d0;
+  --nd-mark-soft: #26334a;
+  --nd-out: #4a6390;
+  --nd-accent: #4cc9bc;
+  --nd-memorial: #14a89a;
+  --nd-city: #4f8ae8;
+  --nd-jude: #d07a28;
+  --nd-county: #9580e8;
+  --nd-srik: #d85c95;
+}
+.nd-root :focus-visible { outline: 2px solid var(--nd-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .nd-root * { animation: none !important; transition: none !important; }
 }
 
 /* Inter, self-hosted from @fontsource-variable/inter (variable weight; latin and latin-ext subsets). */

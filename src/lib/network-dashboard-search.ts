@@ -1,0 +1,47 @@
+/**
+ * URL params of the network dashboard (on /analytics and /system-admin?tab=analytics):
+ *
+ *   ?page=flow&win=12&fac=memorial,county&dept=Cardiology&payer=Aetna
+ *
+ * Parsing never throws. Unrecognised values are dropped, and defaults are left out so a clean link stays clean.
+ */
+export const DASHBOARD_PAGES = ["exec", "flow"] as const;
+export type DashboardPage = (typeof DASHBOARD_PAGES)[number];
+
+export const WINDOWS = [6, 12, 24] as const;
+export type WindowHours = (typeof WINDOWS)[number];
+
+/** Short, stable URL keys. The order is the display order and the stacking order. */
+export const FACILITY_KEYS = ["memorial", "city", "jude", "county", "srik"] as const;
+export type FacilityKey = (typeof FACILITY_KEYS)[number];
+
+export type NetworkSearch = {
+  page?: DashboardPage;
+  win?: WindowHours;
+  fac?: string;
+  dept?: string;
+  payer?: string;
+};
+
+const label = (v: unknown) =>
+  typeof v === "string" && v.length <= 60 && /^[\p{L}\p{N} .,&'()/-]+$/u.test(v) ? v : undefined;
+
+/** Comma list to keys in display order; null means every facility. */
+export function parseFacilityList(v: unknown): FacilityKey[] | null {
+  if (typeof v !== "string") return null;
+  const asked = v.split(",");
+  const keys = FACILITY_KEYS.filter((k) => asked.includes(k));
+  return keys.length === 0 || keys.length === FACILITY_KEYS.length ? null : keys;
+}
+
+export function parseNetworkSearch(search: Record<string, unknown>): NetworkSearch {
+  // Every key is always present: the router merges this over the raw URL, so an omitted key would leak a bad value.
+  const win = Number(search.win);
+  return {
+    page: search.page === "flow" ? "flow" : undefined,
+    win: win === 6 || win === 12 ? win : undefined,
+    fac: parseFacilityList(search.fac)?.join(","),
+    dept: label(search.dept),
+    payer: label(search.payer),
+  };
+}

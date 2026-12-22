@@ -1,8 +1,11 @@
+import { parseNetworkSearch, type NetworkSearch } from "./network-dashboard-search";
+
 /**
  * URL search params for /system-admin.
  *
  *   /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>
  *   /system-admin?tab=dictionary&subtab=autoterm&view=attention   (human-only list)
+ *   /system-admin?tab=analytics&page=flow&fac=county   (network dashboard filters)
  *
  * Parsing never throws: anything unrecognised is dropped, so a stale or
  * hand-edited link falls back to the page's normal defaults.
@@ -34,7 +37,7 @@ export type SystemAdminSearch = {
   packet?: string;
   /** Auto Terminologist board view: only "attention" (the human-only list) exists besides the board. */
   view?: "attention";
-};
+} & NetworkSearch;
 
 /** kebab-case packet slug (matches the contract's slug convention). */
 export const PACKET_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -47,6 +50,7 @@ export function parseSystemAdminSearch(search: Record<string, unknown>): SystemA
     subtab: undefined,
     packet: undefined,
     view: undefined,
+    ...parseNetworkSearch({}),
   };
   const tab = search.tab;
   if (typeof tab === "string" && (SYSTEM_ADMIN_TAB_IDS as readonly string[]).includes(tab)) {
@@ -68,5 +72,6 @@ export function parseSystemAdminSearch(search: Record<string, unknown>): SystemA
     out.tab = "dictionary";
     out.subtab = "autoterm";
   }
+  if (out.tab === "analytics") Object.assign(out, parseNetworkSearch(search));
   return out;
 }
