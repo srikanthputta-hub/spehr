@@ -52,6 +52,9 @@ export const tooltip = (render: (p: any) => { head: string; rows: TipRow[] }) =>
 );
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/** Height of a chart tile in the Visuals view. */
+export const TILE = 320;
+
 /** `grow` lets the chart fill a card stretched by its neighbour; the inner box is absolute so it can shrink again. */
 export const Frame = ({
   height,
@@ -84,7 +87,7 @@ export function CensusArea({
 }) {
   const top = Math.max(beds, ...points.map((p) => p.total));
   return (
-    <Frame height={262} grow>
+    <Frame height={TILE} grow>
       <AreaChart
         data={points}
         margin={{ top: 18, right: 12, bottom: 0, left: 0 }}
@@ -156,7 +159,7 @@ export function InOutColumns({
   const max = Math.max(4, ...admissions, ...discharges);
   const step = Math.ceil(max / 2);
   return (
-    <Frame height={262}>
+    <Frame height={TILE}>
       <BarChart
         data={data}
         stackOffset="sign"
@@ -208,17 +211,45 @@ export function InOutColumns({
   );
 }
 
-export function StackedColumns({
-  data,
-  facilities,
-  unit,
+/** Axis label with one word per line, so "Advanced imaging" fits under its bar. */
+export function WrappedTick({
+  x = 0,
+  y = 0,
+  payload,
 }: {
-  data: Record<string, number | string>[];
-  facilities: FacilityInfo[];
-  unit: string;
+  x?: number;
+  y?: number;
+  payload?: { value: string };
 }) {
   return (
-    <Frame height={262}>
+    <text x={x} y={y} textAnchor="middle" fontSize={11} fill="var(--nd-ink-2)">
+      {(payload?.value ?? "").split(" ").map((w, i) => (
+        <tspan key={w} x={x} dy={i ? 12 : 9}>
+          {w}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
+export function StackedColumns({
+  data,
+  series,
+  unit,
+  head = (label) => label,
+  wrap = false,
+}: {
+  /** `label`, `total` and one number per series key */
+  data: Record<string, number | string>[];
+  series: { key: string; name: string; color: string }[];
+  unit: string;
+  /** tooltip title of a column */
+  head?: (label: string) => string;
+  /** Column labels of several words, one word per line. */
+  wrap?: boolean;
+}) {
+  return (
+    <Frame height={TILE}>
       <BarChart
         data={data}
         margin={{ top: 6, right: 4, bottom: 0, left: 0 }}
@@ -226,19 +257,24 @@ export function StackedColumns({
         accessibilityLayer
       >
         {grid}
-        <XAxis dataKey="label" {...axis} interval={0} />
-        <YAxis {...axis} width={30} allowDecimals={false} />
+        <XAxis
+          dataKey="label"
+          {...axis}
+          interval={0}
+          {...(wrap ? { height: 38, tick: <WrappedTick /> } : {})}
+        />
+        <YAxis {...axis} width={40} allowDecimals={false} tickFormatter={int} />
         {tooltip((p: Record<string, number | string>) => ({
-          head: `${p.label} since admission`,
+          head: head(String(p.label)),
           rows: [
             { label: unit, value: int(Number(p.total)) },
-            ...[...facilities]
+            ...[...series]
               .reverse()
               .filter((f) => p[f.key])
               .map((f) => ({ label: f.name, value: int(Number(p[f.key])), color: f.color })),
           ],
         }))}
-        {facilities.map((f) => (
+        {series.map((f) => (
           <Bar
             key={f.key}
             dataKey={f.key}
@@ -257,7 +293,7 @@ export function StackedColumns({
 
 export function DailyLine({ days, unit }: { days: { day: string; n: number }[]; unit: string }) {
   return (
-    <Frame height={290}>
+    <Frame height={TILE}>
       <LineChart data={days} margin={{ top: 8, right: 10, bottom: 0, left: 0 }} accessibilityLayer>
         {grid}
         <XAxis

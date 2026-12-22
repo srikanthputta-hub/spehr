@@ -1,13 +1,16 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart, Legend } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
 import { KpiGroup } from "../KpiGroup";
 import { PageGate } from "../PageGate";
+import { ReportTable, TableGrid } from "../ReportTable";
+import { facilityRows } from "../report";
+import { OrderMix } from "./Orders";
+import { ViewContext } from "../view-context";
 import { RankedBars } from "../charts/RankedBars";
 import { TrendChart } from "../charts/history-charts";
 import { money, type Cell, type TableData } from "../export";
-import { FACILITIES } from "../tokens";
 import { int, pct, plural, usd } from "../format";
 import { chargeLabel, ruleLabel, type Loaded } from "../insights";
 import type { DashboardPage } from "@/lib/network-dashboard-search";
@@ -111,7 +114,7 @@ function Body({ h, filters: f, dims, dispatch }: HistoryPageProps & { h: History
       );
     },
   };
-  const Page = PAGE[f.page];
+  const { kpis, charts } = PAGE[f.page](s);
   return (
     <>
       <div className="mb-3 text-xs text-nd-ink-2">
@@ -127,34 +130,35 @@ function Body({ h, filters: f, dims, dispatch }: HistoryPageProps & { h: History
           </p>
         )}
       </div>
-      <div className="grid grid-cols-12 gap-3">
-        <Page {...s} />
-        <FacilityTable
-          rows={all}
-          page={f.page}
-          active={f.fac}
-          span={s.span}
-          onSelect={(key) => dispatch({ type: "focusFacility", key })}
-        />
-      </div>
+      {f.view === "visuals" ? (
+        <div className="grid grid-cols-12 gap-3">{charts}</div>
+      ) : (
+        <div className="grid grid-cols-12 gap-3">
+          {kpis}
+          <FacilityTable rows={all} page={f.page} span={s.span} row={facilityRows(f, dispatch)} />
+          <TableGrid>{charts}</TableGrid>
+        </div>
+      )}
     </>
   );
 }
 
 /* ---------- pages ---------- */
-const PAGE: Record<DashboardPage, (s: Shared) => ReactNode> = {
+/** `charts` are charts in the Visuals view and the tables behind them in the Information view. */
+type Parts = { kpis?: ReactNode; charts?: ReactNode[] };
+const PAGE: Record<DashboardPage, (s: Shared) => Parts> = {
   exec: Overview,
   flow: Movement,
   quality: Safety,
   orders: OrderVolumes,
   revenue: Billing,
   compare: Compared,
-  terms: () => null, // the terminology page has no time window
+  terms: () => ({}), // the terminology page has no time window
 };
 
-function Overview(s: Shared) {
-  return (
-    <>
+function Overview(s: Shared): Parts {
+  return {
+    kpis: (
       <KpiGroup>
         {volume(s, "Admissions", "adm")}
         {volume(s, "Discharges", "dis", "up")}
@@ -163,22 +167,36 @@ function Overview(s: Shared) {
         {billedCard(s)}
         {collectedCard(s)}
       </KpiGroup>
-      <CensusCard s={s} />
-      <DimCard s={s} title="Admissions by department" dim="department" metric="admissions" />
-      <InOutCard s={s} />
-      <DimCard s={s} title="Admissions by payer" dim="payer" metric="admissions" />
-    </>
-  );
+    ),
+    charts: [
+      <CensusCard key="CensusCard" s={s} />,
+      <DimCard
+        key="Admissions by department"
+        s={s}
+        title="Admissions by department"
+        dim="department"
+        metric="admissions"
+      />,
+      <InOutCard key="InOutCard" s={s} />,
+      <DimCard
+        key="Admissions by payer"
+        s={s}
+        title="Admissions by payer"
+        dim="payer"
+        metric="admissions"
+      />,
+    ],
+  };
 }
 
-function Movement(s: Shared) {
+function Movement(s: Shared): Parts {
   const adm = total(s.facs, (x) => x.adm);
   const dis = total(s.facs, (x) => x.dis);
   const recall = total(s.facs, (x) => x.recall);
   const census = total(s.facs, (x) => x.census);
   const overdue = total(s.facs, (x) => x.overdue);
-  return (
-    <>
+  return {
+    kpis: (
       <KpiGroup>
         {volume(s, "Admissions", "adm")}
         {volume(s, "Discharges", "dis", "up")}
@@ -199,8 +217,11 @@ function Movement(s: Shared) {
           note={`${plural(recall, "recall visit")} admitted`}
         />
       </KpiGroup>
-      <InOutCard s={s} />
+    ),
+    charts: [
+      <InOutCard key="InOutCard" s={s} />,
       <ShareCard
+        key="Past target discharge"
         s={s}
         title="Past target discharge"
         sub="Share of patients in a bed who are past their target"
@@ -211,17 +232,17 @@ function Movement(s: Shared) {
           (p) => p.census,
         )}
         className={SIDE}
-      />
-      <CensusCard s={s} className="col-span-12" />
-    </>
-  );
+      />,
+      <CensusCard key="CensusCard" s={s} className="col-span-12" />,
+    ],
+  };
 }
 
-function Safety(s: Shared) {
+function Safety(s: Shared): Parts {
   const inv = total(s.facs, (x) => x.inv);
   const r69 = total(s.facs, (x) => x.r69);
-  return (
-    <>
+  return {
+    kpis: (
       <KpiGroup grid="grid-cols-2 min-[1100px]:grid-cols-4">
         {volume(s, "Safety alerts", "alerts")}
         <KpiCard
@@ -243,16 +264,26 @@ function Safety(s: Shared) {
           note={`${int(r69)} of ${plural(inv, "invoice")}`}
         />
       </KpiGroup>
-      <StackCard s={s} title="Safety alerts over time" get={(p) => p.alerts} unit="alerts" />
+    ),
+    charts: [
+      <StackCard
+        key="Safety alerts over time"
+        s={s}
+        title="Safety alerts over time"
+        get={(p) => p.alerts}
+        unit="alerts"
+      />,
       <DimCard
+        key="Alerts by rule"
         s={s}
         title="Alerts by rule"
         dim="alert_rule"
         metric="alerts"
         label={ruleLabel}
         labelWidth={180}
-      />
+      />,
       <ShareCard
+        key="Unspecified diagnosis rate"
         s={s}
         title="Unspecified diagnosis rate"
         sub="Share of invoices coded R69"
@@ -263,19 +294,20 @@ function Safety(s: Shared) {
           (p) => p.inv,
         )}
         className={HALF}
-      />
+      />,
       <StackCard
+        key="Critical lab results over time"
         s={s}
         title="Critical lab results over time"
         get={(p) => p.critical}
         unit="critical results"
         className={HALF}
-      />
-    </>
-  );
+      />,
+    ],
+  };
 }
 
-function OrderVolumes(s: Shared) {
+function OrderVolumes(s: Shared): Parts {
   const adm = total(s.facs, (x) => x.adm);
   const series: Series[] = [
     { key: "med", label: "Medications", color: "var(--nd-mark)" },
@@ -283,8 +315,8 @@ function OrderVolumes(s: Shared) {
     { key: "rad", label: "Imaging", color: "var(--nd-accent)" },
   ];
   const points = byMeasure(s.h, s.f, { med: (p) => p.med, lab: (p) => p.lab, rad: (p) => p.rad });
-  return (
-    <>
+  return {
+    kpis: (
       <KpiGroup grid="grid-cols-2 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-5">
         {volume(s, "Medication orders", "med")}
         {volume(s, "Lab orders", "lab")}
@@ -303,23 +335,35 @@ function OrderVolumes(s: Shared) {
           )}`}
         />
       </KpiGroup>
+    ),
+    charts: [
       <TrendCard
+        key="Orders over time"
         title="Orders over time"
         points={points}
         series={series}
         format={int}
         unit="orders"
-        className="col-span-12"
-      />
-    </>
-  );
+        className="col-span-12 min-[1100px]:col-span-7"
+      />,
+      s.f.view === "visuals" && (
+        <OrderMix
+          key="Order mix by facility"
+          rows={s.facs}
+          sub={`Totals over ${s.span}`}
+          link="Facilities side by side"
+          className="col-span-12 min-[1100px]:col-span-5"
+        />
+      ),
+    ],
+  };
 }
 
-function Billing(s: Shared) {
+function Billing(s: Shared): Parts {
   const billed = total(s.facs, (x) => x.billed);
   const inv = total(s.facs, (x) => x.inv);
-  return (
-    <>
+  return {
+    kpis: (
       <KpiGroup grid="grid-cols-2 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-5">
         {billedCard(s)}
         <KpiCard
@@ -342,7 +386,10 @@ function Billing(s: Shared) {
           note={`at ${stamp(s.h.to!)} UTC`}
         />
       </KpiGroup>
+    ),
+    charts: [
       <TrendCard
+        key="Billed over time"
         title="Billed over time"
         points={byFacility(s.h, s.f, (p) => p.billed)}
         series={facilitySeries(s.f)}
@@ -351,9 +398,17 @@ function Billing(s: Shared) {
         cash
         unit="billed"
         className={WIDE}
-      />
-      <DimCard s={s} title="Billed by payer" dim="payer" metric="billed" cash />
+      />,
+      <DimCard
+        key="Billed by payer"
+        s={s}
+        title="Billed by payer"
+        dim="payer"
+        metric="billed"
+        cash
+      />,
       <TrendCard
+        key="Billed and collected"
         title="Billed and collected"
         sub="Collected goes by payment date"
         points={byMeasure(s.h, s.f, { billed: (p) => p.billed, collected: (p) => p.collected })}
@@ -366,8 +421,9 @@ function Billing(s: Shared) {
         tick={usdTick}
         cash
         className={HALF}
-      />
+      />,
       <DimCard
+        key="What was charged"
         s={s}
         title="What was charged"
         dim="charge_category"
@@ -375,8 +431,9 @@ function Billing(s: Shared) {
         label={chargeLabel}
         cash
         className="col-span-12 min-[640px]:col-span-6 min-[1100px]:col-span-3"
-      />
+      />,
       <DimCard
+        key="Average invoice by department"
         s={s}
         title="Average invoice by department"
         dim="department"
@@ -384,21 +441,22 @@ function Billing(s: Shared) {
         per="invoices"
         cash
         className="col-span-12 min-[640px]:col-span-6 min-[1100px]:col-span-3"
-      />
-    </>
-  );
+      />,
+    ],
+  };
 }
 
-function Compared(s: Shared) {
+function Compared(s: Shared): Parts {
   // The compare page is about all five; the facility filter only picks its focus on the live windows.
   const f: Filters = { ...s.f, fac: null };
   const occupancy = byFacility(s.h, f, (p) =>
     p.beds && p.census !== null ? (100 * p.census) / p.beds : null,
   );
   const late = byFacility(s.h, f, (p) => (p.census ? (100 * (p.overdue ?? 0)) / p.census : null));
-  return (
-    <>
+  return {
+    charts: [
       <TrendCard
+        key="Occupancy by facility"
         title="Occupancy by facility"
         sub="Patients in a bed against staffed beds"
         points={occupancy}
@@ -406,8 +464,9 @@ function Compared(s: Shared) {
         kind="line"
         format={percent}
         className={HALF}
-      />
+      />,
       <TrendCard
+        key="Past target discharge by facility"
         title="Past target discharge by facility"
         sub="Share of patients in a bed"
         points={late}
@@ -415,9 +474,9 @@ function Compared(s: Shared) {
         kind="line"
         format={percent}
         className={HALF}
-      />
-    </>
-  );
+      />,
+    ],
+  };
 }
 
 /* ---------- shared cards: functions, not components, so KpiGroup can read them ---------- */
@@ -540,6 +599,11 @@ function TrendCard({
     cash ? " (USD)" : share ? " (%)" : "",
   );
   const any = points.some((p) => series.some((x) => p.values[x.key]));
+  const empty = "Nothing was recorded in this period for this selection.";
+  if (useContext(ViewContext).view === "info")
+    return (
+      <ReportTable title={title} sub={sub} table={any ? table : undefined} sequence empty={empty} />
+    );
   return (
     <ChartCard title={title} sub={sub} className={className} table={any ? table : undefined}>
       {any ? (
@@ -557,7 +621,7 @@ function TrendCard({
           />
         </div>
       ) : (
-        <EmptyChart>Nothing was recorded in this period for this selection.</EmptyChart>
+        <EmptyChart>{empty}</EmptyChart>
       )}
     </ChartCard>
   );
@@ -671,19 +735,25 @@ function DimCard({
     : per
       ? dimRatio(d, s.f, dim, metric, per)
       : dimBars(d, s.f, dim, metric);
+  const table: TableData = {
+    head: [
+      title.replace(/^.* by /, "").replace(/^\w/, (c) => c.toUpperCase()),
+      cash ? "Amount (USD)" : "Count",
+    ],
+    rows: bars.map((b) => [label(b.key), cash ? money(b.value) : b.value]),
+  };
+  const sub = d ? dimsPeriod(d) : "Finished UTC days";
+  const empty = !d
+    ? s.dims?.failed
+      ? "The daily snapshots could not be loaded. Retrying."
+      : "Loading daily snapshots…"
+    : d.days_covered === 0
+      ? "No finished day is recorded yet. The daily snapshot is taken at 00:12 UTC."
+      : "Nothing in this selection.";
+  if (useContext(ViewContext).view === "info")
+    return <ReportTable title={title} sub={sub} table={table} bars={[1]} empty={empty} />;
   return (
-    <ChartCard
-      title={title}
-      sub={d ? dimsPeriod(d) : "Finished UTC days"}
-      className={className}
-      table={{
-        head: [
-          title.replace(/^.* by /, "").replace(/^\w/, (c) => c.toUpperCase()),
-          cash ? "Amount (USD)" : "Count",
-        ],
-        rows: bars.map((b) => [label(b.key), cash ? money(b.value) : b.value]),
-      }}
-    >
+    <ChartCard title={title} sub={sub} className={className} table={table}>
       <RankedBars
         items={bars}
         label={label}
@@ -691,15 +761,7 @@ function DimCard({
         labelWidth={labelWidth}
         format={cash ? usd : int}
         valueWidth={cash ? 54 : 40}
-        empty={
-          !d
-            ? s.dims?.failed
-              ? "The daily snapshots could not be loaded. Retrying."
-              : "Loading daily snapshots…"
-            : d.days_covered === 0
-              ? "No finished day is recorded yet. The daily snapshot is taken at 00:12 UTC."
-              : "Nothing in this selection."
-        }
+        empty={empty}
       />
     </ChartCard>
   );
@@ -739,91 +801,25 @@ const ON_PAGE: Record<DashboardPage, (keyof typeof COLUMNS)[]> = {
 function FacilityTable({
   rows,
   page,
-  active,
   span,
-  onSelect,
+  row,
 }: {
   rows: FacilityHistory[];
   page: DashboardPage;
-  active: Filters["fac"];
   span: string;
-  onSelect: (key: FacilityHistory["key"]) => void;
+  row: ReturnType<typeof facilityRows>;
 }) {
   const cols = ON_PAGE[page].map((k) => COLUMNS[k] as Column);
-  const table: TableData = {
-    head: ["Facility", ...cols.map(([h]) => h)],
-    rows: rows.map((x) => [x.name, ...cols.map(([, get]) => get(x))]),
-  };
-  const cell = "border-b border-nd-line px-2.5 py-[7px] text-right whitespace-nowrap";
   return (
-    <ChartCard
+    <ReportTable
       title="Facilities side by side"
       sub={`Totals and averages over ${span}. Select a facility to filter the page.`}
       className="col-span-12"
-      table={table}
-    >
-      <div
-        className="overflow-x-auto"
-        tabIndex={0}
-        role="region"
-        aria-label="Facilities side by side, scrollable"
-      >
-        <table className="w-full text-[12.5px] tabular-nums">
-          <thead>
-            <tr>
-              {table.head.map((h, i) => (
-                <th
-                  key={h}
-                  scope="col"
-                  className={`whitespace-nowrap border-b border-nd-line-2 px-2.5 py-1.5 text-xs font-medium text-nd-ink-2 ${i ? "text-right" : "pl-0 text-left"}`}
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((x) => (
-              <tr
-                key={x.key}
-                className={`hover:bg-nd-hover [&:last-child>*]:border-0 ${active && !active.includes(x.key) ? "opacity-30" : ""}`}
-              >
-                <th
-                  scope="row"
-                  className="border-b border-nd-line py-[7px] pr-2.5 text-left font-medium"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={!!active?.includes(x.key)}
-                    aria-label={`${x.name}. Filter the page`}
-                    onClick={() => onSelect(x.key)}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded"
-                  >
-                    <i
-                      aria-hidden
-                      className="h-[9px] w-[9px] flex-none rounded-[2.5px]"
-                      style={{ background: FACILITIES.find((y) => y.key === x.key)!.color }}
-                    />
-                    {x.name}
-                  </button>
-                </th>
-                {cols.map(([h, get]) => {
-                  const c = get(x);
-                  return (
-                    <td key={h} className={cell}>
-                      {typeof c === "object"
-                        ? c.text
-                        : typeof c === "number"
-                          ? c.toLocaleString("en-US")
-                          : c}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </ChartCard>
+      table={{
+        head: ["Facility", ...cols.map(([h]) => h)],
+        rows: rows.map((x) => [x.name, ...cols.map(([, get]) => get(x))]),
+      }}
+      row={(i) => row(rows[i].key)}
+    />
   );
 }

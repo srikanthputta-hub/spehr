@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useNetworkData } from "@/hooks/useNetworkData";
+import { useNetworkData, useNetworkPatients } from "@/hooks/useNetworkData";
 import type { FacilityKey } from "@/lib/network-dashboard-search";
 import { DashboardView, WALL_BUTTON_ID } from "./DashboardView";
 import { PatientDrawer } from "./PatientDrawer";
@@ -8,6 +8,7 @@ import { filterReducer, filtersFromSearch, filtersToSearch } from "./store";
 import { ViewsMenu } from "./ViewsMenu";
 import { initialFilters, LAST_VIEW_KEY, readStored, writeStored } from "./views";
 import { wallZoom } from "./wall";
+import { activeFacilities } from "./selectors";
 import { isHistoryWindow } from "@/lib/network-dashboard-search";
 
 const THEME_KEY = "nd-theme";
@@ -46,6 +47,7 @@ export default function NetworkDashboard() {
         search: ((prev: Record<string, unknown>) => ({
           ...prev,
           ...filtersToSearch(filters),
+          view: filters.view, // spelled out, so the address always says which dashboard it opens
         })) as never,
         replace: true,
         resetScroll: false,
@@ -66,6 +68,20 @@ export default function NetworkDashboard() {
   const own = { quality, orders, revenue, terms };
 
   const [wall, setWall] = useState(false);
+  // The list on the Information view of Capacity and flow. No other screen loads patient names by itself.
+  const listed =
+    !wall && filters.view === "info" && filters.page === "flow" && !isHistoryWindow(filters.win);
+  const patients = useNetworkPatients(
+    listed
+      ? {
+          facilities: filters.fac && activeFacilities(filters).map((x) => x.name),
+          department: filters.dept,
+          payer: filters.payer,
+          offset: 0,
+        }
+      : null,
+    true,
+  );
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     const fit = () => setZoom(wallZoom(window.innerWidth));
@@ -95,6 +111,8 @@ export default function NetworkDashboard() {
       terms={{ data: terms.data, failed: terms.isError }}
       history={{ data: history.data, failed: history.isError }}
       dims={{ data: dims.data, failed: dims.isError }}
+      patients={{ data: patients.data, failed: patients.isError }}
+      onPatient={(mrn) => void navigate({ to: "/patient/$mrn", params: { mrn } })}
       onRetryPage={() => {
         if (isHistoryWindow(filters.win) && filters.page !== "terms")
           return void Promise.all([history.refetch(), dims.refetch()]);

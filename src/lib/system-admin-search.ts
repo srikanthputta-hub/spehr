@@ -1,11 +1,11 @@
-import { parseNetworkSearch, type NetworkSearch } from "./network-dashboard-search";
+import { parseNetworkSearch, type NetworkSearch, type ViewMode } from "./network-dashboard-search";
 
 /**
  * URL search params for /system-admin.
  *
  *   /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>
  *   /system-admin?tab=dictionary&subtab=autoterm&view=attention   (human-only list)
- *   /system-admin?tab=analytics&page=flow&fac=county   (network dashboard filters)
+ *   /system-admin?tab=analytics&view=visuals&page=flow&fac=county   (network dashboard view and filters)
  *
  * Parsing never throws: anything unrecognised is dropped, so a stale or
  * hand-edited link falls back to the page's normal defaults.
@@ -35,9 +35,12 @@ export type SystemAdminSearch = {
   tab?: SystemAdminTabId;
   subtab?: DictionarySubtabId;
   packet?: string;
-  /** Auto Terminologist board view: only "attention" (the human-only list) exists besides the board. */
-  view?: "attention";
-} & NetworkSearch;
+  /**
+   * On the dictionary tab: only "attention" (the human-only list of the Auto Terminologist) exists besides the board.
+   * On the analytics tab: which of the two dashboards is open.
+   */
+  view?: "attention" | ViewMode;
+} & Omit<NetworkSearch, "view">;
 
 /** kebab-case packet slug (matches the contract's slug convention). */
 export const PACKET_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -801,7 +801,8 @@ function SystemAdminPage() {
         </nav>
       </div>
 
-      <section className="max-w-6xl mx-auto px-6 py-8">
+      {/* Nothing in here belongs to the analytics tab, which has its own spacing below. */}
+      <section className={tab === "analytics" ? "hidden" : "max-w-6xl mx-auto px-6 py-8"}>
         {(adminUnlocked || isAdmin) && tab === "feature_controls" && (
           <div
             className={`mb-6 rounded-xl border shadow-sm overflow-hidden ${
@@ -1235,7 +1236,7 @@ function SystemAdminPage() {
           <MedicalDictionary
             urlSubtab={search.subtab}
             packetSlug={search.packet}
-            view={search.view}
+            view={search.view === "attention" ? "attention" : undefined}
             onSubtabChange={(subtab) =>
               navigate({
                 search:

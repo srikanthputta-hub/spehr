@@ -9,15 +9,14 @@ export const LAST_VIEW_KEY = "nd-last-view";
 export const MAX_VIEWS = 20;
 export const MAX_NAME = 40;
 
-const PARAMS = ["page", "win", "fac", "dept", "payer"] as const;
+const PARAMS = ["view", "page", "win", "fac", "dept", "payer"] as const;
 
+const plain = { fac: null, dept: null, payer: null };
 export const PRESETS: { name: string; filters: Filters }[] = [
-  { name: "Network today", filters: { page: "exec", win: 24, fac: null, dept: null, payer: null } },
-  { name: "Last shift", filters: { page: "flow", win: 12, fac: null, dept: null, payer: null } },
-  {
-    name: "Revenue, 7 days",
-    filters: { page: "revenue", win: "7d", fac: null, dept: null, payer: null },
-  },
+  { name: "Network today", filters: { view: "info", page: "exec", win: 24, ...plain } },
+  { name: "Network today, charts", filters: { view: "visuals", page: "exec", win: 24, ...plain } },
+  { name: "Last shift", filters: { view: "info", page: "flow", win: 12, ...plain } },
+  { name: "Revenue, 7 days", filters: { view: "info", page: "revenue", win: "7d", ...plain } },
 ];
 
 const cleanName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
@@ -53,12 +52,12 @@ export function withView(views: SavedView[], name: string, f: Filters): SavedVie
 export const sameView = (a: Filters, b: Filters) =>
   JSON.stringify(filtersToSearch(a)) === JSON.stringify(filtersToSearch(b));
 
-/** A link to this view from any page address. The page is always spelled out, so the link never means "last used". */
+/** A link to this view from any page address. View and page are always spelled out, so the link never means "last used". */
 export function viewUrl(href: string, f: Filters): string {
   const url = new URL(href);
   for (const k of PARAMS) url.searchParams.delete(k);
   if (url.pathname.replace(/\/$/, "") === "/system-admin") url.searchParams.set("tab", "analytics");
-  for (const [k, v] of Object.entries({ ...filtersToSearch(f), page: f.page }))
+  for (const [k, v] of Object.entries({ ...filtersToSearch(f), view: f.view, page: f.page }))
     if (v !== undefined) url.searchParams.set(k, String(v));
   url.hash = "";
   return url.toString();
