@@ -5,7 +5,7 @@ import { KpiGroup } from "../KpiGroup";
 import { PageGate } from "../PageGate";
 import { Cell } from "../Scorecard";
 import { RankedBars } from "../charts/RankedBars";
-import { FACILITIES } from "../tokens";
+import { FACILITIES, OTHER } from "../tokens";
 import { int, pct, plural } from "../format";
 import { isPartial } from "../store";
 import { activeFacilities, applyFilters, inWindow, measure, total } from "../selectors";
@@ -16,6 +16,7 @@ import {
   inFacilities,
   modalityLabel,
   tally,
+  topWithOther,
   type Flag,
   type OrderRow,
   type OrdersCube,
@@ -26,6 +27,7 @@ const FLAG: Record<Flag, { label: string; color: string }> = {
   low: { label: "Low", color: "var(--nd-out)" },
   high: { label: "High", color: "var(--nd-mark)" },
   critical: { label: "Critical", color: "var(--critical)" },
+  unflagged: { label: "No known flag", color: "var(--nd-line-2)" },
 };
 
 export function Orders(p: PageProps) {
@@ -46,7 +48,9 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
   const sum = (from: OrderRow[], k: "med" | "lab" | "rad" | Flag) => total(from, (r) => r[k]);
   const labs = coverage(o.since.lab, o.as_of, f.win);
 
-  const results = FLAGS.map((k) => ({ k, n: sum(rows, k) }));
+  // Every result normally carries a flag, so the fifth one only appears when it is needed.
+  const flags = FLAGS.filter((k) => k !== "unflagged" || sum(all, k) > 0);
+  const results = flags.map((k) => ({ k, n: sum(rows, k) }));
   const resulted = total(results, (r) => r.n);
   const admissions = inWindow(applyFilters(flow.rows, f, "fac"), f.win);
   const table = FACILITIES.map((x) => {
@@ -61,7 +65,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
       lab: sum(mine, "lab"),
       rad: sum(mine, "rad"),
       per: adm ? (sum(mine, "med") / adm).toFixed(1) : "n/a",
-      flags: FLAGS.map((k) => ({ k, n: sum(mine, k) })),
+      flags: flags.map((k) => ({ k, n: sum(mine, k) })),
     };
   });
   const max = (k: "med" | "lab" | "rad") => Math.max(1, ...table.map((r) => r[k]));
@@ -87,9 +91,15 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
         <KpiCard
           label="Medication, order to given"
           {...medTime}
+          tag="Network only"
           note="24h median, simulator rule"
         />
-        <KpiCard label="Imaging, order to report" {...radTime} note="24h median, simulator rule" />
+        <KpiCard
+          label="Imaging, order to report"
+          {...radTime}
+          tag="Network only"
+          note="24h median, simulator rule"
+        />
         <KpiCard
           label="Critical results"
           value={int(sum(rows, "critical"))}
@@ -173,7 +183,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
         sub={labs ? `Results, ${labs}` : "No result recorded yet"}
         className="col-span-12 min-[1100px]:col-span-5"
         table={{
-          head: ["Facility", ...FLAGS.map((k) => FLAG[k].label)],
+          head: ["Facility", ...flags.map((k) => FLAG[k].label)],
           rows: table.map((r) => [r.name, ...r.flags.map((x) => x.n)]),
         }}
       >
@@ -198,7 +208,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
                   ),
               )}
             </div>
-            <Legend items={FLAGS.map((k) => FLAG[k])} />
+            <Legend items={flags.map((k) => FLAG[k])} />
             <ul className="mt-3 space-y-1">
               {table.map((r) => {
                 const n = total(r.flags, (x) => x.n);
@@ -255,12 +265,17 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
           ["med", "Most ordered medications", last, 120, "No medication order in this selection."],
         ] as const
       ).map(([t, title, period, width, empty]) => {
-        const bars = items(t).slice(0, 10);
+        const bars = topWithOther(items(t));
+        const cut = bars.some((b) => b.key === OTHER);
         return (
           <ChartCard
             key={t}
             title={title}
-            sub={period.charAt(0).toUpperCase() + period.slice(1)}
+            sub={
+              period.charAt(0).toUpperCase() +
+              period.slice(1) +
+              (cut ? ". Top 10, all others together as Other." : "")
+            }
             tag={facTag}
             className="col-span-12 min-[1100px]:col-span-4"
             table={{

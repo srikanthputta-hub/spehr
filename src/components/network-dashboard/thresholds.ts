@@ -54,10 +54,13 @@ const list = (names: string[]) =>
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-/** `stats`: the facilities in the current filter. `free` counts beds not occupied by an admitted patient. */
+/**
+ * `stats`: the facilities in the current filter. `free` counts beds not occupied by an admitted patient.
+ * `alerts.period`: what `raised` really covers, "last 24 hours" or "since 20:10 UTC".
+ */
 export function attentionItems(
   stats: FacilityStats[],
-  alerts: { open: number; raised: number },
+  alerts: { open: number; raised: number; period?: string },
   win: number,
 ): AttentionItem[] {
   const out: AttentionItem[] = [];
@@ -111,7 +114,8 @@ export function attentionItems(
     });
   }
 
-  const raised = `${plural(alerts.raised, "alert")} raised in 24 hours.`;
+  const period = (alerts.period ?? "last 24 hours").replace(/^last/, "in the last");
+  const raised = `${plural(alerts.raised, "alert")} raised ${period}.`;
   if (alerts.open > THRESHOLDS.alertsWaiting.watch) {
     out.push({
       id: "alerts",

@@ -10,6 +10,10 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
+  and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
+  settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration
+  `20261222150000_network_dashboard_qa_fixes.sql`.
 - Lab LOINC codes: "Lactate" results no longer carry 2532-0 (lactate dehydrogenase) or the invalid 2519-9;
   they use 2524-7. "PT/INR", whose value is an INR, uses 6301-6 instead of 5902-2 (prothrombin time in
   seconds). The simulated arterial blood gas pH uses 2744-1. `lab-loinc-map.ts` no longer reads "Hemoglobin

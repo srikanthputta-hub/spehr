@@ -17,6 +17,8 @@ export type FlowRow = Dims & {
 export type CensusRow = Dims & { hrs: number; n: number; late: number };
 export type NowData = {
   as_of: string;
+  /** the first alert on record: "24 hours" covers less while this is inside them */
+  since?: { alert: string | null };
   beds: { fac: string; total: number; occupied: number; turnover: number }[];
   census: CensusRow[];
   ar: { fac: string; n: number; amt: number }[];

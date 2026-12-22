@@ -20,6 +20,8 @@ import {
   suggestionLabel,
   tally,
   terminologySummary,
+  topOf,
+  topWithOther,
   type ValueSet,
 } from "./insights";
 
@@ -46,6 +48,8 @@ describe("labels", () => {
     expect(coverage("2026-12-21T20:10:00Z", now, 24)).toBe("since 20:10 UTC");
     expect(coverage("2026-12-21T20:10:00Z", now, 6)).toBe("last 6 hours");
     expect(coverage(null, now, 24)).toBeNull();
+    expect(coverage(undefined, now, 24)).toBe("last 24 hours");
+    expect([topOf(12, 18), topOf(5, 5)]).toEqual(["Top 12 of 18. ", ""]);
   });
   it("prints durations", () => {
     expect([duration(8.3), duration(120), duration(undefined)]).toEqual([
@@ -76,6 +80,21 @@ describe("aggregation", () => {
       { key: "b", value: 2 },
       { key: "Not recorded", value: 9 },
     ]);
+  });
+  it("closes a most-ordered list with everything it leaves out", () => {
+    const bars = [
+      { key: "Other", value: 9 }, // the remainder the database already made
+      { key: "a", value: 5 },
+      { key: "b", value: 4 },
+      { key: "c", value: 1 },
+    ];
+    expect(topWithOther(bars, 2)).toEqual([
+      { key: "a", value: 5 },
+      { key: "b", value: 4 },
+      { key: "Other", value: 10 },
+    ]);
+    expect(topWithOther(bars.slice(1), 3)).toEqual(bars.slice(1));
+    expect(topWithOther([])).toEqual([]);
   });
   it("bills by hour add up to billed, oldest first", () => {
     const p = billedByHour(fixtureFlow.rows, 24);
@@ -154,7 +173,8 @@ describe("terminology", () => {
       usesWaiting: 13,
       steward: 206,
       requests: 378,
-      inPipeline: 57,
+      inPipeline: 29,
+      finished: 28,
       leftPipeline: 31,
       findingsOpen: 0,
       findingsClosed: 34,
@@ -177,14 +197,20 @@ describe("facility compare", () => {
   const none = () => 0;
   it("places each facility between the lowest and the highest", () => {
     const [occ, late] = rangeRows(stats, compareMeasures(24, none, none), "city");
-    expect(occ).toMatchObject({ value: "95%", diff: "+12%" });
-    expect(late).toMatchObject({ value: "58%", diff: "−5%" });
+    expect(occ).toMatchObject({ value: "95%", diff: "+10 pts" });
+    expect(late).toMatchObject({ value: "58%", diff: "−3 pts" });
+    const bill = rangeRows(stats, compareMeasures(24, none, none), "city").find((r) =>
+      r.label.startsWith("Billed"),
+    )!;
+    expect(bill.diff).toMatch(/^[+−]\d+%$/); // an amount keeps its percentage
     expect(occ.at.find((a) => a.key === "jude")!.x).toBe(0);
     expect(occ.at.find((a) => a.key === "city")!.x).toBe(1);
   });
   it("copes with equal values and with no data", () => {
     const rows = rangeRows(stats, compareMeasures(24, none, none), "city");
-    expect(rows.find((r) => r.label.startsWith("Safety"))!.at.every((a) => a.x === 0.5)).toBe(true);
+    expect(
+      rows.find((r) => r.label === "Alerts, last 24 hours")!.at.every((a) => a.x === 0.5),
+    ).toBe(true);
     const empty = rangeRows(
       facilityStats({ ...fixtureNow, beds: [], census: [] }, { as_of: "", rows: [] }, 24),
       compareMeasures(24, none, none),

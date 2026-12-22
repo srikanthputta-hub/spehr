@@ -1,5 +1,5 @@
 import type { Bar } from "../selectors";
-import { NOT_RECORDED } from "../tokens";
+import { NOT_RECORDED, OTHER } from "../tokens";
 import { EmptyChart } from "../ChartCard";
 import { int } from "../format";
 
@@ -57,7 +57,8 @@ export function RankedBars({
           style={{
             width: `max(2px, calc((100% - ${valueWidth}px) * ${i.value / max}))`,
             background:
-              color?.(i.key) ?? (i.key === NOT_RECORDED ? "var(--nd-line-2)" : "var(--nd-mark)"),
+              color?.(i.key) ??
+              (i.key === NOT_RECORDED || i.key === OTHER ? "var(--nd-line-2)" : "var(--nd-mark)"),
           }}
         />
         <b className="font-semibold tabular-nums">{format(i.value)}</b>

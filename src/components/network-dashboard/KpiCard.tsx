@@ -8,12 +8,15 @@ export function KpiCard({
   value,
   unit,
   note,
+  tag,
   spark,
 }: {
   label: string;
   value: string;
   unit?: string;
   note?: ReactNode;
+  /** names a filter the figure cannot honour, as on ChartCard */
+  tag?: string | false;
   spark?: number[];
 }) {
   return (
@@ -22,7 +25,14 @@ export function KpiCard({
       aria-label={label}
       className="flex min-w-0 flex-col rounded-lg border border-nd-line bg-nd-card px-3.5 pb-2.5 pt-3"
     >
-      <div className="text-xs font-medium text-nd-ink-2">{label}</div>
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 text-xs font-medium text-nd-ink-2">
+        <span>{label}</span>
+        {tag && (
+          <span className="whitespace-nowrap rounded bg-warning-soft px-1.5 text-[11px] font-normal text-nd-watch">
+            {tag}
+          </span>
+        )}
+      </div>
       <div className="mt-0.5 text-[21px] font-semibold leading-tight tracking-tight sm:text-[25px]">
         {value}
         {unit && (

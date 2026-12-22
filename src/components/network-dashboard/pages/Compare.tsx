@@ -5,7 +5,7 @@ import { FACILITIES } from "../tokens";
 import { hourMark, pct } from "../format";
 import { isPartial } from "../store";
 import { facilityStats, inWindow, measure } from "../selectors";
-import { compareMeasures, rangeRows, type RangeRow } from "../insights";
+import { compareMeasures, coverage, rangeRows, type RangeRow } from "../insights";
 import { PressureMap } from "../charts/PressureMap";
 
 /** One facility against the network. The facility filter picks it, so the choice travels with the link. */
@@ -25,6 +25,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
         inWin.filter((r) => r.fac === name),
         "recall",
       ),
+    coverage(now.since?.alert, now.as_of, 24) ?? undefined,
   );
   const rows = rangeRows(stats, measures, focus);
 
@@ -60,10 +61,10 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
 
       <ChartCard
         title={`${me.name} against the network`}
-        sub={`Each row runs from the lowest facility to the highest; the tick is the average of the five. Flow and billing cover the last ${f.win} hours.`}
+        sub={`Each row runs from the lowest facility to the highest; the tick is the facility average, where each of the five counts the same. Differences are from that average, in percentage points (pts) for shares. Flow and billing cover the last ${f.win} hours.`}
         className="col-span-12 min-[1100px]:col-span-7"
         table={{
-          head: ["Measure", ...FACILITIES.map((x) => x.name), "Average"],
+          head: ["Measure", ...FACILITIES.map((x) => x.name), "Facility average"],
           rows: rows.map((r) => [
             r.label,
             ...FACILITIES.map((x) => r.at.find((a) => a.key === x.key)?.text ?? "n/a"),
@@ -145,11 +146,13 @@ function RangeStrip({ row, focus }: { row: RangeRow; focus: string }) {
   const dots = [...row.at].sort((a, b) => Number(a.key === focus) - Number(b.key === focus));
   return (
     <li className="grid grid-cols-[1fr_64px_58px] items-center gap-x-3 gap-y-1 text-xs sm:grid-cols-[142px_1fr_64px_58px]">
-      <span className="truncate">{row.label}</span>
+      <span className="truncate" title={row.label}>
+        {row.label}
+      </span>
       <span className="relative order-last col-span-3 mx-2 block h-4 sm:order-none sm:col-span-1">
         <i className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded bg-nd-line" />
         <i
-          title={`Average: ${row.meanText}`}
+          title={`Facility average: ${row.meanText}`}
           className="absolute inset-y-0 w-[1.5px] -translate-x-1/2 bg-nd-ink-2"
           style={{ left: `${100 * row.mean}%` }}
         />

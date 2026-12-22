@@ -9,6 +9,7 @@ import { RankedBars } from "../charts/RankedBars";
 import { CensusArea } from "../charts/time-charts";
 import { FACILITIES } from "../tokens";
 import { hourMark, hourRange, int, pct, plural, usd } from "../format";
+import { coverage } from "../insights";
 import { attentionItems, facilityLevel, LEVEL_LABEL, THRESHOLDS } from "../thresholds";
 import { isPartial } from "../store";
 import {
@@ -78,6 +79,7 @@ export function Executive({
     {
       open: facilityTotal(now.alerts, f, (a) => a.open),
       raised: facilityTotal(now.alerts, f, (a) => a.raised_24h),
+      period: coverage(now.since?.alert, now.as_of, 24) ?? undefined,
     },
     f.win,
   );

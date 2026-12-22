@@ -33,7 +33,7 @@ const HEAD = [
   "Average stay",
   "Past target discharge",
   "Billed",
-  "Per discharge",
+  "Per invoice",
   "Unspecified diagnosis",
 ];
 
@@ -43,7 +43,7 @@ export const scorecardTable = (stats: FacilityStats[]): TableData => ({
   head: HEAD.map((h) =>
     h === "Average stay"
       ? "Average stay (hours)"
-      : h === "Billed" || h === "Per discharge"
+      : h === "Billed" || h === "Per invoice"
         ? `${h} (USD)`
         : h,
   ),

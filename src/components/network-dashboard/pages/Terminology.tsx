@@ -8,6 +8,7 @@ import { Cell } from "../Scorecard";
 import { RankedBars } from "../charts/RankedBars";
 import { dayLabel, int, pct, plural, utcTime } from "../format";
 import {
+  coverage,
   gapLabel,
   pipeline,
   readable,
@@ -18,6 +19,7 @@ import {
   stageLabel,
   suggestionLabel,
   terminologySummary,
+  topOf,
   kindLabel,
   type RuleKind,
   type SetState,
@@ -59,9 +61,17 @@ function TerminologyBody({
   const s = terminologySummary(t);
   const live = t.sets.filter((x) => x.status === "published");
   const shown = kind ? t.sets.filter((x) => x.kinds.includes(kind)) : t.sets;
-  const read = shown.filter((x) => x.status === "published" && x.reads > 0).slice(0, 14);
+  const allRead = shown.filter((x) => x.status === "published" && x.reads > 0);
+  const read = allRead.slice(0, 14);
   const unread = live.filter((x) => x.reads === 0);
   const since = day(t.tracking_since);
+  /** What the 24-hour counts really cover. */
+  const alertPeriod = coverage(t.since?.alert, t.as_of, 24) ?? "none recorded yet";
+  const firstFired = t.since
+    ? ([t.since.alert, t.since.cds].filter((x) => x !== null).sort()[0] ?? null)
+    : undefined;
+  const firedPeriod = coverage(firstFired, t.as_of, 24) ?? "none recorded yet";
+  const setHead = [...SET_HEAD, `Alerts, ${alertPeriod}`];
   const uses = t.uses
     .map((u) => ({ key: u.kind, value: u.n }))
     .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
@@ -113,7 +123,7 @@ function TerminologyBody({
         <KpiCard
           label="In the authoring pipeline"
           value={int(s.inPipeline)}
-          note={`packets; ${int(s.leftPipeline)} more withdrawn or rejected`}
+          note={`packets; ${int(s.finished)} finished, ${int(s.leftPipeline)} withdrawn or rejected`}
         />
         <KpiCard
           label="Waiting for a steward"
@@ -132,7 +142,8 @@ function TerminologyBody({
         title="Which value sets are working"
         sub={
           <>
-            Times an engine read the set{since && ` since ${since}`}
+            {topOf(read.length, allRead.length)}Times an engine read the set
+            {since && ` since ${since}`}
             {kind && (
               <>
                 . Only sets used as {kindLabel(kind).toLowerCase()}. {clear}
@@ -185,7 +196,7 @@ function TerminologyBody({
 
       <ChartCard
         title="What the value sets triggered"
-        sub="Alerts, order sets and care gaps by rule, last 24 hours"
+        sub={`Alerts, order sets and care gaps by rule, ${firedPeriod}`}
         className="col-span-12"
         table={{
           head: ["Rule", "Type", "Times", "Value sets"],
@@ -199,7 +210,7 @@ function TerminologyBody({
       >
         <div className="grid gap-x-9 gap-y-4 min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3">
           {GROUPS.map((g) => (
-            <RuleGroup key={g.t} {...g} rules={t.rules} />
+            <RuleGroup key={g.t} {...g} rules={t.rules} period={firedPeriod} />
           ))}
         </div>
       </ChartCard>
@@ -248,7 +259,7 @@ function TerminologyBody({
         title="Authoring pipeline"
         sub={
           <>
-            {plural(s.inPipeline, "packet")} by stage.{" "}
+            {plural(s.inPipeline, "packet")} in progress and {int(s.finished)} finished, by stage.{" "}
             <button type="button" className={link} onClick={() => onDictionary("autoterm")}>
               Open the authoring board
             </button>
@@ -296,7 +307,7 @@ function TerminologyBody({
         table={{
           head: ["Item", "Detail"],
           rows: [
-            ...unread.map((x) => [x.name, whyUnread(x)]),
+            ...unread.map((x) => [x.name, whyUnread(x, alertPeriod)]),
             ...findings.map((f) => [readable(f.kind), plural(f.n, "open finding")]),
           ],
         }}
@@ -305,7 +316,7 @@ function TerminologyBody({
           {unread.map((x) => (
             <li key={x.name} className="border-t border-nd-line py-1.5 first:border-0 first:pt-0">
               <b className="text-[12.5px] font-medium">{x.name}</b>
-              <p className="text-xs text-nd-ink-2">{whyUnread(x)}</p>
+              <p className="text-xs text-nd-ink-2">{whyUnread(x, alertPeriod)}</p>
             </li>
           ))}
           {findings.map((f) => (
@@ -337,7 +348,7 @@ function TerminologyBody({
         }
         className="col-span-12"
         table={{
-          head: SET_HEAD,
+          head: setHead,
           rows: shown.map((x) => [
             x.name,
             SET_STATE[setState(x)],
@@ -351,15 +362,15 @@ function TerminologyBody({
           ]),
         }}
       >
-        <SetTable sets={shown} asOf={t.as_of} />
+        <SetTable sets={shown} asOf={t.as_of} head={setHead} />
       </ChartCard>
     </div>
   );
 }
 
-const whyUnread = (x: ValueSet) =>
+const whyUnread = (x: ValueSet, alertPeriod: string) =>
   x.alerts > 0
-    ? `In use: ${plural(x.alerts, "alert")} named it in 24 hours. No read is recorded yet, so do not judge it by that count.`
+    ? `In use: ${plural(x.alerts, "alert")} named it, ${alertPeriod}. No read is recorded yet, so do not judge it by that count.`
     : x.bound > 0
       ? `Bound to ${plural(x.bound, "consumer")}, published ${day(x.published)}`
       : `Nothing is bound to it, published ${day(x.published)}`;
@@ -369,11 +380,13 @@ function RuleGroup({
   title,
   label,
   rules,
+  period,
 }: {
   t: RuleKind;
   title: string;
   label: (k: string) => string;
   rules: TerminologyData["rules"];
+  period: string;
 }) {
   const mine = rules
     .filter((r) => r.t === t)
@@ -392,7 +405,7 @@ function RuleGroup({
           labelWidth={180}
         />
       ) : (
-        <p className="text-xs text-nd-ink-2">None in the last 24 hours.</p>
+        <p className="text-xs text-nd-ink-2">None, {period}.</p>
       )}
       {quiet.length > 0 && (
         <p className="mt-1.5 text-[11.5px] text-nd-ink-2">
@@ -425,10 +438,9 @@ const SET_HEAD = [
   "Uses",
   "Reads",
   "Last read",
-  "Alerts, 24h",
 ];
 
-function SetTable({ sets, asOf }: { sets: ValueSet[]; asOf: string }) {
+function SetTable({ sets, asOf, head }: { sets: ValueSet[]; asOf: string; head: string[] }) {
   if (!sets.length) return <EmptyChart>No value set in the library has this use yet.</EmptyChart>;
   const max = Math.max(1, ...sets.map((x) => x.reads));
   const td = "border-b border-nd-line px-2.5 py-1.5 text-right";
@@ -443,7 +455,7 @@ function SetTable({ sets, asOf }: { sets: ValueSet[]; asOf: string }) {
       <table className="w-full text-[12.5px] tabular-nums">
         <thead>
           <tr>
-            {SET_HEAD.map((h, i) => (
+            {head.map((h, i) => (
               <th
                 key={h}
                 scope="col"

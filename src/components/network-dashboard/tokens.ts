@@ -31,6 +31,8 @@ export const FACILITIES: FacilityInfo[] = FACILITY_KEYS.map((key) => ({
 }));
 
 export const NOT_RECORDED = "Not recorded";
+/** The remainder of a most-ordered list, here and in nd_orders_cube. */
+export const OTHER = "Other";
 /** ICD-10 "Illness, unspecified". */
 export const UNSPECIFIED_DX = "R69";
 

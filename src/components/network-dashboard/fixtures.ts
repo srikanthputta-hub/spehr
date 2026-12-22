@@ -165,6 +165,7 @@ export const fixtureFlow: FlowCube = { as_of: AS_OF, rows: [...rows.values()] };
 
 export const fixtureNow: NowData = {
   as_of: AS_OF,
+  since: { alert: "2026-12-21T20:10:44.000Z" },
   beds: FAC.map((f) => ({
     fac: NAME[f],
     total: BEDS[f][0],

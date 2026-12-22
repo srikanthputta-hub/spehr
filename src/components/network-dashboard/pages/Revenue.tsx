@@ -59,8 +59,10 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
 
   const paid = inFacilities(r.paid, f);
   const payments = total(paid, (x) => x[`n${f.win}`]);
-  const auto = total(paid, (x) => x.auto24);
-  const payments24 = total(paid, (x) => x.n24);
+  // Same window as the payments. Left out if the database does not report it for this window yet.
+  const auto = paid.every((x) => x[`auto${f.win}`] !== undefined)
+    ? total(paid, (x) => x[`auto${f.win}`])
+    : null;
 
   const points = billedByHour(rows, f.win);
   const payers = ranked(windowed("payer"), "payer", "billed");
@@ -95,9 +97,12 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
           note={
             partial
               ? "All departments and payers"
-              : payments24 > 0 && auto === payments24
-                ? `${plural(payments, "payment")}, all automatic`
-                : `${plural(payments, "payment")}, ${pct(auto, payments24)} automatic`
+              : plural(payments, "payment") +
+                (!payments || auto === null
+                  ? ""
+                  : auto === payments
+                    ? ", all automatic"
+                    : `, ${pct(auto, payments)} automatic`)
           }
         />
         <KpiCard
@@ -116,6 +121,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
           label="Issue to payment"
           value={r.median_hours_to_pay === null ? "n/a" : r.median_hours_to_pay.toFixed(1)}
           unit={r.median_hours_to_pay === null ? undefined : "hours"}
+          tag="Network only"
           note="24h median, auto-pay rule"
         />
       </KpiGroup>

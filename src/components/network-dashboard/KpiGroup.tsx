@@ -15,7 +15,7 @@ export function kpiTable(children: ReactNode): TableData {
       c.label,
       c.value,
       c.unit ?? "",
-      nodeText(c.note).trim(),
+      [c.tag, nodeText(c.note).trim()].filter(Boolean).join(". "),
       ...(trend ? [(c.spark ?? []).map((n) => Math.round(n * 100) / 100).join(" ")] : []),
     ]),
   };
