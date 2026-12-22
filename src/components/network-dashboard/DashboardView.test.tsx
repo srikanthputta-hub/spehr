@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DashboardView, type ViewProps } from "./DashboardView";
 import { fixtureCensus, fixtureCompleted, fixtureFlow, fixtureNow } from "./fixtures";
+import { fixtureOrders, fixtureQuality, fixtureRevenue, fixtureTerminology } from "./fixtures-p2";
 import type { Filters } from "./store";
 
 const ALL: Filters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
@@ -17,6 +18,12 @@ const view = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}): R
     dispatch={noop}
     onPatients={noop}
     onRetry={noop}
+    onRetryPage={noop}
+    onDictionary={noop}
+    quality={{ data: fixtureQuality }}
+    orders={{ data: fixtureOrders }}
+    revenue={{ data: fixtureRevenue }}
+    terms={{ data: fixtureTerminology }}
     theme="light"
     onTheme={noop}
     {...props}
@@ -89,7 +96,193 @@ describe("Capacity and flow", () => {
   });
 });
 
+describe("Quality and safety", () => {
+  const out = html(view({ page: "quality" }));
+  it("shows the figures of the mockup", () => {
+    expect(kpi(out, "Safety alerts")).toContain("62 since 20:10 UTC");
+    expect(kpi(out, "Medications stopped")).toContain("14");
+    expect(kpi(out, "Care gaps found")).toContain("5");
+    expect(kpi(out, "Critical lab results")).toContain("10");
+    expect(kpi(out, "Unspecified diagnosis")).toContain("57%");
+    expect(kpi(out, "Unspecified diagnosis")).toContain("173 of 306 invoices");
+  });
+  it("shows every visual, and facilities as filters", () => {
+    for (const t of [
+      "Alerts by rule",
+      "Where alerts fire",
+      "Condition cohorts",
+      "Order sets and care gaps suggested",
+      "Unspecified diagnosis rate",
+    ])
+      expect(out).toContain(`aria-label="${t}"`);
+    expect(out).toContain('aria-label="City General Infirmary. Filter the page"');
+    expect(out).toContain("Care gap: no anticoagulant (AF)");
+  });
+  it("honours department and payer as well as facility", () => {
+    const f = html(view({ page: "quality", fac: ["memorial"] }));
+    expect(kpi(f, "Safety alerts")).toContain("29");
+    const d = html(view({ page: "quality", dept: "Cardiology" }));
+    expect(kpi(d, "Safety alerts")).not.toContain("62");
+    expect(d).not.toContain("Facility filter only");
+  });
+  it("names the feed when a source is empty", () => {
+    const empty = {
+      as_of: fixtureNow.as_of,
+      since: { alert: null, cds: null, lab: null },
+      rows: [],
+      cohorts: [],
+    };
+    const e = html(view({ page: "quality" }, { quality: { data: empty } }));
+    expect(e).toContain("The safety alerts engine writes one when a rule matches");
+    expect(e).toContain("no lab result recorded yet");
+    expect(e).not.toMatch(/NaN|Infinity|undefined/);
+  });
+});
+
+describe("Orders and results", () => {
+  const out = html(view({ page: "orders" }));
+  it("shows the figures of the mockup", () => {
+    expect(kpi(out, "Medication orders")).toContain("565");
+    expect(kpi(out, "Lab orders")).toContain("202 since 20:10 UTC");
+    expect(kpi(out, "Imaging orders")).toContain("167");
+    expect(kpi(out, "Medication, order to given")).toContain("2.0 min");
+    expect(kpi(out, "Critical results")).toContain("10 5% of lab results");
+    expect(out).toContain("City General Infirmary, 38 results, 6 critical");
+    for (const t of ["Imaging by modality", "Most ordered labs", "Most ordered medications"])
+      expect(out).toContain(`aria-label="${t}"`);
+  });
+  it("shows a clean empty state while the lab tables are empty", () => {
+    const e = html(
+      view(
+        { page: "orders" },
+        {
+          orders: {
+            data: { ...fixtureOrders, since: { lab: null }, rows: [], items: [], median_secs: {} },
+          },
+        },
+      ),
+    );
+    expect(e).toContain("Results appear when the lab simulator reports an order");
+    expect(e).not.toMatch(/NaN|Infinity|undefined/);
+  });
+});
+
+describe("Revenue cycle", () => {
+  const out = html(view({ page: "revenue" }));
+  it("shows the figures of the mockup", () => {
+    expect(kpi(out, "Billed, last 24h")).toContain("$331.0K");
+    expect(kpi(out, "Invoices, last 24h")).toContain("306");
+    expect(kpi(out, "Average invoice")).toContain("$1,082");
+    expect(kpi(out, "Collected, last 24h")).toContain("$318.4K");
+    expect(kpi(out, "Issue to payment")).toContain("3.1 hours");
+    expect(out).toContain("How the bill builds up, as a table");
+    expect(out).toMatch(/<th scope="row">Total<\/th><td>\$331\.0K<\/td><td>100%<\/td>/);
+    expect(out).toContain("Kaiser Permanente, $61.9K billed. Filter the page");
+    expect(out).toContain("Neurosurgery, $1,586 average invoice");
+  });
+  it("says which visuals ignore a payer filter", () => {
+    const f = html(view({ page: "revenue", payer: "Aetna" }));
+    expect(f).toContain("Facility filter only");
+    expect(kpi(f, "Collected, last 24h")).toContain("All departments and payers");
+  });
+});
+
+describe("Terminology intelligence", () => {
+  const out = html(view({ page: "terms" }));
+  it("shows how far the library has got", () => {
+    expect(kpi(out, "Published value sets")).toContain("24");
+    expect(kpi(out, "Read by an engine")).toContain("20 of 24");
+    expect(kpi(out, "Bound to a consumer")).toContain("24 of 24");
+    expect(kpi(out, "With a configured use")).toContain(
+      "54 uses of 13 kinds, 13 waiting for a set",
+    );
+    expect(kpi(out, "Waiting for a steward")).toContain("206");
+    expect(kpi(out, "Retired sets")).toContain("4");
+    expect(kpi(out, "Audit findings open")).toContain("0");
+  });
+  it("shows the pipeline, what fired, and what waits for a set", () => {
+    for (const t of [
+      "Which value sets are working",
+      "What they are used for",
+      "What the value sets triggered",
+      "Uses waiting for a value set",
+      "Authoring pipeline",
+      "Requests by status",
+      "Check before retiring",
+      "Every value set",
+    ])
+      expect(out).toContain(`aria-label="${t}"`);
+    expect(out).toContain("To author");
+    expect(out).toContain("Waiting for a value set: No ACE inhibitor or ARB (heart failure)");
+    // never read, yet 17 alerts name it: the page must not suggest retiring it
+    expect(out).toContain("In use: 17 alerts named it in 24 hours");
+  });
+  it("replaces the filter bar, which cannot apply", () => {
+    expect(out).toContain("facility and time filters do not apply");
+    expect(out).not.toContain('aria-label="Time window"');
+  });
+  it("copes with an empty library", () => {
+    const e = html(
+      view(
+        { page: "terms" },
+        {
+          terms: {
+            data: {
+              as_of: fixtureNow.as_of,
+              tracking_since: null,
+              requests_since: null,
+              sets: [],
+              uses: [],
+              waiting: [],
+              rules: [],
+              packets: [],
+              requests: [],
+              findings: [],
+            },
+          },
+        },
+      ),
+    );
+    expect(e).toContain("No read recorded yet");
+    expect(e).not.toMatch(/NaN|Infinity|undefined/);
+  });
+});
+
+describe("Facility compare", () => {
+  it("compares the facility in the filter, or the first one", () => {
+    expect(html(view({ page: "compare" }))).toContain("Memorial Hospital against the network");
+    const out = html(view({ page: "compare", fac: ["city"] }));
+    expect(out).toContain("City General Infirmary against the network");
+    expect(out).toContain("City General Infirmary: 95% occupied, 58% past target. Compare it");
+    expect(out).toContain('aria-label="Time window"');
+    expect(out).not.toContain('aria-label="Facilities"');
+  });
+});
+
 describe("states", () => {
+  it.each([
+    ["quality", "nd_quality_cube"],
+    ["orders", "nd_orders_cube"],
+    ["revenue", "nd_revenue_cube"],
+    ["terms", "nd_terminology"],
+  ] as const)("%s: loading, failed and stale", (page, source) => {
+    const only = (load: object) => html(view({ page }, { [page]: load }));
+    expect(only({})).toContain('aria-busy="true"');
+    const failed = only({ failed: true });
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain(source);
+    const data = { quality: fixtureQuality, orders: fixtureOrders, revenue: fixtureRevenue };
+    const stale = only({ failed: true, data: { ...data, terms: fixtureTerminology }[page] });
+    expect(stale).toContain("Could not refresh the");
+    expect(stale).not.toContain('role="alert"');
+  });
+  it.each(["quality", "orders", "revenue", "compare"] as const)(
+    "%s explains an empty selection",
+    (page) => {
+      const out = html(view({ page, dept: "Dermatology", win: 6 }));
+      expect(out).not.toMatch(/NaN|Infinity|undefined/);
+    },
+  );
   it("shows placeholders on the first load", () => {
     const out = html(view({}, { now: undefined, flow: undefined }));
     expect(out).toContain('aria-busy="true"');

@@ -225,7 +225,7 @@ export function Executive({
             f.win,
           )}
           onGo={(go) =>
-            go.to === "flow" ? dispatch({ type: "page", page: "flow" }) : onPatients(go.fac)
+            go.to === "patients" ? onPatients(go.fac) : dispatch({ type: "page", page: go.to })
           }
         />
       </ChartCard>

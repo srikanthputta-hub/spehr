@@ -1,0 +1,237 @@
+import type { PageProps } from "../DashboardView";
+import { ChartCard, EmptyChart } from "../ChartCard";
+import { KpiCard } from "../KpiCard";
+import { KPI_ROW, PageGate } from "../PageGate";
+import { Heatmap } from "../charts/Heatmap";
+import { RankedBars } from "../charts/RankedBars";
+import { FACILITIES } from "../tokens";
+import { int, pct, plural } from "../format";
+import { activeFacilities, applyFilters, inWindow, measure, total } from "../selectors";
+import {
+  coverage,
+  isCareGap,
+  ruleLabel,
+  suggestionLabel,
+  tally,
+  type QualityCube,
+  type QualityEvent,
+} from "../insights";
+
+export function Quality(p: PageProps) {
+  return (
+    <PageGate
+      load={p.quality}
+      what="quality figures"
+      source="nd_quality_cube"
+      onRetry={p.onRetryPage}
+    >
+      {(q) => <QualityBody {...p} q={q} />}
+    </PageGate>
+  );
+}
+
+function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: QualityCube }) {
+  const facs = activeFacilities(f);
+  const day = applyFilters(q.rows, f);
+  const rows = day.filter((r) => r.h < f.win);
+  const of = (t: QualityEvent["t"], from = rows) => from.filter((r) => r.t === t);
+  const count = (from: QualityEvent[]) => total(from, (r) => r.n);
+
+  const alerts = of("alert");
+  const gaps = rows.filter((r) => r.t === "cds" && isCareGap(r.k));
+  // Waiting is a state, not an event of the window: count it over everything loaded.
+  const waiting = total(of("alert", day), (r) => r.open);
+  const gapsOpen = total(
+    of("cds", day).filter((r) => isCareGap(r.k)),
+    (r) => r.open,
+  );
+  const period = {
+    alert: coverage(q.since.alert, q.as_of, f.win),
+    cds: coverage(q.since.cds, q.as_of, f.win),
+    lab: coverage(q.since.lab, q.as_of, f.win),
+  };
+  const none = "none recorded yet";
+
+  const byRule = tally(
+    alerts,
+    (r) => r.k,
+    (r) => r.n,
+  );
+  const cell = new Map<string, number>();
+  const everywhere = applyFilters(q.rows, f, "fac").filter((r) => r.t === "alert" && r.h < f.win);
+  for (const r of everywhere) cell.set(`${r.k}|${r.fac}`, (cell.get(`${r.k}|${r.fac}`) ?? 0) + r.n);
+  const rules = tally(
+    everywhere,
+    (r) => r.k,
+    (r) => r.n,
+  ).map((b) => b.key);
+
+  const cohorts = tally(
+    applyFilters(q.cohorts, f),
+    (r) => r.k,
+    (r) => r.n,
+  );
+  const suggested = tally(
+    of("cds"),
+    (r) => r.k,
+    (r) => r.n,
+  );
+
+  const flows = inWindow(applyFilters(flow.rows, f), f.win);
+  const [r69, inv] = [measure(flows, "r69"), measure(flows, "inv")];
+  const flowsAll = inWindow(applyFilters(flow.rows, f, "fac"), f.win);
+  const rates = FACILITIES.map((x) => {
+    const mine = flowsAll.filter((r) => r.fac === x.name);
+    return { ...x, r69: measure(mine, "r69"), inv: measure(mine, "inv") };
+  })
+    .filter((x) => x.inv > 0)
+    .sort((a, b) => b.r69 / b.inv - a.r69 / a.inv);
+
+  return (
+    <div className="grid grid-cols-12 gap-3">
+      <div className={KPI_ROW}>
+        <KpiCard label="Safety alerts" value={int(count(alerts))} note={period.alert ?? none} />
+        <KpiCard
+          label="Waiting for review, now"
+          value={int(waiting)}
+          note="usually decided in a minute"
+        />
+        <KpiCard
+          label="Medications stopped"
+          value={int(count(of("stopped")))}
+          note={`by a safety alert, ${f.win} hours`}
+        />
+        <KpiCard
+          label="Care gaps found"
+          value={int(count(gaps))}
+          note={`${int(gapsOpen)} still open on current patients`}
+        />
+        <KpiCard
+          label="Critical lab results"
+          value={int(count(of("critical")))}
+          note={period.lab ?? "no lab result recorded yet"}
+        />
+        <KpiCard
+          label="Unspecified diagnosis"
+          value={pct(r69, inv)}
+          note={`${int(r69)} of ${plural(inv, "invoice")}, ${f.win} hours`}
+        />
+      </div>
+
+      <ChartCard
+        title="Alerts by rule"
+        sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
+        className="col-span-12 min-[1100px]:col-span-5"
+        table={{ head: ["Rule", "Alerts"], rows: byRule.map((b) => [ruleLabel(b.key), b.value]) }}
+      >
+        <RankedBars
+          items={byRule}
+          label={ruleLabel}
+          unit="alerts"
+          roomy
+          labelWidth={190}
+          empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Where alerts fire"
+        sub="Rule by facility. Select a facility to filter the page."
+        className="col-span-12 min-[1100px]:col-span-7"
+        table={{
+          head: ["Rule", ...FACILITIES.map((x) => x.name)],
+          rows: rules.map((k) => [
+            ruleLabel(k),
+            ...FACILITIES.map((x) => cell.get(`${k}|${x.name}`) ?? 0),
+          ]),
+        }}
+      >
+        {rules.length ? (
+          <Heatmap
+            rows={rules.map((k) => ({ key: k, label: ruleLabel(k) }))}
+            columns={FACILITIES.map((x) => ({
+              key: x.name,
+              head: (
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: "focusFacility", key: x.key })}
+                  aria-pressed={!!f.fac?.includes(x.key)}
+                  aria-label={`${x.name}. Filter the page`}
+                  title={x.name}
+                  className="w-full truncate rounded hover:bg-nd-hover"
+                >
+                  {x.short}
+                </button>
+              ),
+            }))}
+            value={(k, name) => cell.get(`${k}|${name}`) ?? 0}
+            cellTitle={(k, name, v) => `${ruleLabel(k)} at ${name}: ${plural(v, "alert")}`}
+            dimColumn={(name) => !facs.some((x) => x.name === name)}
+            numbers
+            labelWidth={190}
+            rowHeight={27}
+          />
+        ) : (
+          <EmptyChart />
+        )}
+      </ChartCard>
+
+      <ChartCard
+        title="Condition cohorts"
+        sub="Admitted patients matched by a published value set, now. A patient can be in several."
+        className="col-span-12 min-[1100px]:col-span-5"
+        table={{ head: ["Value set", "Patients"], rows: cohorts.map((b) => [b.key, b.value]) }}
+      >
+        <RankedBars
+          items={cohorts.slice(0, 12)}
+          unit="admitted patients"
+          labelWidth={215}
+          empty="No current patient in this selection matches a published SNOMED CT value set."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Order sets and care gaps suggested"
+        sub={period.cds ? `Decision support, ${period.cds}` : "No suggestion recorded yet"}
+        className="col-span-12 min-[1100px]:col-span-4"
+        table={{
+          head: ["Suggestion", "Times"],
+          rows: suggested.map((b) => [suggestionLabel(b.key), b.value]),
+        }}
+      >
+        <RankedBars
+          items={suggested}
+          label={suggestionLabel}
+          unit="suggestions"
+          roomy
+          labelWidth={190}
+          empty="Nothing suggested in this selection. The order set watcher suggests one when a diagnosis is in its value set."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Unspecified diagnosis rate"
+        sub={`Share of invoices coded R69, last ${f.win} hours`}
+        className="col-span-12 min-[1100px]:col-span-3"
+        table={{
+          head: ["Facility", "Coded R69", "Invoices"],
+          rows: rates.map((x) => [x.name, x.r69, x.inv]),
+        }}
+      >
+        <RankedBars
+          items={rates.map((x) => ({ key: x.key, value: (100 * x.r69) / x.inv }))}
+          label={(k) => FACILITIES.find((x) => x.key === k)!.short}
+          color={(k) => FACILITIES.find((x) => x.key === k)!.color}
+          format={(v) => `${Math.round(v)}%`}
+          unit="of invoices"
+          roomy
+          selected={f.fac?.length === 1 ? f.fac[0] : null}
+          onSelect={(k) =>
+            dispatch({ type: "focusFacility", key: FACILITIES.find((x) => x.key === k)!.key })
+          }
+          labelWidth={82}
+        />
+      </ChartCard>
+    </div>
+  );
+}

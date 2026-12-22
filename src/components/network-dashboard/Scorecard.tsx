@@ -5,7 +5,8 @@ import { LevelPill } from "./AttentionList";
 import { Swatch } from "./ChartCard";
 import { int, pct, usd } from "./format";
 
-function Cell({ share, children }: { share: number; children: string }) {
+/** A number with a bar behind its size, right aligned. */
+export function Cell({ share, children }: { share: number; children: string }) {
   return (
     <div className="flex items-center justify-end gap-2">
       <span

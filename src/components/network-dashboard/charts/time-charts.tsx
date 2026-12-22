@@ -17,8 +17,8 @@ import type { CensusPoint } from "../selectors";
 import { dayLabel, hourMark, hourRange, int } from "../format";
 
 const tick = { fontSize: 11, fill: "var(--nd-ink-2)" } as const;
-const axis = { tick, tickLine: false, axisLine: false } as const;
-const grid = <CartesianGrid vertical={false} stroke="var(--nd-line)" />;
+export const axis = { tick, tickLine: false, axisLine: false } as const;
+export const grid = <CartesianGrid vertical={false} stroke="var(--nd-line)" />;
 
 type TipRow = { label: string; value: string; color?: string };
 function Tip({ head, rows }: { head: string; rows: TipRow[] }) {
@@ -36,7 +36,7 @@ function Tip({ head, rows }: { head: string; rows: TipRow[] }) {
   );
 }
 /* eslint-disable @typescript-eslint/no-explicit-any -- recharts hands tooltips an untyped payload */
-const tooltip = (render: (p: any) => { head: string; rows: TipRow[] }) => (
+export const tooltip = (render: (p: any) => { head: string; rows: TipRow[] }) => (
   <Tooltip
     isAnimationActive={false}
     cursor={{
@@ -53,7 +53,7 @@ const tooltip = (render: (p: any) => { head: string; rows: TipRow[] }) => (
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /** `grow` lets the chart fill a card stretched by its neighbour; the inner box is absolute so it can shrink again. */
-const Frame = ({
+export const Frame = ({
   height,
   grow = false,
   children,

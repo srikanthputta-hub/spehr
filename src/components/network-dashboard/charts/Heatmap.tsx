@@ -17,7 +17,8 @@ export function Heatmap({
   columns: { key: string; head?: ReactNode; foot?: string }[];
   value: (row: string, col: string) => number;
   cellTitle: (row: string, col: string, v: number) => string;
-  onRow: (key: string) => void;
+  /** Without it the row label is plain text. */
+  onRow?: (key: string) => void;
   dimRow?: (key: string) => boolean;
   dimColumn?: (key: string) => boolean;
   numbers?: boolean;
@@ -47,15 +48,21 @@ export function Heatmap({
           className={`mb-0.5 grid gap-0.5 ${dimRow?.(r.key) ? "opacity-30" : ""}`}
           style={{ ...grid, height: rowHeight - 2 }}
         >
-          <button
-            type="button"
-            onClick={() => onRow(r.key)}
-            title={r.title ?? r.label}
-            aria-label={`${r.label}. Filter the page`}
-            className="truncate rounded text-left hover:bg-nd-hover"
-          >
-            {r.label}
-          </button>
+          {onRow ? (
+            <button
+              type="button"
+              onClick={() => onRow(r.key)}
+              title={r.title ?? r.label}
+              aria-label={`${r.label}. Filter the page`}
+              className="truncate rounded text-left hover:bg-nd-hover"
+            >
+              {r.label}
+            </button>
+          ) : (
+            <span title={r.title ?? r.label} className="self-center truncate">
+              {r.label}
+            </span>
+          )}
           {columns.map((c) => {
             const v = value(r.key, c.key);
             const p = v ? 14 + (86 * v) / max : 0;

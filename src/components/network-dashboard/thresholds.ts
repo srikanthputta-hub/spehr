@@ -45,8 +45,8 @@ export type AttentionItem = {
   level: Level;
   title: string;
   detail: string;
-  /** Where "View" goes: the patient list or the Capacity and flow page. None while the target page is not built. */
-  go?: { to: "patients"; fac: FacilityStats["key"][] } | { to: "flow" };
+  /** Where "View" goes: the patient list, or the page that explains the figure. */
+  go?: { to: "patients"; fac: FacilityStats["key"][] } | { to: "flow" | "quality" };
 };
 
 const list = (names: string[]) =>
@@ -107,6 +107,7 @@ export function attentionItems(
       level: "watch",
       title: `${pct(r69, inv)} of invoices carry an unspecified diagnosis`,
       detail: `${int(r69)} of ${int(inv)} in ${win} hours are coded R69, Illness, unspecified.`,
+      go: { to: "quality" },
     });
   }
 
@@ -117,6 +118,7 @@ export function attentionItems(
       level: "watch",
       title: `${plural(alerts.open, "safety alert")} waiting for review`,
       detail: raised,
+      go: { to: "quality" },
     });
   } else {
     out.push({
@@ -129,6 +131,7 @@ export function attentionItems(
             ? "Every safety alert is resolved"
             : "No safety alerts",
       detail: raised,
+      go: { to: "quality" },
     });
   }
   return out.sort((a, b) => RANK[a.level] - RANK[b.level]);
