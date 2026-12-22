@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatDate, formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { BoardHeader } from "@/components/BoardShell";
 import { useEffect, useMemo, useRef, useState, memo } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -118,7 +119,6 @@ import { Input } from "@/components/ui/input";
 import { OLD_ID_RE } from "@/hooks/useBackgroundFhirSync";
 import { AdminPasscodeGate } from "@/components/admin/AdminGate";
 import { readAdminUnlocked, useIsItAdmin } from "@/hooks/useAdminUnlock";
-import { formatDateTimeUtc, formatTimeUtc } from "@/lib/format-time";
 import { AutoApiCard } from "@/components/admin/AutoApiCard";
 // NOTE: Step8Surfacing also exports `TerminologyMetricsStrip` — a small
 // audit/value-set/CDS-override count strip — but it's not imported here. Its
@@ -162,8 +162,11 @@ import {
 } from "@/hooks/useAutomationEnabled";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
+import { titleHead } from "@/lib/page-title";
+import { InlineError } from "@/components/common/InlineError";
 
 export const Route = createFileRoute("/system-admin")({
+  head: titleHead("Command Center"),
   // Deep links: /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>.
   // Absent or unrecognised params fall back to the normal defaults.
   validateSearch: (search: Record<string, unknown>): SystemAdminSearch =>
@@ -1208,12 +1211,12 @@ function staffInitials(name: string): string {
 function formatJoined(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return formatDate(d);
 }
 
 function formatHourlyRate(rate: number | null): string {
   if (rate == null) return "—";
-  return `$${rate.toFixed(2)}/hr`;
+  return `${formatMoney(rate)}/hr`;
 }
 
 function UserDirectory() {
@@ -2013,8 +2016,7 @@ function SafetyQueue({ facility }: { facility: string }) {
                     <div className="mt-2 text-[11px] text-slate-600 italic">
                       <span className="font-semibold not-italic">{c.status}</span>
                       {c.decided_by ? ` by ${c.decided_by}` : ""}
-                      {c.decided_at ? ` · ${formatDateTimeUtc(c.decided_at)}` : ""} — “{c.rationale}
-                      ”
+                      {c.decided_at ? ` · ${formatDateTime(c.decided_at)}` : ""} — “{c.rationale}”
                     </div>
                   )}
                   <SafetyFhirContext alert={c} />
@@ -2508,7 +2510,7 @@ function NlpAuditLogs({ facility }: { facility: string }) {
 }
 
 function NlpAuditCard({ audit }: { audit: NlpAudit }) {
-  const ts = formatDateTimeUtc(audit.created_at);
+  const ts = formatDateTime(audit.created_at);
   const confidence = (audit as any).confidence ?? 100;
   const banned: BannedAbbrev[] = (audit as any).banned ?? [];
   const expansions: Array<{ short: string; long: string }> = (audit as any).expansions ?? [];
@@ -2710,7 +2712,11 @@ function NlpAuditCard({ audit }: { audit: NlpAudit }) {
       toast.message("AI Auto-Resolved", {
         description: `${fb.display} — ICD-10 ${fb.icd10} / SNOMED ${fb.snomed} committed.`,
       });
-    })();
+    })().catch((e: unknown) =>
+      toast.error("Auto-coding could not be saved", {
+        description: e instanceof Error ? e.message : String(e),
+      }),
+    );
   }, [secLeft, decision]);
 
   // --- Edit modal: dictionary search ----------------------------------
@@ -2968,6 +2974,7 @@ function NlpAuditCard({ audit }: { audit: NlpAudit }) {
               </DialogHeader>
               <div className="space-y-3">
                 <Input
+                  aria-label="Search the dictionary"
                   placeholder="Search by display name or code (e.g. pneumonia, J18.9)…"
                   value={dictSearch}
                   onChange={(e) => setDictSearch(e.target.value)}
@@ -3040,6 +3047,7 @@ type MatrixCell = {
 function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility: string }) {
   const [rows, setRows] = useState<MatrixCell[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   // step-8 coded columns indexed by MRN
   const [coded, setCoded] = useState<
@@ -3074,7 +3082,8 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
         error: null,
       } as any);
       if (error) {
-        toast.error("Could not load patient matrix", { description: error.message });
+        if (cancelled) return;
+        setLoadError(error.message);
         setLoading(false);
         return;
       }
@@ -3206,9 +3215,14 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
       if (!cancelled) {
         setRows(cells);
         setCoded(codedIdx);
+        setLoadError(null);
         setLoading(false);
       }
-    })();
+    })().catch((e: unknown) => {
+      if (cancelled) return;
+      setLoadError(e instanceof Error ? e.message : String(e));
+      setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -3270,6 +3284,12 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
         </div>
         <div className="text-xs text-slate-500">{rows.length} patients</div>
       </div>
+      {loadError && (
+        <InlineError
+          message={`Could not load the matrix: ${loadError}.`}
+          onRetry={() => setRefreshTick((t) => t + 1)}
+        />
+      )}
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -3518,12 +3538,12 @@ const FhirEncounterTableRow = memo(function FhirEncounterTableRow({
   lastSyncAt: number | undefined;
   onOpen: (r: FhirEncounterRow) => void;
 }) {
-  const ts = lastSyncAt ? formatTimeUtc(lastSyncAt, { seconds: true }) : null;
+  const ts = lastSyncAt ? formatTime(lastSyncAt, { seconds: true }) : null;
   const failed = autoStatus === "err";
   return (
     <tr className="hover:bg-slate-50/60">
       <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
-        {formatDateTimeUtc(row.admission_time)}
+        {formatDateTime(row.admission_time)}
       </td>
       <td className="px-3 py-2.5 font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
         {row.mrn}
@@ -3832,7 +3852,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
   };
 
   const fmt = (iso: string | null) => {
-    return formatDateTimeUtc(iso);
+    return formatDateTime(iso);
   };
 
   const pushBundle = async () => {
@@ -4061,6 +4081,12 @@ function FhirInteroperability({ facility }: { facility: string }) {
               FHIR R4 Encounter Bundle · {activeRow?.name ?? activeRow?.mrn}
             </DialogTitle>
             <DialogDescription>
+              Transaction bundle for this encounter; every entry is an idempotent upsert.
+            </DialogDescription>
+          </DialogHeader>
+          <details className="text-xs text-slate-600">
+            <summary className="cursor-pointer font-semibold">What this bundle contains</summary>
+            <p className="mt-1">
               Strict FHIR R4 <span className="font-mono">Bundle</span> (type=
               <span className="font-mono">transaction</span>) containing the Composition, Patient,
               Encounter, Observations (vitals + labs), AllergyIntolerance, MedicationRequest,
@@ -4071,10 +4097,10 @@ function FhirInteroperability({ facility }: { facility: string }) {
               deterministic stable id derived from MRN + clinical content, so every push is an
               idempotent UPSERT — re-syncing the same patient can never create duplicate resources
               on the Medblocks server.
-            </DialogDescription>
-          </DialogHeader>
+            </p>
+          </details>
           {/* Drawer tabs */}
-          <div className="flex items-center gap-1 border-b border-slate-200 -mt-2">
+          <div className="flex items-center gap-1 border-b border-slate-200">
             {(
               [
                 { id: "json", label: "FHIR Bundle JSON" },
@@ -4097,7 +4123,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
             ))}
           </div>
           {drawerTab === "json" && (
-            <div className="rounded-md border border-slate-200 bg-slate-950 text-slate-100 max-h-[55vh] overflow-auto p-3">
+            <div className="rounded-md border border-slate-200 bg-slate-950 text-slate-100 max-h-[max(180px,45vh)] overflow-auto p-3">
               {bundleLoading || !bundle ? (
                 <div className="text-center text-xs text-slate-400 py-6">
                   <Loader2 className="inline h-3.5 w-3.5 animate-spin mr-1.5" />
@@ -4111,7 +4137,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
             </div>
           )}
           {drawerTab === "ledger" && (
-            <div className="rounded-md border border-slate-200 bg-white max-h-[55vh] overflow-auto">
+            <div className="rounded-md border border-slate-200 bg-white max-h-[max(180px,45vh)] overflow-auto">
               <table className="w-full text-[11px]">
                 <thead className="bg-slate-900 text-slate-100 sticky top-0">
                   <tr>
@@ -4158,7 +4184,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
                           </span>
                         </td>
                         <td className="px-3 py-2 text-slate-600 font-mono text-[10px]">
-                          {formatTimeUtc(bundle.timestamp ?? Date.now(), { seconds: true })}
+                          {formatTime(bundle.timestamp ?? Date.now(), { seconds: true })}
                         </td>
                         <td className="px-3 py-2">
                           {OLD_ID_RE.test(String(e.resource?.id ?? "")) ? (
@@ -4179,7 +4205,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
             </div>
           )}
           {drawerTab === "scan" && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-3 max-h-[55vh] overflow-auto">
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-3 max-h-[max(180px,45vh)] overflow-auto">
               <div className="text-[11px] text-slate-600">
                 Queries this patient's actual FHIR record on the live Medblocks server for any
                 resource still carrying a legacy pre-migration ID (the old{" "}
@@ -4265,7 +4291,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
           {bundle && (
             <div className="text-[11px] text-slate-500">
               {bundle.entry?.length ?? 0} resources · {bundle.type} bundle · generated{" "}
-              {formatDateTimeUtc(bundle.timestamp ?? Date.now())}
+              {formatDateTime(bundle.timestamp ?? Date.now())}
             </div>
           )}
           <DialogFooter>
@@ -4323,7 +4349,7 @@ type AuditEvent = {
   details: string;
 };
 
-const formatAuditTime = (d: Date) => formatDateTimeUtc(d, { seconds: true });
+const formatAuditTime = (d: Date) => formatDateTime(d, { seconds: true });
 
 function isGhost(actor?: string | null): boolean {
   if (!actor) return true;
@@ -5315,19 +5341,25 @@ function MedicalDictionary({
     setLookupNote(`Matched ${form.code_system} ${hit.ui} — ${hit.name}`);
   };
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = async () => {
     setLoading(true);
-    const { data, error } = await fetchWithTimeout(
-      () =>
+    // A slow or failed read is an error with a Retry, not an empty dictionary.
+    const { data, error } = await fetchWithTimeout<{
+      data: unknown;
+      error: { message: string } | null;
+    }>(
+      async () =>
         supabase
           .from("medical_terminology")
           .select("id, code_system, code, display, category, description, status")
           .order("code_system")
           .order("code"),
-      { data: [], error: null } as any,
+      { data: null, error: { message: "the server did not answer in time" } },
+      15_000,
     );
-    if (error) toast.error("Failed to load dictionary", { description: error.message });
-    else setRows((data as any) ?? []);
+    setLoadError(error ? error.message : null);
+    if (!error) setRows((data ?? []) as DictEntry[]);
     setLoading(false);
   };
 
@@ -5341,6 +5373,8 @@ function MedicalDictionary({
   /*  recent 15 patients in the selected facility (or network).    */
   /* ------------------------------------------------------------ */
   const [usedCodes, setUsedCodes] = useState<Record<string, Set<string>>>({});
+  const [usageError, setUsageError] = useState(false);
+  const [usageNonce, setUsageNonce] = useState(0);
   const [usageMeta, setUsageMeta] = useState<{ count: number; labels: string[]; meds: string[] }>({
     count: 0,
     labels: [],
@@ -5358,7 +5392,9 @@ function MedicalDictionary({
       if (facilityFilter && facilityFilter !== "all") {
         pq = pq.eq("facility_name", facilityFilter);
       }
-      const { data: patients } = await pq;
+      const { data: patients, error: patientsError } = await pq;
+      if (patientsError) throw new Error(patientsError.message);
+      if (!cancelled) setUsageError(false);
       const list = (patients ?? []) as any[];
       const mrns = list.map((p) => p.mrn).filter(Boolean);
       const [labsRes, medsRes] = await Promise.all([
@@ -5420,11 +5456,13 @@ function MedicalDictionary({
         RxNorm: matchSet("RxNorm", Array.from(medLabels)),
         VSAC: new Set(rows.filter((r) => r.code_system === "VSAC").map((r) => r.code)),
       });
-    })();
+    })().catch(() => {
+      if (!cancelled) setUsageError(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, [facilityFilter, rows]);
+  }, [facilityFilter, rows, usageNonce]);
 
   // Debounced auto-lookup: when user enters a code under a code system
   // that has a public terminology service, resolve display + category +
@@ -5440,7 +5478,7 @@ function MedicalDictionary({
     setLooking(true);
     setLookupNote(null);
     const t = setTimeout(async () => {
-      const res = await lookupTerminology(form.code_system, code);
+      const res = await lookupTerminology(form.code_system, code).catch(() => null);
       if (cancelled) return;
       setLooking(false);
       if (!res) {
@@ -5716,6 +5754,20 @@ function MedicalDictionary({
         </div>
       </div>
 
+      {(loadError || usageError) && (
+        <InlineError
+          message={
+            loadError
+              ? `Could not load the dictionary: ${loadError}.`
+              : "Could not read which codes recent admissions use."
+          }
+          onRetry={() => {
+            if (loadError) void load();
+            if (usageError) setUsageNonce((n) => n + 1);
+          }}
+        />
+      )}
+
       {/* Terminology Services status strip */}
       <TerminologyStatusStrip />
 
@@ -5813,6 +5865,7 @@ function MedicalDictionary({
               <input
                 value={umlsQuery}
                 onChange={(e) => setUmlsQuery(e.target.value)}
+                aria-label={`Search ${form.code_system}`}
                 placeholder={
                   umlsVocab(form.code_system)
                     ? `Search ${form.code_system} (e.g. ${form.code_system === "RxNorm" ? "ibuprofen" : form.code_system === "LOINC" ? "hemoglobin" : "sepsis"})`
@@ -5833,7 +5886,7 @@ function MedicalDictionary({
                         <div className="font-mono text-[11px] font-semibold text-slate-900">
                           {hit.ui}
                         </div>
-                        <div className="text-slate-700 truncate">{hit.name}</div>
+                        <div className="break-words text-slate-700">{hit.name}</div>
                       </div>
                       <Button
                         size="sm"

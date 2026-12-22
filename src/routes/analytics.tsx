@@ -11,6 +11,8 @@ import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { titleHead } from "@/lib/page-title";
+import { formatDateTime } from "@/lib/format";
 
 // Lazy: the dashboard brings the chart library, which nothing else on System Admin needs.
 const NetworkDashboard = lazy(() => import("@/components/network-dashboard/NetworkDashboard"));
@@ -20,6 +22,7 @@ const POLL_INTERVAL_MS = 30_000;
 const FEED_ROWS = 150;
 
 export const Route = createFileRoute("/analytics")({
+  head: titleHead("Network Analytics"),
   validateSearch: parseNetworkSearch,
   component: AnalyticsPage,
 });
@@ -35,18 +38,6 @@ type Patient = {
   chief_complaint: string | null;
   admission_time: string | null;
 };
-
-function fmtTs(ts: string | null) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return "—";
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}/${dd}/${yy} ${hh}:${mi}`;
-}
 
 function fullName(p: Patient) {
   return p.name || [p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown";
@@ -213,7 +204,7 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
                 {feed.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className="px-4 py-2 font-mono text-slate-600 whitespace-nowrap">
-                      {fmtTs(p.admission_time)}
+                      {formatDateTime(p.admission_time)}
                     </td>
                     <td className="px-4 py-2 font-mono text-slate-900">{p.mrn ?? "—"}</td>
                     <td className="px-4 py-2 text-slate-900">{fullName(p)}</td>

@@ -52,6 +52,14 @@ export type CohortTile = {
   valueSetName: string;
 };
 
+/**
+ * Red is for a clinical state someone must act on: the high-acuity tile with patients in it. A cohort that only counts
+ * a condition (heart failure, cancer), an empty tile and a loading one stay neutral.
+ */
+export function cohortIsUrgent(tileKey: string, count: number | null): boolean {
+  return tileKey === "high-acuity" && (count ?? 0) > 0;
+}
+
 export function cohortTilesFromUses(uses: ValueSetUseOf<"cohort_tile">[]): CohortTile[] {
   return sortTiles(uses).map((u) => ({
     key: u.config.tile_key,

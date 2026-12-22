@@ -35,6 +35,19 @@ export function usageRows(sets: UsageSet[], deps: UsageDependency[]): UsageRow[]
     .sort((a, b) => Number(a.inUse) - Number(b.inUse) || a.name.localeCompare(b.name));
 }
 
+/**
+ * Consumers as they read in a list: "Safety Alerts Engine · Drug-Allergy" and "Safety Alerts Engine" are two bindings of
+ * one consumer, so the consumer is named once with its number of bindings.
+ */
+export function groupConsumers(consumers: readonly string[]): { name: string; count: number }[] {
+  const by = new Map<string, number>();
+  for (const c of consumers) {
+    const name = c.split(" · ")[0].trim();
+    if (name) by.set(name, (by.get(name) ?? 0) + 1);
+  }
+  return [...by].map(([name, count]) => ({ name, count }));
+}
+
 export function usageSummary(rows: UsageRow[]): { total: number; inUse: number; idle: number } {
   const inUse = rows.filter((r) => r.inUse).length;
   return { total: rows.length, inUse, idle: rows.length - inUse };

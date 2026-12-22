@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { BoardHeader } from "@/components/BoardShell";
@@ -19,10 +20,11 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
-import { formatDateTimeUtc } from "@/lib/format-time";
 import { snomedByCpt, type ImagingOrder } from "@/lib/imaging-codes";
+import { titleHead } from "@/lib/page-title";
 
 export const Route = createFileRoute("/finance-board")({
+  head: titleHead("Finance"),
   component: FinanceBoard,
 });
 
@@ -90,10 +92,6 @@ function formatLengthOfStay(admit: string | null, discharge: string | null): str
   }
   const days = Math.ceil(ms / 86_400_000);
   return `${days} day(s)`;
-}
-
-function money(n: number) {
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 }
 
 function FinanceBoard() {
@@ -364,14 +362,18 @@ function FinanceBoard() {
             of its own, so a large dollar figure (7+ digits) can run its
             text under the icon instead of wrapping clear of it.
           */}
-          <KpiTile value={money(totalRevenue)} label="Total Billed Revenue" className="pr-10" />
+          <KpiTile
+            value={formatMoney(totalRevenue)}
+            label="Total Billed Revenue"
+            className="pr-10"
+          />
           <InfoHint
             className="absolute top-4 right-4"
             text="Sum of ALL invoices at this facility regardless of status (issued + balanced) — not just money actually collected. The gap between Total Billed and Collected is the outstanding accounts receivable."
           />
         </div>
         <div className="relative">
-          <KpiTile value={money(collected)} label="Collected (Paid)" className="pr-10" />
+          <KpiTile value={formatMoney(collected)} label="Collected (Paid)" className="pr-10" />
           <InfoHint
             className="absolute top-4 right-4"
             text="Sum of only FHIR Invoices with status = balanced at this facility — money actually collected, either paid by the patient via the MySPEHR portal, or settled on file after a 3-hour no-response timeout (no payment method is captured for those; they are settled by status)."
@@ -381,7 +383,8 @@ function FinanceBoard() {
               className="mt-1 px-4 text-[11px] font-medium text-amber-700"
               title="These invoices have no real payment method on file anywhere — auto-pay-on-timeout only flips the invoice's status to balanced, it never collects anything"
             >
-              ⚠ {money(autoPaidCollected)} of this is simulated auto-pay — no real payment on file
+              ⚠ {formatMoney(autoPaidCollected)} of this is simulated auto-pay — no real payment on
+              file
               {autoPaidCollected === collected ? " (all of it)" : ""}
             </div>
           )}
@@ -401,7 +404,7 @@ function FinanceBoard() {
                 />
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-xs font-semibold">
                 <button
                   type="button"
@@ -424,7 +427,7 @@ function FinanceBoard() {
                   placeholder="Search MRN / name / invoice # / ICD-10…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-8 w-72"
+                  className="w-full pl-8 sm:w-72"
                 />
               </div>
               <Button
@@ -482,13 +485,13 @@ function FinanceBoard() {
                         <PrimaryDiagnosis invoice={i} />
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTimeUtc(i.issued_at)}
+                        {formatDateTime(i.issued_at)}
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTimeUtc(patientTimes[i.mrn]?.admission_time ?? null)}
+                        {formatDateTime(patientTimes[i.mrn]?.admission_time ?? null)}
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTimeUtc(patientTimes[i.mrn]?.discharge_time ?? null)}
+                        {formatDateTime(patientTimes[i.mrn]?.discharge_time ?? null)}
                       </td>
                       <td className="px-4 py-3">
                         {i.status === "balanced" ? (
@@ -515,7 +518,7 @@ function FinanceBoard() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900">
-                        {money(Number(i.total))}
+                        {formatMoney(Number(i.total))}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex gap-1.5">
@@ -847,10 +850,10 @@ function BillModal({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto p-0 print:max-w-full print:max-h-none print:shadow-none">
+      <DialogContent className="max-w-4xl" bodyClassName="block p-0 sm:p-0">
         <DialogTitle className="sr-only">Hospital Invoice {invoiceNo}</DialogTitle>
 
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-6 py-3 print:hidden">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 pr-12 sm:px-6 sm:pr-12 print:hidden">
           <span className="text-[11px] font-mono uppercase tracking-widest text-slate-500">
             FHIR Invoice · {invoiceNo}
           </span>
@@ -886,7 +889,7 @@ function BillModal({
               <div className="font-bold text-slate-900">Invoice #</div>
               <div className="font-mono">{invoiceNo}</div>
               <div className="mt-2 font-bold text-slate-900">Issued</div>
-              <div className="font-mono">{formatDateTimeUtc(invoice.issued_at)}</div>
+              <div className="font-mono">{formatDateTime(invoice.issued_at)}</div>
               {paid && (
                 <div className="mt-3">
                   <StatusBadge
@@ -959,11 +962,11 @@ function BillModal({
                   </div>
                   <div className="text-xs mt-1 font-mono">
                     <span className="text-slate-500">Admitted: </span>
-                    {formatDateTimeUtc(patient?.admission_time ?? null)}
+                    {formatDateTime(patient?.admission_time ?? null)}
                   </div>
                   <div className="text-xs font-mono">
                     <span className="text-slate-500">Discharged: </span>
-                    {formatDateTimeUtc(patient?.discharge_time ?? null)}
+                    {formatDateTime(patient?.discharge_time ?? null)}
                   </div>
                   <div className="text-xs mt-1">
                     <span className="text-slate-500">Length of Stay: </span>
@@ -1020,10 +1023,10 @@ function BillModal({
                         </td>
                         <td className="px-3 py-2 text-right font-mono">{it.quantity}</td>
                         <td className="px-3 py-2 text-right font-mono">
-                          {money(Number(it.unit_price))}
+                          {formatMoney(Number(it.unit_price))}
                         </td>
                         <td className="px-3 py-2 text-right font-mono font-semibold">
-                          {money(Number(it.amount))}
+                          {formatMoney(Number(it.amount))}
                         </td>
                       </tr>
                     ))}
@@ -1036,7 +1039,7 @@ function BillModal({
                 <div className="w-full md:w-80 text-sm">
                   <div className="flex justify-between py-1.5 border-b border-slate-200">
                     <span className="text-slate-600">Subtotal</span>
-                    <span className="font-mono">{money(subtotal)}</span>
+                    <span className="font-mono">{formatMoney(subtotal)}</span>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-200">
                     {/*
@@ -1058,11 +1061,11 @@ function BillModal({
                       Facility & Administrative Fee
                       {subtotal > 0 && ` (${((tax / subtotal) * 100).toFixed(0)}%)`}
                     </span>
-                    <span className="font-mono">{money(tax)}</span>
+                    <span className="font-mono">{formatMoney(tax)}</span>
                   </div>
-                  <div className="flex justify-between py-2 mt-1 bg-slate-900 text-white px-3 rounded-md">
+                  <div className="flex justify-between py-2 mt-1 bg-slate-900 text-white px-3 rounded-md print:rounded-none print:border-t-2 print:border-slate-900 print:text-slate-900">
                     <span className="font-bold">TOTAL DUE</span>
-                    <span className="font-mono font-bold">{money(total)}</span>
+                    <span className="font-mono font-bold">{formatMoney(total)}</span>
                   </div>
                 </div>
               </section>

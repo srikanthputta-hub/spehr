@@ -12,7 +12,7 @@ const ADDRESSES: Record<string, string> = {
   "Srik Health Clinic": "27 Clinic Way · Orthopedics & Surgery",
 };
 
-export const SYNTHETIC_FOOTER = "Synthetic training data — not a medical record";
+export const SYNTHETIC_FOOTER = "SIMULATION · SYNTHETIC DATA — not a medical record or a bill";
 
 export function PrintFrame() {
   const { facility } = useFacility();

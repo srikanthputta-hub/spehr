@@ -19,6 +19,8 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
+import { titleHead } from "@/lib/page-title";
+import { formatDateTime, formatTime } from "@/lib/format";
 
 type HeldAlert = {
   id: string;
@@ -663,14 +665,7 @@ function PharmacyQueue() {
                     {/* Chronology — 4-phase timestamp pipeline */}
                     {(() => {
                       const fmt = (t?: string | null) =>
-                        t
-                          ? new Date(t).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              second: "2-digit",
-                              hour12: false,
-                            })
-                          : "—";
+                        t ? formatTime(t, { seconds: true }) : "—";
                       const muted = active ? "text-white/60" : "text-slate-400";
                       const lit = active ? "text-white" : "text-slate-700";
                       const steps: { k: string; ts?: string | null }[] = [
@@ -851,16 +846,7 @@ function PharmacyQueue() {
                           <td className="px-3 py-2 tabular-nums text-slate-700 whitespace-nowrap">
                             {(() => {
                               const ts = m?.timestamp;
-                              return ts
-                                ? new Date(ts).toLocaleString([], {
-                                    month: "short",
-                                    day: "numeric",
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                    second: "2-digit",
-                                    hour12: false,
-                                  })
-                                : "Just now";
+                              return ts ? formatDateTime(ts, { seconds: true }) : "Just now";
                             })()}
                           </td>
                           <td className="px-3 py-2 font-medium text-slate-900">
@@ -903,5 +889,6 @@ function PharmacyQueue() {
 }
 
 export const Route = createFileRoute("/pharmacy-queue")({
+  head: titleHead("Pharmacy"),
   component: PharmacyQueue,
 });

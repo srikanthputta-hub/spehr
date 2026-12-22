@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useParams, useNavigate } from "@tanstack/react-router";
+import { formatDate, formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { allergyList, allergySummary } from "@/lib/allergies";
@@ -21,7 +22,6 @@ import {
   Activity,
   Plus,
   ShieldCheck,
-  X,
   CheckCircle2,
   Brain,
   Home,
@@ -34,8 +34,6 @@ import {
   Power,
   ChevronUp,
   RefreshCw,
-  Info,
-  Search,
   TrendingUp,
   Calendar,
   Pill,
@@ -62,9 +60,20 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
-import { formatDateTimeUtc, formatDateUtc, formatTimeUtc } from "@/lib/format-time";
 import { imagingCodesLine } from "@/lib/imaging-codes";
 import { labLoincFor } from "@/lib/lab-loinc-map";
+import { ModalDialog } from "@/components/common/ModalDialog";
+import { PatientBanner } from "@/components/patient/PatientBanner";
+import { ChartSearch } from "@/components/patient/ChartSearch";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { titleHead } from "@/lib/page-title";
 
 /* ------------------------------------------------------------------ */
 /* CDS active suggestion hook — reads cds_suggestions table + realtime */
@@ -111,6 +120,7 @@ function useCdsActiveSuggestion(mrn: string): {
 }
 
 export const Route = createFileRoute("/patient/$mrn")({
+  head: titleHead("Patient Chart"),
   component: PatientChart,
 });
 
@@ -227,7 +237,7 @@ function mockAgeFromName(first: string | null | undefined, fallback: number | nu
  * absent so a missing value is visibly missing rather than invented.
  */
 function formatDob(dob: string | null | undefined): string {
-  return dob && dob.trim() ? dob : "—";
+  return formatDate(dob?.trim());
 }
 
 /**
@@ -350,7 +360,7 @@ function CurrentVitals({ patient }: { patient: PatientRecord }) {
   return (
     <div data-testid="vitals-current">
       <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-        {reading ? fmtTime(reading.at) : "Loading vital signs…"}
+        {reading ? formatDateTime(reading.at) : "Loading vital signs…"}
       </div>
       <table className="w-full text-[11.5px]">
         <tbody>
@@ -405,6 +415,8 @@ const TABS_ROW3: { key: TabKey; label: string }[] = [
   { key: "healthmgmt", label: "Health Mgmt" },
 ];
 
+const ALL_TABS = [...TABS_ROW3, ...TABS_ROW1, ...TABS_ROW2];
+
 // ============= shared styles ============================================
 const panelClass = "rounded-md border border-slate-300 bg-white shadow-sm";
 const sectionHeader =
@@ -413,8 +425,6 @@ const thClass =
   "h-8 px-2 text-left text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-300 bg-slate-100";
 const tdClass = "px-2 py-1.5 text-[12px] text-slate-800 border-b border-slate-200 align-top";
 
-const fmtTime = (t: string | null | undefined) => formatDateTimeUtc(t);
-
 /** Live HH:MM:SS clock that ticks every second — true execution-clock time. */
 function LiveClock() {
   const [now, setNow] = useState(() => new Date());
@@ -422,7 +432,7 @@ function LiveClock() {
     const i = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(i);
   }, []);
-  return <span className="font-mono">{formatTimeUtc(now, { seconds: true })}</span>;
+  return <span className="font-mono">{formatTime(now, { seconds: true })}</span>;
 }
 
 // --- Per-complaint fallback (used only if DB row hasn't seeded yet) ---
@@ -812,7 +822,7 @@ function RadiologyView({ mrn }: { mrn: string }) {
               </td>
               <td className={`${tdClass} text-slate-600`}>{r.requested_by ?? "—"}</td>
               <td className={`${tdClass} font-mono text-[11px] text-slate-600`}>
-                {fmtTime(r.resulted_at ?? r.ordered_at ?? r.created_at)}
+                {formatDateTime(r.resulted_at ?? r.ordered_at ?? r.created_at)}
               </td>
             </tr>
           );
@@ -884,7 +894,7 @@ function LabsView({
               </td>
               <td className={`${tdClass} text-slate-600`}>{r.ordered_by ?? "—"}</td>
               <td className={`${tdClass} font-mono text-[11px] text-slate-600`}>
-                {fmtTime(r.created_at)}
+                {formatDateTime(r.created_at)}
               </td>
             </tr>
           );
@@ -935,7 +945,7 @@ function MarView({
               <MedStatusBadge status={r.status} />
             </td>
             <td className={`${tdClass} font-mono text-[11px] text-slate-600`}>
-              {fmtTime(r.administered_at)}
+              {formatDateTime(r.administered_at)}
             </td>
           </tr>
         ))}
@@ -1067,7 +1077,7 @@ function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecord }) {
                 </div>
                 <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-mono shrink-0">
                   <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                  Signed {fmtTime(n.signed_at)}
+                  Signed {formatDateTime(n.signed_at)}
                 </div>
               </header>
               <p className="text-[12.5px] text-slate-800 whitespace-pre-wrap leading-relaxed">
@@ -1149,7 +1159,7 @@ function ClinicalSummary({
 }) {
   const complaint = presentingComplaint(patient.chief_complaint) || "—";
   const problems = useProblemList(patient);
-  const admissionDate = formatDateUtc(patient.admission_time);
+  const admissionDate = formatDate(patient.admission_time);
   return (
     <div className="bg-[#f7f5ef] border border-slate-300 rounded">
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-300 bg-[#f0ecdc]">
@@ -1184,11 +1194,11 @@ function ClinicalSummary({
               <dt className="text-slate-600">Condition</dt>
               <dd className="text-slate-800">—</dd>
               <dt className="text-slate-600">Arrival Date/Time</dt>
-              <dd className="text-slate-800">{fmtTime(patient.admission_time)}</dd>
+              <dd className="text-slate-800">{formatDateTime(patient.admission_time)}</dd>
               <dt className="text-slate-600">Arrival Mode</dt>
               <dd className="text-slate-800">No Ambulance</dd>
               <dt className="text-slate-600">Triaged At</dt>
-              <dd className="text-slate-800">{fmtTime(patient.admission_time)}</dd>
+              <dd className="text-slate-800">{formatDateTime(patient.admission_time)}</dd>
               <dt className="text-slate-600">ED Location</dt>
               <dd className="text-slate-800">SA Main ED</dd>
               <dt className="text-slate-600">Area/Station</dt>
@@ -1213,7 +1223,7 @@ function ClinicalSummary({
                   return (
                     <li
                       key={l.id}
-                      className="grid grid-cols-[100px_1fr_84px] gap-2 px-2.5 py-1.5 text-[12px] items-center"
+                      className="grid grid-cols-[110px_1fr_84px] gap-2 px-2.5 py-1.5 text-[12px] items-center"
                     >
                       <span className="text-slate-700 truncate">{l.test_type}</span>
                       <span
@@ -1222,7 +1232,7 @@ function ClinicalSummary({
                         {display}
                       </span>
                       <span className="font-mono text-[10.5px] text-slate-500 text-right">
-                        {formatDateUtc(l.created_at)}
+                        {formatDate(l.created_at)}
                       </span>
                     </li>
                   );
@@ -1280,7 +1290,7 @@ function ClinicalSummary({
               </div>
               <div className="grid grid-cols-[96px_1fr_24px] px-2.5 py-1.5 border-b border-slate-100 items-start">
                 <span className="font-mono text-[11px] text-slate-600">
-                  {formatDateUtc(patient.admission_time)}
+                  {formatDate(patient.admission_time)}
                 </span>
                 <div>
                   <div className="text-slate-800">Emergency Department</div>
@@ -1330,7 +1340,7 @@ function ClinicalSummary({
                     </span>
                     <FileText className="h-3.5 w-3.5 text-slate-400" />
                     <span className="font-mono text-[10.5px] text-slate-500 text-right">
-                      {formatDateUtc(latestNote.signed_at)}
+                      {formatDate(latestNote.signed_at)}
                     </span>
                   </li>
                 </ul>
@@ -1452,7 +1462,9 @@ function ActivityView({ mrn, patient }: { mrn: string; patient: PatientRecord })
               key={i}
               className="grid grid-cols-[160px_90px_1fr] gap-2 px-3 py-2 text-[12px] items-start"
             >
-              <span className="font-mono text-[10.5px] text-slate-600">{fmtTime(it.ts)}</span>
+              <span className="font-mono text-[10.5px] text-slate-600">
+                {formatDateTime(it.ts)}
+              </span>
               <span
                 className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${colorFor(it.type)}`}
               >
@@ -1477,11 +1489,11 @@ function FlowsheetsView({ patient }: { patient: PatientRecord }) {
   const cols = latest ? [...vitalsTrend(patient, now).slice(0, -1), latest] : [];
 
   return (
-    <div className={widgetBox + " overflow-hidden"}>
+    <div className={widgetBox + " overflow-x-auto"}>
       <WidgetHeader title="Vital Signs Flowsheet" icon={<TrendingUp className="h-3.5 w-3.5" />} />
       <div className="px-3 py-1.5 border-b border-slate-200 bg-slate-50 text-[10.5px] text-slate-600">
-        Hourly since admission ({fmtTime(patient.admission_time)}). H = above range, L = below
-        range.
+        Hourly since admission ({formatDateTime(patient.admission_time)}). H = above range, L =
+        below range.
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-[12px]" data-testid="flowsheet">
@@ -1491,7 +1503,7 @@ function FlowsheetsView({ patient }: { patient: PatientRecord }) {
               <th className={thClass}>Reference</th>
               {cols.map((c, i) => (
                 <th key={i} className={thClass + " text-center"}>
-                  {fmtTime(c.at)}
+                  {formatDateTime(c.at)}
                   {i === cols.length - 1 ? " · now" : ""}
                 </th>
               ))}
@@ -1623,7 +1635,7 @@ function AdministrativeView({ patient }: { patient: PatientRecord }) {
           <dt className="text-slate-600">Account #</dt>
           <dd className="font-mono text-slate-800">SE{patient.mrn.slice(-7)}</dd>
           <dt className="text-slate-600">Admit Time</dt>
-          <dd className="font-mono text-slate-800">{fmtTime(patient.admission_time)}</dd>
+          <dd className="font-mono text-slate-800">{formatDateTime(patient.admission_time)}</dd>
           <dt className="text-slate-600">Service</dt>
           <dd className="text-slate-800">{patient.assigned_department ?? "Emergency Medicine"}</dd>
           <dt className="text-slate-600">Status</dt>
@@ -1763,9 +1775,7 @@ function PatientInvoicesPanel({ mrn }: { mrn: string }) {
                   label={r.status ?? "—"}
                 />
               </td>
-              <td className="px-3 py-1.5 text-right font-mono">
-                {amount.toFixed(2)} {currency}
-              </td>
+              <td className="px-3 py-1.5 text-right font-mono">{formatMoney(amount, currency)}</td>
               <td className="px-3 py-1.5 text-right">
                 {r.status === "balanced" ? (
                   <span className="text-success">Paid</span>
@@ -2061,7 +2071,7 @@ function PatientChart() {
   const [tab, setTab] = useState<TabKey | null>("summary");
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [dischargeOpen, setDischargeOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [workloadCount, setWorkloadCount] = useState<number>(0);
   const [workloadOpen, setWorkloadOpen] = useState(false);
   const automationEnabled = useAutomationEnabled();
@@ -2182,7 +2192,7 @@ function PatientChart() {
     return () => {
       cancelled = true;
     };
-  }, [mrn]);
+  }, [mrn, reloadKey]);
 
   if (loading) {
     return (
@@ -2221,10 +2231,7 @@ function PatientChart() {
   };
   const fullName =
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
-  const age = mockAgeFromName(patient.first_name, patient.age);
-  const dob = formatDob(patient.dob);
   const codeStatus = (patient.code_status ?? "").trim() || "Full Code";
-  const isFullCode = /full/i.test(codeStatus);
   const allergies = allergyList(patient);
 
   const handleSuspend = async () => {
@@ -2235,30 +2242,37 @@ function PatientChart() {
   };
 
   const refreshChart = () => {
-    toast.info("Refreshing chart…");
-    window.location.reload();
+    // Reading the patient again remounts every section, so each one reloads too.
+    setReloadKey((k) => k + 1);
   };
 
   const handlePrint = () => window.print();
 
+  const openTab = (key: TabKey) => {
+    setTab(key);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <main className="min-h-screen bg-[#e9e7e0]">
-      {/* Clinical — Top dark toolbar */}
-      <header className="sticky top-0 z-30 bg-[#2c2c2c] text-white shadow">
-        <div className="flex items-stretch">
+      {/* Pinned together: the toolbar, and under it who this chart belongs to. */}
+      <header className="sticky top-[var(--sim-strip-h)] z-30">
+        <div className="on-dark flex items-stretch bg-[#2c2c2c] text-white print:hidden">
           <Link
             to="/nursing-board"
-            className="flex flex-col items-center justify-center px-3 py-1.5 border-r border-white/10 hover:bg-white/10 transition min-w-[64px]"
+            className="flex flex-col items-center justify-center px-2 py-1.5 border-r border-white/10 hover:bg-white/10 transition min-w-[56px] xl:min-w-[64px]"
           >
             <ArrowLeft className="h-4 w-4 text-emerald-400 mb-0.5" />
             <span className="text-[10px] tracking-wide">Return To</span>
           </Link>
           <ToolbarBtn
+            wideOnly
             label="Home"
             icon={<Home className="h-4 w-4" />}
             onClick={() => navigate({ to: "/" }).catch(() => {})}
           />
           <ToolbarBtn
+            wideOnly
             label="Trackers"
             icon={<ClipboardList className="h-4 w-4" />}
             onClick={() => navigate({ to: "/nursing-board" }).catch(() => {})}
@@ -2286,11 +2300,12 @@ function PatientChart() {
             onClick={() => setOrdersOpen(true)}
           />
           <ToolbarBtn
+            wideOnly
             label="Discharge"
             icon={<LogOut className="h-4 w-4" />}
             onClick={() => setDischargeOpen(true)}
           />
-          <div className="flex-1" />
+          <div className="hidden flex-1 md:block" />
           <ToolbarBtn
             side="right"
             label="Sign"
@@ -2305,65 +2320,81 @@ function PatientChart() {
             badge={workloadCount}
             onClick={() => setWorkloadOpen(true)}
           />
-          <div className="relative">
-            <ToolbarBtn
-              side="right"
-              label="Menu"
-              icon={<Settings className="h-4 w-4" />}
-              onClick={() => setMenuOpen((v) => !v)}
-            />
-            {menuOpen && (
-              <div className="absolute right-0 top-full mt-0.5 bg-white text-slate-800 shadow-xl border border-slate-300 rounded-md w-56 z-40">
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    refreshChart();
-                  }}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-slate-100 flex items-center gap-2"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh Chart
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    handlePrint();
-                  }}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-slate-100 flex items-center gap-2"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Print Chart
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate({ to: "/physician-board" }).catch(() => {});
-                  }}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-slate-100 flex items-center gap-2"
-                >
-                  <Users className="h-3.5 w-3.5" /> Switch to Physician Board
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate({ to: "/admin-dashboard" }).catch(() => {});
-                  }}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-slate-100 flex items-center gap-2"
-                >
-                  <Settings className="h-3.5 w-3.5" /> Admin Dashboard
-                </button>
-                <div className="border-t border-slate-200" />
-                <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500">
-                  Automation: {automationEnabled ? "ON" : "OFF"}
-                </div>
-              </div>
-            )}
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <ToolbarBtn side="right" label="Menu" icon={<Settings className="h-4 w-4" />} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto"
+            >
+              <DropdownMenuItem onSelect={refreshChart}>
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh chart
+              </DropdownMenuItem>
+              {/* after the menu has closed, so it is not on the printed page */}
+              <DropdownMenuItem onSelect={() => setTimeout(handlePrint, 150)}>
+                <Printer className="h-3.5 w-3.5" /> Print this section
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="md:hidden"
+                onSelect={() => navigate({ to: "/nursing-board" }).catch(() => {})}
+              >
+                <ClipboardList className="h-3.5 w-3.5" /> Trackers
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="md:hidden"
+                onSelect={() => navigate({ to: "/" }).catch(() => {})}
+              >
+                <Home className="h-3.5 w-3.5" /> Home
+              </DropdownMenuItem>
+              <DropdownMenuItem className="md:hidden" onSelect={() => setDischargeOpen(true)}>
+                <LogOut className="h-3.5 w-3.5" /> Discharge patient
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => navigate({ to: "/physician-board" }).catch(() => {})}
+              >
+                <Users className="h-3.5 w-3.5" /> Physician workspace
+              </DropdownMenuItem>
+              <DropdownMenuItem className="md:hidden" onSelect={() => void handleSuspend()}>
+                <Power className="h-3.5 w-3.5" /> Suspend session
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-[11px] text-slate-500">
+                Jump to section
+              </DropdownMenuLabel>
+              {ALL_TABS.map((t) => (
+                <DropdownMenuItem key={t.key} onSelect={() => openTab(t.key)}>
+                  {t.label}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-[11px] font-normal text-slate-500">
+                Automation: {automationEnabled ? "on" : "off"}
+              </DropdownMenuLabel>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ToolbarBtn
+            wideOnly
             side="right"
             label="Suspend"
             icon={<Power className="h-4 w-4 text-red-400" />}
             onClick={handleSuspend}
           />
         </div>
+        <PatientBanner
+          name={fullName}
+          mrn={patient.mrn}
+          age={patient.age}
+          gender={patient.gender}
+          dob={patient.dob}
+          allergies={patient.allergies}
+          environmentalAllergies={patient.environmental_allergies}
+          codeStatus={patient.code_status}
+          room={patient.room}
+          department={patient.assigned_department}
+          facility={patient.facility_name}
+          complaint={presentingComplaint(patient.chief_complaint)}
+        />
       </header>
 
       {ordersOpen && (
@@ -2401,62 +2432,51 @@ function PatientChart() {
       )}
 
       {signOpen && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-lg bg-white shadow-2xl border-t-4 border-[var(--teal,#13b5b1)]">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[var(--navy,#0b2545)]" />
-                <h3 className="text-[12px] font-bold uppercase tracking-wider text-slate-800">
-                  Digital Signature Verification
-                </h3>
-              </div>
-              <button
-                onClick={() => setSignOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3">
-              <p className="text-[12px] text-slate-600">
-                Enter your 4-digit clinician PIN to permanently sign and save the following unsigned
-                change{pending.length === 1 ? "" : "s"}:
-              </p>
-              <ul className="rounded border border-slate-200 bg-slate-50 divide-y divide-slate-200 text-[11.5px]">
-                {pending.map((p) => (
-                  <li key={p.id} className="px-2.5 py-1.5 flex items-center gap-2">
-                    <PenLine className="h-3 w-3 text-slate-400" />
-                    <span className="truncate text-slate-700">{p.label}</span>
-                  </li>
-                ))}
-              </ul>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={4}
-                value={signPin}
-                onChange={(e) => {
-                  setSignPin(e.target.value.replace(/\D/g, "").slice(0, 4));
-                  setSignError(null);
-                }}
-                onKeyDown={(e) => e.key === "Enter" && verifyAndCommitAll()}
-                autoFocus
-                placeholder="••••"
-                className="w-full h-12 rounded border-2 border-slate-300 px-3 text-center font-mono text-2xl tracking-[0.6em] focus:outline-none focus:border-[var(--teal,#13b5b1)]"
-              />
-              {signError && (
-                <p className="text-[11.5px] font-bold text-red-600 text-center">{signError}</p>
-              )}
-              <button
-                onClick={verifyAndCommitAll}
-                disabled={signing || signPin.length !== 4}
-                className="w-full rounded bg-emerald-700 text-white px-3 h-9 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-800 disabled:opacity-50"
-              >
-                {signing ? "Signing…" : "Verify & Sign"}
-              </button>
-            </div>
+        <ModalDialog
+          title="Digital Signature Verification"
+          icon={<ShieldCheck className="h-4 w-4 text-[var(--navy,#0b2545)]" />}
+          size="sm"
+          onClose={() => setSignOpen(false)}
+        >
+          <div className="space-y-3">
+            <p className="text-[12px] text-slate-600">
+              Enter your 4-digit clinician PIN to permanently sign and save the following unsigned
+              change{pending.length === 1 ? "" : "s"}:
+            </p>
+            <ul className="rounded border border-slate-200 bg-slate-50 divide-y divide-slate-200 text-[11.5px]">
+              {pending.map((p) => (
+                <li key={p.id} className="px-2.5 py-1.5 flex items-center gap-2">
+                  <PenLine className="h-3 w-3 text-slate-400" />
+                  <span className="truncate text-slate-700">{p.label}</span>
+                </li>
+              ))}
+            </ul>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={signPin}
+              onChange={(e) => {
+                setSignPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+                setSignError(null);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && verifyAndCommitAll()}
+              autoFocus
+              placeholder="••••"
+              className="w-full h-12 rounded border-2 border-slate-300 px-3 text-center font-mono text-2xl tracking-[0.6em] focus:outline-none focus:border-[var(--teal,#13b5b1)]"
+            />
+            {signError && (
+              <p className="text-[11.5px] font-bold text-red-600 text-center">{signError}</p>
+            )}
+            <button
+              onClick={verifyAndCommitAll}
+              disabled={signing || signPin.length !== 4}
+              className="w-full rounded bg-emerald-700 text-white px-3 h-9 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {signing ? "Signing…" : "Verify & Sign"}
+            </button>
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {/* Body — main content + right patient sidebar */}
@@ -2464,15 +2484,30 @@ function PatientChart() {
         {/* Main column */}
         <div className="flex-1 min-w-0 px-2 pt-3 pb-6">
           {/* Clinical tab rows */}
-          <nav className="space-y-1.5 mb-3">
+          <nav className="space-y-1.5 mb-3 print:hidden" aria-label="Chart sections">
+            <ChartSearch mrn={patient.mrn} patient={patient} onOpen={openTab} />
+            <label className="block md:hidden">
+              <span className="sr-only">Chart section</span>
+              <select
+                value={tab ?? "summary"}
+                onChange={(e) => openTab(e.target.value as TabKey)}
+                className="h-10 w-full rounded-md border border-slate-400 bg-white px-2.5 text-sm font-semibold text-slate-900"
+              >
+                {ALL_TABS.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="flex items-center gap-1">
-              <div className="flex-1 min-w-0">
+              <div className="hidden min-w-0 flex-1 md:block">
                 <TabRow tabs={TABS_ROW1} active={tab} onClick={(k) => setTab(k)} variant="blue" />
               </div>
               {cdsSuggestion && (
                 <button
                   onClick={() => setCdsPanelOpen(true)}
-                  className="inline-flex items-center gap-2 whitespace-nowrap"
+                  className="inline-flex w-full items-center justify-center gap-2 md:w-auto md:whitespace-nowrap"
                   style={{
                     background: "var(--critical-soft)",
                     border: "1px solid var(--critical)",
@@ -2490,15 +2525,17 @@ function PatientChart() {
                 </button>
               )}
             </div>
-            <TabRow tabs={TABS_ROW2} active={tab} onClick={(k) => setTab(k)} variant="blue" />
-            <TabRow tabs={TABS_ROW3} active={tab} onClick={(k) => setTab(k)} variant="cream" />
+            <div className="hidden space-y-1.5 md:block">
+              <TabRow tabs={TABS_ROW2} active={tab} onClick={(k) => setTab(k)} variant="blue" />
+              <TabRow tabs={TABS_ROW3} active={tab} onClick={(k) => setTab(k)} variant="cream" />
+            </div>
           </nav>
 
           {tab === "summary" ? (
             <SummaryView mrn={patient.mrn} patient={patient} />
           ) : tab === "diagnostics" ? (
             <div className="space-y-3">
-              <div className={widgetBox + " overflow-hidden"}>
+              <div className={widgetBox + " overflow-x-auto"}>
                 <WidgetHeader
                   title="Laboratory Results"
                   icon={<FlaskConical className="h-3.5 w-3.5" />}
@@ -2509,13 +2546,13 @@ function PatientChart() {
                   sex={patient.gender}
                 />
               </div>
-              <div className={widgetBox + " overflow-hidden"}>
+              <div className={widgetBox + " overflow-x-auto"}>
                 <WidgetHeader title="Radiographs" icon={<Scan className="h-3.5 w-3.5" />} />
                 <RadiologyView mrn={patient.mrn} />
               </div>
             </div>
           ) : tab === "medications" ? (
-            <div className={widgetBox + " overflow-hidden"}>
+            <div className={widgetBox + " overflow-x-auto"}>
               <WidgetHeader
                 title="Medication Administration Record"
                 icon={<Pill className="h-3.5 w-3.5" />}
@@ -2550,19 +2587,9 @@ function PatientChart() {
         </div>
 
         {/* Right patient sidebar */}
-        <aside className="hidden xl:block w-[300px] shrink-0 bg-white border-l border-slate-300 min-h-[calc(100vh-50px)]">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-slate-200">
-            <RefreshCw className="h-4 w-4 text-slate-500" />
-            <Info className="h-4 w-4 text-blue-600" />
-          </div>
+        <aside className="hidden xl:block print:hidden w-[300px] shrink-0 bg-white border-l border-slate-300 min-h-[calc(100vh-50px)]">
           <div className="px-3 pt-2 pb-3 border-b border-slate-200">
-            <h2 className="text-[18px] font-semibold text-slate-900 leading-tight truncate">
-              {fullName}
-            </h2>
-            <div className="text-[11.5px] text-slate-600 mt-0.5">
-              {age}, {patient.gender ?? "—"} · {dob}
-            </div>
-            <div className="text-[11px] text-slate-600 font-mono mt-0.5">MRN# {patient.mrn}</div>
+            <h2 className="text-[13px] font-semibold text-slate-900 leading-tight">This visit</h2>
             <div className="text-[11px] text-slate-700 mt-1">
               REG ER, SA Main ED{" "}
               <span className="text-slate-500">Acute -{patient.room ?? "A11"}</span>
@@ -2579,16 +2606,7 @@ function PatientChart() {
                 <div>Acc#</div>
                 <div className="font-mono text-slate-700">SE{patient.mrn.slice(-7)}</div>
               </div>
-              {!isFullCode ? null : <StatusBadge status="critical" label="Full Resuscitation" />}
             </div>
-          </div>
-
-          <div className="px-3 py-2 border-b border-slate-200 flex items-center gap-2">
-            <Search className="h-3.5 w-3.5 text-slate-400" />
-            <input
-              placeholder="Search Chart"
-              className="flex-1 bg-[#fdfbe8] border border-slate-300 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
           </div>
 
           {/* Live telemetry pulled into clinical sidebar */}
@@ -2665,7 +2683,7 @@ function TabRow({
       {tabs.map((t) => {
         const isActive = active === t.key;
         const base =
-          "px-6 py-1.5 text-[13px] font-medium rounded-t-[14px] rounded-b-sm border border-b-0 transition";
+          "px-3 py-1.5 text-[13px] font-medium rounded-t-[14px] rounded-b-sm border border-b-0 transition";
         const colors = isActive
           ? isCream
             ? "bg-[#fdfbe8] border-amber-400 text-slate-900 shadow-inner"
@@ -2674,7 +2692,12 @@ function TabRow({
             ? "bg-[#f0ecdc] border-amber-300/60 text-slate-700 hover:bg-[#fdfbe8]"
             : "bg-[#a8c5e3] border-[#7fa9d8] text-slate-900 hover:bg-[#7fa9d8] hover:text-white";
         return (
-          <button key={t.key} onClick={() => onClick(t.key)} className={`${base} ${colors} flex-1`}>
+          <button
+            key={t.key}
+            onClick={() => onClick(t.key)}
+            aria-current={isActive ? "page" : undefined}
+            className={`${base} ${colors} flex-1`}
+          >
             {t.label}
           </button>
         );
@@ -2686,29 +2709,36 @@ function TabRow({
 function ToolbarBtn({
   label,
   icon,
-  onClick,
   active,
   badge,
   side = "left",
+  wideOnly,
+  ...props
 }: {
   label: string;
   icon: React.ReactNode;
-  onClick?: () => void;
   active?: boolean;
   badge?: number;
   side?: "left" | "right";
-}) {
+  /** Left out of the toolbar on a phone; the same action is in the Menu. */
+  wideOnly?: boolean;
+} & React.ComponentProps<"button">) {
   return (
     <button
       type="button"
-      onClick={onClick}
       title={label}
-      className={`relative flex flex-col items-center justify-center px-3 py-1.5 hover:bg-white/10 transition min-w-[72px] ${side === "right" ? "border-l border-white/10" : "border-r border-white/10"} ${active ? "bg-white/10" : ""}`}
+      {...props}
+      className={cn(
+        "relative min-w-0 flex-1 flex-col items-center justify-center px-1 py-1.5 transition hover:bg-white/10 md:min-w-[60px] md:flex-none md:px-2 xl:min-w-[72px]",
+        wideOnly ? "hidden md:flex" : "flex",
+        side === "right" ? "border-l border-white/10" : "border-r border-white/10",
+        active && "bg-white/10",
+      )}
     >
       {icon}
-      <span className="text-[10px] tracking-wide mt-0.5">{label}</span>
+      <span className="mt-0.5 text-[10px] tracking-wide">{label}</span>
       {badge && badge > 0 ? (
-        <span className="absolute top-1 right-1 bg-amber-500 text-black text-[9px] font-bold rounded-full h-4 w-4 grid place-items-center">
+        <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-sky-300 px-1 text-[9px] font-bold text-slate-900">
           {badge}
         </span>
       ) : null}
@@ -2770,73 +2800,12 @@ function DischargeDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div
-        className="bg-white rounded-lg shadow-2xl w-full max-w-md"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="text-sm font-semibold text-slate-900">Discharge Patient</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="p-4 space-y-3">
-          <div className="text-xs text-slate-700">
-            <span className="font-semibold">
-              {patient.first_name} {patient.last_name}
-            </span>{" "}
-            · MRN {patient.mrn} · Room {patient.room ?? "—"}
-          </div>
-          <div>
-            <label className="text-[11px] text-slate-600 uppercase tracking-wider">
-              Discharge Summary
-            </label>
-            <textarea
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              rows={5}
-              placeholder="Unsigned draft. Condition at discharge, hospital course, follow-up and return precautions."
-              className="w-full mt-1 border border-slate-300 rounded px-2 py-1.5 text-sm"
-            />
-          </div>
-          <fieldset className="space-y-1.5 text-[12px] text-slate-800">
-            <legend className="text-[11px] uppercase tracking-wider text-slate-600">
-              Before discharge (required)
-            </legend>
-            <label className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={resultsReviewed}
-                onChange={(e) => setResultsReviewed(e.target.checked)}
-              />
-              <span>
-                Pending results reviewed and follow-up assigned.{" "}
-                <span className="text-slate-600">
-                  {pendingLabs === null
-                    ? "Checking for pending results…"
-                    : pendingLabs.length === 0
-                      ? "No laboratory results are pending."
-                      : `Pending: ${pendingLabs.join(", ")}.`}
-                </span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={medsReconciled}
-                onChange={(e) => setMedsReconciled(e.target.checked)}
-              />
-              <span>Home and inpatient medications reconciled.</span>
-            </label>
-          </fieldset>
-          <div className="text-[11px] rounded px-2 py-1.5 border bg-warning-soft border-warning/30 text-warning">
-            This will mark the patient as discharged and sync across every dashboard.
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t bg-slate-50">
+    <ModalDialog
+      title="Discharge Patient"
+      size="md"
+      onClose={onClose}
+      footer={
+        <>
           <button
             onClick={onClose}
             className="px-3 py-1.5 text-xs rounded border border-slate-300 bg-white hover:bg-slate-100"
@@ -2855,9 +2824,65 @@ function DischargeDialog({
             )}{" "}
             Confirm Discharge
           </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="text-xs text-slate-700">
+          <span className="font-semibold">
+            {patient.first_name} {patient.last_name}
+          </span>{" "}
+          · MRN {patient.mrn} · Room {patient.room ?? "—"}
+        </div>
+        <div>
+          <label className="text-[11px] text-slate-600 uppercase tracking-wider">
+            Discharge Summary
+          </label>
+          <textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            rows={5}
+            placeholder="Unsigned draft. Condition at discharge, hospital course, follow-up and return precautions."
+            className="w-full mt-1 border border-slate-300 rounded px-2 py-1.5 text-sm"
+          />
+        </div>
+        <fieldset className="space-y-1.5 text-[12px] text-slate-800">
+          <legend className="text-[11px] uppercase tracking-wider text-slate-600">
+            Before discharge (required)
+          </legend>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={resultsReviewed}
+              onChange={(e) => setResultsReviewed(e.target.checked)}
+            />
+            <span>
+              Pending results reviewed and follow-up assigned.{" "}
+              <span className="text-slate-600">
+                {pendingLabs === null
+                  ? "Checking for pending results…"
+                  : pendingLabs.length === 0
+                    ? "No laboratory results are pending."
+                    : `Pending: ${pendingLabs.join(", ")}.`}
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={medsReconciled}
+              onChange={(e) => setMedsReconciled(e.target.checked)}
+            />
+            <span>Home and inpatient medications reconciled.</span>
+          </label>
+        </fieldset>
+        <div className="text-[11px] rounded px-2 py-1.5 border bg-warning-soft border-warning/30 text-warning">
+          This will mark the patient as discharged and sync across every dashboard.
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -2923,80 +2948,75 @@ function WorkloadDialog({ patient, onClose }: { patient: PatientRecord; onClose:
   const total = labs.length + meds.length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div
-        className="bg-white rounded-lg shadow-2xl w-full max-w-lg"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <h3 className="text-sm font-semibold text-slate-900">Current Workload — {fullName}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
-          {loading ? (
-            <CardSkeleton lines={4} />
-          ) : total === 0 ? (
-            <EmptyState description={`No pending labs or medication orders for ${fullName}.`} />
-          ) : (
-            <>
-              <section>
-                <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
-                  Pending Labs · {labs.length}
-                </div>
-                {labs.length === 0 ? (
-                  <div className="text-xs text-slate-400 italic px-1">None</div>
-                ) : (
-                  <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
-                    {labs.map((l) => (
-                      <li
-                        key={l.id}
-                        className="px-3 py-1.5 flex items-center justify-between text-xs"
-                      >
-                        <span className="text-slate-800">{l.test_type ?? "—"}</span>
-                        <StatusBadge status="warning" label={l.status ?? "—"} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-              <section>
-                <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
-                  Pending Medications · {meds.length}
-                </div>
-                {meds.length === 0 ? (
-                  <div className="text-xs text-slate-400 italic px-1">None</div>
-                ) : (
-                  <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
-                    {meds.map((m) => (
-                      <li
-                        key={m.id}
-                        className="px-3 py-1.5 flex items-center justify-between text-xs"
-                      >
-                        <span className="text-slate-800">
-                          <span className="font-medium">{m.name ?? "—"}</span>
-                          {m.dose ? <span className="text-slate-500 ml-1">· {m.dose}</span> : null}
-                        </span>
-                        <StatusBadge status="warning" label={m.status ?? "—"} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 px-4 py-3 border-t bg-slate-50">
+    <ModalDialog
+      title={`Current Workload — ${fullName}`}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
           <button
             onClick={onClose}
             className="px-3 py-1.5 text-xs rounded border border-slate-300 bg-white hover:bg-slate-100"
           >
             Close
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {loading ? (
+          <CardSkeleton lines={4} />
+        ) : total === 0 ? (
+          <EmptyState description={`No pending labs or medication orders for ${fullName}.`} />
+        ) : (
+          <>
+            <section>
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
+                Pending Labs · {labs.length}
+              </div>
+              {labs.length === 0 ? (
+                <div className="text-xs text-slate-400 italic px-1">None</div>
+              ) : (
+                <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
+                  {labs.map((l) => (
+                    <li
+                      key={l.id}
+                      className="px-3 py-1.5 flex items-center justify-between text-xs"
+                    >
+                      <span className="text-slate-800">{l.test_type ?? "—"}</span>
+                      <StatusBadge status="warning" label={l.status ?? "—"} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section>
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
+                Pending Medications · {meds.length}
+              </div>
+              {meds.length === 0 ? (
+                <div className="text-xs text-slate-400 italic px-1">None</div>
+              ) : (
+                <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
+                  {meds.map((m) => (
+                    <li
+                      key={m.id}
+                      className="px-3 py-1.5 flex items-center justify-between text-xs"
+                    >
+                      <span className="text-slate-800">
+                        <span className="font-medium">{m.name ?? "—"}</span>
+                        {m.dose ? <span className="text-slate-500 ml-1">· {m.dose}</span> : null}
+                      </span>
+                      <StatusBadge status="warning" label={m.status ?? "—"} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -3036,7 +3056,7 @@ function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
           <span className="text-[10px] font-mono text-blue-700/80">
-            Captured {formatDateTimeUtc(rec.capturedAt)}
+            Captured {formatDateTime(rec.capturedAt)}
           </span>
         </div>
         <div className="grid grid-cols-12 gap-2 p-2">

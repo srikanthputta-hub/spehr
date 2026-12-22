@@ -1,5 +1,6 @@
 /** The rules behind the workflow consistency fixes: booking, crosswalk, staffing, panels, imaging codes, UTC times. */
 import { describe, expect, it, vi } from "vitest";
+import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import {
   APPT_STATUSES,
   appointmentStatusLabel,
@@ -11,7 +12,6 @@ import {
 import { templateForDepartment, templateForPresentation } from "./auto-doc-catalog";
 import { composeCharges } from "./billing-pricing";
 import { DEPARTMENTS, PATIENT_COMPLAINTS } from "./chief-complaints";
-import { formatDateTimeUtc, formatDateUtc, formatTimeUtc } from "./format-time";
 import { imagingCodesLine, imagingCptLabel, snomedByCpt, type ImagingOrder } from "./imaging-codes";
 import { LAB_LOINC, labLoincFor, lookupLabLoinc } from "./lab-loinc-map";
 import { LOCAL_CROSSWALK, crosswalkWithFallback, localCrosswalk } from "./local-crosswalk";
@@ -307,16 +307,16 @@ describe("imaging codes", () => {
 
 describe("UTC timestamps", () => {
   it("show the UTC clock with its label, whatever offset the value has", () => {
-    expect(formatDateTimeUtc("2026-12-22T23:05:09-05:00")).toBe("Dec 23, 2026 04:05 UTC");
-    expect(formatDateTimeUtc("2026-12-22T04:05:09Z", { seconds: true })).toBe(
-      "Dec 22, 2026 04:05:09 UTC",
+    expect(formatDateTime("2026-12-22T23:05:09-05:00")).toBe("23 Dec 2026, 04:05 UTC");
+    expect(formatDateTime("2026-12-22T04:05:09Z", { seconds: true })).toBe(
+      "22 Dec 2026, 04:05:09 UTC",
     );
-    expect(formatTimeUtc("2026-12-22T04:05:09Z")).toBe("04:05 UTC");
-    expect(formatDateUtc("2026-12-22T23:59:00-05:00")).toBe("Dec 23, 2026");
+    expect(formatTime("2026-12-22T04:05:09Z")).toBe("04:05 UTC");
+    expect(formatDate("2026-12-22T23:59:00-05:00")).toBe("23 Dec 2026");
   });
 
   it("show a placeholder for a missing or broken value", () => {
-    expect(formatDateTimeUtc(null)).toBe("—");
-    expect(formatDateTimeUtc("not a date", { empty: "Just now" })).toBe("Just now");
+    expect(formatDateTime(null)).toBe("—");
+    expect(formatDateTime("not a date", { empty: "Just now" })).toBe("Just now");
   });
 });

@@ -53,6 +53,9 @@ import {
   isValidVsacOid,
   isSpehrLocalOid,
 } from "@/lib/value-set-registry";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { InlineError } from "@/components/common/InlineError";
+import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 
 type ValueSet = {
   id: string;
@@ -106,6 +109,7 @@ export function ValueSetLibrary() {
   const stewardAllowed = stewardCan("dictionary.steward_approve");
   const [rows, setRows] = useState<ValueSet[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ValueSet["status"]>("published");
   const [selected, setSelected] = useState<ValueSet | null>(null);
@@ -203,6 +207,7 @@ export function ValueSetLibrary() {
         .order("name", { ascending: true });
       if (!alive) return;
       if (!error && data) setRows(data as any);
+      setLoadError(error ? error.message : null);
       setLoading(false);
     };
     load();
@@ -217,12 +222,14 @@ export function ValueSetLibrary() {
   }, []);
 
   const refreshRows = async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("custom_value_sets")
       .select("*")
       .order("status", { ascending: true })
       .order("name", { ascending: true });
     if (data) setRows(data as any);
+    setLoadError(error ? error.message : null);
+    setLoading(false);
   };
 
   const publishToFhirServer = async (row: ValueSet) => {
@@ -677,6 +684,9 @@ export function ValueSetLibrary() {
     setSelected((s) => (s && s.id === row.id ? null : s));
   };
 
+  // A count is shown only once the rows have been read: "0 published" is a claim, not a placeholder.
+  const countsReady = !loading && (rows.length > 0 || !loadError);
+
   return (
     <div className="space-y-4">
       <div className="rounded-md border border-slate-200 bg-white p-5">
@@ -736,7 +746,14 @@ export function ValueSetLibrary() {
                     active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
                   }`}
                 >
-                  {count}
+                  {countsReady ? (
+                    count
+                  ) : (
+                    <span
+                      className="h-2 w-3 animate-pulse rounded bg-current opacity-30"
+                      aria-label="loading"
+                    />
+                  )}
                 </span>
               </button>
             );
@@ -747,6 +764,18 @@ export function ValueSetLibrary() {
             </span>
           )}
         </div>
+
+        {loadError && (
+          <div className="mb-3">
+            <InlineError
+              message={`Could not load the value sets: ${loadError}`}
+              onRetry={() => {
+                setLoading(rows.length === 0);
+                void refreshRows();
+              }}
+            />
+          </div>
+        )}
 
         <div className="scroll-feed rounded border border-slate-200">
           <table className="w-full text-xs">
@@ -765,12 +794,12 @@ export function ValueSetLibrary() {
             <tbody className="divide-y divide-slate-200 bg-white">
               {loading && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
-                    <Loader2 className="h-4 w-4 animate-spin inline mr-2" /> Loading value sets…
+                  <td colSpan={8} className="p-3">
+                    <TableSkeleton rows={6} columns={8} />
                   </td>
                 </tr>
               )}
-              {!loading && filtered.length === 0 && (
+              {countsReady && filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
                     No value sets match.
@@ -838,19 +867,17 @@ export function ValueSetLibrary() {
                       onOpenDeprecate={() => setDeprecateTarget(r)}
                     />
                   </td>
-                  <td className="px-3 py-2 text-slate-500">
-                    {new Date(r.updated_at).toLocaleDateString()}
-                  </td>
+                  <td className="px-3 py-2 text-slate-500">{formatDate(r.updated_at)}</td>
                   <td className="px-3 py-2 text-right">
                     <div className="inline-flex items-center gap-1">
                       {r.status === "published" &&
                         (r.fhir_published_at ? (
                           <span
-                            title={`On FHIR server since ${new Date(r.fhir_published_at).toLocaleString()}`}
+                            title={`On FHIR server since ${formatDateTime(r.fhir_published_at)}`}
                             className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
                           >
                             <Check className="h-3 w-3" /> On FHIR ·{" "}
-                            {new Date(r.fhir_published_at).toLocaleDateString()}
+                            {formatDate(r.fhir_published_at)}
                           </span>
                         ) : (
                           <span
@@ -943,13 +970,8 @@ export function ValueSetLibrary() {
                   dead history, because nothing here says *when* they're
                   from. Full date + time, title has the exact instant.
                 */}
-                <span className="text-slate-400" title={new Date(e.created_at).toLocaleString()}>
-                  {new Date(e.created_at).toLocaleString([], {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                <span className="text-slate-400" title={formatDateTime(e.created_at)}>
+                  {formatDateTime(e.created_at)}
                 </span>
                 {" · "}
                 <span className="text-slate-500">{e.actor}</span>
@@ -1847,7 +1869,7 @@ function ValueSetDrawer({
             {isSpehrLocalOid(vs.oid) && (
               <span className="italic text-slate-400"> (spehr local — not VSAC-registered)</span>
             )}{" "}
-            · v{vs.version ?? "1.0.0"} · updated {new Date(vs.updated_at).toLocaleString()}
+            · v{vs.version ?? "1.0.0"} · updated {formatDateTime(vs.updated_at)}
           </SheetDescription>
         </SheetHeader>
 
@@ -2112,7 +2134,7 @@ function ValueSetDrawer({
                     .map((h: any, i: number) => (
                       <li key={i} className="border-l-2 border-slate-200 pl-2">
                         <span className="font-mono text-[10px] text-slate-500">
-                          {new Date(h.at).toLocaleString()}
+                          {formatDateTime(h.at)}
                         </span>{" "}
                         — {h.change}
                         {h.actor && <span className="text-slate-500"> · {h.actor}</span>}

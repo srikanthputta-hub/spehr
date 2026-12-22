@@ -3,9 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, ReactNode } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { AdminGate } from "@/components/admin/AdminGate";
+import { titleHead } from "@/lib/page-title";
 
 export const Route = createFileRoute("/office")({
-  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
+  head: () => ({
+    meta: [...titleHead("Office")().meta, { name: "robots", content: "noindex, nofollow" }],
+  }),
   component: GatedOfficePage,
 });
 

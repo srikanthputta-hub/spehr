@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Activity, Loader2, Smartphone } from "lucide-react";
+import { formatDateTime } from "@/lib/format";
 
 /**
  * Minimal FHIR Observation shape for the fields this card reads — the
@@ -160,7 +161,7 @@ export function PatientReportedVitals({ mrn }: { mrn: string }) {
                     <Activity className="h-3.5 w-3.5 text-[var(--teal)]" /> {label}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono">
-                    {when ? new Date(when).toLocaleString() : ""}
+                    {when ? formatDateTime(when) : ""}
                   </div>
                 </div>
                 <div className="font-mono text-sm font-bold text-slate-900">{value}</div>

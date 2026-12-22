@@ -1,6 +1,7 @@
-import { AlertTriangle, ChevronDown } from "lucide-react";
+import { AlertTriangle, ChevronDown, Users } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import {
+  cohortIsUrgent,
   useCohort,
   useCohortTiles,
   type CohortTile,
@@ -57,7 +58,7 @@ function PatientList({
           <Link
             to="/patient/$mrn"
             params={{ mrn: p.mrn }}
-            className="flex items-center justify-between gap-3 px-2.5 py-2 text-xs hover:bg-rose-50 rounded-sm"
+            className="flex items-center justify-between gap-3 px-2.5 py-2 text-xs hover:bg-slate-100 rounded-sm"
           >
             <span className="flex flex-col leading-tight min-w-0">
               <span className="font-medium text-slate-900 truncate">{patientLabel(p)}</span>
@@ -66,7 +67,7 @@ function PatientList({
                 {p.room ? ` · Room ${p.room}` : ""}
               </span>
             </span>
-            <span className="text-[10px] text-rose-700 font-semibold shrink-0">Open chart →</span>
+            <span className="text-[10px] text-slate-700 font-semibold shrink-0">Open chart →</span>
           </Link>
         </li>
       ))}
@@ -134,6 +135,7 @@ function CohortTileView({
 }) {
   const { count, patients, loading } = useCohort(tile.valueSetName, facilityName);
   const noun = tile.label.toLowerCase();
+  const urgent = cohortIsUrgent(tile.key, count);
   const display = loading && count === null ? "…" : count === null ? "—" : String(count);
   const examples = tile.description ? ` (${tile.description})` : "";
   const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition or admission code in the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
@@ -150,7 +152,7 @@ function CohortTileView({
               type="button"
               aria-label={`Currently admitted ${noun} patients — open list`}
               className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full h-full transition-colors ${
-                (count ?? 0) > 0
+                urgent
                   ? "border-red-300 hover:border-red-400"
                   : "border-slate-200 hover:border-slate-300"
               }`}
@@ -160,8 +162,10 @@ function CohortTileView({
                 <div className="pr-7 text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
                   Admitted · {tile.label}
                 </div>
-                <div className="grid place-items-center h-8 w-8 rounded-md bg-red-50 text-red-700">
-                  <AlertTriangle className="h-5 w-5" />
+                <div
+                  className={`grid place-items-center h-8 w-8 rounded-md ${urgent ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}
+                >
+                  {urgent ? <AlertTriangle className="h-5 w-5" /> : <Users className="h-5 w-5" />}
                 </div>
               </div>
               <div className="mt-2 text-3xl font-bold text-slate-900 flex items-center gap-2">
@@ -186,18 +190,24 @@ function CohortTileView({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-rose-100 transition-colors text-left"
+            className="inline-flex items-center gap-2.5 rounded-md border border-slate-300 bg-white px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-slate-50 transition-colors text-left"
           >
-            <AlertTriangle className="h-4 w-4 text-rose-600 flex-none" />
+            {urgent ? (
+              <AlertTriangle className="h-4 w-4 text-red-700 flex-none" />
+            ) : (
+              <Users className="h-4 w-4 text-slate-500 flex-none" />
+            )}
             <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-700 font-semibold">
+              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
                 Admitted · {tile.label}
                 {/* room for the hint, which sits on top */}
                 <span className="ml-0.5 h-[18px] w-[18px]" aria-hidden />
               </div>
-              <div className="text-lg font-bold tabular-nums text-rose-900 flex items-center gap-1">
+              <div
+                className={`text-lg font-bold tabular-nums flex items-center gap-1 ${urgent ? "text-red-700" : "text-slate-900"}`}
+              >
                 {display}
-                <ChevronDown className="h-3 w-3 text-rose-500" />
+                <ChevronDown className="h-3 w-3 text-slate-400" />
               </div>
             </div>
           </button>

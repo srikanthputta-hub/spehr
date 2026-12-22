@@ -40,8 +40,13 @@ import {
   nursingTaskCell,
   type BoardExtras,
 } from "../../supabase/functions/_shared/operations-uses";
+import { titleHead } from "@/lib/page-title";
+import { matchesCensus } from "@/lib/census-search";
+import { ModalDialog } from "@/components/common/ModalDialog";
+import { formatDateTime } from "@/lib/format";
 
 export const Route = createFileRoute("/nursing-board")({
+  head: titleHead("Status Board"),
   component: Dashboard,
 });
 
@@ -63,6 +68,8 @@ interface PatientRow {
   diagnosis: string;
   /** What the shared vitals model reads from; null until the patient record has loaded. */
   vitals: VitalsPatient | null;
+  /** The diagnosis given to it, when there is one. */
+  codedDiagnosis?: string | null;
   task: string;
   medsDue: number;
   facility: string;
@@ -136,20 +143,13 @@ function toRow(p: ToRowPatient): PatientRow {
     code: normalizeCode(p.code_status),
     diagnosis: presentingComplaint(p.chief_complaint),
     vitals: p,
+    codedDiagnosis: p.diagnosis ?? null,
     task: "—",
     medsDue: p.meds_due_count ?? 1,
     facility: p.facility_name ?? "Memorial Hospital",
     unreadLabs: !!p.unread_labs_alert,
     admittedAt: p.admission_time ?? null,
   };
-}
-
-function fmtAdmitted(ts: string | null | undefined): string {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return "—";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${String(d.getFullYear()).slice(-2)} - ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function Dashboard() {
@@ -452,6 +452,7 @@ function Dashboard() {
                     code: normalizeCode(p.code_status),
                     diagnosis: presentingComplaint(p.chief_complaint),
                     vitals: p,
+                    codedDiagnosis: p.diagnosis ?? row.codedDiagnosis,
                     medsDue: p.meds_due_count ?? row.medsDue,
                   }
                 : row,
@@ -486,18 +487,12 @@ function Dashboard() {
   }, [ready]);
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
     let list = patients.filter((p) => p.facility === facility);
     if (showOnlyMedsDue) {
       list = list.filter((p) => (p.medsDue ?? 0) > 0);
     }
-    if (!q) return list;
-    return list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.mrn.toLowerCase().includes(q) ||
-        (p.room ?? "").toLowerCase().includes(q) ||
-        p.diagnosis.toLowerCase().includes(q),
+    return list.filter((p) =>
+      matchesCensus([p.name, p.mrn, p.room, p.diagnosis, p.codedDiagnosis], query),
     );
   }, [query, patients, showOnlyMedsDue, facility]);
 
@@ -549,17 +544,17 @@ function Dashboard() {
         subtitle={`RN: ${nurse.name.replace(/, RN$/, "")} · ${nurse.facility} — ${nurse.ward}`}
         badge="RN"
       />
-      <div className="sticky top-0 z-10 border-b border-border bg-[var(--navy)] text-white">
+      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-[var(--navy)] text-white">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-4">
           <div className="flex-1 max-w-md">
-            <div className="flex items-center gap-2 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3 focus-within:bg-white/15 focus-within:ring-[var(--teal)]/40 transition">
+            <div className="flex items-center gap-2 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3 focus-within:bg-white/15 focus-within:ring-2 focus-within:ring-sky-300 transition">
               <Search className="h-4 w-4 text-white/60" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search chart — name, MRN, room, dx…"
-                aria-label="Search patients by name, MRN, room, or diagnosis"
-                className="w-full bg-transparent outline-none text-sm placeholder:text-white/45"
+                placeholder="Search name, MRN, room, diagnosis…"
+                aria-label="Search patients by name, MRN, room, chief complaint or diagnosis"
+                className="w-full bg-transparent outline-none text-sm placeholder:text-white/70"
               />
             </div>
           </div>
@@ -572,7 +567,7 @@ function Dashboard() {
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-5 py-6 space-y-6">
+      <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-6 md:px-5 md:py-6">
         <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <StatCard
             icon={Users}
@@ -585,7 +580,7 @@ function Dashboard() {
             icon={AlertTriangle}
             label="Critical Alerts"
             value={loading ? "—" : `${criticalAlertCount}`}
-            tone="red"
+            tone={!loading && criticalAlertCount > 0 ? "red" : "navy"}
             sub={
               loading
                 ? "Loading vital signs…"
@@ -648,7 +643,7 @@ function Dashboard() {
                   <th className="px-3 py-2 font-bold">Room / Bed</th>
                   <th className="px-3 py-2 font-bold">MRN</th>
                   <th className="px-3 py-2 font-bold">Patient Name</th>
-                  <th className="px-3 py-2 font-bold">Chief Complaint</th>
+                  <th className="px-3 py-2 font-bold">Chief Complaint / Diagnosis</th>
                   <th className="px-3 py-2 font-bold">Admitted</th>
                   <th className="px-3 py-2 font-bold">Live Vitals</th>
                   <th className="px-3 py-2 font-bold">Clinical Alerts</th>
@@ -678,8 +673,17 @@ function Dashboard() {
                   <tr>
                     <td colSpan={9} className="px-5 py-8">
                       <EmptyState
-                        title="Floor census empty"
-                        description={`No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`}
+                        title={query.trim() ? "No matches" : "Floor census empty"}
+                        action={
+                          query.trim()
+                            ? { label: "Clear search", onClick: () => setQuery("") }
+                            : undefined
+                        }
+                        description={
+                          query.trim()
+                            ? `No patient on this floor matches “${query.trim()}”.`
+                            : `No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`
+                        }
                       />
                     </td>
                   </tr>
@@ -724,9 +728,17 @@ function Dashboard() {
                           <div className="truncate" title={p.diagnosis}>
                             {p.diagnosis || "—"}
                           </div>
+                          {p.codedDiagnosis && p.codedDiagnosis !== p.diagnosis && (
+                            <div
+                              className="truncate text-[11px] text-slate-500"
+                              title={p.codedDiagnosis}
+                            >
+                              {p.codedDiagnosis}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2 align-middle font-mono tabular-nums text-[11.5px] text-slate-500 whitespace-nowrap">
-                          {fmtAdmitted(p.admittedAt)}
+                          {formatDateTime(p.admittedAt)}
                         </td>
                         <td className="px-3 py-2 align-middle">
                           <LiveVitals reading={reading} />
@@ -767,7 +779,7 @@ function Dashboard() {
                             <Link
                               to="/patient/$mrn"
                               params={{ mrn: p.mrn }}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-[var(--navy)] hover:text-white hover:border-[var(--navy)] transition"
+                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-[var(--navy)] hover:text-white hover:border-[var(--navy)] transition"
                             >
                               Open Chart
                               <ChevronRight className="h-3 w-3" />
@@ -897,26 +909,13 @@ function ConfirmDischargeModal({
   onConfirm: () => void;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-[var(--navy)]/70 backdrop-blur-sm p-4"
-      onClick={onCancel}
-    >
-      <div
-        className="w-full max-w-sm rounded-xl bg-card border border-border shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-5">
-          <div className="grid place-items-center h-10 w-10 rounded-full bg-red-50 text-red-600 mb-3">
-            <Trash2 className="h-5 w-5" />
-          </div>
-          <h3 className="text-base font-semibold">Discharge patient?</h3>
-          <p className="text-sm text-muted-foreground mt-1">
-            Are you sure you want to discharge{" "}
-            <span className="font-medium text-foreground">{patient.name}</span> ({patient.mrn})?
-            This will remove them from the floor census.
-          </p>
-        </div>
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-secondary/30">
+    <ModalDialog
+      title="Discharge patient?"
+      icon={<Trash2 className="h-4 w-4 text-red-600" />}
+      size="sm"
+      onClose={onCancel}
+      footer={
+        <>
           <button
             onClick={onCancel}
             className="rounded-md border border-border bg-background px-3 h-9 text-xs font-medium hover:bg-secondary transition"
@@ -930,8 +929,14 @@ function ConfirmDischargeModal({
             <Trash2 className="h-3.5 w-3.5" />
             Discharge
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <p className="text-sm text-muted-foreground">
+        Are you sure you want to discharge{" "}
+        <span className="font-medium text-foreground">{patient.name}</span> ({patient.mrn})? This
+        will remove them from the floor census.
+      </p>
+    </ModalDialog>
   );
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Activity, ChevronRight, Database, Layers, ShieldAlert, Sparkles } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
-import { formatDateTimeUtc, formatTimeUtc } from "@/lib/format-time";
 import { SAFETY_AUTO_REJECT_THRESHOLD } from "@/lib/safety-alert-resolution";
 
 /* ------------------------------------------------------------------ */
@@ -170,7 +170,7 @@ export function UmlsResolutionTrail() {
             return (
               <div key={r.id} className="grid grid-cols-12 gap-2 py-2 text-xs">
                 <div className="col-span-2 font-mono text-[10px] text-slate-500">
-                  {formatTimeUtc(r.created_at, { seconds: true })}
+                  {formatTime(r.created_at, { seconds: true })}
                 </div>
                 <div className="col-span-1">
                   <span
@@ -308,7 +308,7 @@ export function CdsOverridesFeed() {
                     <ChevronRight
                       className={`h-3 w-3 text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
                     />
-                    {formatDateTimeUtc(r.created_at)}
+                    {formatDateTime(r.created_at)}
                   </div>
                   <div className="col-span-1 font-mono text-[10px] text-slate-700">{r.mrn}</div>
                   <div className="col-span-1 truncate text-[10px] text-slate-800 font-semibold">
@@ -389,14 +389,11 @@ export function CdsOverridesFeed() {
                       </div>
                       <DetailField
                         label="Fired At"
-                        value={r.fired_at ? formatDateTimeUtc(r.fired_at) : "—"}
+                        value={r.fired_at ? formatDateTime(r.fired_at) : "—"}
                         mono
                       />
-                      <DetailField
-                        label="Created At"
-                        value={formatDateTimeUtc(r.created_at)}
-                        mono
-                      />
+                      <DetailField label="Created At" value={formatDateTime(r.created_at)} mono />
+                      <DetailField label="Created At" value={formatDateTime(r.created_at)} mono />
                     </div>
                     <div>
                       <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 mb-1">
@@ -495,7 +492,7 @@ export function AutoApiEventsFeed() {
           {rows.map((r) => (
             <div key={r.id} className="grid grid-cols-12 gap-2 py-2 text-xs">
               <div className="col-span-2 font-mono text-[10px] text-slate-500">
-                {formatTimeUtc(r.created_at, { seconds: true })}
+                {formatTime(r.created_at, { seconds: true })}
               </div>
               <div className="col-span-4">
                 <span className="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase bg-slate-50 text-slate-700 border-slate-200 font-mono">

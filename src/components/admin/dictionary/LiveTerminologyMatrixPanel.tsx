@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Activity, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatTime } from "@/lib/format";
 
 type Row = {
   mrn: string;
@@ -158,8 +159,13 @@ export default function LiveTerminologyMatrixPanel() {
 
   const refresh = async () => {
     setLoading(true);
-    setRows(await loadRows());
-    setLoading(false);
+    try {
+      setRows(await loadRows());
+    } catch {
+      // keep the last rows; the next turn tries again
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -269,7 +275,7 @@ export default function LiveTerminologyMatrixPanel() {
                       {r.source}
                     </td>
                     <td className="px-3 py-2 text-[10px] text-slate-500">
-                      {r.at ? new Date(r.at).toLocaleTimeString() : ""}
+                      {r.at ? formatTime(r.at) : ""}
                     </td>
                   </tr>
                 ))

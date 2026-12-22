@@ -31,7 +31,7 @@ export function ModuleRibbon({
             ? "text-cyan-200"
             : "text-cyan-200";
   return (
-    <div className="border-b border-[#0a1a30] bg-gradient-to-r from-[#08172b] via-[#0c2340] to-[#0e2b4f] text-slate-100">
+    <div className="on-dark border-b border-[#0a1a30] bg-gradient-to-r from-[#08172b] via-[#0c2340] to-[#0e2b4f] text-slate-100">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 px-6 py-2">
         <div className="flex items-center gap-2">
           <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
