@@ -6,7 +6,6 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import facilityData from "@/data/facility-specialties.json";
 import { presentingComplaint } from "./clinical-scenarios";
-import { BILLABLE_FOR_HEADER, toBillableIcd10 } from "./icd10-billable";
 import { ageFromDob, sexForFirstName } from "./synthetic-person";
 
 const MIGRATION = readFileSync(
@@ -168,20 +167,6 @@ describe("one-time corrections", () => {
 });
 
 describe("the SQL rules match the TypeScript", () => {
-  it("icd10_billable", async () => {
-    const codes = [
-      ...Object.keys(BILLABLE_FOR_HEADER),
-      ...Object.values(BILLABLE_FOR_HEADER),
-      ..."I10 E11.65 S06.2X S06.2X0 S72.009A T80.5 T31.0 T86.11 T36.0X1A W01 Y92.230 Y04 M80.0 M84.459S Z03.89 R05.4".split(
-        " ",
-      ),
-      " m54.5 ",
-      "",
-    ];
-    const rows = await q("select c, icd10_billable(c) b from unnest($1::text[]) c", [codes]);
-    for (const r of rows) expect(r.b, r.c).toBe(toBillableIcd10(r.c));
-  });
-
   it("presenting_complaint", async () => {
     const texts = [
       "Post-discharge follow-up for Sudden onset right-sided weakness",

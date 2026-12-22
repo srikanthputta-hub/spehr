@@ -12,6 +12,7 @@ import {
 } from "@/lib/value-set-registry";
 import { templateForPresentation, type ConditionTemplate } from "./auto-doc-catalog";
 import { billableIcd10List } from "./icd10-billable";
+import { principalDiagnosis, type PrincipalCondition } from "./principal-diagnosis";
 import { routeDepartment, type Department } from "./chief-complaints";
 import { attendingFor } from "./medical-staff";
 import { composeReport } from "./radiology-reports";
@@ -1390,7 +1391,7 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
   const { data: patient, error: pErr } = await sb
     .from("patients")
     .select(
-      "id,mrn,name,first_name,last_name,room,facility_name,status,admission_time,discharge_time",
+      "id,mrn,name,first_name,last_name,room,facility_name,status,admission_time,discharge_time,chief_complaint,diagnosis,icd10_codes",
     )
     .eq("mrn", mrn)
     .maybeSingle();
@@ -1445,10 +1446,11 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
     })(),
     sb
       .from("conditions")
-      .select("icd10_code, icd10_display, onset_date, created_at, clinical_status")
+      .select("icd10_code, icd10_display, onset_date, created_at, clinical_status, category")
       .eq("mrn", mrn)
       .order("onset_date", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }),
     sb
       .from("custom_value_sets")
       .select("name, codes, clinical_application, status")
@@ -1511,26 +1513,12 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
     (r) => typeof r?.icd10_code === "string" && r.icd10_code.length > 0,
   );
   let icd10Codes: string[] = condsWithIcd10.map((r) => r.icd10_code as string);
-  // Primary diagnosis = earliest recorded active condition with an ICD-10 code
-  // (first non-'resolved' row after ordering by onset then created_at).
-  const primaryCond =
-    condsWithIcd10.find(
-      (r) => String(r?.clinical_status ?? "active").toLowerCase() !== "resolved",
-    ) ??
-    condsWithIcd10[0] ??
-    null;
-  const primaryIcd10: string | null = primaryCond?.icd10_code ?? null;
-  const primaryIcd10Display: string | null = primaryCond?.icd10_display ?? null;
-  if (icd10Codes.length === 0) {
-    const { data: pRow } = await sb
-      .from("patients")
-      .select("icd10_codes")
-      .eq("mrn", mrn)
-      .maybeSingle();
-    const arr = (pRow as any)?.icd10_codes;
-    if (Array.isArray(arr)) {
-      icd10Codes = arr.filter((c: unknown): c is string => typeof c === "string" && c.length > 0);
-    }
+  // The code the invoice is filed under. It has no effect on the charge lines below.
+  const principal = principalDiagnosis(p, (condRows ?? []) as PrincipalCondition[]);
+  if (icd10Codes.length === 0 && Array.isArray(p.icd10_codes)) {
+    icd10Codes = p.icd10_codes.filter(
+      (c: unknown): c is string => typeof c === "string" && c.length > 0,
+    );
   }
   icd10Codes = Array.from(new Set(icd10Codes));
 
@@ -1724,8 +1712,8 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
         issued_at: new Date().toISOString(),
         paid_at: null,
         discharged_at: p.discharge_time,
-        primary_diagnosis_icd10: primaryIcd10,
-        primary_diagnosis_display: primaryIcd10Display,
+        primary_diagnosis_icd10: principal.code,
+        primary_diagnosis_display: principal.display,
         payload: {} as any,
       } as never)
       .eq("id", invoiceId);
@@ -1745,8 +1733,8 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
         total,
         currency: "USD",
         discharged_at: p.discharge_time,
-        primary_diagnosis_icd10: primaryIcd10,
-        primary_diagnosis_display: primaryIcd10Display,
+        primary_diagnosis_icd10: principal.code,
+        primary_diagnosis_display: principal.display,
         payload: {} as any,
       } as never)
       .select("id")

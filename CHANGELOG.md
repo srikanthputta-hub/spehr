@@ -19,6 +19,11 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Invoices are filed under the principal diagnosis the chart supports instead of the first coded condition, which was
+  R69 (illness, unspecified) on about half of them. The order is: documented diagnosis, a disease or injury recorded
+  for the encounter, the symptom in the presenting complaint, a chronic condition, then R69. Charge and
+  risk-adjustment lines are unchanged. Migration `20261222190000_principal_diagnosis.sql` recodes unpaid R69 invoices
+  only and logs each change.
 - Medication safety: the database now checks every medication order on every path (`medication_safety_gate`). A drug
   that conflicts with a charted allergy, or an antithrombotic for an acute stroke before a head CT excludes
   haemorrhage, is held with its safety alert and cannot be dispensed or administered unless a named person overrides
