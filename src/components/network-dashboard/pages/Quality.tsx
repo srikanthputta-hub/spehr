@@ -7,13 +7,22 @@ import { Heatmap } from "../charts/Heatmap";
 import { RankedBars } from "../charts/RankedBars";
 import { FACILITIES } from "../tokens";
 import { int, pct, plural } from "../format";
-import { activeFacilities, applyFilters, inWindow, measure, total } from "../selectors";
+import {
+  activeFacilities,
+  applyFilters,
+  facilityTotal,
+  inWindow,
+  measure,
+  total,
+} from "../selectors";
+import { isPartial } from "../store";
 import {
   coverage,
   isCareGap,
   ruleLabel,
   suggestionLabel,
   tally,
+  topOf,
   type QualityCube,
   type QualityEvent,
 } from "../insights";
@@ -31,7 +40,7 @@ export function Quality(p: PageProps) {
   );
 }
 
-function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: QualityCube }) {
+function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: QualityCube }) {
   const facs = activeFacilities(f);
   const day = applyFilters(q.rows, f);
   const rows = day.filter((r) => r.h < f.win);
@@ -40,8 +49,12 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
 
   const alerts = of("alert");
   const gaps = rows.filter((r) => r.t === "cds" && isCareGap(r.k));
-  // Waiting is a state, not an event of the window: count it over everything loaded.
-  const waiting = total(of("alert", day), (r) => r.open);
+  // Waiting is a state, not an event of the window: every open alert counts, however old. Only the alerts of the last
+  // 24 hours carry a department and payer, so with one of those filters the count is limited to them, and says so.
+  const partial = isPartial(f);
+  const waiting = partial
+    ? total(of("alert", day), (r) => r.open)
+    : facilityTotal(now.alerts, f, (a) => a.open);
   const gapsOpen = total(
     of("cds", day).filter((r) => isCareGap(r.k)),
     (r) => r.open,
@@ -67,11 +80,12 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
     (r) => r.n,
   ).map((b) => b.key);
 
-  const cohorts = tally(
+  const matched = tally(
     applyFilters(q.cohorts, f),
     (r) => r.k,
     (r) => r.n,
-  ).slice(0, 12);
+  );
+  const cohorts = matched.slice(0, 12);
   const suggested = tally(
     of("cds"),
     (r) => r.k,
@@ -95,17 +109,19 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
         <KpiCard
           label="Waiting for review, now"
           value={int(waiting)}
-          note="usually decided in a minute"
+          note={partial ? "raised in the last 24 hours" : "usually decided in a minute"}
         />
         <KpiCard
           label="Medications stopped"
           value={int(count(of("stopped")))}
-          note={`by a safety alert, ${f.win} hours`}
+          note={period.alert ? `by a safety alert, ${period.alert}` : none}
         />
         <KpiCard
           label="Care gaps found"
           value={int(count(gaps))}
-          note={`${int(gapsOpen)} still open on current patients`}
+          note={
+            period.cds ? `${period.cds}; ${int(gapsOpen)} still open on current patients` : none
+          }
         />
         <KpiCard
           label="Critical lab results"
@@ -179,7 +195,7 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
 
       <ChartCard
         title="Condition cohorts"
-        sub="Admitted patients matched by a published value set, now. A patient can be in several."
+        sub={`${topOf(cohorts.length, matched.length)}Admitted patients matched by a published value set, now. A patient can be in several.`}
         className="col-span-12 min-[1100px]:col-span-5"
         table={{ head: ["Value set", "Patients"], rows: cohorts.map((b) => [b.key, b.value]) }}
       >

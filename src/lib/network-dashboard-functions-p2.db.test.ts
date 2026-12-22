@@ -9,10 +9,13 @@ import {
   NETWORK_METRICS_SEED,
 } from "./test-support/network-metrics-harness";
 
-const FUNCTIONS = readFileSync(
-  resolve(__dirname, "../../supabase/migrations/20261222100000_network_dashboard_functions_p2.sql"),
-  "utf8",
-);
+/** The phase 2 functions, then the corrections that replace three of them and nd_now. */
+const FUNCTIONS = [
+  "20261222100000_network_dashboard_functions_p2.sql",
+  "20261222150000_network_dashboard_qa_fixes.sql",
+]
+  .map((f) => readFileSync(resolve(__dirname, "../../supabase/migrations", f), "utf8"))
+  .join("\n");
 
 /** What phase 2 reads on top of the shared harness. */
 const SCHEMA = `
@@ -180,7 +183,7 @@ describe("network dashboard functions, phase 2", () => {
       ),
     ).toBe(30);
     expect(r.paid).toEqual([
-      expect.objectContaining({ fac: "Beta", n24: 1, a24: 400, auto24: 1, a6: 0 }),
+      expect.objectContaining({ fac: "Beta", n24: 1, a24: 400, auto24: 1, n6: 0, auto6: 0, a6: 0 }),
     ]);
     expect(r.median_hours_to_pay).toBe(3);
   });
@@ -190,8 +193,8 @@ describe("network dashboard functions, phase 2", () => {
     const set = (n: string) => t.sets.find((s: { name: string }) => s.name === n);
     expect(set("Anticoagulants")).toMatchObject({
       bound: 1,
-      uses: 1,
-      kinds: ["chart_chip"],
+      uses: 2, // its own chip, and the care gap that expects it
+      kinds: ["care_gap", "chart_chip"],
       reads: 0,
       alerts: 1,
     });
@@ -221,5 +224,58 @@ describe("network dashboard functions, phase 2", () => {
     expect(sum(t.uses, "waiting")).toBe(2);
     expect(t.requests).toContainEqual({ status: "awaiting_steward", n: 2 });
     expect(t.findings).toContainEqual({ kind: "inert_binding", status: "open", n: 1 });
+  });
+
+  it("nd_now and nd_terminology say when the alerts begin", async () => {
+    const since = (await call("nd_now()")).since.alert;
+    expect(since).toBeTruthy();
+    expect((await call("nd_terminology()")).since).toEqual({
+      alert: since,
+      cds: expect.any(String),
+    });
+  });
+
+  it("nd_orders_cube: one name per drug, complete lists, no result without a bucket", async () => {
+    await db.exec(`reset role;
+      delete from medication_orders; delete from lab_results;
+      insert into medication_orders(facility_name, patient_mrn, rxnorm_display, created_at)
+        select 'Beta', 'B1', d, now() - interval '20 hours' from unnest(array[
+          'Albuterol', 'albuterol sulfate', 'Piperacillin', 'piperacillin sodium', 'Piperacillin anhydrous',
+          'Potassium Chloride', 'sodium chloride 0.9%', 'ipratropium bromide monohydrate', 'heparin, porcine',
+          'Heparin 60 units/kg', 'amoxicillin-clavulanate', 'amoxicillin / clavulanate',
+          'amoxicillin 875 mg / clavulanate 125 mg oral tablet', 'amoxicillin sodium']) d;
+      -- 40 drugs ordered twice at Alpha, and one ordered once there but in the last 6 hours
+      insert into medication_orders(facility_name, patient_mrn, rxnorm_display, created_at)
+        select 'Alpha', 'A1', 'drug' || chr(65 + i / 26) || chr(65 + i % 26), now() - interval '20 hours'
+          from generate_series(0, 39) i, generate_series(1, 2);
+      insert into medication_orders(facility_name, patient_mrn, rxnorm_display, created_at)
+        values ('Alpha', 'A1', 'zoledronate', now() - interval '1 hour');
+      insert into lab_results(mrn, flag, created_at) values
+        ('A1', null, now()), ('A1', 'ABNORMAL', now()), ('A1', 'High', now());
+      set role anon`);
+    const o = await call("nd_orders_cube()");
+    type Item = { t: string; k: string; fac: string; n6: number; n24: number };
+    const at = (fac: string): Item[] => o.items.filter((i: Item) => i.t === "med" && i.fac === fac);
+    expect(Object.fromEntries(at("Beta").map((i) => [i.k, i.n24]))).toEqual({
+      Albuterol: 2,
+      Piperacillin: 3,
+      "Potassium Chloride": 1,
+      "Sodium Chloride": 1,
+      Ipratropium: 1,
+      Heparin: 2,
+      "Amoxicillin / Clavulanate": 3,
+      Amoxicillin: 1,
+    });
+    expect(at("Alpha")).toContainEqual(expect.objectContaining({ k: "Zoledronate", n6: 1 }));
+    expect(at("Alpha").length).toBeLessThan(41);
+    expect(at("Alpha").find((i) => i.k === "Other")!.n24).toBeGreaterThan(0);
+    for (const fac of ["Alpha", "Beta"])
+      expect(at(fac).reduce((n, i) => n + i.n24, 0)).toBe(
+        sum(
+          o.rows.filter((r: { fac: string }) => r.fac === fac),
+          "med",
+        ),
+      );
+    expect(["unflagged", "high", "normal"].map((k) => sum(o.rows, k))).toEqual([2, 1, 0]);
   });
 });

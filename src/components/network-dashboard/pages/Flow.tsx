@@ -227,8 +227,8 @@ export function Flow({ now, flow, completed, completedFailed, filters: f, dispat
       </ChartCard>
 
       <ChartCard
-        title="Patients completed per day"
-        sub="Records retired by the retention job, by UTC day, last 90 days"
+        title="Patient records retired per day"
+        sub="Removed by the retention job after discharge, by UTC day, last 90 days"
         tag="Network only"
         className="col-span-12 min-[1100px]:col-span-5"
         table={

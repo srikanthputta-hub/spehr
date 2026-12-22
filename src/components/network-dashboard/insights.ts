@@ -2,7 +2,7 @@
  * Phase 2 pages (Quality, Orders, Revenue, Terminology, Compare): what their nd_* functions return, and the pure
  * selectors between that and the charts.
  */
-import { FACILITIES, NOT_RECORDED } from "./tokens";
+import { FACILITIES, NOT_RECORDED, OTHER } from "./tokens";
 import type { LiveWindow } from "@/lib/network-dashboard-search";
 import type { Filters } from "./store";
 import type { Bar, FacilityStats, FlowRow } from "./selectors";
@@ -29,7 +29,8 @@ export type QualityCube = {
   cohorts: (Dims & { k: string; n: number })[];
 };
 
-export const FLAGS = ["normal", "low", "high", "critical"] as const;
+/** unflagged: the flag is missing or not a known one */
+export const FLAGS = ["normal", "low", "high", "critical", "unflagged"] as const;
 export type Flag = (typeof FLAGS)[number];
 export type OrderRow = Dims & { h: number } & Partial<Record<"med" | "lab" | "rad" | Flag, number>>;
 type Windowed<P extends string> = Record<`${P}${LiveWindow}`, number>;
@@ -38,13 +39,15 @@ export type OrdersCube = {
   since: { lab: string | null };
   median_secs: Partial<Record<"med" | "lab" | "rad", number>>;
   rows: OrderRow[];
+  /** Complete per facility: what is not listed by name is in the row "Other". */
   items: ({ t: "med" | "lab" | "rad"; k: string; fac: string } & Windowed<"n">)[];
 };
 
 export type RevenueCube = {
   as_of: string;
   charges: ({ fac: string; k: string } & Windowed<"a">)[];
-  paid: ({ fac: string; auto24: number } & Windowed<"a"> & Windowed<"n">)[];
+  /** auto: automatic payments among n */
+  paid: ({ fac: string } & Windowed<"a"> & Windowed<"n"> & Partial<Windowed<"auto">>)[];
   median_hours_to_pay: number | null;
 };
 
@@ -57,6 +60,7 @@ export type ValueSet = {
   codes: number;
   /** consumers bound to the set */
   bound: number;
+  /** configured uses that name the set, as their own set or in their settings, and the kinds of those uses */
   uses: number;
   kinds: string[];
   /** Consumers record a read at most once per 10 minutes, so this is a floor. */
@@ -69,6 +73,8 @@ export type ValueSet = {
 export type RuleKind = "alert" | "order_set" | "care_gap";
 export type TerminologyData = {
   as_of: string;
+  /** when the alerts and suggestions behind the 24-hour counts begin */
+  since?: { alert: string | null; cds: string | null };
   tracking_since: string | null;
   sets: ValueSet[];
   uses: { kind: string; n: number; waiting: number }[];
@@ -140,7 +146,7 @@ const USE_KINDS: Record<string, string> = {
 };
 export const kindLabel = (k: string) => USE_KINDS[k] ?? readable(k);
 
-/** Packet stages in working order. Withdrawn and rejected packets have left the pipeline. */
+/** Packet stages in working order. Withdrawn and rejected packets have left it. */
 export const STAGES: [status: string, label: string][] = [
   ["draft", "Draft"],
   ["needs_clinical_decision", "Needs clinical decision"],
@@ -151,6 +157,8 @@ export const STAGES: [status: string, label: string][] = [
   ["imported", "Imported"],
   ["bound", "Bound"],
 ];
+/** Stages where nothing is left to author. */
+const FINISHED = ["published", "imported", "bound"];
 export const stageLabel = (s: string) => STAGES.find(([k]) => k === s)?.[1] ?? readable(s);
 const REQUESTS: Record<string, string> = {
   awaiting_steward: "Awaiting steward",
@@ -163,9 +171,10 @@ export const requestLabel = (k: string) => REQUESTS[k] ?? readable(k);
 /* ---------- windows ---------- */
 /**
  * The period a figure really covers: "since 20:10 UTC" when its source started inside the window, else
- * "last 24 hours". null when the source is still empty.
+ * "last 24 hours". null when the source is still empty; undefined means the start is not known.
  */
-export function coverage(since: string | null, asOf: string, win: number): string | null {
+export function coverage(since: string | null | undefined, asOf: string, win: number) {
+  if (since === undefined) return `last ${win} hours`;
   if (!since) return null;
   const from = new Date(asOf).getTime() - win * 3_600_000;
   return new Date(since).getTime() > from ? `since ${utcTime(since)} UTC` : `last ${win} hours`;
@@ -192,6 +201,19 @@ export function tally<T>(rows: T[], key: (r: T) => string, get: (r: T) => number
         a.key.localeCompare(b.key),
     );
 }
+
+/** The largest `max` named items, then one "Other" bar for all the rest, so the bars add up to every order. */
+export function topWithOther(bars: Bar[], max = 10): Bar[] {
+  const named = bars.filter((b) => b.key !== OTHER);
+  const top = named.slice(0, max);
+  const sum = (x: Bar[]) => x.reduce((n, b) => n + b.value, 0);
+  const rest = sum(bars) - sum(top);
+  return rest > 0 ? [...top, { key: OTHER, value: rest }] : top;
+}
+
+/** "Top 12 of 18. " in front of a subtitle when a list is cut; empty when it is whole. */
+export const topOf = (shown: number, all: number) =>
+  shown < all ? `Top ${shown} of ${all}. ` : "";
 
 /** Rows of a facility-only source that are in the facility filter. */
 export const inFacilities = <T extends { fac: string }>(rows: T[], f: Filters): T[] => {
@@ -303,7 +325,11 @@ export function terminologySummary(t: TerminologyData) {
     usesWaiting: t.uses.reduce((n, u) => n + u.waiting, 0),
     steward: sum(t.requests, (r) => r.status === "awaiting_steward"),
     requests: sum(t.requests),
-    inPipeline: sum(t.packets, (p) => STAGES.some(([k]) => k === p.status)),
+    inPipeline: sum(
+      t.packets,
+      (p) => STAGES.some(([k]) => k === p.status) && !FINISHED.includes(p.status),
+    ),
+    finished: sum(t.packets, (p) => FINISHED.includes(p.status)),
     leftPipeline: sum(t.packets, (p) => !STAGES.some(([k]) => k === p.status)),
     findingsOpen: sum(t.findings, (f) => open(f.status)),
     findingsClosed: sum(t.findings, (f) => !open(f.status)),
@@ -321,28 +347,47 @@ export type CompareMeasure = {
   label: string;
   get: (s: FacilityStats) => number | null;
   format: (n: number) => string;
+  /** A share: its difference is in percentage points, not a percentage of a percentage. */
+  share?: true;
 };
 export const compareMeasures = (
   win: number,
   alerts: (fac: string) => number,
   recalls: (fac: string) => number,
+  alertPeriod = "last 24 hours",
 ): CompareMeasure[] => {
   const share = (a: number, b: number) => (b ? a / b : null);
   const percent = (n: number) => pct(n, 1);
   return [
-    { label: "Occupancy, now", get: (s) => (s.beds ? s.occupancy : null), format: percent },
-    { label: "Past target, now", get: (s) => share(s.late, s.census), format: percent },
+    {
+      label: "Occupancy, now",
+      get: (s) => (s.beds ? s.occupancy : null),
+      format: percent,
+      share: true,
+    },
+    {
+      label: "Past target, now",
+      get: (s) => share(s.late, s.census),
+      format: percent,
+      share: true,
+    },
     { label: `Admissions, ${win}h`, get: (s) => s.admissions, format: int },
     { label: "Average stay", get: (s) => s.avgStay, format: (n) => `${n.toFixed(2)} h` },
     {
       label: "Returning patients",
       get: (s) => share(recalls(s.name), s.admissions),
       format: percent,
+      share: true,
     },
     { label: `Billed, ${win}h`, get: (s) => s.billed, format: usd },
     { label: "Average invoice", get: (s) => share(s.billed, s.invoices), format: usd },
-    { label: "Unspecified diagnosis", get: (s) => share(s.r69, s.invoices), format: percent },
-    { label: "Safety alerts, 24h", get: (s) => alerts(s.name), format: int },
+    {
+      label: "Unspecified diagnosis",
+      get: (s) => share(s.r69, s.invoices),
+      format: percent,
+      share: true,
+    },
+    { label: `Alerts, ${alertPeriod}`, get: (s) => alerts(s.name), format: int },
   ];
 };
 
@@ -353,7 +398,10 @@ export type RangeRow = {
   mean: number;
   meanText: string;
   value: string;
-  /** the focus against the network average, e.g. "+9%"; "average" within half a percent */
+  /**
+   * the focus against the facility average (each facility counts the same): "+9%", or "+9 pts" for a share;
+   * "average" within half of one
+   */
   diff: string;
 };
 export function rangeRows(
@@ -371,7 +419,8 @@ export function rangeRows(
     const x = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
     const mean = vals.reduce((n, y) => n + y.v, 0) / (vals.length || 1);
     const me = vals.find((y) => y.s.key === focus)?.v;
-    const d = me === undefined || !mean ? 0 : Math.round((100 * (me - mean)) / mean);
+    const d =
+      me === undefined || !mean ? 0 : Math.round((100 * (me - mean)) / (m.share ? 1 : mean));
     return {
       label: m.label,
       at: vals.map(({ s, v }) => ({
@@ -384,7 +433,12 @@ export function rangeRows(
       mean: x(mean),
       meanText: vals.length ? m.format(mean) : "n/a",
       value: me === undefined ? "n/a" : m.format(me),
-      diff: me === undefined ? "" : d === 0 ? "average" : `${d > 0 ? "+" : "−"}${Math.abs(d)}%`,
+      diff:
+        me === undefined
+          ? ""
+          : d === 0
+            ? "average"
+            : `${d > 0 ? "+" : "−"}${Math.abs(d)}${m.share ? " pts" : "%"}`,
     };
   });
 }

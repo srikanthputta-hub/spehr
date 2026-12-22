@@ -100,6 +100,7 @@ const FLAGGED: Record<Flag, number[]> = {
   high: [17, 11, 12, 6, 15],
   critical: [2, 6, 1, 0, 1],
   low: [4, 4, 9, 1, 3],
+  unflagged: [0, 0, 0, 0, 0],
 };
 const orderRows = (): OrderRow[] => {
   const out: OrderRow[] = [];
@@ -215,6 +216,8 @@ export const fixtureRevenue: RevenueCube = {
     n6: Math.round(n / 4),
     n12: Math.round(n / 2),
     n24: n,
+    auto6: Math.round(n / 4),
+    auto12: Math.round(n / 2),
     auto24: n,
     a6: a / 4,
     a12: a / 2,
@@ -574,6 +577,7 @@ const waitingFor = (name: string, kinds: string, uses = 1, stage: string | null 
 
 export const fixtureTerminology: TerminologyData = {
   as_of: "2026-12-22T09:36:00.000Z",
+  since: { alert: SINCE, cds: SINCE },
   tracking_since: "2026-12-11T17:45:04.083Z",
   requests_since: "2026-11-12T12:16:27.496Z",
   sets: SETS.map(

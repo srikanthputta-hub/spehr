@@ -144,32 +144,35 @@ function CohortTileView({
   if (variant === "card") {
     return (
       <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={`Currently admitted ${noun} patients — open list`}
-            className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full transition-colors ${
-              (count ?? 0) > 0
-                ? "border-red-300 hover:border-red-400"
-                : "border-slate-200 hover:border-slate-300"
-            } ${className}`}
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
-                Admitted · {tile.label}
-                <InfoHint className="ml-1.5" text={hintText} />
+        <div className={`relative ${className}`}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Currently admitted ${noun} patients — open list`}
+              className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full h-full transition-colors ${
+                (count ?? 0) > 0
+                  ? "border-red-300 hover:border-red-400"
+                  : "border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                {/* the padding is for the hint, which sits on top: a button must not contain a button */}
+                <div className="pr-7 text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
+                  Admitted · {tile.label}
+                </div>
+                <div className="grid place-items-center h-8 w-8 rounded-md bg-red-50 text-red-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
               </div>
-              <div className="grid place-items-center h-8 w-8 rounded-md bg-red-50 text-red-700">
-                <AlertTriangle className="h-5 w-5" />
+              <div className="mt-2 text-3xl font-bold text-slate-900 flex items-center gap-2">
+                {display}
+                <ChevronDown className="h-4 w-4 text-slate-400" />
               </div>
-            </div>
-            <div className="mt-2 text-3xl font-bold text-slate-900 flex items-center gap-2">
-              {display}
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            </div>
-            <div className="mt-1 text-xs text-slate-500">{tile.subtitle}</div>
-          </button>
-        </PopoverTrigger>
+              <div className="mt-1 text-xs text-slate-500">{tile.subtitle}</div>
+            </button>
+          </PopoverTrigger>
+          <InfoHint className="absolute right-[60px] top-[27px]" text={hintText} />
+        </div>
         <PopoverContent align="start" className="w-80 p-2">
           {list}
         </PopoverContent>
@@ -179,24 +182,28 @@ function CohortTileView({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex items-center gap-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-rose-100 transition-colors text-left"
-        >
-          <AlertTriangle className="h-4 w-4 text-rose-600 flex-none" />
-          <div className="flex flex-col leading-none">
-            <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-700 font-semibold">
-              Admitted · {tile.label}
-              <InfoHint className="ml-0.5" text={hintText} />
+      <div className="relative inline-flex">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-rose-100 transition-colors text-left"
+          >
+            <AlertTriangle className="h-4 w-4 text-rose-600 flex-none" />
+            <div className="flex flex-col leading-none">
+              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-700 font-semibold">
+                Admitted · {tile.label}
+                {/* room for the hint, which sits on top */}
+                <span className="ml-0.5 h-[18px] w-[18px]" aria-hidden />
+              </div>
+              <div className="text-lg font-bold tabular-nums text-rose-900 flex items-center gap-1">
+                {display}
+                <ChevronDown className="h-3 w-3 text-rose-500" />
+              </div>
             </div>
-            <div className="text-lg font-bold tabular-nums text-rose-900 flex items-center gap-1">
-              {display}
-              <ChevronDown className="h-3 w-3 text-rose-500" />
-            </div>
-          </div>
-        </button>
-      </PopoverTrigger>
+          </button>
+        </PopoverTrigger>
+        <InfoHint className="absolute right-[13px] top-[9px]" text={hintText} />
+      </div>
       <PopoverContent align="start" className="w-80 p-2">
         {list}
       </PopoverContent>
