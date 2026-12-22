@@ -1,0 +1,47 @@
+import { AlertOctagon } from "lucide-react";
+import type { OrderSafety } from "@/hooks/useOrderSafety";
+
+/** The interruptive alert at drug selection, and the reason needed to order past it. */
+export function OrderSafetyPanel({
+  safety,
+  reason,
+  onReason,
+}: {
+  safety: OrderSafety;
+  reason: string;
+  onReason: (v: string) => void;
+}) {
+  if (safety.state === "checking")
+    return <p className="text-[11px] text-slate-500">Checking allergies and interactions…</p>;
+  if (safety.state === "failed")
+    return (
+      <p
+        role="alert"
+        className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900"
+      >
+        The allergy and interaction check could not run. Check the chart yourself; a conflicting
+        order will still be held for review.
+      </p>
+    );
+  if (safety.alerts.length === 0) return null;
+  return (
+    <div role="alert" className="space-y-1.5 rounded border-2 border-red-400 bg-red-50 p-2">
+      {safety.alerts.map((a) => (
+        <div key={a.ruleKey} className="flex items-start gap-1.5 text-[12px] text-red-900">
+          <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-red-600" />
+          <span>
+            <b className="uppercase">Stop · {a.kind}</b> {a.message}
+            {a.drug_b ? ` (with ${a.drug_b})` : ""}
+          </span>
+        </div>
+      ))}
+      <input
+        value={reason}
+        onChange={(e) => onReason(e.target.value)}
+        aria-label="Override reason"
+        placeholder="Reason to order anyway (required)"
+        className="w-full rounded border border-red-300 bg-white px-2 py-1 text-[12px]"
+      />
+    </div>
+  );
+}

@@ -38,6 +38,8 @@ export function SemanticAutocomplete({
   const [err, setErr] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
   const lastQuery = useRef<string>("");
+  // The text just picked: searching it again would reopen the list over the form's buttons.
+  const pickedText = useRef<string | null>(null);
 
   useEffect(() => {
     if (!autoApi) {
@@ -47,7 +49,7 @@ export function SemanticAutocomplete({
     }
     if (timer.current) window.clearTimeout(timer.current);
     const term = value.trim();
-    if (term.length < 2) {
+    if (term.length < 2 || value === pickedText.current) {
       setItems([]);
       setOpen(false);
       return;
@@ -100,7 +102,10 @@ export function SemanticAutocomplete({
     <div className="relative">
       <input
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          pickedText.current = null;
+          onChange(e.target.value);
+        }}
         placeholder={placeholder}
         onFocus={() => items.length > 0 && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -122,6 +127,8 @@ export function SemanticAutocomplete({
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault();
+                pickedText.current = s.display;
+                lastQuery.current = "";
                 onChange(s.display);
                 onSelect?.(s);
                 setOpen(false);
@@ -130,7 +137,7 @@ export function SemanticAutocomplete({
             >
               <Search className="h-3 w-3 mt-0.5 text-slate-400 flex-shrink-0" />
               <div className="flex-1">
-                <div className="text-slate-900">{s.display}</div>
+                <div className="font-medium text-slate-900">{s.display || s.code}</div>
                 <div className="text-[10px] font-mono text-slate-500">
                   {s.source} · {s.code}
                 </div>

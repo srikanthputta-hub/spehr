@@ -19,6 +19,14 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Medication safety: the database now checks every medication order on every path (`medication_safety_gate`). A drug
+  that conflicts with a charted allergy, or an antithrombotic for an acute stroke before a head CT excludes
+  haemorrhage, is held with its safety alert and cannot be dispensed or administered unless a named person overrides
+  it with a reason. Home medications are recorded as `Home Medication`, never given automatically. Automatic alert
+  decisions are signed "Auto (simulation)", never a doctor, and never override an allergy alert. A pharmacist
+  verification is recorded before a dose is dispensed. Order entry warns when a drug is chosen, has dose, route,
+  frequency and an imaging tab, and closes its suggestion list on select; suggested order sets can be ordered, and
+  dismissing one needs a reason. Migration `20261222160000_medication_safety.sql`.
 - Simulated data and chart content are coherent (QA B-004 to B-007, B-011 to B-015, B-028, B-034, B-035). One vitals
   model (`src/lib/vitals.ts`) feeds the nursing board, physician board, telemetry strip, "Vitals: Current" and the
   flowsheet, with units, reference ranges and H / L / critical text; a missing value is unknown, never critical.

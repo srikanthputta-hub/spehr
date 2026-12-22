@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
  * Auto-decision threshold for safety alerts.
  *
  *   risk_score >= SAFETY_AUTO_REJECT_THRESHOLD → auto-Reject
- *   risk_score <  SAFETY_AUTO_REJECT_THRESHOLD → auto-Override
+ *   risk_score <  SAFETY_AUTO_REJECT_THRESHOLD → auto-Override (never an allergy alert)
  *
  * Keep this in sync with the literal value baked into the Postgres
  * function `public.sweep_stalled_clinical_orders()` — search for
@@ -12,12 +12,25 @@ import { supabase } from "@/integrations/supabase/client";
  */
 export const SAFETY_AUTO_REJECT_THRESHOLD = 50;
 
+/** Who an automatic decision is attributed to: never a doctor. The sweep in the database uses the same name. */
+export const AUTO_DECIDER = "Auto (simulation)";
+
+/** What happens to an alert nobody reviewed in time. An allergy alert is never overridden automatically. Pure. */
+export function autoDecisionFor(alert: {
+  kind: string;
+  risk_score: number | null;
+}): "Rejected" | "Overridden" {
+  return alert.kind === "Drug-Allergy" || (alert.risk_score ?? 50) >= SAFETY_AUTO_REJECT_THRESHOLD
+    ? "Rejected"
+    : "Overridden";
+}
+
 export type DbSafetyAlert = {
   id: string;
   mrn: string;
   patient_name: string | null;
   facility_name: string | null;
-  kind: "Drug-Allergy" | "Drug-Drug";
+  kind: "Drug-Allergy" | "Drug-Drug" | "Clinical-Acuity";
   drug: string;
   drug_b: string | null;
   allergy_name: string | null;
@@ -232,20 +245,6 @@ export function buildAlternateMed(
 }
 
 /* ------------------------------------------------------------------ */
-/*  Look up ordering physician for the linked medication order.        */
-/* ------------------------------------------------------------------ */
-export async function lookupOrderingPhysician(medOrderId: string | null): Promise<string> {
-  if (!medOrderId) return "Attending Physician";
-  const { data } = await supabase
-    .from("medication_orders")
-    .select("ordering_physician")
-    .eq("id", medOrderId)
-    .maybeSingle();
-  const name = (data as any)?.ordering_physician;
-  return name && String(name).trim() ? String(name) : "Attending Physician";
-}
-
-/* ------------------------------------------------------------------ */
 /*  Side-effects when an alert resolves (manual or SLA auto).          */
 /* ------------------------------------------------------------------ */
 export async function resolveAlertSideEffects(
@@ -296,7 +295,8 @@ export async function resolveAlertSideEffects(
     .update({ status: "REJECTED_SAFETY_ALERT", updated_at: decidedAt })
     .eq("id", c.medication_order_id);
 
-  if (!original) return;
+  // A condition alert (antithrombotic in a stroke, ...) has no substitute drug: a person decides what is next.
+  if (!original || c.kind === "Clinical-Acuity") return;
   const alt = buildAlternateMed(c);
   const originalName =
     (original as any).drug_name ?? (original as any).medication_name ?? c.drug ?? "prior order";

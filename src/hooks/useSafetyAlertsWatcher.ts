@@ -45,6 +45,7 @@ export function useSafetyAlertsWatcher() {
             medication_name: rec.medication_name,
             drug_name: rec.drug_name,
             medication_order_id: rec.id,
+            status: rec.status,
           }).catch((e) => console.warn("[safety-alerts] med rule failed", e));
         },
       )

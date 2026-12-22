@@ -2,8 +2,6 @@ import { createFileRoute, Link, useParams, useNavigate } from "@tanstack/react-r
 import { formatDate, formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { autoCodeLab, autoCodeMedication } from "@/lib/auto-code";
-import { confirmDuplicateOrder, findRecentDuplicateOrder } from "@/lib/duplicate-order-guard";
 import { allergyList, allergySummary } from "@/lib/allergies";
 import {
   careProfileFor,
@@ -51,6 +49,8 @@ import { attendingFor, hashString } from "@/lib/medical-staff";
 import { ConditionFlagChips } from "@/components/patient/ConditionFlagChips";
 import DischargeConformanceBanner from "@/components/patient/DischargeConformanceBanner";
 import SafetyAlertBanner from "@/components/patient/SafetyAlertBanner";
+import { CdsProtocolModal, type CdsSuggestionRow } from "@/components/patient/CdsProtocolModal";
+import { OrdersDialog } from "@/components/patient/OrdersDialog";
 import ClinicalTriggersBanner from "@/components/patient/ClinicalTriggersBanner";
 import { PreventiveScreeningList } from "@/components/patient/PreventiveScreeningWidget";
 import { cdsButtonLabel } from "@/lib/care-gaps";
@@ -78,18 +78,6 @@ import { titleHead } from "@/lib/page-title";
 /* ------------------------------------------------------------------ */
 /* CDS active suggestion hook — reads cds_suggestions table + realtime */
 /* ------------------------------------------------------------------ */
-type CdsSuggestionRow = {
-  id: string;
-  mrn: string;
-  suggestion_id: string;
-  label: string;
-  severity: string;
-  items: string[];
-  trigger_code: string | null;
-  trigger_display: string | null;
-  fired_at: string | null;
-  dismissed: boolean;
-};
 function useCdsActiveSuggestion(mrn: string): {
   suggestion: CdsSuggestionRow | null;
   refresh: () => void;
@@ -129,73 +117,6 @@ function useCdsActiveSuggestion(mrn: string): {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mrn]);
   return { suggestion: row, refresh: load };
-}
-
-function CdsProtocolModal({
-  suggestion,
-  onDismiss,
-  onClose,
-}: {
-  suggestion: CdsSuggestionRow;
-  onDismiss: () => Promise<void> | void;
-  onClose: () => void;
-}) {
-  const [checked, setChecked] = useState<Record<number, boolean>>({});
-  const [dismissing, setDismissing] = useState(false);
-  const handleDismiss = async () => {
-    setDismissing(true);
-    try {
-      await onDismiss();
-    } finally {
-      setDismissing(false);
-    }
-  };
-  return (
-    <ModalDialog
-      title={suggestion.label}
-      size="lg"
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            onClick={onClose}
-            className="rounded border border-slate-300 bg-white px-3 h-8 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            Close
-          </button>
-          <button
-            onClick={handleDismiss}
-            disabled={dismissing}
-            className="rounded bg-red-600 text-white px-3 h-8 text-[11.5px] font-bold uppercase tracking-wider hover:bg-red-700 disabled:opacity-50"
-          >
-            {dismissing ? "Dismissing…" : "Dismiss Protocol"}
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        {suggestion.trigger_display && (
-          <p className="text-[12px] text-slate-600">
-            <span className="font-semibold">Triggered by:</span> {suggestion.trigger_display}
-            {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
-          </p>
-        )}
-        <ul className="space-y-1.5">
-          {suggestion.items.map((it, i) => (
-            <li key={i} className="flex items-start gap-2 text-[12.5px] text-slate-800">
-              <input
-                type="checkbox"
-                checked={!!checked[i]}
-                onChange={(e) => setChecked((c) => ({ ...c, [i]: e.target.checked }))}
-                className="mt-0.5"
-              />
-              <span>{it}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </ModalDialog>
-  );
 }
 
 export const Route = createFileRoute("/patient/$mrn")({
@@ -2161,12 +2082,6 @@ function PatientChart() {
   const [signing, setSigning] = useState(false);
   const [cdsPanelOpen, setCdsPanelOpen] = useState(false);
   const { suggestion: cdsSuggestion, refresh: refreshCds } = useCdsActiveSuggestion(mrn);
-  const dismissCds = async () => {
-    if (!cdsSuggestion) return;
-    await supabase.from("cds_suggestions").update({ dismissed: true }).eq("id", cdsSuggestion.id);
-    setCdsPanelOpen(false);
-    refreshCds();
-  };
 
   const openSign = () => {
     if (pending.length === 0) {
@@ -2307,6 +2222,13 @@ function PatientChart() {
     );
   }
 
+  const orderPatient = {
+    id: patient.id,
+    mrn: patient.mrn,
+    name: `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown",
+    facility: patient.facility_name ?? "Memorial Hospital",
+    indication: patient.diagnosis || patient.chief_complaint || null,
+  };
   const fullName =
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
   const codeStatus = (patient.code_status ?? "").trim() || "Full Code";
@@ -2477,7 +2399,7 @@ function PatientChart() {
 
       {ordersOpen && (
         <OrdersDialog
-          patient={patient}
+          patient={orderPatient}
           automationEnabled={automationEnabled}
           onClose={() => setOrdersOpen(false)}
         />
@@ -2488,8 +2410,13 @@ function PatientChart() {
       <ClinicalTriggersBanner mrn={patient.mrn} />
       {cdsPanelOpen && cdsSuggestion && (
         <CdsProtocolModal
+          key={cdsSuggestion.id}
           suggestion={cdsSuggestion}
-          onDismiss={dismissCds}
+          patient={orderPatient}
+          onDismissed={() => {
+            setCdsPanelOpen(false);
+            refreshCds();
+          }}
           onClose={() => setCdsPanelOpen(false)}
         />
       )}
@@ -2816,309 +2743,6 @@ function ToolbarBtn({
         </span>
       ) : null}
     </button>
-  );
-}
-
-/* ---------- Terminology search (LOINC / RxNorm autocomplete) ---------- */
-function TerminologySearch({
-  kind,
-  value,
-  onChange,
-  placeholder,
-}: {
-  kind: "lab" | "med";
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-}) {
-  const [query, setQuery] = useState(value);
-  const [results, setResults] = useState<{ code: string; display: string }[]>([]);
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    setQuery(value);
-  }, [value]);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    const t = setTimeout(async () => {
-      try {
-        const url =
-          kind === "lab"
-            ? `https://clinicaltables.nlm.nih.gov/api/loinc_items/v3/search?terms=${encodeURIComponent(q)}&df=LOINC_NUM,LONG_COMMON_NAME&maxList=10`
-            : `https://clinicaltables.nlm.nih.gov/api/rxterms/v3/search?terms=${encodeURIComponent(q)}&maxList=10`;
-        const r = await fetch(url);
-        const j = await r.json();
-        if (cancelled) return;
-        const rows: string[][] = Array.isArray(j?.[3]) ? j[3] : [];
-        const codes: string[] = Array.isArray(j?.[1]) ? j[1] : [];
-        const out =
-          kind === "lab"
-            ? rows.map((row) => ({ code: row[0] ?? "", display: row[1] ?? row[0] ?? "" }))
-            : codes.map((c, i) => ({ code: c, display: rows[i]?.[0] ?? c }));
-        setResults(out.filter((x) => x.display));
-        setOpen(true);
-      } catch {
-        if (!cancelled) setResults([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [query, kind]);
-
-  const pick = (display: string) => {
-    onChange(display);
-    setQuery(display);
-    setOpen(false);
-  };
-
-  return (
-    <div className="relative mt-1">
-      <input
-        type="text"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          onChange(e.target.value);
-        }}
-        onFocus={() => results.length && setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        placeholder={placeholder}
-        className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
-      />
-      {open && (results.length > 0 || loading) && (
-        <div className="absolute z-10 mt-1 w-full max-h-60 overflow-auto bg-white border border-slate-200 rounded shadow-lg">
-          {loading && (
-            <div className="px-2 py-1.5 text-[11px] text-slate-500">
-              Searching {kind === "lab" ? "LOINC" : "RxNorm"}…
-            </div>
-          )}
-          {results.map((r, i) => (
-            <button
-              key={`${r.code}-${i}`}
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(r.display);
-              }}
-              className="w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b border-slate-100 last:border-0"
-            >
-              <div className="text-slate-900">{r.display}</div>
-              {r.code && (
-                <div className="text-[10px] text-slate-500 font-mono">
-                  {kind === "lab" ? "LOINC" : "RxCUI"} {r.code}
-                </div>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function OrdersDialog({
-  patient,
-  automationEnabled,
-  onClose,
-}: {
-  patient: PatientRecord;
-  automationEnabled: boolean;
-  onClose: () => void;
-}) {
-  const [kind, setKind] = useState<"lab" | "med">("lab");
-  const [testType, setTestType] = useState("");
-  const [drug, setDrug] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  // Synchronous re-entrancy lock (H2 QA fix) — a ref, not the `submitting`
-  // state, so a near-simultaneous second click can't slip through before
-  // React re-renders the disabled button.
-  const submitLockRef = useRef(false);
-  const patientName = `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown";
-
-  const submit = async () => {
-    if (submitLockRef.current) return;
-    submitLockRef.current = true;
-    setSubmitting(true);
-    try {
-      if (kind === "lab") {
-        // Duplicate-order guard (H2 QA fix): same patient + same test type
-        // within a short window almost certainly means a double-submit.
-        const dup = await findRecentDuplicateOrder({
-          mrn: patient.mrn,
-          table: "lab_orders",
-          matchColumns: { test_type: testType },
-        });
-        if (dup.isDuplicate && !confirmDuplicateOrder(dup.ageSeconds ?? 0)) {
-          return;
-        }
-        const { data: inserted, error } = await supabase
-          .from("lab_orders")
-          .insert({
-            patient_mrn: patient.mrn,
-            patient_name: patientName,
-            facility_name: patient.facility_name ?? "Memorial Hospital",
-            requested_by: "Provider",
-            test_type: testType,
-            clinical_condition: patient.chief_complaint ?? null,
-            status: "Ordered",
-            ordered_by: "Human",
-            source: "patient-orders",
-          } as any)
-          .select("id")
-          .single();
-        if (error) throw error;
-        if (inserted?.id) {
-          autoCodeLab(testType, {
-            resourceId: inserted.id,
-            mrn: patient.mrn,
-            resolver: "patient-orders",
-          });
-        }
-        toast.success(`Lab ordered: ${testType} (sent to live lab queue)`);
-      } else {
-        const [name, ...rest] = drug.split(" ");
-        const dose = rest.slice(0, 2).join(" ");
-        // Duplicate-order guard (H2 QA fix): same patient + same drug/dose/
-        // route/frequency within a short window almost certainly means a
-        // double-submit, not two genuinely separate orders.
-        const dup = await findRecentDuplicateOrder({
-          mrn: patient.mrn,
-          table: "medication_orders",
-          matchColumns: { drug_name: name, dose, route: "PO", frequency: "Q6H PRN" },
-        });
-        if (dup.isDuplicate && !confirmDuplicateOrder(dup.ageSeconds ?? 0)) {
-          return;
-        }
-        const { data: inserted, error } = await supabase
-          .from("medication_orders")
-          .insert({
-            patient_id: patient.id,
-            patient_mrn: patient.mrn,
-            mrn: patient.mrn,
-            patient_name: patientName,
-            drug_name: name,
-            drug: name,
-            medication: drug,
-            medication_name: drug,
-            name: drug,
-            dose,
-            route: "PO",
-            frequency: "Q6H PRN",
-            status: "Ordered",
-            ordered_by: "Human",
-            facility_name: patient.facility_name ?? "Memorial Hospital",
-            ordering_physician: "Provider",
-          } as any)
-          .select("id")
-          .single();
-        if (error) throw error;
-        if (inserted?.id) {
-          autoCodeMedication(drug, {
-            resourceId: inserted.id,
-            mrn: patient.mrn,
-            resolver: "patient-orders",
-          });
-        }
-        toast.success(`Medication ordered: ${drug} (sent to live pharmacy queue)`);
-      }
-      onClose();
-    } catch (e: any) {
-      toast.error(e.message ?? "Failed to submit order");
-    } finally {
-      submitLockRef.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <ModalDialog
-      title={`New Order — ${patientName}`}
-      size="md"
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 bg-white hover:bg-slate-100"
-          >
-            Cancel
-          </button>
-          <button
-            disabled={submitting}
-            onClick={submit}
-            className="px-3 py-1.5 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-1"
-          >
-            {submitting ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Plus className="h-3 w-3" />
-            )}{" "}
-            Submit Order
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="flex gap-2">
-          <button
-            onClick={() => setKind("lab")}
-            className={`flex-1 py-1.5 text-xs rounded border ${kind === "lab" ? "bg-blue-600 text-white border-blue-600" : "bg-white border-slate-300 text-slate-700"}`}
-          >
-            Lab Order
-          </button>
-          <button
-            onClick={() => setKind("med")}
-            className={`flex-1 py-1.5 text-xs rounded border ${kind === "med" ? "bg-blue-600 text-white border-blue-600" : "bg-white border-slate-300 text-slate-700"}`}
-          >
-            Medication
-          </button>
-        </div>
-        {kind === "lab" ? (
-          <div>
-            <label className="text-[11px] text-slate-600 uppercase tracking-wider">
-              Test Type · LOINC
-            </label>
-            <TerminologySearch
-              kind="lab"
-              value={testType}
-              onChange={setTestType}
-              placeholder="Search LOINC (e.g. CBC, troponin, glucose)…"
-            />
-          </div>
-        ) : (
-          <div>
-            <label className="text-[11px] text-slate-600 uppercase tracking-wider">
-              Medication · RxNorm
-            </label>
-            <TerminologySearch
-              kind="med"
-              value={drug}
-              onChange={setDrug}
-              placeholder="Search RxNorm (e.g. acetaminophen, lisinopril)…"
-            />
-          </div>
-        )}
-        <div
-          className={`text-[11px] rounded px-2 py-1.5 border ${automationEnabled ? "bg-success-soft border-success/30 text-success" : "bg-warning-soft border-warning/30 text-warning"}`}
-        >
-          {automationEnabled
-            ? "Automation ON — order runs the allergy/interaction safety check and auto-approves only if it's clear; a conflict holds it for pharmacist verification."
-            : "Manual mode — order will go to verification queue."}
-        </div>
-      </div>
-    </ModalDialog>
   );
 }
 
