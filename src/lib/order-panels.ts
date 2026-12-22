@@ -24,7 +24,7 @@ import {
   usesKey,
   type UsesSnapshot,
 } from "../../supabase/functions/_shared/value-set-uses";
-import { labLoincAliases } from "./lab-loinc-map";
+import { labLoincAliases, lookupLabLoinc } from "./lab-loinc-map";
 
 export const ORDER_PANEL_CONSUMER = "Physician Order Panels";
 export const ORDER_PANEL_CONSUMER_FILE = "src/components/physician/OrderPanelPicker.tsx";
@@ -45,7 +45,7 @@ export type PanelSetRow = {
 export type OrderPanel = {
   setId: string;
   setName: string;
-  source: "use" | "library";
+  source: "use" | "library" | "builtin";
   label: string;
   description: string;
   category: string | null;
@@ -179,6 +179,104 @@ export function buildOrderPanels(input: {
   return out;
 }
 
+const builtin = (
+  id: string,
+  label: string,
+  category: string,
+  description: string,
+  tests: string[],
+): OrderPanel => {
+  // The test names are the ones the lab simulation knows, so an ordered member gets a real result.
+  const members = tests.flatMap((display) => {
+    const hit = lookupLabLoinc(display);
+    return hit ? [{ code: hit.code, display }] : [];
+  });
+  return {
+    setId: `builtin:${id}`,
+    setName: label,
+    source: "builtin",
+    label,
+    description,
+    category,
+    order: 0,
+    maxMembers: ORDER_PANEL_DEFAULT_MAX_MEMBERS,
+    system: "LOINC",
+    codes: members,
+    members,
+    truncated: false,
+  };
+};
+
+const BMP = [
+  "Sodium",
+  "Potassium",
+  "Chloride",
+  "Bicarbonate",
+  "BUN",
+  "Creatinine",
+  "Glucose",
+  "Calcium",
+];
+
+/** Common panels offered while no panel is published in the value set library. */
+export const DEFAULT_ORDER_PANELS: OrderPanel[] = [
+  builtin("cbc", "Complete Blood Count (CBC)", "Hematology", "Anemia, infection, bleeding", [
+    "WBC",
+    "Hemoglobin",
+    "Hematocrit",
+    "Platelets",
+    "Neutrophils, absolute",
+  ]),
+  builtin("bmp", "Basic Metabolic Panel (BMP)", "Chemistry", "Electrolytes, kidney, glucose", BMP),
+  builtin(
+    "cmp",
+    "Comprehensive Metabolic Panel (CMP)",
+    "Chemistry",
+    "The basic panel plus liver tests and proteins",
+    [...BMP, "ALT", "AST", "Alkaline Phosphatase", "Total Bilirubin", "Albumin", "Total Protein"],
+  ),
+  builtin("troponin", "Troponin Series", "Cardiac", "Three draws for suspected ACS", [
+    "Troponin I (0 h)",
+    "Troponin I (3 h)",
+    "Troponin I (6 h)",
+  ]),
+  builtin(
+    "sepsis",
+    "Sepsis Bundle Labs",
+    "Sepsis",
+    "Lactate, two blood cultures and organ function; antibiotics and fluids are ordered separately",
+    [
+      "Lactate",
+      "Blood Culture (set 1)",
+      "Blood Culture (set 2)",
+      "Procalcitonin",
+      "WBC",
+      "Platelets",
+      "Creatinine",
+      "Total Bilirubin",
+      "INR",
+    ],
+  ),
+  builtin("coag", "Coagulation Panel", "Coagulation", "Bleeding or anticoagulation", [
+    "Prothrombin Time",
+    "INR",
+    "aPTT",
+    "Fibrinogen",
+    "D-dimer",
+  ]),
+  builtin("abg", "Arterial Blood Gas (ABG)", "Blood Gas", "Oxygenation and acid-base", [
+    "Arterial pH",
+    "Arterial pCO2",
+    "Arterial pO2",
+    "Arterial Bicarbonate",
+  ]),
+];
+
+/** The published panels, or the built-in ones when none is published. Pure. */
+export function panelsToOffer(published: OrderPanel[]): OrderPanel[] {
+  return published.length > 0 ? published : DEFAULT_ORDER_PANELS;
+}
+
 /** "Showing first 25 of 40 codes" when a panel orders fewer codes than its set holds, else null. Pure. */
 export function truncationNote(panel: Pick<OrderPanel, "truncated" | "members" | "codes">) {
   return panel.truncated
@@ -233,7 +331,7 @@ export type PanelOrderContext = {
 
 /** The lab_orders rows for the members to order (same shape the picker always inserted). Pure. */
 export function panelOrderRows(
-  panel: Pick<OrderPanel, "setName">,
+  panel: Pick<OrderPanel, "setName"> & Partial<Pick<OrderPanel, "source">>,
   codes: PanelCode[],
   ctx: PanelOrderContext,
 ) {
@@ -248,7 +346,7 @@ export function panelOrderRows(
     status: "Pending Collection",
     loinc_code: c.code,
     loinc_display: c.display,
-    coding_source: `value-set:${panel.setName}`,
+    coding_source: `${panel.source === "builtin" ? "built-in-panel" : "value-set"}:${panel.setName}`,
     coded_at: now,
     source: "physician-order-panel",
   }));

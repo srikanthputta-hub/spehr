@@ -9,6 +9,7 @@ import { loadConsumerSets, loadValueSetUses } from "@/lib/value-set-uses";
 import {
   ORDER_PANEL_CONSUMER,
   buildOrderPanels,
+  panelsToOffer,
   submitOrderPanel,
   truncationNote,
   type OrderPanel,
@@ -26,7 +27,8 @@ interface Props {
 /**
  * Value-set–driven physician order panel.
  * Lists the published LOINC sets that have an enabled `order_panel` use for "Physician Order Panels" (label,
- * category, order and member cap from the use), then every other published LOINC/Mixed set as before, and
+ * category, order and member cap from the use), then every other published LOINC/Mixed set as before (or the
+ * built-in panels when there is neither), and
  * one-click stages the members as PENDING lab_orders pre-coded with their LOINC concept. At most the panel's
  * member cap is ordered, and members the patient already has an active order for are skipped
  * (src/lib/order-panels.ts).
@@ -53,13 +55,17 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
     ])
       .then(([library, snap, bound]) => {
         setSets(
-          buildOrderPanels({
-            library,
-            snap,
-            bound: bound as unknown as Map<string, PanelSetRow>,
-          }),
+          panelsToOffer(
+            buildOrderPanels({
+              library,
+              snap,
+              bound: bound as unknown as Map<string, PanelSetRow>,
+            }),
+          ),
         );
       })
+      // The library could not be read: the built-in panels can still be ordered.
+      .catch(() => setSets(panelsToOffer([])))
       .finally(() => {
         setLoading(false);
         setFetched(true);
@@ -104,13 +110,13 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
   };
 
   const headerHint = useMemo(() => {
-    if (!autoApi) return "AUTO API engine OFF — value sets unavailable.";
-    if (loading) return "Loading published value sets…";
-    if (!fetched) return "Click to view published order panels.";
-    if (sets.length === 0)
-      return "No published LOINC panels — publish one in System Admin → AUTO API.";
+    if (loading) return "Loading order panels…";
+    if (!fetched) return "Click to view order panels.";
+    if (sets[0]?.source === "builtin")
+      return `${sets.length} built-in panels. Panels published in the Value Set Library replace them.`;
+    if (!autoApi) return "AUTO API engine OFF — published panels cannot be ordered.";
     return `${sets.length} published panel${sets.length === 1 ? "" : "s"} available.`;
-  }, [autoApi, loading, fetched, sets.length]);
+  }, [autoApi, loading, fetched, sets]);
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white">
@@ -123,8 +129,8 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
           <FlaskConical className="h-4 w-4 text-violet-600" />
           <div className="text-left">
             <div className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1">
-              Order Panels (Value-Set Driven)
-              <InfoHint text="Pre-built lab bundles authored in System Admin → Medical Dictionary → Value Set Library. Clicking a panel one-shot submits every member LOINC code as an individual PENDING lab order, each already pre-coded — no separate auto-coder round trip needed." />
+              Lab Order Panels
+              <InfoHint text="Lab bundles published in System Admin → Medical Dictionary → Value Set Library, or the built-in ones when none is published. Clicking a panel one-shot submits every member LOINC code as an individual PENDING lab order, each already pre-coded — no separate auto-coder round trip needed." />
             </div>
             <div className="text-[11px] text-slate-500">{headerHint}</div>
           </div>
@@ -139,9 +145,6 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
             <div className="text-xs text-slate-500 flex items-center gap-2">
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…
             </div>
-          )}
-          {!loading && sets.length === 0 && (
-            <div className="text-xs text-slate-500 italic">No published LOINC panels yet.</div>
           )}
           {sets.map((panel) => (
             <div
@@ -167,7 +170,7 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
                 <div className="mt-1 flex flex-wrap gap-1">
                   {panel.members.slice(0, 6).map((c) => (
                     <span
-                      key={c.code}
+                      key={c.display}
                       className="inline-flex items-center gap-1 rounded-full bg-violet-100 text-violet-800 border border-violet-200 px-1.5 py-0.5 text-[10px]"
                     >
                       <span className="font-mono">{c.code}</span>
@@ -183,7 +186,7 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
               </div>
               <button
                 type="button"
-                disabled={!autoApi || submittingId === panel.setId}
+                disabled={(panel.source !== "builtin" && !autoApi) || submittingId === panel.setId}
                 onClick={() => submitPanel(panel)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#0c2340] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0c2340]/90 disabled:opacity-50 shrink-0"
               >
