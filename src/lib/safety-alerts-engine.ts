@@ -24,6 +24,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   loadPublishedValueSetsForConsumer,
+  recordValueSetReads,
   requestTerminologyUpdate,
 } from "@/lib/value-set-registry";
 import {
@@ -72,6 +73,8 @@ type VsRow = {
  * condition alert, and how, is data (value_set_uses, use_type condition_alert); the drug rules look theirs up by name.
  */
 export const SAFETY_ALERTS_CONSUMER = "Safety Alerts Engine";
+/** Rule 1's own consumer label in value_set_dependencies; its sets come from the catalogue, not the consumer cache. */
+const DRUG_ALLERGY_CONSUMER = "Safety Alerts Engine · Drug-Allergy";
 const VS_TTL_MS = 5 * 60_000;
 
 export async function ensureValueSetsLoaded(): Promise<Map<string, VsRow>> {
@@ -386,7 +389,7 @@ async function loadAllergyPairs(publishedVs: VsRow[]): Promise<AllergyPair[]> {
   const { data, error } = await (supabase as any)
     .from("value_set_dependencies")
     .select("value_set_id, lookup_mode, purpose")
-    .eq("consumer", "Safety Alerts Engine · Drug-Allergy")
+    .eq("consumer", DRUG_ALLERGY_CONSUMER)
     .not("value_set_id", "is", null);
   if (error || !data) {
     console.warn("[safety-alerts] allergy pair lookup failed", error?.message);
@@ -498,10 +501,22 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
         });
       }
 
+      // The catalogue holds every published set, so only the sets this check rests on count as read: those that
+      // matched, or the bound pairs below.
+      recordValueSetReads(
+        DRUG_ALLERGY_CONSUMER,
+        matches.map((m) => m.vs),
+      );
+
       // Allergen-set + drug-set pairs: an allergy coded only by its SNOMED substance (how every penicillin
       // allergy here is coded) conflicts with an RxNorm drug in the paired drug set, with no name matching.
       if (matches.length === 0) {
-        const pm = pairAllergyMatch(await loadAllergyPairs(publishedVs), chartAllergies, code);
+        const pairs = await loadAllergyPairs(publishedVs);
+        recordValueSetReads(
+          DRUG_ALLERGY_CONSUMER,
+          pairs.flatMap((p) => [...p.allergenSets, ...p.drugSets]) as VsRow[],
+        );
+        const pm = pairAllergyMatch(pairs, chartAllergies, code);
         if (pm) {
           matches.push({
             vs: pm.drugSet as VsRow,

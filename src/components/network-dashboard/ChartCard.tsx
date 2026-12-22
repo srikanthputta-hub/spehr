@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
-
-export type TableData = { head: string[]; rows: (string | number)[][] };
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { CardTools, DataTable } from "./CardTools";
+import type { TableData } from "./export";
 
 /**
- * Card frame for every visual. `table` is the same data as a table for screen readers. `tag` names a filter the
+ * Card frame for every visual. `table` is exactly what the visual plots: "View as table" shows it, "Download CSV"
+ * exports it, and screen readers always get it. Leave it out while there is nothing to plot. `tag` names a filter the
  * visual cannot honour, so a reader never takes a facility total for a department total.
  */
 export function ChartCard({
@@ -12,6 +13,7 @@ export function ChartCard({
   tag,
   table,
   className = "",
+  style,
   children,
 }: {
   title: string;
@@ -19,55 +21,43 @@ export function ChartCard({
   tag?: string | false;
   table?: TableData;
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
+  const [asTable, setAsTable] = useState(false);
+  const data = table?.rows.length ? table : undefined;
   return (
     <section
       aria-label={title}
       className={`flex min-w-0 flex-col rounded-lg border border-nd-line bg-nd-card px-4 pb-3 pt-3.5 ${className}`}
+      style={style}
     >
       <div className="mb-2.5 flex items-start gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="text-[13.5px] font-semibold leading-snug">{title}</h2>
           {sub && <div className="mt-px text-xs text-nd-ink-2">{sub}</div>}
         </div>
         {tag && (
-          <span className="ml-auto flex-none whitespace-nowrap rounded bg-warning-soft px-1.5 py-px text-[11px] text-nd-watch">
+          <span className="flex-none whitespace-nowrap rounded bg-warning-soft px-1.5 py-px text-[11px] text-nd-watch">
             {tag}
           </span>
         )}
+        {data && (
+          <CardTools
+            title={title}
+            table={data}
+            shown={asTable}
+            onToggle={() => setAsTable(!asTable)}
+          />
+        )}
       </div>
-      <div className="min-w-0 flex-1">{children}</div>
-      {table && (
-        <div className="sr-only">
-          <table>
-            <caption>{title}, as a table</caption>
-            <thead>
-              <tr>
-                {table.head.map((h) => (
-                  <th key={h} scope="col">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {table.rows.map((r) => (
-                <tr key={String(r[0])}>
-                  {r.map((c, i) =>
-                    i ? (
-                      <td key={i}>{c}</td>
-                    ) : (
-                      <th key={i} scope="row">
-                        {c}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {data && asTable ? (
+        <DataTable title={title} table={data} />
+      ) : (
+        <>
+          <div className="min-w-0 flex-1">{children}</div>
+          {data && <DataTable title={title} table={data} hidden />}
+        </>
       )}
     </section>
   );

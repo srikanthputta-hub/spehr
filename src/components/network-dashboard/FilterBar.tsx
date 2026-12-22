@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import { WINDOWS } from "@/lib/network-dashboard-search";
+import { HISTORY_DAYS, LIVE_WINDOWS, type HistoryWindow } from "@/lib/network-dashboard-search";
 import { FACILITIES } from "./tokens";
 import { hasFilters, type FilterAction, type Filters } from "./store";
 import { Swatch } from "./ChartCard";
@@ -7,9 +7,9 @@ import { Swatch } from "./ChartCard";
 const group =
   "inline-flex h-8 max-w-full overflow-x-auto rounded-md border border-nd-line bg-nd-card";
 const seg =
-  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[12.5px] font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent";
+  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[12.5px] font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink";
 const select =
-  "h-8 min-w-0 max-w-[190px] flex-1 rounded-md border border-nd-line bg-nd-card px-2 text-[12.5px] font-medium sm:flex-none";
+  "h-8 min-w-0 max-w-[190px] flex-1 rounded-md border border-nd-line bg-nd-card px-2 text-[12.5px] font-medium disabled:cursor-not-allowed disabled:opacity-55 sm:flex-none";
 
 export function FilterBar({
   filters: f,
@@ -17,6 +17,7 @@ export function FilterBar({
   departments,
   payers,
   windowOnly = false,
+  history = false,
 }: {
   filters: Filters;
   dispatch: Dispatch<FilterAction>;
@@ -24,11 +25,13 @@ export function FilterBar({
   payers: string[];
   /** For a page that has its own facility picker. */
   windowOnly?: boolean;
+  /** 7 or 30 days: the snapshots carry facility only, so the other two menus rest. */
+  history?: boolean;
 }) {
   return (
     <div className="z-20 flex flex-wrap items-center gap-2 bg-nd-bg py-3 min-[1100px]:sticky min-[1100px]:top-0">
       <div role="group" aria-label="Time window" className={group}>
-        {WINDOWS.map((w) => (
+        {LIVE_WINDOWS.map((w) => (
           <button
             key={w}
             type="button"
@@ -39,15 +42,15 @@ export function FilterBar({
             Last {w}h
           </button>
         ))}
-        {[7, 30].map((d) => (
+        {(Object.keys(HISTORY_DAYS) as HistoryWindow[]).map((w) => (
           <button
-            key={d}
+            key={w}
             type="button"
             className={seg}
-            disabled
-            title={`Needs ${d} days of hourly snapshots. Collection has only just started.`}
+            aria-pressed={f.win === w}
+            onClick={() => dispatch({ type: "window", win: w })}
           >
-            {d} days
+            {HISTORY_DAYS[w]} days
           </button>
         ))}
       </div>
@@ -78,6 +81,12 @@ export function FilterBar({
           </div>
           <select
             aria-label="Department"
+            disabled={history}
+            title={
+              history
+                ? "History is kept by facility. Choose 24 hours or less to filter."
+                : undefined
+            }
             className={`${select} ${f.dept ? "!bg-nd-mark-soft font-semibold" : ""}`}
             value={f.dept ?? ""}
             onChange={(e) =>
@@ -92,6 +101,12 @@ export function FilterBar({
           </select>
           <select
             aria-label="Payer"
+            disabled={history}
+            title={
+              history
+                ? "History is kept by facility. Choose 24 hours or less to filter."
+                : undefined
+            }
             className={`${select} ${f.payer ? "!bg-nd-mark-soft font-semibold" : ""}`}
             value={f.payer ?? ""}
             onChange={(e) =>

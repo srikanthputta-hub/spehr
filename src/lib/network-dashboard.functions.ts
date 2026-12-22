@@ -14,6 +14,7 @@ import type {
   RevenueCube,
   TerminologyData,
 } from "@/components/network-dashboard/insights";
+import type { DimHistory, History } from "@/components/network-dashboard/history";
 
 /**
  * Read functions of the network dashboard: one per nd_* database function. Aggregates are kept for 10 seconds per
@@ -71,6 +72,15 @@ export const getNetworkRevenue = createServerFn({ method: "GET" }).handler(() =>
 export const getNetworkTerminology = createServerFn({ method: "GET" }).handler(() =>
   rpc<TerminologyData>("nd_terminology"),
 );
+
+/* Phase 3: the 7 and 30-day windows, from the snapshot tables. */
+const days = (d: number) => (d === 30 ? 30 : 7);
+export const getNetworkHistory = createServerFn({ method: "GET" })
+  .inputValidator(days)
+  .handler(({ data }) => rpc<History>("nd_history", { p_days: data }));
+export const getNetworkHistoryDims = createServerFn({ method: "GET" })
+  .inputValidator(days)
+  .handler(({ data }) => rpc<DimHistory>("nd_history_dims", { p_days: data }));
 
 export type PatientQuery = {
   facilities: string[] | null;

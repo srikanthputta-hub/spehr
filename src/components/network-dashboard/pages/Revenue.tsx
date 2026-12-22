@@ -1,10 +1,12 @@
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart, Legend } from "../ChartCard";
 import { DeltaNote, KpiCard } from "../KpiCard";
-import { KPI_ROW, PageGate } from "../PageGate";
+import { KpiGroup } from "../KpiGroup";
+import { PageGate } from "../PageGate";
 import { RankedBars } from "../charts/RankedBars";
 import { BilledColumns, Waterfall } from "../charts/finance-charts";
 import { hourRange, int, pct, plural, usd } from "../format";
+import { money } from "../export";
 import { isPartial } from "../store";
 import {
   activeFacilities,
@@ -68,7 +70,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
 
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className={KPI_ROW}>
+      <KpiGroup>
         <KpiCard
           label={`Billed, ${last}`}
           value={usd(billed)}
@@ -116,18 +118,18 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
           unit={r.median_hours_to_pay === null ? undefined : "hours"}
           note="24h median, auto-pay rule"
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Billed by hour"
         sub="By hour of discharge, stacked by facility. Times in UTC."
         className="col-span-12 min-[1100px]:col-span-8"
         table={{
-          head: ["Hour", ...facs.map((x) => x.name), "Total"],
+          head: ["Hour", ...facs.map((x) => `${x.name} (USD)`), "Total (USD)"],
           rows: points.map((p) => [
             hourRange(flow.as_of, p.h),
-            ...facs.map((x) => usd(p[x.key])),
-            usd(p.total),
+            ...facs.map((x) => money(p[x.key])),
+            money(p.total),
           ]),
         }}
       >
@@ -145,6 +147,10 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
         title="Billed by payer"
         sub="Select a bar to filter the page."
         className="col-span-12 min-[1100px]:col-span-4"
+        table={{
+          head: ["Payer", "Billed (USD)"],
+          rows: payers.map((b) => [b.key, money(b.value)]),
+        }}
       >
         <RankedBars
           items={payers}
@@ -164,8 +170,8 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
         tag={facTag}
         className="col-span-12 min-[1100px]:col-span-7"
         table={{
-          head: ["Charge", "Amount", "Share"],
-          rows: steps.map((s) => [s.label, usd(s.value), pct(s.value, sum)]),
+          head: ["Charge", "Amount (USD)", "Share"],
+          rows: steps.map((s) => [s.label, money(s.value), pct(s.value, sum)]),
         }}
       >
         {steps.length ? (
@@ -185,6 +191,10 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
         title="Average invoice by department"
         sub="Departments with 5 or more invoices. Select a bar to filter the page."
         className="col-span-12 min-[1100px]:col-span-5"
+        table={{
+          head: ["Department", "Average invoice (USD)"],
+          rows: departments.map((b) => [b.key, money(b.value)]),
+        }}
       >
         <RankedBars
           items={departments}

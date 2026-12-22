@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
+import { KpiGroup } from "../KpiGroup";
 import { PageGate } from "../PageGate";
 import { Cell } from "../Scorecard";
 import { RankedBars } from "../charts/RankedBars";
@@ -58,7 +59,7 @@ function TerminologyBody({
   const s = terminologySummary(t);
   const live = t.sets.filter((x) => x.status === "published");
   const shown = kind ? t.sets.filter((x) => x.kinds.includes(kind)) : t.sets;
-  const read = shown.filter((x) => x.status === "published" && x.reads > 0);
+  const read = shown.filter((x) => x.status === "published" && x.reads > 0).slice(0, 14);
   const unread = live.filter((x) => x.reads === 0);
   const since = day(t.tracking_since);
   const uses = t.uses
@@ -78,7 +79,7 @@ function TerminologyBody({
 
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className="col-span-12 grid grid-cols-2 gap-3 min-[900px]:grid-cols-4">
+      <KpiGroup grid="grid-cols-2 min-[900px]:grid-cols-4">
         <KpiCard
           label="Published value sets"
           value={int(s.published)}
@@ -125,7 +126,7 @@ function TerminologyBody({
           value={int(s.findingsOpen)}
           note={`${int(s.findingsClosed)} closed or dismissed`}
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Which value sets are working"
@@ -146,7 +147,7 @@ function TerminologyBody({
         }}
       >
         <RankedBars
-          items={read.slice(0, 14).map((x) => ({ key: x.name, value: x.reads }))}
+          items={read.map((x) => ({ key: x.name, value: x.reads }))}
           title={(k) => `${k}, read by ${read.find((x) => x.name === k)!.readers.join(", ")}`}
           unit="reads"
           labelWidth={250}
@@ -207,6 +208,15 @@ function TerminologyBody({
         title="Uses waiting for a value set"
         sub="Configured already, but silent until the set they name is published"
         className="col-span-12"
+        table={{
+          head: ["Value set", "Uses", "Kinds", "Authoring stage"],
+          rows: t.waiting.map((w) => [
+            w.name,
+            w.uses,
+            w.kinds.map(kindLabel).join(", "),
+            w.stage ? stageLabel(w.stage) : "No packet by this name",
+          ]),
+        }}
       >
         {t.waiting.length ? (
           <ul className="grid gap-x-9 min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3">
@@ -283,6 +293,13 @@ function TerminologyBody({
         title="Check before retiring"
         sub="Published sets no engine has been seen to read, and open audit findings"
         className="col-span-12 min-[1100px]:col-span-4"
+        table={{
+          head: ["Item", "Detail"],
+          rows: [
+            ...unread.map((x) => [x.name, whyUnread(x)]),
+            ...findings.map((f) => [readable(f.kind), plural(f.n, "open finding")]),
+          ],
+        }}
       >
         <ul>
           {unread.map((x) => (
@@ -319,6 +336,20 @@ function TerminologyBody({
           </>
         }
         className="col-span-12"
+        table={{
+          head: SET_HEAD,
+          rows: shown.map((x) => [
+            x.name,
+            SET_STATE[setState(x)],
+            x.vocab ?? "",
+            x.codes,
+            x.bound,
+            x.uses,
+            x.reads,
+            x.last_read ? x.last_read.slice(0, 16).replace("T", " ") : "never",
+            x.alerts,
+          ]),
+        }}
       >
         <SetTable sets={shown} asOf={t.as_of} />
       </ChartCard>
@@ -328,7 +359,7 @@ function TerminologyBody({
 
 const whyUnread = (x: ValueSet) =>
   x.alerts > 0
-    ? `In use: ${plural(x.alerts, "alert")} named it in 24 hours. The read counter misses this path.`
+    ? `In use: ${plural(x.alerts, "alert")} named it in 24 hours. No read is recorded yet, so do not judge it by that count.`
     : x.bound > 0
       ? `Bound to ${plural(x.bound, "consumer")}, published ${day(x.published)}`
       : `Nothing is bound to it, published ${day(x.published)}`;
@@ -385,6 +416,18 @@ const PILL: Record<SetState, string> = {
   retired: "bg-nd-mark-soft text-nd-ink-2",
 };
 
+const SET_HEAD = [
+  "Value set",
+  "State",
+  "Code system",
+  "Codes",
+  "Consumers",
+  "Uses",
+  "Reads",
+  "Last read",
+  "Alerts, 24h",
+];
+
 function SetTable({ sets, asOf }: { sets: ValueSet[]; asOf: string }) {
   if (!sets.length) return <EmptyChart>No value set in the library has this use yet.</EmptyChart>;
   const max = Math.max(1, ...sets.map((x) => x.reads));
@@ -400,17 +443,7 @@ function SetTable({ sets, asOf }: { sets: ValueSet[]; asOf: string }) {
       <table className="w-full text-[12.5px] tabular-nums">
         <thead>
           <tr>
-            {[
-              "Value set",
-              "State",
-              "Code system",
-              "Codes",
-              "Consumers",
-              "Uses",
-              "Reads",
-              "Last read",
-              "Alerts, 24h",
-            ].map((h, i) => (
+            {SET_HEAD.map((h, i) => (
               <th
                 key={h}
                 scope="col"

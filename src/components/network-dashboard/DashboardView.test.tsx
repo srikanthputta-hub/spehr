@@ -176,7 +176,9 @@ describe("Revenue cycle", () => {
     expect(kpi(out, "Collected, last 24h")).toContain("$318.4K");
     expect(kpi(out, "Issue to payment")).toContain("3.1 hours");
     expect(out).toContain("How the bill builds up, as a table");
-    expect(out).toMatch(/<th scope="row">Total<\/th><td>\$331\.0K<\/td><td>100%<\/td>/);
+    expect(out).toMatch(
+      /<th scope="row"[^>]*>Total<\/th><td[^>]*>\$331\.0K<\/td><td[^>]*>100%<\/td>/,
+    );
     expect(out).toContain("Kaiser Permanente, $61.9K billed. Filter the page");
     expect(out).toContain("Neurosurgery, $1,586 average invoice");
   });

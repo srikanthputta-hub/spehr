@@ -34,7 +34,7 @@ export function AttentionList({
                 type="button"
                 aria-label={`View: ${i.title}`}
                 onClick={() => onGo(i.go!)}
-                className="self-start rounded p-1 text-xs font-semibold text-nd-accent hover:underline"
+                className="nd-tools self-start rounded p-1 text-xs font-semibold text-nd-accent hover:underline"
               >
                 View
               </button>

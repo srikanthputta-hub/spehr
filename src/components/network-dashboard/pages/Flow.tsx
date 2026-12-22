@@ -1,6 +1,7 @@
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart, Legend } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
+import { KpiGroup } from "../KpiGroup";
 import { Heatmap } from "../charts/Heatmap";
 import { DailyLine, InOutColumns, StackedColumns } from "../charts/time-charts";
 import { FACILITIES, NOT_RECORDED } from "../tokens";
@@ -53,7 +54,7 @@ export function Flow({ now, flow, completed, completedFailed, filters: f, dispat
 
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className="col-span-12 grid grid-cols-2 gap-3 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-6">
+      <KpiGroup>
         <KpiCard
           label="Admitted now"
           value={int(admitted)}
@@ -84,7 +85,7 @@ export function Flow({ now, flow, completed, completedFailed, filters: f, dispat
           value={int(facilityTotal(now.booked_24h, f, (r) => r.n))}
           note={isPartial(f) ? "All departments and payers" : "follow-up visits due to arrive"}
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Admissions and discharges by hour"
@@ -141,6 +142,15 @@ export function Flow({ now, flow, completed, completedFailed, filters: f, dispat
         }
         tag={facTag}
         className="col-span-12"
+        table={{
+          head: ["Facility", "Beds", "Occupied", "In turnover", "Free"],
+          rows: FACILITIES.flatMap((x) => {
+            const b = now.beds.find((r) => r.fac === x.name);
+            return b
+              ? [[x.name, b.total, b.occupied, b.turnover, b.total - b.occupied - b.turnover]]
+              : [];
+          }),
+        }}
       >
         <div className="grid grid-cols-1 gap-[18px] min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
           {FACILITIES.map((x) => {

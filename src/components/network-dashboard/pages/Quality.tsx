@@ -1,7 +1,8 @@
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
-import { KPI_ROW, PageGate } from "../PageGate";
+import { KpiGroup } from "../KpiGroup";
+import { PageGate } from "../PageGate";
 import { Heatmap } from "../charts/Heatmap";
 import { RankedBars } from "../charts/RankedBars";
 import { FACILITIES } from "../tokens";
@@ -70,7 +71,7 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
     applyFilters(q.cohorts, f),
     (r) => r.k,
     (r) => r.n,
-  );
+  ).slice(0, 12);
   const suggested = tally(
     of("cds"),
     (r) => r.k,
@@ -89,7 +90,7 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
 
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className={KPI_ROW}>
+      <KpiGroup>
         <KpiCard label="Safety alerts" value={int(count(alerts))} note={period.alert ?? none} />
         <KpiCard
           label="Waiting for review, now"
@@ -116,7 +117,7 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
           value={pct(r69, inv)}
           note={`${int(r69)} of ${plural(inv, "invoice")}, ${f.win} hours`}
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Alerts by rule"
@@ -183,7 +184,7 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
         table={{ head: ["Value set", "Patients"], rows: cohorts.map((b) => [b.key, b.value]) }}
       >
         <RankedBars
-          items={cohorts.slice(0, 12)}
+          items={cohorts}
           unit="admitted patients"
           labelWidth={215}
           empty="No current patient in this selection matches a published SNOMED CT value set."
@@ -214,8 +215,8 @@ function QualityBody({ q, flow, filters: f, dispatch }: PageProps & { q: Quality
         sub={`Share of invoices coded R69, last ${f.win} hours`}
         className="col-span-12 min-[1100px]:col-span-3"
         table={{
-          head: ["Facility", "Coded R69", "Invoices"],
-          rows: rates.map((x) => [x.name, x.r69, x.inv]),
+          head: ["Facility", "Rate", "Coded R69", "Invoices"],
+          rows: rates.map((x) => [x.name, pct(x.r69, x.inv), x.r69, x.inv]),
         }}
       >
         <RankedBars

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DASHBOARD_PAGES } from "@/lib/network-dashboard-search";
 import { fixtureFlow, fixtureNow } from "./fixtures";
 import { fixtureOrders, fixtureRevenue, fixtureTerminology } from "./fixtures-p2";
-import { filtersFromSearch, filtersToSearch, type Filters } from "./store";
+import { filtersFromSearch, filtersToSearch, type Filters, type LiveFilters } from "./store";
 import { niceTicks } from "./charts/finance-charts";
 import { facilityStats, measure, total } from "./selectors";
 import {
@@ -23,7 +23,7 @@ import {
   type ValueSet,
 } from "./insights";
 
-const ALL: Filters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: LiveFilters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
 
 describe("page links", () => {
   it.each(DASHBOARD_PAGES)("%s survives the URL", (page) => {

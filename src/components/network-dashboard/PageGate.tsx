@@ -67,7 +67,3 @@ export function PageGate<T extends { as_of: string }>({
     </div>
   );
 }
-
-/** Layout of the KPI row at the top of a page. */
-export const KPI_ROW =
-  "col-span-12 grid grid-cols-2 gap-3 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-6";
