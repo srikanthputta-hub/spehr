@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Scan, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { formatDateTime } from "@/lib/format";
 
 /** Minimal FHIR shapes for the fields this card reads off the live server. */
 interface FhirCodeableConcept {
@@ -189,22 +190,8 @@ function FhirStudyRow({
   onToggle: () => void;
 }) {
   const isReported = !!report;
-  const authoredOn = serviceRequest?.authoredOn
-    ? new Date(serviceRequest.authoredOn).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "—";
-  const issued = report?.issued
-    ? new Date(report.issued).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
+  const authoredOn = serviceRequest?.authoredOn ? formatDateTime(serviceRequest.authoredOn) : "—";
+  const issued = report?.issued ? formatDateTime(report.issued) : null;
 
   // presentedForm[0] = base64 text/plain full report; [1] = image/jpeg url.
   const forms: FhirAttachment[] = Array.isArray(report?.presentedForm) ? report.presentedForm : [];

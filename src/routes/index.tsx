@@ -17,11 +17,12 @@ import {
 } from "@/lib/facility-context";
 import spehrLogo from "@/assets/spehr-logo.png";
 import { facilityOptionLabel, facilitySpecialty } from "@/lib/facility-specialties";
+import { pageTitle } from "@/lib/page-title";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "S.P.E.H.R. — Network Hub" },
+      { title: pageTitle("Network Hub") },
       {
         name: "description",
         content:
@@ -83,7 +84,7 @@ function LoginScreen() {
   };
 
   return (
-    <main className="min-h-screen bg-[#05080f] text-slate-100 relative overflow-hidden">
+    <main className="on-dark min-h-screen bg-[#05080f] text-slate-100 relative overflow-hidden">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{

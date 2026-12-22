@@ -6,11 +6,12 @@ import { ModuleRibbon } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility } from "@/lib/facility-context";
 import { KpiTile } from "@/components/common/KpiTile";
+import { pageTitle } from "@/lib/page-title";
 
 export const Route = createFileRoute("/ancillary-services")({
   head: () => ({
     meta: [
-      { title: "Clinical Ancillary Services · S.P.E.H.R." },
+      { title: pageTitle("Ancillary Services") },
       {
         name: "description",
         content:

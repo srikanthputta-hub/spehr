@@ -18,6 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getAutoApiLoopStatus, flushQaQueue, updateSystemSettings } from "@/lib/auto-api.functions";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
+import { formatTime } from "@/lib/format";
 
 type LoopStatus = "NORMAL" | "WARNING" | "ERROR";
 type Loop = {
@@ -213,9 +214,7 @@ export function AutoApiCard() {
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[10px] font-mono text-slate-500">
-                {new Date(l.last_run).toLocaleTimeString()}
-              </div>
+              <div className="text-[10px] font-mono text-slate-500">{formatTime(l.last_run)}</div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400">last run</div>
             </div>
           </div>

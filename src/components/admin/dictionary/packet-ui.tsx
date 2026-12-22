@@ -9,6 +9,7 @@ import {
   type VsacPacket,
 } from "@/lib/vsac-packets";
 import { contentCaption, type AuthoredContent } from "@/lib/packet-content";
+import { formatDateTime } from "@/lib/format";
 
 /** Clipboard write with a textarea fallback (insecure origins, older browsers). */
 export async function copyText(text: string): Promise<boolean> {
@@ -161,7 +162,7 @@ export function RevisesLine({ p }: { p: Pick<VsacPacket, "consumer_ref" | "title
 export function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? String(iso) : formatDateTime(d);
 }
 
 /** Deep link to one packet: /system-admin?tab=dictionary&subtab=autoterm&packet=<slug>. */

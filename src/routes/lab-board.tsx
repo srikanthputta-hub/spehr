@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { formatDateTime } from "@/lib/format";
 import { attendingFor } from "@/lib/medical-staff";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -20,11 +21,12 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
-import { formatDateTimeUtc } from "@/lib/format-time";
 import { labLoincFor } from "@/lib/lab-loinc-map";
 import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
+import { titleHead } from "@/lib/page-title";
 
 export const Route = createFileRoute("/lab-board")({
+  head: titleHead("Laboratory"),
   component: LabBoard,
 });
 
@@ -582,7 +584,7 @@ function LabBoard() {
                           </div>
                           <LoincLine loinc={labLoincFor(o)} />
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by} · {formatDateTimeUtc(o.created_at)}
+                            Requested by {o.requested_by} · {formatDateTime(o.created_at)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -754,7 +756,7 @@ function LabBoard() {
                             "pr-3 py-2 tabular-nums text-slate-700 whitespace-nowrap",
                           )}
                         >
-                          {formatDateTimeUtc(o.timestamp, { seconds: true, empty: "Just now" })}
+                          {formatDateTime(o.timestamp, { seconds: true, empty: "Just now" })}
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900">
                           {o?.patient_name ?? "Unknown"}

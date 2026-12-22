@@ -1,0 +1,136 @@
+import type { ReactNode } from "react";
+import { AlertTriangle, MapPin } from "lucide-react";
+import { formatDate } from "@/lib/format";
+import { bannerAgeSex, bannerAllergies, bannerCodeStatus } from "@/lib/patient-banner";
+import { cn } from "@/lib/utils";
+
+export interface PatientBannerProps {
+  name: string;
+  mrn: string;
+  age: number | null;
+  gender: string | null;
+  dob: string | null;
+  allergies: string | null;
+  environmentalAllergies?: string | null;
+  codeStatus: string | null;
+  room: string | null;
+  department?: string | null;
+  facility?: string | null;
+  complaint?: string | null;
+}
+
+function Item({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0 leading-tight", className)}>
+      <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
+      <dd className="truncate text-[13px] font-medium text-slate-900">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Who this chart belongs to and what must never be missed about them. Shown at every width and on paper: two compact
+ * lines below 768 px, a labelled strip above. Red marks recorded allergies and a limited code status only.
+ */
+export function PatientBanner(p: PatientBannerProps) {
+  const allergy = bannerAllergies(p.allergies, p.environmentalAllergies);
+  const code = bannerCodeStatus(p.codeStatus);
+  const ageSex = bannerAgeSex(p.age, p.gender);
+  const allergyTone =
+    allergy.tone === "alert"
+      ? "font-bold text-red-700"
+      : allergy.tone === "unknown"
+        ? "font-semibold text-amber-800"
+        : "text-slate-900";
+  const codeTone = code.limited ? "font-bold text-red-700" : "text-slate-900";
+  const room = p.room?.trim() || "No bed";
+
+  return (
+    <section
+      aria-label="Patient banner"
+      data-testid="patient-banner"
+      className="border-b-2 border-[#0c2340] bg-white text-slate-900 shadow-sm"
+    >
+      <div className="px-3 py-1.5 md:hidden print:hidden">
+        <div className="flex items-baseline gap-2">
+          <h1 className="min-w-0 truncate text-[15px] font-bold">
+            <span className="sr-only">Patient chart: </span>
+            {p.name}
+          </h1>
+          <span className="shrink-0 text-[13px] font-semibold">{ageSex}</span>
+          <span className="ml-auto shrink-0 font-mono text-[12px]">{p.mrn}</span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-2 text-[12px]">
+          <span className={cn("min-w-0 flex-1 truncate", allergyTone)} title={allergy.text}>
+            {allergy.tone === "alert" && (
+              <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden />
+            )}
+            <span className="sr-only">Allergies: </span>
+            {allergy.tone === "unknown" ? "Allergies not recorded" : allergy.text}
+          </span>
+          <span className={cn("shrink-0", codeTone)}>
+            <span className="sr-only">Code status: </span>
+            {code.text === "Not recorded" ? "Code status —" : code.text}
+          </span>
+          <span className="shrink-0 font-semibold">
+            <MapPin className="mr-0.5 inline h-3 w-3 align-[-1px] text-slate-500" aria-hidden />
+            <span className="sr-only">Location: </span>
+            {room}
+          </span>
+        </div>
+      </div>
+
+      <div className="hidden items-center gap-x-5 px-4 py-2 md:flex print:flex">
+        <div className="min-w-0 max-w-[260px] shrink-0 leading-tight lg:max-w-[320px]">
+          <h1 className="truncate text-lg font-bold" title={p.name}>
+            <span className="sr-only">Patient chart: </span>
+            {p.name}
+          </h1>
+          <div className="truncate text-[12px] text-slate-600">
+            <span className="font-semibold text-slate-900">{ageSex}</span> · DOB {formatDate(p.dob)}
+          </div>
+        </div>
+        <dl className="flex min-w-0 flex-1 items-center gap-x-5">
+          <Item label="MRN" className="shrink-0">
+            <span className="font-mono">{p.mrn}</span>
+          </Item>
+          <Item label="Allergies" className="max-w-[300px]">
+            <span className={allergyTone} title={allergy.text}>
+              {allergy.tone === "alert" && (
+                <AlertTriangle className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+              )}
+              {allergy.text}
+            </span>
+          </Item>
+          <Item label="Code status" className="shrink-0">
+            <span className={codeTone}>{code.text}</span>
+          </Item>
+          <Item label="Location" className="shrink-0">
+            {room}
+            {p.department && (
+              <span className="hidden font-normal text-slate-600 xl:inline"> · {p.department}</span>
+            )}
+          </Item>
+          {p.facility && (
+            <Item label="Facility" className="hidden lg:block">
+              {p.facility}
+            </Item>
+          )}
+          {p.complaint && (
+            <Item label="Chief complaint" className="hidden flex-1 xl:block">
+              <span title={p.complaint}>{p.complaint}</span>
+            </Item>
+          )}
+        </dl>
+      </div>
+    </section>
+  );
+}

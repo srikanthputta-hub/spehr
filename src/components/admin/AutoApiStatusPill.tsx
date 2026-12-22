@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Activity } from "lucide-react";
 import { getAutoApiLoopStatus } from "@/lib/auto-api.functions";
+import { formatTime } from "@/lib/format";
 
 type LoopStatus = "NORMAL" | "WARNING" | "ERROR";
 type Loop = { key: string; label: string; group: string; status: LoopStatus; last_run: string };
@@ -82,7 +83,7 @@ export function AutoApiStatusPill() {
                   <span className="text-xs font-semibold text-slate-700 truncate">{l.label}</span>
                 </div>
                 <span className="text-[10px] font-mono text-slate-400">
-                  {new Date(l.last_run).toLocaleTimeString()}
+                  {formatTime(l.last_run)}
                 </span>
               </div>
             ))}

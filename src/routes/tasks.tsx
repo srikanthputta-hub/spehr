@@ -9,8 +9,10 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
+import { titleHead } from "@/lib/page-title";
 
 export const Route = createFileRoute("/tasks")({
+  head: titleHead("Tasks"),
   component: TasksPage,
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, MessageSquare, Send, Inbox } from "lucide-react";
 import { toast } from "sonner";
+import { formatDateTime } from "@/lib/format";
 
 interface CommRow {
   id: string;
@@ -145,7 +146,7 @@ export function PatientCommsInbox({
                     {fromPatient ? `Patient ${mrn}` : m.sender_label || "Provider"}
                   </div>
                   <div className="text-[10px] font-mono text-slate-400">
-                    {new Date(m.created_at).toLocaleString()}
+                    {formatDateTime(m.created_at)}
                   </div>
                 </div>
                 {m.subject && (

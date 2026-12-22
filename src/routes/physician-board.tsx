@@ -54,6 +54,8 @@ import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
+import { titleHead } from "@/lib/page-title";
+import { formatTime } from "@/lib/format";
 
 const TRANSFER_DESTINATIONS = [
   "Memorial Hospital",
@@ -1462,5 +1464,6 @@ function generateDdx(p: Patient): { dx: string; likelihood: string; rationale: s
 }
 
 export const Route = createFileRoute("/physician-board")({
+  head: titleHead("Physician Workspace"),
   component: PhysicianBoard,
 });

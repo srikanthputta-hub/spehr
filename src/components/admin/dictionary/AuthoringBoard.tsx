@@ -33,6 +33,7 @@ import {
   SummaryTile,
   useLimited,
 } from "@/components/admin/dictionary/board-ui";
+import { formatDate } from "@/lib/format";
 
 /** "12 codes", "1 code", or "3 value sets" for a grouping. */
 function sizeLabel(p: VsacPacket): string {
@@ -89,7 +90,7 @@ function WillDrive({ p }: { p: VsacPacket }) {
 function formatDay(iso: string | null): string {
   if (!iso) return "date not recorded";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "date not recorded" : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? "date not recorded" : formatDate(d);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { formatDateTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Scan, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,14 +14,14 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { pageTitle } from "@/lib/page-title";
 
-import { formatDateTimeUtc } from "@/lib/format-time";
 import { imagingCodesLine } from "@/lib/imaging-codes";
 
 export const Route = createFileRoute("/radiology-board")({
   head: () => ({
     meta: [
-      { title: "Radiology Workspace · S.P.E.H.R." },
+      { title: pageTitle("Radiology") },
       {
         name: "description",
         content:
@@ -252,7 +253,7 @@ function RadiologyBoard() {
                             </div>
                           )}
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by ?? "—"} · {formatDateTimeUtc(o.ordered_at)}
+                            Requested by {o.requested_by ?? "—"} · {formatDateTime(o.ordered_at)}
                           </div>
                           <div className="mt-0.5 text-[11px] font-mono text-slate-500">
                             {imagingCodesLine(o)}
@@ -384,7 +385,7 @@ function RadiologyBoard() {
                           className={`border-t border-slate-200 ${i % 2 === 0 ? "bg-white" : "bg-slate-50/70"} hover:bg-amber-50/40 transition-colors`}
                         >
                           <td className="px-3 py-2 tabular-nums text-slate-700 whitespace-nowrap">
-                            {formatDateTimeUtc(ts, { seconds: true, empty: "Just now" })}
+                            {formatDateTime(ts, { seconds: true, empty: "Just now" })}
                           </td>
                           <td className="px-3 py-2 font-medium text-slate-900">
                             {o.patient_name ?? "Unknown"}

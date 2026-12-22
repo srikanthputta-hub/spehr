@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { usageRows, usageSummary } from "@/lib/value-set-usage";
+import { groupConsumers, usageRows, usageSummary } from "@/lib/value-set-usage";
 
 const sets = [
   { id: "a", name: "Anticoagulants", oid: null, codeCount: 30 },
@@ -21,6 +21,19 @@ describe("value set usage", () => {
       ["Hypertension", true],
     ]);
     expect(rows.find((r) => r.id === "a")?.consumers).toEqual(["Safety Alerts Engine"]);
+  });
+
+  it("names a consumer once, with the number of its bindings", () => {
+    expect(
+      groupConsumers([
+        "Patient Condition Flags",
+        "Safety Alerts Engine",
+        "Safety Alerts Engine · Drug-Allergy",
+      ]),
+    ).toEqual([
+      { name: "Patient Condition Flags", count: 1 },
+      { name: "Safety Alerts Engine", count: 2 },
+    ]);
   });
 
   it("summarises", () => {

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { InlineError } from "@/components/common/InlineError";
+import { CardSkeleton } from "@/components/common/LoadingSkeleton";
 import {
+  groupConsumers,
   usageRows,
   usageSummary,
   type UsageDependency,
@@ -11,6 +14,8 @@ import {
 /** Which published value sets something in the app actually reads, and which are idle. */
 export function ValueSetUsagePanel() {
   const [rows, setRows] = useState<UsageRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -19,6 +24,8 @@ export function ValueSetUsagePanel() {
         supabase.from("value_set_dependencies").select("value_set_id, consumer"),
       ]);
       if (cancelled) return;
+      if (sets.error || deps.error) throw new Error("read failed");
+      setFailed(false);
       const usageSets: UsageSet[] = (
         (sets.data ?? []) as Array<{
           id: string;
@@ -33,13 +40,22 @@ export function ValueSetUsagePanel() {
         codeCount: Array.isArray(s.codes) ? s.codes.length : 0,
       }));
       setRows(usageRows(usageSets, (deps.data ?? []) as UsageDependency[]));
-    })().catch(() => setRows([]));
+    })().catch(() => {
+      if (!cancelled) setFailed(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nonce]);
 
-  if (rows === null) return null;
+  if (failed)
+    return (
+      <InlineError
+        message="Could not load value set usage."
+        onRetry={() => setNonce((n) => n + 1)}
+      />
+    );
+  if (rows === null) return <CardSkeleton lines={4} />;
   const sum = usageSummary(rows);
   return (
     <section className="space-y-2" data-testid="value-set-usage" aria-labelledby="usage-heading">
@@ -65,7 +81,11 @@ export function ValueSetUsagePanel() {
                 <td className="px-3 py-1.5 font-mono text-slate-600">{r.codeCount}</td>
                 <td className="px-3 py-1.5">
                   {r.inUse ? (
-                    <span className="text-slate-700">{r.consumers.join(" · ")}</span>
+                    <span className="text-slate-700" title={r.consumers.join("\n")}>
+                      {groupConsumers(r.consumers)
+                        .map((c) => (c.count > 1 ? `${c.name} (${c.count} uses)` : c.name))
+                        .join(", ")}
+                    </span>
                   ) : (
                     <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
                       Idle — nothing reads it yet

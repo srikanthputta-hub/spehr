@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { TranslateCard } from "@/components/admin/dictionary/FhirOpCards";
 import { crosswalkWithFallback } from "@/lib/local-crosswalk";
 import { InfoHint } from "@/components/ui/info-hint";
+import { formatTime } from "@/lib/format";
 
 const VOCABS = [
   { label: "SNOMED CT", uri: "http://snomed.info/sct" },
@@ -659,9 +660,7 @@ export function CrossMapStudio() {
           <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
             {log.map((e) => (
               <li key={e.id}>
-                <span className="text-slate-400">
-                  {new Date(e.created_at).toLocaleTimeString()}
-                </span>
+                <span className="text-slate-400">{formatTime(e.created_at)}</span>
                 {" · "}
                 <span className="text-slate-500">{e.actor}</span>
                 {" · "}

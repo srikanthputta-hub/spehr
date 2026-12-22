@@ -15,7 +15,6 @@ import {
   Wand2,
   UserPlus,
   Users,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
@@ -26,13 +25,17 @@ import { physiciansFor } from "@/lib/medical-staff";
 import { admitPatient, type AdmitInput } from "@/lib/admit-patient";
 import { AdmitPatientModal } from "@/components/admissions/AdmitPatientModal";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
-import spehrLogo from "@/assets/spehr-logo.png";
+import { DeskHome } from "@/components/admissions/DeskHome";
+import { ModalDialog } from "@/components/common/ModalDialog";
+import { matchesCensus } from "@/lib/census-search";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
+import { titleHead } from "@/lib/page-title";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 import {
   APPT_DURATIONS,
@@ -46,6 +49,7 @@ import {
 } from "@/lib/appointment-booking";
 
 export const Route = createFileRoute("/admissions-board")({
+  head: titleHead("Admissions Desk"),
   component: AdmissionsBoard,
 });
 
@@ -128,7 +132,7 @@ function AdmissionsBoard() {
         badge="Reception"
       />
 
-      <div className="sticky top-0 z-10 border-b border-border bg-[var(--navy)] text-white">
+      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-[var(--navy)] text-white">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-2">
           <div className="flex-1 min-w-0 overflow-x-auto snap-x snap-mandatory board-tabs-scroll">
             <div className="flex items-center gap-1 w-max">
@@ -142,7 +146,7 @@ function AdmissionsBoard() {
                     className={`snap-start shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-semibold transition ${
                       active
                         ? "bg-[var(--teal)] text-white shadow"
-                        : "text-white/70 hover:bg-white/10 hover:text-white"
+                        : "text-white/80 hover:bg-white/10 hover:text-white"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" /> {t.label}
@@ -151,7 +155,7 @@ function AdmissionsBoard() {
               })}
             </div>
           </div>
-          <div className="hidden sm:inline-flex shrink-0 text-[11px] text-white/60 items-center gap-1">
+          <div className="hidden sm:inline-flex shrink-0 text-[11px] text-white/80 items-center gap-1">
             {bedCounts.available} / {bedCounts.total} beds open
             <InfoHint
               text={`Beds where bed_management.status = "Available" at ${facility}. Beds in "Cleaning" or "Disinfecting" are not counted as open — they roll back to Available automatically when the cleaning cycle finishes.`}
@@ -160,19 +164,8 @@ function AdmissionsBoard() {
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-5 py-6 space-y-4">
-        {tab === "home" && (
-          <div className="min-h-[60vh] flex flex-col items-center justify-center gap-8 py-12">
-            <div className="relative flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(20,80,80,0.15)_0%,transparent_70%)] blur-2xl scale-150" />
-              <img
-                src={spehrLogo}
-                alt="S Group Private Network"
-                className="relative h-96 w-auto md:h-[28rem] drop-shadow-2xl"
-              />
-            </div>
-          </div>
-        )}
+      <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-4 md:px-5 md:py-6">
+        {tab === "home" && <DeskHome facility={facility} onOpen={setTab} />}
         {/* Keep roster mounted to preserve state and avoid remount flash on tab switch */}
         <div style={{ display: tab === "roster" ? "block" : "none" }}>
           <RosterTab facility={facility} />
@@ -208,6 +201,8 @@ interface EncounterRow {
   start: string | null;
   end: string | null;
   room: string | null;
+  complaint: string | null;
+  diagnosis: string | null;
 }
 
 function RosterTab({ facility }: { facility: string }) {
@@ -226,7 +221,7 @@ function RosterTab({ facility }: { facility: string }) {
         const res = await supabase
           .from("patients")
           .select(
-            "mrn, first_name, last_name, dob, address, status, admission_time, discharge_time, room",
+            "mrn, first_name, last_name, dob, address, status, admission_time, discharge_time, room, chief_complaint, diagnosis",
           )
           .eq("facility_name", facility)
           .order("admission_time", { ascending: false })
@@ -246,6 +241,8 @@ function RosterTab({ facility }: { facility: string }) {
             | "admission_time"
             | "discharge_time"
             | "room"
+            | "chief_complaint"
+            | "diagnosis"
           >
         >,
         error: null,
@@ -260,6 +257,8 @@ function RosterTab({ facility }: { facility: string }) {
       start: p.admission_time ?? null,
       end: p.discharge_time ?? null,
       room: p.room ?? null,
+      complaint: p.chief_complaint ?? null,
+      diagnosis: p.diagnosis ?? null,
     }));
     setRows(mapped);
     setLoading(false);
@@ -292,33 +291,30 @@ function RosterTab({ facility }: { facility: string }) {
   }, [facility]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        r.mrn.toLowerCase().includes(q) ||
-        r.name.toLowerCase().includes(q) ||
-        (r.room ?? "").toLowerCase().includes(q) ||
-        (r.address ?? "").toLowerCase().includes(q) ||
-        (r.dob ?? "").toLowerCase().includes(q),
+    return rows.filter((r) =>
+      matchesCensus(
+        [r.mrn, r.name, r.room, r.address, formatDate(r.dob), r.dob, r.complaint, r.diagnosis],
+        query,
+      ),
     );
   }, [rows, query]);
 
   return (
     <section className="rounded-xl border border-border bg-card overflow-hidden">
-      <div className="flex items-center justify-between px-5 h-12 border-b border-border bg-secondary/40">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 min-h-12 border-b border-border bg-secondary/40 md:px-5">
         <div className="flex items-center gap-2">
           <ClipboardList className="h-4 w-4 text-[var(--teal)]" />
           <h2 className="text-sm font-semibold">Patient Census</h2>
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative">
+          <div className="relative min-w-0 flex-1">
             <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search MRN, name, room, address…"
-              className="h-8 w-72 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+              placeholder="Search name, MRN, room, diagnosis…"
+              aria-label="Search the census by name, MRN, room, diagnosis, complaint or address"
+              className="h-8 w-full sm:w-72 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
             />
           </div>
           <button
@@ -337,6 +333,7 @@ function RosterTab({ facility }: { facility: string }) {
               <th className="px-3 py-2 font-bold">MRN</th>
               <th className="px-3 py-2 font-bold">Patient</th>
               <th className="px-3 py-2 font-bold">Room</th>
+              <th className="px-3 py-2 font-bold">Diagnosis / Complaint</th>
               <th className="px-3 py-2 font-bold">Date of Birth</th>
               <th className="px-3 py-2 font-bold">Address</th>
               <th className="px-3 py-2 font-bold">Admitted</th>
@@ -346,19 +343,19 @@ function RosterTab({ facility }: { facility: string }) {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={7} className="px-5 py-4">
-                  <TableSkeleton rows={5} columns={7} />
+                <td colSpan={8} className="px-5 py-4">
+                  <TableSkeleton rows={5} columns={8} />
                 </td>
               </tr>
             )}
             {!loading && filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-5 py-10">
+                <td colSpan={8} className="px-5 py-10">
                   <EmptyState
                     description={
                       rows.length === 0
                         ? "No patients on the census. New admissions appear here automatically."
-                        : "No matches for that search."
+                        : `No matches for “${query.trim()}”.`
                     }
                   />
                 </td>
@@ -373,15 +370,21 @@ function RosterTab({ facility }: { facility: string }) {
                   <td className="px-3 py-2 font-mono text-slate-700">{r.mrn}</td>
                   <td className="px-3 py-2 font-semibold text-slate-900">{r.name || "—"}</td>
                   <td className="px-3 py-2 font-mono text-slate-700">{r.room ?? "—"}</td>
+                  <td
+                    className="max-w-[260px] truncate px-3 py-2 text-slate-700"
+                    title={r.complaint ?? undefined}
+                  >
+                    {r.diagnosis ?? r.complaint ?? "—"}
+                  </td>
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
-                    {r.dob ?? "—"}
+                    {formatDate(r.dob)}
                   </td>
                   <td className="px-3 py-2 text-slate-700">{r.address ?? "—"}</td>
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {fmtTs(r.start)}
+                    {formatDateTime(r.start)}
                   </td>
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {fmtTs(r.end)}
+                    {formatDateTime(r.end)}
                   </td>
                 </tr>
               ))}
@@ -393,7 +396,7 @@ function RosterTab({ facility }: { facility: string }) {
 }
 
 // Local-calendar-day helpers for the Scheduling tab's date filtering. These
-// intentionally use the *viewer's* local clock (same as fmtTs below and the
+// intentionally use the *viewer's* local clock (same as the appointment times and the
 // "times are in your browser's timezone" disclaimer already on this tab) —
 // "today" means the viewer's today, not the facility's, since that's the
 // only timezone this page has ever actually used for display.
@@ -410,18 +413,6 @@ function startOfLocalDay(d: Date): Date {
 function isSameLocalDay(isoOrDate: string | Date, day: Date): boolean {
   const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
   return dayKey(d) === dayKey(day);
-}
-
-function fmtTs(ts: string | null | undefined): string {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return "—";
-  return d.toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 /* ----------------------------------------------------------------- */
@@ -665,12 +656,7 @@ function SchedulingTab({ facility }: { facility: string }) {
                 ? "All upcoming"
                 : isToday
                   ? "Today"
-                  : selectedDate.toLocaleDateString([], {
-                      weekday: "short",
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
+                  : formatDate(selectedDate, { zone: "local" })}
             </span>
           </span>
           {!isToday && (
@@ -742,7 +728,7 @@ function SchedulingTab({ facility }: { facility: string }) {
               ? "No appointments scheduled in this list."
               : isToday
                 ? "No appointments scheduled for today."
-                : `No appointments scheduled for ${selectedDate.toLocaleDateString()}.`
+                : `No appointments scheduled for ${formatDate(selectedDate, { zone: "local" })}.`
           }
         />
       </section>
@@ -868,10 +854,10 @@ function AppointmentTable({
                   }`}
                 >
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
-                    {fmtTs(r.start_time)}
+                    {formatDateTime(r.start_time, { zone: "local" })}
                   </td>
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {fmtTs(r.end_time)}
+                    {formatDateTime(r.end_time, { zone: "local" })}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1.5">
@@ -1246,185 +1232,15 @@ function BookAppointmentModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-[var(--navy)]/70 backdrop-blur-sm p-4"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={submit}
-        className="w-full max-w-xl rounded-xl bg-card border border-border shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 h-12 bg-[var(--navy)] text-white">
-          <div className="flex items-center gap-2">
-            <CalendarClock className="h-4 w-4 text-[var(--teal)]" />
-            <h2 className="text-sm font-semibold">Book Appointment</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid place-items-center h-7 w-7 rounded-md hover:bg-white/10"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="p-5 grid grid-cols-12 gap-3 text-sm">
-          <div className="col-span-12">
-            <FormField label="Find patient by name or MRN">
-              <input
-                type="search"
-                value={patientQuery}
-                onChange={(e) => setPatientQuery(e.target.value)}
-                className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-                placeholder="Two letters or more"
-              />
-            </FormField>
-            {patientHits && (
-              <ul
-                aria-label="Matching patients"
-                className="mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-card divide-y divide-border"
-              >
-                {patientHits.length === 0 && (
-                  <li className="px-3 py-2 text-xs text-muted-foreground">
-                    No patient at {facility} matches. Enter the name below to book a new patient.
-                  </li>
-                )}
-                {patientHits.map((p) => (
-                  <li key={p.mrn}>
-                    <button
-                      type="button"
-                      onClick={() => choosePatient(p)}
-                      className="w-full px-3 py-2 text-left hover:bg-secondary"
-                    >
-                      <span className="font-medium">{patientHitName(p)}</span>{" "}
-                      <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
-                      {p.dob && (
-                        <span className="text-xs text-muted-foreground"> · born {p.dob}</span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <FormField label="Patient Name *" className="col-span-7">
-            <input
-              value={form.patient_name}
-              onChange={(e) => setForm({ ...form, patient_name: e.target.value })}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="John Doe"
-            />
-          </FormField>
-          <FormField label="Patient MRN" className="col-span-5">
-            <input
-              value={form.patient_mrn}
-              onChange={(e) => setForm({ ...form, patient_mrn: e.target.value })}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="Filled by the search"
-            />
-          </FormField>
-          <FormField label="Date of Birth" className="col-span-5">
-            <input
-              type="date"
-              value={form.patient_dob}
-              onChange={(e) => setForm({ ...form, patient_dob: e.target.value })}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            />
-          </FormField>
-          <FormField label="Practitioner / CareTeam" className="col-span-7">
-            <select
-              value={form.practitioner_name}
-              onChange={(e) => {
-                setForm({ ...form, practitioner_name: e.target.value });
-                setAutoFilled(false);
-              }}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            >
-              <option value="">Not assigned</option>
-              {PHYSICIANS.map((p) => (
-                <option key={`${p.facility}|${p.name}`} value={p.name}>
-                  {p.name} · {p.specialty}
-                  {p.facility === facility ? "" : ` (${p.facility})`}
-                </option>
-              ))}
-            </select>
-          </FormField>
-          <FormField label="Service Type" className="col-span-12">
-            <input
-              value={form.service_type}
-              onChange={(e) => {
-                setForm({ ...form, service_type: e.target.value });
-                setAutoFilled(false);
-              }}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="Outpatient Visit"
-            />
-          </FormField>
-          <FormField label="Start" className="col-span-6">
-            <input
-              type="datetime-local"
-              value={form.start_time}
-              onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            />
-          </FormField>
-          <FormField label="Duration" className="col-span-6">
-            <select
-              value={minutes}
-              onChange={(e) => setMinutes(Number(e.target.value))}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            >
-              {APPT_DURATIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m} minutes
-                </option>
-              ))}
-            </select>
-            <span className="text-[11px] text-muted-foreground" data-testid="appt-end">
-              Ends {endTime ? fmtTs(endTime) : "—"}
-            </span>
-          </FormField>
-          <FormField label="Status" className="col-span-6">
-            <select
-              value={form.status}
-              onChange={(e) => setForm({ ...form, status: e.target.value })}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            >
-              {APPT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {appointmentStatusLabel(s)}
-                </option>
-              ))}
-            </select>
-          </FormField>
-          <FormField label="Description / Reason" className="col-span-12">
-            <input
-              value={form.description}
-              onChange={(e) => {
-                setForm({ ...form, description: e.target.value });
-                setAutoFilled(false);
-              }}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="Annual physical, follow-up, etc."
-            />
-          </FormField>
-          <FormField label="Comment" className="col-span-12">
-            <textarea
-              value={form.comment}
-              onChange={(e) => setForm({ ...form, comment: e.target.value })}
-              rows={2}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            />
-          </FormField>
-        </div>
-        {autoFilled && (
-          <div className="px-5 pb-3 -mt-1 text-[11px] font-medium text-amber-800 bg-amber-50 border-t border-amber-200 py-2">
-            ⚠ Practitioner, service type, reason and time were auto-filled and have not been
-            reviewed — this will be booked and shown as "Auto-filled", not a staff-reviewed
-            appointment, unless you edit them first.
-          </div>
-        )}
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-secondary/30">
+    <ModalDialog
+      title="Book Appointment"
+      icon={<CalendarClock className="h-4 w-4 text-[var(--teal)]" />}
+      description={`${facility}. Times are in your browser's time zone.`}
+      size="xl"
+      onClose={onClose}
+      onSubmit={submit}
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
@@ -1458,9 +1274,169 @@ function BookAppointmentModal({
             )}
             Book Appointment
           </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-12 gap-3 text-sm">
+        <div className="col-span-12">
+          <FormField label="Find patient by name or MRN">
+            <input
+              type="search"
+              value={patientQuery}
+              onChange={(e) => setPatientQuery(e.target.value)}
+              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+              placeholder="Two letters or more"
+            />
+          </FormField>
+          {patientHits && (
+            <ul
+              aria-label="Matching patients"
+              className="mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-card divide-y divide-border"
+            >
+              {patientHits.length === 0 && (
+                <li className="px-3 py-2 text-xs text-muted-foreground">
+                  No patient at {facility} matches. Enter the name below to book a new patient.
+                </li>
+              )}
+              {patientHits.map((p) => (
+                <li key={p.mrn}>
+                  <button
+                    type="button"
+                    onClick={() => choosePatient(p)}
+                    className="w-full px-3 py-2 text-left hover:bg-secondary"
+                  >
+                    <span className="font-medium">{patientHitName(p)}</span>{" "}
+                    <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                    {p.dob && (
+                      <span className="text-xs text-muted-foreground">
+                        {" "}
+                        · born {formatDate(p.dob)}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      </form>
-    </div>
+        <FormField label="Patient Name *" className="col-span-12 sm:col-span-7">
+          <input
+            value={form.patient_name}
+            onChange={(e) => setForm({ ...form, patient_name: e.target.value })}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            placeholder="John Doe"
+          />
+        </FormField>
+        <FormField label="Patient MRN" className="col-span-12 sm:col-span-5">
+          <input
+            value={form.patient_mrn}
+            onChange={(e) => setForm({ ...form, patient_mrn: e.target.value })}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            placeholder="Filled by the search"
+          />
+        </FormField>
+        <FormField label="Date of Birth" className="col-span-12 sm:col-span-5">
+          <input
+            type="date"
+            value={form.patient_dob}
+            onChange={(e) => setForm({ ...form, patient_dob: e.target.value })}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          />
+        </FormField>
+        <FormField label="Practitioner / CareTeam" className="col-span-12 sm:col-span-7">
+          <select
+            value={form.practitioner_name}
+            onChange={(e) => {
+              setForm({ ...form, practitioner_name: e.target.value });
+              setAutoFilled(false);
+            }}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          >
+            <option value="">Not assigned</option>
+            {PHYSICIANS.map((p) => (
+              <option key={`${p.facility}|${p.name}`} value={p.name}>
+                {p.name} · {p.specialty}
+                {p.facility === facility ? "" : ` (${p.facility})`}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Service Type" className="col-span-12">
+          <input
+            value={form.service_type}
+            onChange={(e) => {
+              setForm({ ...form, service_type: e.target.value });
+              setAutoFilled(false);
+            }}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            placeholder="Outpatient Visit"
+          />
+        </FormField>
+        <FormField label="Start" className="col-span-12 sm:col-span-6">
+          <input
+            type="datetime-local"
+            value={form.start_time}
+            onChange={(e) => setForm({ ...form, start_time: e.target.value })}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          />
+        </FormField>
+        <FormField label="Duration" className="col-span-12 sm:col-span-6">
+          <select
+            value={minutes}
+            onChange={(e) => setMinutes(Number(e.target.value))}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          >
+            {APPT_DURATIONS.map((m) => (
+              <option key={m} value={m}>
+                {m} minutes
+              </option>
+            ))}
+          </select>
+          <span className="text-[11px] text-muted-foreground" data-testid="appt-end">
+            Ends {endTime ? formatDateTime(endTime, { zone: "local" }) : "—"}
+          </span>
+        </FormField>
+        <FormField label="Status" className="col-span-12 sm:col-span-6">
+          <select
+            value={form.status}
+            onChange={(e) => setForm({ ...form, status: e.target.value })}
+            className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          >
+            {APPT_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {appointmentStatusLabel(s)}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Description / Reason" className="col-span-12">
+          <input
+            value={form.description}
+            onChange={(e) => {
+              setForm({ ...form, description: e.target.value });
+              setAutoFilled(false);
+            }}
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            placeholder="Annual physical, follow-up, etc."
+          />
+        </FormField>
+        <FormField label="Comment" className="col-span-12">
+          <textarea
+            value={form.comment}
+            onChange={(e) => setForm({ ...form, comment: e.target.value })}
+            rows={2}
+            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+          />
+        </FormField>
+      </div>
+      {autoFilled && (
+        <div className="mt-3 rounded border px-3 text-[11px] font-medium text-amber-800 bg-amber-50 border-amber-200 py-2">
+          ⚠ Practitioner, service type, reason and time were auto-filled and have not been reviewed
+          — this will be booked and shown as "Auto-filled", not a staff-reviewed appointment, unless
+          you edit them first.
+        </div>
+      )}
+    </ModalDialog>
   );
 }
 

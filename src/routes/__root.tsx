@@ -13,6 +13,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import appCss from "../styles.css?url";
 import { FacilityProvider } from "@/lib/facility-context";
 import { PrintFrame } from "@/components/PrintFrame";
+import { SimulationStrip } from "@/components/SimulationStrip";
 import { useAIAutomation } from "@/hooks/useAIAutomation";
 import { useAutomationWatchdog } from "@/hooks/useAutomationWatchdog";
 import { useBackgroundFhirSync } from "@/hooks/useBackgroundFhirSync";
@@ -87,14 +88,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "S.P.E.H.R" },
+      { title: "SPEHR" },
       {
         name: "description",
         content:
           'S Group Private Network - Unified multi-role clinical workstation, provider CPOE, live telemetry simulator, and pharmacy verification queue."',
       },
       { name: "author", content: "S Group" },
-      { property: "og:title", content: "S.P.E.H.R" },
+      { property: "og:title", content: "SPEHR" },
       {
         property: "og:description",
         content:
@@ -102,7 +103,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:title", content: "S.P.E.H.R" },
+      { name: "twitter:title", content: "SPEHR" },
       {
         name: "twitter:description",
         content:
@@ -180,8 +181,11 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <FacilityProvider>
         {!isOfficeRoute && <ClinicalAutomation />}
+        {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
-        <Outlet />
+        <div className={isOfficeRoute ? undefined : "app-screen"}>
+          <Outlet />
+        </div>
         <Toaster />
       </FacilityProvider>
     </QueryClientProvider>

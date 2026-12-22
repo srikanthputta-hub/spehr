@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { InlineError } from "@/components/common/InlineError";
 import {
   buildUsageEvents,
   whereUsed,
@@ -8,6 +9,7 @@ import {
   type UsageKind,
   type UsageSetRow,
 } from "@/lib/value-set-usage-history";
+import { formatDateTime } from "@/lib/format";
 
 const KIND_LABEL: Record<UsageKind, string> = {
   used: "Used",
@@ -22,7 +24,7 @@ const KIND_TONE: Record<UsageKind, string> = {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? iso : formatDateTime(d);
 }
 
 /**
@@ -36,6 +38,7 @@ export function UsageHistoryPanel() {
     alerts: UsageAlertRow[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<Set<UsageKind>>(new Set(["used", "bound", "lifecycle"]));
 
@@ -86,7 +89,7 @@ export function UsageHistoryPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [nonce]);
 
   const events = useMemo(() => (data ? buildUsageEvents(data) : []), [data]);
   const places = useMemo(
@@ -102,9 +105,15 @@ export function UsageHistoryPanel() {
 
   if (error)
     return (
-      <p role="alert" className="text-sm text-red-700" data-testid="usage-history-error">
-        Could not load usage history: {error}
-      </p>
+      <div data-testid="usage-history-error">
+        <InlineError
+          message={`Could not load usage history: ${error}`}
+          onRetry={() => {
+            setError(null);
+            setNonce((n) => n + 1);
+          }}
+        />
+      </div>
     );
   if (!data) return <p className="text-sm text-slate-500">Loading usage history…</p>;
 

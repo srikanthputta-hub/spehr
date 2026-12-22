@@ -122,11 +122,14 @@ function audit(row: AuditRow): void {
       elapsed_ms: row.elapsed_ms,
       resolver: row.resolver,
     })
-    .then(({ error }) => {
-      if (error) {
-        console.error("[terminology-resolver] audit write failed", error, row);
-      }
-    });
+    .then(
+      ({ error }) => {
+        if (error) {
+          console.error("[terminology-resolver] audit write failed", error, row);
+        }
+      },
+      (e: unknown) => console.error("[terminology-resolver] audit write failed", e, row),
+    );
 }
 
 export async function resolveConcept(

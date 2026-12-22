@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,6 +6,13 @@ import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
 import { precautionsByMrn } from "@/lib/patient-codes";
 import { InfoHint } from "@/components/ui/info-hint";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFullScreen,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 
 interface BedRow {
@@ -252,107 +259,119 @@ export function BedManagementBoard({
   }, [beds]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex flex-col">
-      <div className="flex items-center justify-between px-6 h-14 border-b border-slate-700 bg-[#0c2340] text-white">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.24em] text-white/55">
-            Unit Bed Allocation
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogFullScreen>
+        <div className="on-dark relative flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-slate-700 bg-[#0c2340] px-4 py-2 pr-24 text-white md:px-6 md:pr-28">
+          <div>
+            <DialogDescription className="text-[11px] text-white/75">
+              Unit bed allocation
+            </DialogDescription>
+            <DialogTitle className="text-base font-semibold leading-snug">
+              {facility}: floor bed board
+            </DialogTitle>
           </div>
-          <div className="text-base font-semibold">{facility} — Floor Bed Board</div>
-        </div>
-        <div className="flex items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" /> Available {counts.available}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-sky-400" /> Occupied {counts.occupied}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-amber-400" /> Cleaning {counts.cleaning}
-            <InfoHint text="Phase 1 of the 3-phase turnover cycle (45 seconds). Terminal wipe-down of high-touch surfaces immediately after discharge before the bed can be disinfected." />
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-violet-400" /> Disinfecting{" "}
-            {counts.disinfecting}
-            <InfoHint text="Phase 2 of the 3-phase turnover cycle (45 seconds). Hospital-grade disinfectant applied to the mattress, rails and equipment surfaces (extended protocol for isolation-precaution patients)." />
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-teal-400" /> Making Bed {counts.makingBed}
-            <InfoHint text="Phase 3 of the 3-phase turnover cycle (45 seconds). Fresh linens, pillows and privacy curtain are set up. Bed auto-flips to Available when this phase completes." />
-          </span>
-          <button
-            onClick={onClose}
-            className="ml-2 inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-3 h-8 text-xs font-semibold"
-          >
-            <X className="h-3.5 w-3.5" /> Close
-          </button>
-        </div>
-      </div>
-      <div className="flex-1 overflow-auto bg-slate-100 p-6">
-        {loading ? (
-          <div className="grid place-items-center h-full text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Available {counts.available}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-sky-400" /> Occupied {counts.occupied}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-amber-400" /> Cleaning {counts.cleaning}
+              <InfoHint text="Phase 1 of the 3-phase turnover cycle (45 seconds). Terminal wipe-down of high-touch surfaces immediately after discharge before the bed can be disinfected." />
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-violet-400" /> Disinfecting{" "}
+              {counts.disinfecting}
+              <InfoHint text="Phase 2 of the 3-phase turnover cycle (45 seconds). Hospital-grade disinfectant applied to the mattress, rails and equipment surfaces (extended protocol for isolation-precaution patients)." />
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-teal-400" /> Making Bed {counts.makingBed}
+              <InfoHint text="Phase 3 of the 3-phase turnover cycle (45 seconds). Fresh linens, pillows and privacy curtain are set up. Bed auto-flips to Available when this phase completes." />
+            </span>
+            <DialogClose className="absolute right-4 top-3 inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-3 h-8 text-xs font-semibold">
+              <X className="h-3.5 w-3.5" /> Close
+            </DialogClose>
           </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 max-w-[1400px] mx-auto">
-            {beds.map((b) => {
-              const tone = bedTone(b.status);
-              const isOccupied =
-                b.status.toLowerCase().startsWith("occupied") && b.current_patient_mrn;
-              const handleClick = () => {
-                if (!isOccupied || !b.current_patient_mrn) return;
-                onClose();
-                navigate({ to: "/patient/$mrn", params: { mrn: b.current_patient_mrn } }).catch(
-                  () => {},
-                );
-              };
-              return (
-                <div
-                  key={b.id}
-                  onClick={handleClick}
-                  className={`rounded-xl border-2 ${tone.wrap} p-4 shadow-sm ${isOccupied ? "cursor-pointer hover:shadow-md hover:scale-[1.01] transition" : ""}`}
-                  title={isOccupied ? `Open chart · ${b.current_patient_mrn}` : undefined}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="font-mono font-bold text-slate-900 text-lg tabular-nums">
-                      {b.room_number}-{b.bed_letter}
-                    </div>
-                    <span className={`h-2.5 w-2.5 rounded-full ${tone.dot}`} />
-                  </div>
+        </div>
+        <div className="flex-1 overflow-auto bg-slate-100 p-4 md:p-6">
+          {loading ? (
+            <div className="grid place-items-center h-full text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 max-w-[1400px] mx-auto">
+              {beds.map((b) => {
+                const tone = bedTone(b.status);
+                const isOccupied =
+                  b.status.toLowerCase().startsWith("occupied") && b.current_patient_mrn;
+                const handleClick = () => {
+                  if (!isOccupied || !b.current_patient_mrn) return;
+                  onClose();
+                  navigate({ to: "/patient/$mrn", params: { mrn: b.current_patient_mrn } }).catch(
+                    () => {},
+                  );
+                };
+                return (
                   <div
-                    className={`mt-1 text-[11px] font-semibold uppercase tracking-wider ${tone.label}`}
+                    key={b.id}
+                    {...(isOccupied
+                      ? {
+                          role: "button",
+                          tabIndex: 0,
+                          onKeyDown: (e: KeyboardEvent) => {
+                            if (e.target === e.currentTarget && e.key === "Enter") handleClick();
+                          },
+                        }
+                      : {})}
+                    onClick={handleClick}
+                    className={`rounded-xl border-2 ${tone.wrap} p-4 shadow-sm ${isOccupied ? "cursor-pointer hover:shadow-md hover:scale-[1.01] transition" : ""}`}
+                    title={isOccupied ? `Open chart · ${b.current_patient_mrn}` : undefined}
                   >
-                    {b.status}
-                  </div>
-                  <div className="mt-2 text-xs text-slate-700 min-h-[18px] font-mono">
-                    {b.current_patient_mrn ? (
-                      <span className="flex items-center gap-1.5 flex-wrap">
-                        <span className="underline decoration-dotted">{b.current_patient_mrn}</span>
-                        {names[b.current_patient_mrn] && (
-                          <span className="font-sans font-medium text-slate-900">
-                            · {names[b.current_patient_mrn]}
+                    <div className="flex items-center justify-between">
+                      <div className="font-mono font-bold text-slate-900 text-lg tabular-nums">
+                        {b.room_number}-{b.bed_letter}
+                      </div>
+                      <span className={`h-2.5 w-2.5 rounded-full ${tone.dot}`} />
+                    </div>
+                    <div
+                      className={`mt-1 text-[11px] font-semibold uppercase tracking-wider ${tone.label}`}
+                    >
+                      {b.status}
+                    </div>
+                    <div className="mt-2 text-xs text-slate-700 min-h-[18px] font-mono">
+                      {b.current_patient_mrn ? (
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          <span className="underline decoration-dotted">
+                            {b.current_patient_mrn}
                           </span>
-                        )}
-                        {precautions[b.current_patient_mrn] && (
-                          <span className="inline-flex items-center gap-1">
-                            <span className="inline-flex items-center rounded-full bg-amber-200 text-amber-900 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">
-                              {precautions[b.current_patient_mrn]}
+                          {names[b.current_patient_mrn] && (
+                            <span className="font-sans font-medium text-slate-900">
+                              · {names[b.current_patient_mrn]}
                             </span>
-                            <InfoHint text="Isolation precaution: this patient's SNOMED conditions match the published Isolation Precautions value set. When they discharge, the bed will require the extended Disinfecting protocol before returning to Available." />
-                          </span>
-                        )}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
+                          )}
+                          {precautions[b.current_patient_mrn] && (
+                            <span className="inline-flex items-center gap-1">
+                              <span className="inline-flex items-center rounded-full bg-amber-200 text-amber-900 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">
+                                {precautions[b.current_patient_mrn]}
+                              </span>
+                              <InfoHint text="Isolation precaution: this patient's SNOMED conditions match the published Isolation Precautions value set. When they discharge, the bed will require the extended Disinfecting protocol before returning to Available." />
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </div>
+                    <CleaningMeter status={b.status} updatedAt={b.status_updated_at} />
                   </div>
-                  <CleaningMeter status={b.status} updatedAt={b.status_updated_at} />
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </DialogFullScreen>
+    </Dialog>
   );
 }

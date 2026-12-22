@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatDateTime } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility } from "@/lib/facility-context";
 import { presentingComplaint, scenarioForPatient } from "@/lib/clinical-scenarios";
@@ -15,7 +16,6 @@ import {
   type NarrativeVitals,
 } from "@/lib/discharge-narrative";
 import { InfoHint } from "@/components/ui/info-hint";
-import { formatDateTimeUtc } from "@/lib/format-time";
 import {
   followUpDaysFor,
   loadDischargeExtras,
@@ -112,8 +112,7 @@ interface ProcedureRow {
   performed_by: string | null;
 }
 
-const fmtTs = (ts: string | null) =>
-  formatDateTimeUtc(ts, { seconds: true, empty: "-- Active --" });
+const fmtTs = (ts: string | null) => formatDateTime(ts, { seconds: true, empty: "-- Active --" });
 
 function durationHrs(a: string | null, b: string | null): string {
   if (!a || !b) return "—";
@@ -377,11 +376,11 @@ function DischargeSummaryModal({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto p-0 print:max-w-full print:max-h-none print:shadow-none">
+      <DialogContent className="max-w-5xl" bodyClassName="block p-0 sm:p-0">
         <DialogTitle className="sr-only">
           {isDischarged ? "Discharge Summary" : "Draft Clinical Summary"} for {fullName(patient)}
         </DialogTitle>
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-6 py-3 print:hidden">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 pr-12 sm:px-6 sm:pr-12 print:hidden">
           <span className="text-[11px] font-mono uppercase tracking-widest text-slate-500">
             Document ID · DS-{patient.mrn ?? "—"}
           </span>

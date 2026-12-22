@@ -36,6 +36,12 @@ Earlier project history predates this changelog and is not reconstructed here �
   built-in lab panels while none is published. Imaging shows SNOMED, CPT and contrast on the order, in the queue and on
   the invoice, and Finance shows the primary diagnosis Analytics counts. Chart, medication, finance and audit times are
   in UTC and say so.
+- Interface: the patient banner (name, age and sex, MRN, allergies, code status, location) stays in view at every
+  width and prints; the chart, Admissions Desk and Finance board fit a phone; every dialog fits a short window,
+  scrolls inside, traps focus and closes on Escape; chart search and the chart Menu work; census search covers the
+  diagnosis; one format for dates ("22 Dec 2026"), times ("14:05 UTC"), money ("$1,296.75") and tab titles
+  ("SPEHR · Page"); value set counts show a skeleton until they are read; failed dictionary reads offer Retry. A
+  "SIMULATION · SYNTHETIC DATA" strip heads every screen and printed page. Red marks clinical severity only.
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
   and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
   settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration

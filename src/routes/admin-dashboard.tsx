@@ -36,8 +36,10 @@ import {
   type DirectoryStaff,
 } from "@/lib/shift-staffing";
 import { IN_NETWORK_FACILITIES_LIST } from "../../supabase/functions/_shared/in-network-facilities";
+import { titleHead } from "@/lib/page-title";
 
 export const Route = createFileRoute("/admin-dashboard")({
+  head: titleHead("Site Manager"),
   component: AdminDashboard,
 });
 

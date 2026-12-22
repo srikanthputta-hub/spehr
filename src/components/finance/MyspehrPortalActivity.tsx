@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Wallet, RefreshCw, Smartphone } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
-import { formatDateTimeUtc } from "@/lib/format-time";
 
 /**
  * MySPEHR Portal Activity feed. Renders the most recent PaymentNotice rows
@@ -137,7 +137,7 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 text-slate-700">
                   <span>
-                    {p.currency} {Number(p.amount).toFixed(2)}
+                    {formatMoney(p.amount, p.currency)}
                     {p.payment_method ? ` · ${p.payment_method}` : ""}
                   </span>
                   {p.payment_origin === "auto-pay-timeout" ? (
@@ -150,7 +150,7 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
                     </span>
                   ) : null}
                 </div>
-                <div className="mt-0.5 text-slate-500">{formatDateTimeUtc(p.payment_date)}</div>
+                <div className="mt-0.5 text-slate-500">{formatDateTime(p.payment_date)}</div>
               </li>
             ))}
           </ActivityColumn>
