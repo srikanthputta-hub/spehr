@@ -1,10 +1,13 @@
 import { useState } from "react";
+import type { ViewMode } from "@/lib/network-dashboard-search";
 import type { PageProps } from "../DashboardView";
-import { ChartCard, EmptyChart } from "../ChartCard";
+import { ChartCard } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
 import { KpiGroup } from "../KpiGroup";
 import { PageGate } from "../PageGate";
-import { Cell } from "../Scorecard";
+import { ReportTable, TableGrid } from "../ReportTable";
+import { shareTable } from "../report";
+import type { TableData } from "../export";
 import { RankedBars } from "../charts/RankedBars";
 import { dayLabel, int, pct, plural, utcTime } from "../format";
 import {
@@ -38,7 +41,7 @@ export function Terminology(p: PageProps) {
       source="nd_terminology"
       onRetry={p.onRetryPage}
     >
-      {(t) => <TerminologyBody t={t} onDictionary={p.onDictionary} />}
+      {(t) => <TerminologyBody t={t} view={p.filters.view} onDictionary={p.onDictionary} />}
     </PageGate>
   );
 }
@@ -51,12 +54,14 @@ const GROUPS: { t: RuleKind; title: string; label: (k: string) => string }[] = [
 
 function TerminologyBody({
   t,
+  view,
   onDictionary,
 }: {
   t: TerminologyData;
+  view: ViewMode;
   onDictionary: PageProps["onDictionary"];
 }) {
-  /** Cross-filter of this page: only the sets put to this use. */
+  /** Cross-filter of this page, kept when the reader switches views: only the sets put to this use. */
   const [kind, setKind] = useState<string | null>(null);
   const s = terminologySummary(t);
   const live = t.sets.filter((x) => x.status === "published");
@@ -86,6 +91,138 @@ function TerminologyBody({
       Show all sets
     </button>
   );
+
+  const usesTable: TableData = {
+    head: ["Kind", "Uses", "Waiting for a set"],
+    rows: uses.map((u) => [
+      kindLabel(u.key),
+      u.value,
+      t.uses.find((x) => x.kind === u.key)!.waiting,
+    ]),
+  };
+  const ruleTable: TableData = {
+    head: ["Rule", "Type", "Times", "Value sets"],
+    rows: t.rules.map((r) => {
+      const g = GROUPS.find((x) => x.t === r.t)!;
+      return [g.label(r.k), g.title, r.n, r.ready ? "Published" : "Waiting for a set"];
+    }),
+  };
+  const pipelineTable = shareTable("Stage", "Packets", pipeline(t.packets), stageLabel);
+  const requestTable = shareTable("Status", "Requests", requests, requestLabel);
+  const triggeredSub = `Alerts, order sets and care gaps by rule, ${firedPeriod}`;
+  const requestSub = `${plural(s.requests, "request")}${t.requests_since ? ` since ${day(t.requests_since)}` : ""}`;
+  const pipelineSub = (
+    <>
+      {plural(s.inPipeline, "packet")} in progress and {int(s.finished)} finished, by stage.{" "}
+      <button type="button" className={link} onClick={() => onDictionary("autoterm")}>
+        Open the authoring board
+      </button>
+    </>
+  );
+
+  if (view === "visuals")
+    return (
+      <div className="grid grid-cols-12 gap-3">
+        <ChartCard
+          title="Which value sets are working"
+          link="Every value set"
+          sub={
+            <>
+              {topOf(read.length, allRead.length)}Times an engine read the set
+              {since && ` since ${since}`}
+              {kind && (
+                <>
+                  . Only sets used as {kindLabel(kind).toLowerCase()}. {clear}
+                </>
+              )}
+            </>
+          }
+          className="col-span-12 min-[1100px]:col-span-7"
+          table={{
+            head: ["Value set", "Reads", "Read by"],
+            rows: read.map((x) => [x.name, x.reads, x.readers.join(", ")]),
+          }}
+        >
+          <RankedBars
+            items={read.map((x) => ({ key: x.name, value: x.reads }))}
+            title={(k) => `${k}, read by ${read.find((x) => x.name === k)!.readers.join(", ")}`}
+            unit="reads"
+            labelWidth={250}
+            empty={
+              kind
+                ? "No engine has read a set with this use yet."
+                : "No read recorded yet. An engine records one when it loads a set."
+            }
+          />
+          <p className="mt-2 text-[11.5px] text-nd-ink-2">
+            A consumer records a set at most once every 10 minutes, so these are minimums.
+          </p>
+        </ChartCard>
+
+        <ChartCard
+          title="What they are used for"
+          sub="Configured uses by kind. Select one to filter the value sets on this page."
+          className="col-span-12 min-[1100px]:col-span-5"
+          table={usesTable}
+        >
+          <RankedBars
+            items={uses}
+            label={kindLabel}
+            selected={kind}
+            onSelect={(k) => setKind(k === kind ? null : k)}
+            unit="uses"
+            labelWidth={170}
+            action="Filter the value sets"
+            empty="No use is configured. Finishing an imported value set in the dictionary adds one."
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="What the value sets triggered"
+          sub={triggeredSub}
+          className="col-span-12"
+          table={ruleTable}
+        >
+          <div className="grid gap-x-9 gap-y-4 min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3">
+            {GROUPS.map((g) => (
+              <RuleGroup key={g.t} {...g} rules={t.rules} period={firedPeriod} />
+            ))}
+          </div>
+        </ChartCard>
+
+        <ChartCard
+          title="Authoring pipeline"
+          sub={pipelineSub}
+          className="col-span-12 min-[1100px]:col-span-6"
+          table={pipelineTable}
+        >
+          <RankedBars
+            items={pipeline(t.packets)}
+            label={stageLabel}
+            roomy
+            unit="packets"
+            labelWidth={150}
+            empty="No authoring packet yet. The Auto Terminologist and stewards create them."
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="Requests by status"
+          sub={requestSub}
+          className="col-span-12 min-[1100px]:col-span-6"
+          table={requestTable}
+        >
+          <RankedBars
+            items={requests}
+            label={requestLabel}
+            roomy
+            unit="requests"
+            labelWidth={130}
+            empty="No request yet. Engines file one when they meet a concept without a value set."
+          />
+        </ChartCard>
+      </div>
+    );
 
   return (
     <div className="grid grid-cols-12 gap-3">
@@ -138,208 +275,14 @@ function TerminologyBody({
         />
       </KpiGroup>
 
-      <ChartCard
-        title="Which value sets are working"
-        sub={
-          <>
-            {topOf(read.length, allRead.length)}Times an engine read the set
-            {since && ` since ${since}`}
-            {kind && (
-              <>
-                . Only sets used as {kindLabel(kind).toLowerCase()}. {clear}
-              </>
-            )}
-          </>
-        }
-        className="col-span-12 min-[1100px]:col-span-7"
-        table={{
-          head: ["Value set", "Reads", "Read by"],
-          rows: read.map((x) => [x.name, x.reads, x.readers.join(", ")]),
-        }}
-      >
-        <RankedBars
-          items={read.map((x) => ({ key: x.name, value: x.reads }))}
-          title={(k) => `${k}, read by ${read.find((x) => x.name === k)!.readers.join(", ")}`}
-          unit="reads"
-          labelWidth={250}
-          empty={
-            kind
-              ? "No engine has read a set with this use yet."
-              : "No read recorded yet. An engine records one when it loads a set."
-          }
-        />
-        <p className="mt-2 text-[11.5px] text-nd-ink-2">
-          A consumer records a set at most once every 10 minutes, so these are minimums.
-        </p>
-      </ChartCard>
-
-      <ChartCard
-        title="What they are used for"
-        sub="Configured uses by kind. Select one to filter the value sets on this page."
-        className="col-span-12 min-[1100px]:col-span-5"
-        table={{
-          head: ["Kind", "Uses", "Waiting for a set"],
-          rows: t.uses.map((u) => [kindLabel(u.kind), u.n, u.waiting]),
-        }}
-      >
-        <RankedBars
-          items={uses}
-          label={kindLabel}
-          selected={kind}
-          onSelect={(k) => setKind(k === kind ? null : k)}
-          unit="uses"
-          labelWidth={170}
-          action="Filter the value sets"
-          empty="No use is configured. Finishing an imported value set in the dictionary adds one."
-        />
-      </ChartCard>
-
-      <ChartCard
-        title="What the value sets triggered"
-        sub={`Alerts, order sets and care gaps by rule, ${firedPeriod}`}
-        className="col-span-12"
-        table={{
-          head: ["Rule", "Type", "Times", "Value sets"],
-          rows: t.rules.map((r) => [
-            GROUPS.find((g) => g.t === r.t)!.label(r.k),
-            GROUPS.find((g) => g.t === r.t)!.title,
-            r.n,
-            r.ready ? "Published" : "Waiting for a set",
-          ]),
-        }}
-      >
-        <div className="grid gap-x-9 gap-y-4 min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3">
-          {GROUPS.map((g) => (
-            <RuleGroup key={g.t} {...g} rules={t.rules} period={firedPeriod} />
-          ))}
-        </div>
-      </ChartCard>
-
-      <ChartCard
-        title="Uses waiting for a value set"
-        sub="Configured already, but silent until the set they name is published"
-        className="col-span-12"
-        table={{
-          head: ["Value set", "Uses", "Kinds", "Authoring stage"],
-          rows: t.waiting.map((w) => [
-            w.name,
-            w.uses,
-            w.kinds.map(kindLabel).join(", "),
-            w.stage ? stageLabel(w.stage) : "No packet by this name",
-          ]),
-        }}
-      >
-        {t.waiting.length ? (
-          <ul className="grid gap-x-9 min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3">
-            {t.waiting.map((w) => (
-              <li
-                key={w.name}
-                className="grid grid-cols-[1fr_auto] gap-x-3 border-t border-nd-line py-[7px]"
-              >
-                <b className="min-w-0 truncate text-[12.5px] font-medium" title={w.name}>
-                  {w.name}
-                </b>
-                <span
-                  className={`text-right text-xs ${w.stage ? "text-nd-good" : "text-nd-ink-2"}`}
-                >
-                  {w.stage ? stageLabel(w.stage) : "No packet by this name"}
-                </span>
-                <span className="col-span-2 truncate text-xs text-nd-ink-2">
-                  {w.kinds.map(kindLabel).join(", ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyChart>Every configured use has its value set.</EmptyChart>
-        )}
-      </ChartCard>
-
-      <ChartCard
-        title="Authoring pipeline"
-        sub={
-          <>
-            {plural(s.inPipeline, "packet")} in progress and {int(s.finished)} finished, by stage.{" "}
-            <button type="button" className={link} onClick={() => onDictionary("autoterm")}>
-              Open the authoring board
-            </button>
-          </>
-        }
-        className="col-span-12 min-[1100px]:col-span-4"
-        table={{
-          head: ["Stage", "Packets"],
-          rows: pipeline(t.packets).map((b) => [stageLabel(b.key), b.value]),
-        }}
-      >
-        <RankedBars
-          items={pipeline(t.packets)}
-          label={stageLabel}
-          roomy
-          unit="packets"
-          labelWidth={150}
-          empty="No authoring packet yet. The Auto Terminologist and stewards create them."
-        />
-      </ChartCard>
-
-      <ChartCard
-        title="Requests by status"
-        sub={`${plural(s.requests, "request")}${t.requests_since ? ` since ${day(t.requests_since)}` : ""}`}
-        className="col-span-12 min-[1100px]:col-span-4"
-        table={{
-          head: ["Status", "Requests"],
-          rows: requests.map((b) => [requestLabel(b.key), b.value]),
-        }}
-      >
-        <RankedBars
-          items={requests}
-          label={requestLabel}
-          roomy
-          unit="requests"
-          labelWidth={130}
-          empty="No request yet. Engines file one when they meet a concept without a value set."
-        />
-      </ChartCard>
-
-      <ChartCard
-        title="Check before retiring"
-        sub="Published sets no engine has been seen to read, and open audit findings"
-        className="col-span-12 min-[1100px]:col-span-4"
-        table={{
-          head: ["Item", "Detail"],
-          rows: [
-            ...unread.map((x) => [x.name, whyUnread(x, alertPeriod)]),
-            ...findings.map((f) => [readable(f.kind), plural(f.n, "open finding")]),
-          ],
-        }}
-      >
-        <ul>
-          {unread.map((x) => (
-            <li key={x.name} className="border-t border-nd-line py-1.5 first:border-0 first:pt-0">
-              <b className="text-[12.5px] font-medium">{x.name}</b>
-              <p className="text-xs text-nd-ink-2">{whyUnread(x, alertPeriod)}</p>
-            </li>
-          ))}
-          {findings.map((f) => (
-            <li key={`${f.kind}-${f.status}`} className="border-t border-nd-line py-1.5">
-              <b className="text-[12.5px] font-medium text-nd-watch">
-                {plural(f.n, "open finding")}: {readable(f.kind).toLowerCase()}
-              </b>
-            </li>
-          ))}
-          <li className="border-t border-nd-line py-1.5 text-xs text-nd-ink-2 first:border-0">
-            {!unread.length && "Every published set has been read. "}
-            {!findings.length && "No audit finding is open."}
-          </li>
-        </ul>
-      </ChartCard>
-
-      <ChartCard
+      <ReportTable
         title="Every value set"
         sub={
           <>
             {kind
               ? `${plural(shown.length, "set")} used as ${kindLabel(kind).toLowerCase()}. `
               : `${plural(t.sets.length, "set")}, most read first. `}
+            Reads are counted at most once every 10 minutes per consumer, so they are minimums.{" "}
             {clear}{" "}
             <button type="button" className={link} onClick={() => onDictionary("library")}>
               Open the library
@@ -358,12 +301,104 @@ function TerminologyBody({
             x.uses,
             x.reads,
             x.last_read ? x.last_read.slice(0, 16).replace("T", " ") : "never",
+            x.readers.join(", "),
             x.alerts,
           ]),
         }}
-      >
-        <SetTable sets={shown} asOf={t.as_of} head={setHead} />
-      </ChartCard>
+        bars={[6]}
+        cell={(i, c) => {
+          if (c !== 1) return undefined;
+          const state = setState(shown[i]);
+          return (
+            <span
+              className={`whitespace-nowrap rounded px-1.5 py-px text-[11.5px] font-semibold ${PILL[state]}`}
+            >
+              {SET_STATE[state]}
+            </span>
+          );
+        }}
+        empty="No value set in the library has this use yet."
+      />
+      <TableGrid>
+        <ReportTable
+          title="What the value sets triggered"
+          sub={triggeredSub}
+          table={ruleTable}
+          bars={[2]}
+        />
+        <ReportTable
+          title="What they are used for"
+          sub="Configured uses by kind. Select one to filter the table of value sets."
+          table={usesTable}
+          bars={[1]}
+          row={(i) => ({
+            selected: kind === uses[i].key,
+            onSelect: () => setKind(kind === uses[i].key ? null : uses[i].key),
+          })}
+          empty="No use is configured. Finishing an imported value set in the dictionary adds one."
+        />
+        <ReportTable
+          title="Uses waiting for a value set"
+          sub="Configured already, but silent until the set they name is published"
+          table={{
+            head: ["Value set", "Uses", "Kinds", "Authoring stage"],
+            rows: t.waiting.map((w) => [
+              w.name,
+              w.uses,
+              w.kinds.map(kindLabel).join(", "),
+              w.stage ? stageLabel(w.stage) : "No packet by this name",
+            ]),
+          }}
+          empty="Every configured use has its value set."
+        />
+        <ChartCard
+          title="Check before retiring"
+          sub="Published sets no engine has been seen to read, and open audit findings"
+          table={{
+            head: ["Item", "Detail"],
+            rows: [
+              ...unread.map((x) => [x.name, whyUnread(x, alertPeriod)]),
+              ...findings.map((f) => [readable(f.kind), plural(f.n, "open finding")]),
+            ],
+          }}
+        >
+          <ul>
+            {unread.map((x) => (
+              <li key={x.name} className="border-t border-nd-line py-1.5 first:border-0 first:pt-0">
+                <b className="text-[12.5px] font-medium">{x.name}</b>
+                <p className="text-xs text-nd-ink-2">{whyUnread(x, alertPeriod)}</p>
+              </li>
+            ))}
+            {findings.map((f) => (
+              <li key={`${f.kind}-${f.status}`} className="border-t border-nd-line py-1.5">
+                <b className="text-[12.5px] font-medium text-nd-watch">
+                  {plural(f.n, "open finding")}: {readable(f.kind).toLowerCase()}
+                </b>
+              </li>
+            ))}
+            <li className="border-t border-nd-line py-1.5 text-xs text-nd-ink-2 first:border-0">
+              {!unread.length && "Every published set has been read. "}
+              {!findings.length && "No audit finding is open."}
+            </li>
+          </ul>
+        </ChartCard>
+
+        <ReportTable
+          title="Authoring pipeline"
+          sub={pipelineSub}
+          table={pipelineTable}
+          sequence
+          bars={[1]}
+          empty="No authoring packet yet. The Auto Terminologist and stewards create them."
+        />
+        <ReportTable
+          title="Requests by status"
+          sub={requestSub}
+          table={requestTable}
+          bars={[1]}
+          empty="No request yet. Engines file one when they meet a concept without a value set."
+        />
+      </TableGrid>
     </div>
   );
 }
@@ -438,71 +473,5 @@ const SET_HEAD = [
   "Uses",
   "Reads",
   "Last read",
+  "Read by",
 ];
-
-function SetTable({ sets, asOf, head }: { sets: ValueSet[]; asOf: string; head: string[] }) {
-  if (!sets.length) return <EmptyChart>No value set in the library has this use yet.</EmptyChart>;
-  const max = Math.max(1, ...sets.map((x) => x.reads));
-  const td = "border-b border-nd-line px-2.5 py-1.5 text-right";
-  const seen = (iso: string | null) =>
-    !iso
-      ? "never"
-      : iso.slice(0, 10) === asOf.slice(0, 10)
-        ? `today ${utcTime(iso)}`
-        : dayLabel(iso);
-  return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Value set table">
-      <table className="w-full text-[12.5px] tabular-nums">
-        <thead>
-          <tr>
-            {head.map((h, i) => (
-              <th
-                key={h}
-                scope="col"
-                className={`whitespace-nowrap border-b border-nd-line-2 px-2.5 py-1.5 text-xs font-medium text-nd-ink-2 ${i > 2 ? "text-right" : "text-left"} ${i ? "" : "pl-0"}`}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {sets.map((x) => {
-            const state = setState(x);
-            return (
-              <tr key={x.name} className="hover:bg-nd-hover [&:last-child>*]:border-0">
-                <th
-                  scope="row"
-                  className="max-w-[340px] truncate border-b border-nd-line py-1.5 pr-2.5 text-left font-medium"
-                  title={x.name}
-                >
-                  {x.name}
-                </th>
-                <td className="border-b border-nd-line px-2.5 py-1.5">
-                  <span
-                    className={`whitespace-nowrap rounded px-1.5 py-px text-[11.5px] font-semibold ${PILL[state]}`}
-                  >
-                    {SET_STATE[state]}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap border-b border-nd-line px-2.5 py-1.5 text-nd-ink-2">
-                  {x.vocab}
-                </td>
-                <td className={td}>{int(x.codes)}</td>
-                <td className={td}>{x.bound}</td>
-                <td className={td} title={x.kinds.map(kindLabel).join(", ")}>
-                  {x.uses}
-                </td>
-                <td className={td}>
-                  <Cell share={x.reads / max}>{int(x.reads)}</Cell>
-                </td>
-                <td className={`${td} whitespace-nowrap text-nd-ink-2`}>{seen(x.last_read)}</td>
-                <td className={td}>{x.alerts}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}

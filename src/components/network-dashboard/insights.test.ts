@@ -25,7 +25,14 @@ import {
   type ValueSet,
 } from "./insights";
 
-const ALL: LiveFilters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: LiveFilters = {
+  view: "info",
+  page: "exec",
+  win: 24,
+  fac: null,
+  dept: null,
+  payer: null,
+};
 
 describe("page links", () => {
   it.each(DASHBOARD_PAGES)("%s survives the URL", (page) => {

@@ -1,40 +1,41 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { CardTools, DataTable } from "./CardTools";
 import type { TableData } from "./export";
+import { cardId, ViewContext } from "./view-context";
 
-/**
- * Card frame for every visual. `table` is exactly what the visual plots: "View as table" shows it, "Download CSV"
- * exports it, and screen readers always get it. Leave it out while there is nothing to plot. `tag` names a filter the
- * visual cannot honour, so a reader never takes a facility total for a department total.
- */
-export function ChartCard({
-  title,
-  sub,
-  tag,
-  table,
-  className = "",
-  style,
-  children,
-}: {
+type Frame = {
   title: string;
   sub?: ReactNode;
+  /** Names a filter the card cannot honour, so a reader never takes a facility total for a department total. */
   tag?: string | false;
-  table?: TableData;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
-}) {
-  const [asTable, setAsTable] = useState(false);
-  const data = table?.rows.length ? table : undefined;
+};
+
+/** The chrome every card of both views shares. */
+export function CardFrame({
+  title,
+  heading = title,
+  sub,
+  tag,
+  tools,
+  className = "",
+  style,
+  children,
+}: Frame & { heading?: ReactNode; tools?: ReactNode }) {
   return (
     <section
+      id={cardId(title)}
+      tabIndex={-1}
       aria-label={title}
-      className={`flex min-w-0 flex-col rounded-lg border border-nd-line bg-nd-card px-4 pb-3 pt-3.5 ${className}`}
+      className={`flex min-w-0 scroll-mt-20 flex-col rounded-lg border border-nd-line bg-nd-card px-4 pb-3 pt-3.5 outline-none ${className}`}
       style={style}
     >
       <div className="mb-2.5 flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[13.5px] font-semibold leading-snug">{title}</h2>
+          <h2 className="text-[13.5px] font-semibold leading-snug">{heading}</h2>
           {sub && <div className="mt-px text-xs text-nd-ink-2">{sub}</div>}
         </div>
         {tag && (
@@ -42,15 +43,63 @@ export function ChartCard({
             {tag}
           </span>
         )}
-        {data && (
+        {tools}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Card for a chart or a list. `table` is exactly what it shows: "View as table" shows it, "Download CSV" exports it,
+ * and screen readers always get it. Leave it out while there is nothing to show. In the Visuals view the title opens
+ * the matching table of the Information view: the one with the same title, or the one named by `link`.
+ */
+export function ChartCard({
+  title,
+  link = title,
+  table,
+  children,
+  ...frame
+}: Frame & { table?: TableData; link?: string }) {
+  const [asTable, setAsTable] = useState(false);
+  const { openTable } = useContext(ViewContext);
+  const data = table?.rows.length ? table : undefined;
+  return (
+    <CardFrame
+      {...frame}
+      title={title}
+      heading={
+        openTable ? (
+          <button
+            type="button"
+            data-opens={cardId(link)}
+            title="Open the table in Information"
+            onClick={() => openTable(link)}
+            className="rounded text-left hover:text-nd-accent hover:underline"
+          >
+            {title}
+            <ArrowUpRight
+              className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-nd-ink-2"
+              aria-hidden
+            />
+            <span className="sr-only">, open the table in Information</span>
+          </button>
+        ) : (
+          title
+        )
+      }
+      tools={
+        data && (
           <CardTools
             title={title}
             table={data}
             shown={asTable}
             onToggle={() => setAsTable(!asTable)}
           />
-        )}
-      </div>
+        )
+      }
+    >
       {data && asTable ? (
         <DataTable title={title} table={data} />
       ) : (
@@ -59,7 +108,7 @@ export function ChartCard({
           {data && <DataTable title={title} table={data} hidden />}
         </>
       )}
-    </section>
+    </CardFrame>
   );
 }
 

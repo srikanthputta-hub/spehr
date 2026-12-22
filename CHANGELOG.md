@@ -8,6 +8,15 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ## [Unreleased]
 
+### Changed
+
+- Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,
+  saved views and share links. Information (the default) holds every figure, list and table: sortable columns, a row
+  filter on long tables, CSV of the rows on show, and new per-facility tables for flow, alerts, receivables and
+  revenue plus the patients past target discharge by name. Visuals holds every chart on larger tiles; a chart title
+  opens the matching table. The wall display rotates through Visuals. The blank band above the cohort tiles on the
+  System Admin tab is gone. No database change.
+
 ### Fixed
 
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
