@@ -1,0 +1,74 @@
+name: E2E
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reports only, until the suite has proved stable. Remove this line to let it block merges.
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck the tests
+        run: npm run typecheck:e2e
+
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the browser
+        id: browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install the browser
+        if: steps.browser.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium --only-shell
+
+      - name: Run the suite
+        run: npm run test:e2e
+
+      - name: Summarise accessibility findings
+        if: always()
+        run: |
+          {
+            echo "### Accessibility: serious and critical (not failing)"
+            for f in e2e-results/a11y/*.json; do
+              node -e '
+                const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+                const found = r.violations.map((v) => `${v.id} (${v.impact}, ${v.count})`).join(", ");
+                console.log(`- \`${r.path}\`: ${found || "none"}`);
+              ' "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: e2e-results
+          retention-days: 7
