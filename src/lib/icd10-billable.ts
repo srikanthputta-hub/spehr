@@ -2,12 +2,13 @@
  * Keeps category headers and unfinished codes out of diagnosis lists. UMLS crosswalks return every descendant level
  * of a concept, including headers such as M54.5 that cannot be reported on a claim.
  *
- * `public.icd10_billable()` (20261222170000_data_realism.sql) is the SQL copy; data-realism.db.test.ts checks that
- * both give the same answer.
+ * `public.icd10_billable()` (20261222190000_principal_diagnosis.sql) is the SQL copy; principal-diagnosis.db.test.ts
+ * checks that both give the same answer.
  */
 
 /** Header or outdated code → the "unspecified" billable code with the same meaning. */
 export const BILLABLE_FOR_HEADER: Record<string, string> = {
+  C80: "C80.1",
   E10: "E10.9",
   "E10.1": "E10.10",
   E11: "E11.9",
@@ -17,6 +18,7 @@ export const BILLABLE_FOR_HEADER: Record<string, string> = {
   "I26.0": "I26.09",
   "I26.9": "I26.99",
   "I71.4": "I71.40",
+  I95: "I95.9",
   "J96.0": "J96.00",
   "J96.2": "J96.20",
   K35: "K35.80",
@@ -30,13 +32,20 @@ export const BILLABLE_FOR_HEADER: Record<string, string> = {
   "K40.0": "K40.00",
   "K40.1": "K40.10",
   "K40.9": "K40.90",
+  K46: "K46.9",
   "K80.0": "K80.00",
   "K56.6": "K56.609",
+  L50: "L50.9",
   "M25.5": "M25.50",
+  "M25.53": "M25.539",
+  "M25.56": "M25.569",
   "M54.5": "M54.50",
   "M84.35": "M84.359A",
   "M84.359": "M84.359A",
   R05: "R05.9",
+  "R06.0": "R06.00",
+  R30: "R30.9",
+  R35: "R35.89",
   R51: "R51.9",
   "R65.2": "R65.20",
   S06: "S06.9X0A",
@@ -60,6 +69,7 @@ export const BILLABLE_FOR_HEADER: Record<string, string> = {
   T07: "T07.XXXA",
   "T67.1": "T67.1XXA",
   "T78.2": "T78.2XXA",
+  "T78.40": "T78.40XA",
   W19: "W19.XXXA",
 };
 
