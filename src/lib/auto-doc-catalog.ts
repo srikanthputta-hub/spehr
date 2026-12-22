@@ -391,7 +391,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
   },
   Traumatology: {
     condition: "Blunt Trauma",
-    icd10Seed: "T07",
+    icd10Seed: "T07.XXXA",
     snomedSeed: "417163006",
     hpi: "Mechanism consistent with blunt trauma. Primary and secondary surveys per ATLS.",
     assessment: "Polytrauma — multiple potential injuries pending imaging.",
@@ -450,7 +450,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
   },
   "Cardiothoracic Surgery": {
     condition: "Aortic Pathology",
-    icd10Seed: "I71.4",
+    icd10Seed: "I71.40",
     snomedSeed: "67362008",
     hpi: "Known aortic pathology with recent imaging showing progression. Pre-op evaluation.",
     assessment: "Aortic aneurysm — surgical candidate.",
@@ -585,7 +585,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
   },
   Radiology: {
     condition: "Diagnostic Imaging Visit",
-    icd10Seed: "Z01.6",
+    icd10Seed: "Z01.89",
     snomedSeed: "363679005",
     hpi: "Patient referred for scheduled diagnostic imaging.",
     assessment: "Imaging study completed; results forwarded to ordering provider.",

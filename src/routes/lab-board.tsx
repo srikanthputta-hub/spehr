@@ -9,6 +9,7 @@ import { ArrowLeft } from "lucide-react";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { resultForSex, sexSpecificRange } from "@/lib/sex-specific-labs";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
@@ -57,6 +58,7 @@ interface BoardPatient {
   mrn: string;
   name: string;
   admission_time: string | null;
+  gender: string | null;
 }
 
 interface FeedRow {
@@ -72,7 +74,20 @@ interface FeedRow {
   hasCritical: boolean;
 }
 
-function generateMockResults(testType: string, condition: string | null): LabValue[] {
+function generateMockResults(
+  testType: string,
+  condition: string | null,
+  sex: string | null,
+): LabValue[] {
+  return mockResults(testType, condition).map((r) => {
+    const range = sexSpecificRange({ name: r.test }, sex);
+    if (!range) return r;
+    const v = Number(r.value);
+    return { ...r, range: range.ref, flag: v < range.lo ? "L" : v > range.hi ? "H" : "NORMAL" };
+  });
+}
+
+function mockResults(testType: string, condition: string | null): LabValue[] {
   const dx = (condition || "").toLowerCase();
   const hasSepsis = dx.includes("sepsis") || dx.includes("septic");
   const hasDKA = mentionsHyperglycemicCrisis(dx);
@@ -225,7 +240,7 @@ function LabBoard() {
             .limit(150),
           supabase
             .from("patients")
-            .select("mrn, first_name, last_name, name, admission_time")
+            .select("mrn, first_name, last_name, name, admission_time, gender")
             .eq("facility_name", facility)
             .eq("status", "Admitted")
             .order("admission_time", { ascending: false })
@@ -274,6 +289,7 @@ function LabBoard() {
         last_name: string | null;
         name: string | null;
         admission_time: string | null;
+        gender: string | null;
       }> | null) ?? [];
     setBoardPatients(
       rows
@@ -282,6 +298,7 @@ function LabBoard() {
           mrn: p.mrn,
           name: (p.name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")) || "Unknown",
           admission_time: p.admission_time,
+          gender: p.gender,
         })),
     );
     setLoading(false);
@@ -397,7 +414,14 @@ function LabBoard() {
   const runSample = async (order: LabOrderRow) => {
     setProcessing(order.id);
     await new Promise((r) => setTimeout(r, 900));
-    const results = generateMockResults(order.test_type, order.clinical_condition);
+    const { data: pt } = order.patient_mrn
+      ? await supabase.from("patients").select("gender").eq("mrn", order.patient_mrn).maybeSingle()
+      : { data: null };
+    const results = generateMockResults(
+      order.test_type,
+      order.clinical_condition,
+      pt?.gender ?? null,
+    );
     setDraft((d) => ({ ...d, [order.id]: results }));
     setProcessing(null);
     toast.success("AI sample analysis complete — review and submit.");
@@ -746,7 +770,11 @@ function LabBoard() {
                           <LoincLine loinc={o.loinc} />
                           {o.result_value && (
                             <div className="text-[11px] text-slate-500 mt-0.5">
-                              {o.result_value}
+                              {resultForSex(
+                                o.test_type,
+                                o.result_value,
+                                boardPatients.find((p) => p.mrn === o.patient_mrn)?.gender,
+                              )}
                             </div>
                           )}
                         </td>

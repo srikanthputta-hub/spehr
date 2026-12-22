@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { toBillableIcd10 } from "@/lib/icd10-billable";
 import { DEFAULT_CATEGORY, defaultUsage } from "@/lib/terminology-lookup";
 
 /**
@@ -26,7 +27,12 @@ export async function ensureTerminology(
 ): Promise<void> {
   const display = opts.display?.trim();
   if (!display) return;
-  const code = (opts.code && opts.code.trim()) || `LOCAL:${slug(display)}`;
+  let code = (opts.code && opts.code.trim()) || `LOCAL:${slug(display)}`;
+  if (system === "ICD-10" && !code.startsWith("LOCAL:")) {
+    const billable = toBillableIcd10(code);
+    if (!billable) return;
+    code = billable;
+  }
   const category = opts.category?.trim() || DEFAULT_CATEGORY[system] || null;
   const description = opts.description?.trim() || defaultUsage(system, display);
   const { error } = await supabase

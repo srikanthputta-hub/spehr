@@ -11,6 +11,7 @@ import {
   loadPublishedValueSetsForConsumer,
 } from "@/lib/value-set-registry";
 import { templateForPresentation, type ConditionTemplate } from "./auto-doc-catalog";
+import { billableIcd10List } from "./icd10-billable";
 import { routeDepartment, type Department } from "./chief-complaints";
 import { attendingFor } from "./medical-staff";
 import { composeReport } from "./radiology-reports";
@@ -319,7 +320,8 @@ export async function runAutoDocPipeline(mrn: string) {
     ),
   ]);
   const snomedFinal = Array.from(new Set([tpl.snomedSeed, ...snomed])).filter(Boolean);
-  const icd10Final = Array.from(new Set([tpl.icd10Seed, ...icd10])).filter(Boolean);
+  // The crosswalk returns category headers too; only codes that can be reported on a claim are kept.
+  const icd10Final = billableIcd10List([tpl.icd10Seed, ...icd10]);
 
   // Guarantee at least one LOINC + RxNorm code even for departments whose
   // template has empty labs/meds arrays (Dermatology, Radiology, Pathology).

@@ -16,6 +16,7 @@ import {
   SEX_OPTIONS,
   type IntakeRecord,
 } from "@/lib/intake-record";
+import { ageFromDob } from "@/lib/synthetic-person";
 import type { AdmitInput } from "@/lib/admit-patient";
 import { TerminologyCombobox } from "@/components/admissions/TerminologyCombobox";
 import type { TerminologyHit } from "@/lib/terminology-search";
@@ -59,6 +60,8 @@ export function AdmitPatientModal({
       firstName: intake.firstName || undefined,
       lastName: intake.lastName || undefined,
       age: intake.age || undefined,
+      dob: intake.dob || undefined,
+      sex: intake.sex || undefined,
       chiefComplaint: intake.chiefComplaint || undefined,
       narrative: intake.narrative || undefined,
     });
@@ -120,8 +123,18 @@ export function AdmitPatientModal({
       return;
     }
     const ageNum = Number(intake.age);
+    if (!intake.age && !intake.dob) {
+      setErr("Age or date of birth is required.");
+      setOpen((s) => ({ ...s, demo: true }));
+      return;
+    }
     if (!Number.isFinite(ageNum) || ageNum < 0 || ageNum > 120) {
       setErr("Age must be 0–120.");
+      setOpen((s) => ({ ...s, demo: true }));
+      return;
+    }
+    if (!intake.sex) {
+      setErr("Biological sex is required.");
       setOpen((s) => ({ ...s, demo: true }));
       return;
     }
@@ -174,42 +187,53 @@ export function AdmitPatientModal({
         </div>
 
         <form onSubmit={handle} className="p-5 space-y-3">
+          <p className="text-[11px] text-muted-foreground">
+            <span className="font-bold text-red-600">*</span> Required. Grey text is an example, not
+            a value.
+          </p>
           <Section
             title="1 · Patient Demographics (Administrative & Identity)"
             open={open.demo}
             onToggle={() => toggleSection("demo")}
           >
             <div className="grid grid-cols-12 gap-3">
-              <Field label="First Name" className="col-span-4">
+              <Field label="First Name" required className="col-span-4">
                 <Input
                   value={intake.firstName}
                   onChange={(v) => patch({ firstName: v })}
-                  placeholder="John"
+                  placeholder="e.g. John"
                 />
               </Field>
-              <Field label="Last Name" className="col-span-4">
+              <Field label="Last Name" required className="col-span-4">
                 <Input
                   value={intake.lastName}
                   onChange={(v) => patch({ lastName: v })}
-                  placeholder="Doe"
+                  placeholder="e.g. Doe"
                 />
               </Field>
-              <Field label="Age" className="col-span-2">
+              <Field label="Age" required className="col-span-2">
                 <Input
                   value={String(intake.age || "")}
-                  onChange={(v) => patch({ age: Number(v.replace(/[^\d]/g, "")) || 0 })}
-                  placeholder="65"
+                  onChange={(v) => {
+                    const age = Number(v.replace(/[^\d]/g, "")) || 0;
+                    // A date of birth that no longer agrees with the typed age is cleared, not kept.
+                    patch({ age, dob: ageFromDob(intake.dob) === age ? intake.dob : "" });
+                  }}
+                  placeholder="e.g. 65"
                 />
               </Field>
               <Field label="Date of Birth" className="col-span-2">
                 <input
                   type="date"
                   value={intake.dob}
-                  onChange={(e) => patch({ dob: e.target.value })}
+                  onChange={(e) => {
+                    const dob = e.target.value;
+                    patch({ dob, age: ageFromDob(dob) ?? intake.age });
+                  }}
                   className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)]"
                 />
               </Field>
-              <Field label="Biological Sex" className="col-span-3">
+              <Field label="Biological Sex" required className="col-span-3">
                 <Select
                   value={intake.sex}
                   onChange={(v) => patch({ sex: v as IntakeRecord["sex"] })}
@@ -229,28 +253,28 @@ export function AdmitPatientModal({
                 <Input
                   value={intake.phone}
                   onChange={(v) => patch({ phone: v })}
-                  placeholder="(555) 123-4567"
+                  placeholder="e.g. (555) 123-4567"
                 />
               </Field>
               <Field label="Occupation" className="col-span-3">
                 <Input
                   value={intake.occupation}
                   onChange={(v) => patch({ occupation: v })}
-                  placeholder="Teacher"
+                  placeholder="e.g. Teacher"
                 />
               </Field>
               <Field label="Address" className="col-span-12">
                 <Input
                   value={intake.address}
                   onChange={(v) => patch({ address: v })}
-                  placeholder="123 Main St, Springfield"
+                  placeholder="e.g. 123 Main St, Springfield"
                 />
               </Field>
               <Field label="Emergency Contact Name" className="col-span-4">
                 <Input
                   value={intake.emergencyName}
                   onChange={(v) => patch({ emergencyName: v })}
-                  placeholder="Jane Doe"
+                  placeholder="e.g. Jane Doe"
                 />
               </Field>
               <Field label="Relationship" className="col-span-3">
@@ -267,7 +291,7 @@ export function AdmitPatientModal({
                 <Input
                   value={intake.emergencyPhone}
                   onChange={(v) => patch({ emergencyPhone: v })}
-                  placeholder="(555) 987-6543"
+                  placeholder="e.g. (555) 987-6543"
                 />
               </Field>
               <Field label="Insurance Provider" className="col-span-4">
@@ -294,25 +318,25 @@ export function AdmitPatientModal({
                 <Input
                   value={intake.insurancePolicy}
                   onChange={(v) => patch({ insurancePolicy: v })}
-                  placeholder="POL-123456"
+                  placeholder="e.g. POL-123456"
                 />
               </Field>
               <Field label="Primary Care Physician" className="col-span-3">
                 <Input
                   value={intake.pcp}
                   onChange={(v) => patch({ pcp: v })}
-                  placeholder="Dr. Reyes, MD"
+                  placeholder="e.g. Dr. Reyes, MD"
                 />
               </Field>
               <Field label="Guarantor" className="col-span-2">
                 <Input
                   value={intake.guarantor}
                   onChange={(v) => patch({ guarantor: v })}
-                  placeholder="Self"
+                  placeholder="e.g. Self"
                 />
               </Field>
               <Field label="Room / Bed" className="col-span-3">
-                <Input value={room} onChange={(v) => setRoom(v)} placeholder="412-A" />
+                <Input value={room} onChange={(v) => setRoom(v)} placeholder="e.g. 412-A" />
               </Field>
               <Field label="Code Status" className="col-span-3">
                 <Select
@@ -325,7 +349,7 @@ export function AdmitPatientModal({
                 <Input
                   value={mrn}
                   onChange={(v) => setMrn(v)}
-                  placeholder="MRN-482910 — auto if blank"
+                  placeholder="Assigned automatically if blank"
                 />
               </Field>
             </div>
@@ -333,6 +357,7 @@ export function AdmitPatientModal({
 
           <Section
             title="2 · Chief Complaint (CC) — Patient's Own Words"
+            required
             open={open.cc}
             onToggle={() => toggleSection("cc")}
           >
@@ -370,14 +395,14 @@ export function AdmitPatientModal({
                 <Input
                   value={intake.hpiOnset}
                   onChange={(v) => patch({ hpiOnset: v })}
-                  placeholder="2 hours ago"
+                  placeholder="e.g. 2 hours ago"
                 />
               </Field>
               <Field label="Location / Radiation" className="col-span-5">
                 <Input
                   value={intake.hpiLocation}
                   onChange={(v) => patch({ hpiLocation: v })}
-                  placeholder="Substernal, radiates to left arm"
+                  placeholder="e.g. Substernal, radiates to left arm"
                 />
               </Field>
               <Field label="Duration / Frequency" className="col-span-3">
@@ -399,14 +424,14 @@ export function AdmitPatientModal({
                 <Input
                   value={intake.hpiAggravating}
                   onChange={(v) => patch({ hpiAggravating: v })}
-                  placeholder="Exertion, deep breathing"
+                  placeholder="e.g. Exertion, deep breathing"
                 />
               </Field>
               <Field label="Alleviating Factors" className="col-span-6">
                 <Input
                   value={intake.hpiAlleviating}
                   onChange={(v) => patch({ hpiAlleviating: v })}
-                  placeholder="Rest, nitroglycerin"
+                  placeholder="e.g. Rest, nitroglycerin"
                 />
               </Field>
               <Field label={`Severity: ${intake.hpiSeverity}/10`} className="col-span-12">
@@ -519,7 +544,7 @@ export function AdmitPatientModal({
                           })
                         }
                         sabs="RXNORM"
-                        placeholder="Penicillin"
+                        placeholder="e.g. Penicillin"
                       />
                       <Input
                         value={a.reaction}
@@ -530,7 +555,7 @@ export function AdmitPatientModal({
                             ),
                           })
                         }
-                        placeholder="Hives / Anaphylaxis"
+                        placeholder="e.g. Hives"
                       />
                       <button
                         type="button"
@@ -594,7 +619,7 @@ export function AdmitPatientModal({
                             })
                           }
                           sabs="RXNORM"
-                          placeholder="Lisinopril"
+                          placeholder="e.g. Lisinopril"
                         />
                       </div>
                       <div className="col-span-3">
@@ -607,7 +632,7 @@ export function AdmitPatientModal({
                               ),
                             })
                           }
-                          placeholder="10 mg"
+                          placeholder="e.g. 10 mg"
                         />
                       </div>
                       <div className="col-span-3">
@@ -682,7 +707,7 @@ export function AdmitPatientModal({
                   value={intake.familyNotes}
                   onChange={(e) => patch({ familyNotes: e.target.value })}
                   rows={2}
-                  placeholder="Father deceased age 68 — MI. Mother alive, HTN."
+                  placeholder="e.g. Father died at 68 of myocardial infarction"
                   className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
                 />
               </Field>
@@ -733,11 +758,13 @@ export function AdmitPatientModal({
 
 function Section({
   title,
+  required,
   open,
   onToggle,
   children,
 }: {
   title: string;
+  required?: boolean;
   open: boolean;
   onToggle: () => void;
   children: React.ReactNode;
@@ -749,7 +776,10 @@ function Section({
         onClick={onToggle}
         className="w-full flex items-center justify-between px-3 h-10 text-left text-[12px] font-bold uppercase tracking-wider text-slate-700 hover:bg-secondary/40 transition rounded-t-lg"
       >
-        <span>{title}</span>
+        <span>
+          {title}
+          {required && <RequiredMark />}
+        </span>
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && <div className="px-3 pb-3 pt-1 border-t border-border">{children}</div>}
@@ -771,7 +801,7 @@ function Input({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)] transition"
+      className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)] transition placeholder:italic placeholder:text-slate-400"
     />
   );
 }
@@ -832,10 +862,12 @@ function ChipGroup({
 
 function Field({
   label,
+  required,
   className,
   children,
 }: {
   label: string;
+  required?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -843,8 +875,18 @@ function Field({
     <label className={`flex flex-col gap-1.5 ${className ?? ""}`}>
       <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
         {label}
+        {required && <RequiredMark />}
       </span>
       {children}
     </label>
+  );
+}
+
+function RequiredMark() {
+  return (
+    <span className="ml-1 text-red-600">
+      <span aria-hidden="true">*</span>
+      <span className="sr-only"> (required)</span>
+    </span>
   );
 }

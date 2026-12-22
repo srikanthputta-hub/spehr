@@ -16,7 +16,15 @@ import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { getMockAiNote } from "@/lib/mockAiNotes";
+import { allergyList, allergySummary } from "@/lib/allergies";
+import {
+  differentialNote,
+  presentingComplaint,
+  scenarioForPatient,
+} from "@/lib/clinical-scenarios";
+import { vitalFlag, type VitalKey } from "@/lib/vitals";
+import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { VitalSign } from "@/components/patient/VitalSign";
 import { getPatient as getSeedPatient } from "@/lib/patients";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { MEDICATION_CATALOG, LAB_CATALOG } from "@/constants/clinical-catalog";
@@ -70,9 +78,19 @@ type Patient = {
   bp_systolic: number | null;
   bp_diastolic: number | null;
   spo2: number | null;
+  rr: number | null;
+  temp: number | null;
+  admission_time: string | null;
+  allergies: string | null;
+  environmental_allergies: string | null;
   facility_name: string | null;
   status: string | null;
 };
+
+const PATIENT_COLUMNS =
+  "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, admission_time, allergies, environmental_allergies, facility_name, status";
+
+const CENSUS_VITALS: VitalKey[] = ["hr", "bp", "spo2"];
 
 const ROUTES = ["PO", "IV", "IM", "SubQ", "Inh", "Neb", "Topical", "PR"];
 const FREQS = [
@@ -123,7 +141,7 @@ function fallbackLabsFor(mrn: string) {
 
 function PhysicianBoard() {
   const { facility, activeRole } = useFacility();
-  const [aiNote, setAiNote] = useState<{ content: string; created_at: string | null } | null>(null);
+  const vitalsNow = useVitalsClock();
   const { can, gate } = useRolePermissions();
   const md = useActiveStaff("MD");
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -217,26 +235,6 @@ function PhysicianBoard() {
     setDischargeLoading(false);
   }, [actionsMrn]);
 
-  // Fetch + subscribe to the AI_DIFFERENTIAL note for the patient open in the
-  // Clinical Actions modal so the physician sees the Ghost AI consult live.
-  // SYNCHRONOUS BYPASS: read from global mock store. No timers, no DB.
-  useEffect(() => {
-    if (!actionsMrn) {
-      setAiNote(null);
-      return;
-    }
-    const mock = getMockAiNote(actionsMrn);
-    if (mock) {
-      setAiNote({ content: mock.text, created_at: mock.created_at });
-    } else {
-      setAiNote({
-        content:
-          "Decision support: based on presentation, consider acute coronary syndrome, pulmonary embolism and aortic dissection. Suggest STAT troponin x2, 12-lead ECG, D-dimer and CT angiography of the chest.",
-        created_at: new Date().toISOString(),
-      });
-    }
-  }, [actionsMrn]);
-
   useEffect(() => {
     let active = true;
     (async () => {
@@ -244,9 +242,7 @@ function PhysicianBoard() {
         async () => {
           const res = await supabase
             .from("patients")
-            .select(
-              "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, facility_name, status",
-            )
+            .select(PATIENT_COLUMNS)
             .eq("status", "Admitted")
             .eq("facility_name", facility ?? "Memorial Hospital")
             .order("room", { ascending: true });
@@ -281,9 +277,7 @@ function PhysicianBoard() {
         () => {
           supabase
             .from("patients")
-            .select(
-              "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, facility_name, status",
-            )
+            .select(PATIENT_COLUMNS)
             .eq("status", "Admitted")
             .eq("facility_name", facility ?? "Memorial Hospital")
             .order("room", { ascending: true })
@@ -527,8 +521,10 @@ function PhysicianBoard() {
               )}
               {filteredPatients.map((p) => {
                 const active = p.mrn === selectedMrn;
-                const alert =
-                  (p.spo2 !== null && p.spo2 < 92) || (p.hr !== null && (p.hr > 110 || p.hr < 50));
+                const reading = currentVitals(p, vitalsNow);
+                const alert = CENSUS_VITALS.some((k) =>
+                  vitalFlag(reading, k)?.startsWith("critical"),
+                );
                 return (
                   <button
                     key={p.mrn}
@@ -560,18 +556,22 @@ function PhysicianBoard() {
                         active ? "text-white/75" : "text-slate-500"
                       }`}
                     >
-                      {p.diagnosis || p.chief_complaint || "—"}
+                      {p.diagnosis || presentingComplaint(p.chief_complaint) || "—"}
                     </div>
                     <div
                       className={`mt-1 flex items-center gap-2 text-[10px] ${
                         active ? "text-white/80" : "text-slate-500"
                       }`}
                     >
-                      <span>HR {p.hr ?? "—"}</span>
                       <span>
-                        BP {p.bp_systolic ?? "—"}/{p.bp_diastolic ?? "—"}
+                        HR <VitalSign reading={reading} vital="hr" unit={false} dark={active} />
                       </span>
-                      <span>SpO₂ {p.spo2 ?? "—"}</span>
+                      <span>
+                        BP <VitalSign reading={reading} vital="bp" unit={false} dark={active} />
+                      </span>
+                      <span>
+                        SpO₂ <VitalSign reading={reading} vital="spo2" dark={active} />
+                      </span>
                       {alert && (
                         <span
                           className={`ml-auto inline-flex items-center gap-0.5 font-semibold ${
@@ -658,7 +658,15 @@ function PhysicianBoard() {
                   />
                   <BannerStat
                     label="Chief Complaint"
-                    value={selected.diagnosis || selected.chief_complaint || "—"}
+                    value={
+                      selected.diagnosis || presentingComplaint(selected.chief_complaint) || "—"
+                    }
+                    wide
+                  />
+                  <BannerStat
+                    label="Allergies"
+                    value={allergySummary(selected)}
+                    accent={allergyList(selected).length > 0 ? "amber" : "default"}
                     wide
                   />
                   <button
@@ -953,6 +961,7 @@ function PhysicianBoard() {
           {(() => {
             const p = filteredPatients.find((x) => x.mrn === actionsMrn);
             if (!p) return null;
+            const reading = currentVitals(p, vitalsNow);
             const fullName = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.mrn;
             return (
               <>
@@ -983,44 +992,41 @@ function PhysicianBoard() {
                         Chief Complaint
                       </div>
                       <div className="text-slate-900">
-                        {p.chief_complaint || p.diagnosis || "—"}
+                        {presentingComplaint(p.chief_complaint) || p.diagnosis || "—"}
+                      </div>
+                    </div>
+                    <div className="col-span-2">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                        Allergies
+                      </div>
+                      <div
+                        className={
+                          allergyList(p).length > 0
+                            ? "font-semibold text-critical"
+                            : "text-slate-900"
+                        }
+                      >
+                        {allergySummary(p)}
                       </div>
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-200 pt-3">
-                    <VitalChip label="HR" value={p.hr !== null ? `${p.hr} bpm` : "—"} />
-                    <VitalChip
-                      label="BP"
-                      value={
-                        p.bp_systolic !== null && p.bp_diastolic !== null
-                          ? `${p.bp_systolic}/${p.bp_diastolic}`
-                          : "—"
-                      }
-                    />
-                    <VitalChip label="SpO₂" value={p.spo2 !== null ? `${p.spo2}%` : "—"} />
+                    <VitalChip label="HR" value={<VitalSign reading={reading} vital="hr" />} />
+                    <VitalChip label="BP" value={<VitalSign reading={reading} vital="bp" />} />
+                    <VitalChip label="SpO₂" value={<VitalSign reading={reading} vital="spo2" />} />
                   </div>
                 </div>
 
-                {/* Sample consult note — static demo content, not a live AI call */}
+                {/* Rule-based text from the clinical scenario library, not a signed note */}
                 <div className="rounded-md border border-purple-300 bg-purple-50/70 p-3">
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="mb-1.5">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      <Brain className="h-3 w-3" /> Consult Note
-                    </span>
-                    <span className="text-[10px] font-mono text-purple-700/80">
-                      {aiNote?.created_at ? new Date(aiNote.created_at).toLocaleTimeString() : ""}
+                      <Brain className="h-3 w-3" /> Consult Note · Decision support, unsigned
                     </span>
                   </div>
-                  {aiNote ? (
-                    <p className="text-[12px] leading-relaxed text-purple-950 whitespace-pre-wrap">
-                      {aiNote.content}
-                    </p>
-                  ) : (
-                    <p className="text-[12px] italic text-purple-700/70">
-                      No sample consult note is configured for this patient. (This panel shows
-                      static demo copy, not live AI analysis.)
-                    </p>
-                  )}
+                  <p className="text-[12px] leading-relaxed text-purple-950 whitespace-pre-wrap">
+                    {differentialNote(p)}
+                  </p>
                 </div>
 
                 {/* Action Buttons */}
@@ -1396,7 +1402,7 @@ function Field({
   );
 }
 
-function VitalChip({ label, value }: { label: string; value: string }) {
+function VitalChip({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-center">
       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">{label}</div>
@@ -1431,127 +1437,8 @@ function BannerStat({
 }
 
 function generateDdx(p: Patient): { dx: string; likelihood: string; rationale: string }[] {
-  const seed = `${p.diagnosis ?? ""} ${p.chief_complaint ?? ""}`.toLowerCase();
-  const sets: { match: RegExp; out: { dx: string; likelihood: string; rationale: string }[] }[] = [
-    {
-      match: /chf|heart failure|pulmonary edema/,
-      out: [
-        {
-          dx: "Acute Decompensated HFrEF",
-          likelihood: "High",
-          rationale:
-            "Progressive dyspnea, orthopnea, weight gain and JVD with low SpO₂ and hypotension consistent with volume overload.",
-        },
-        {
-          dx: "Acute Coronary Syndrome (NSTEMI)",
-          likelihood: "Moderate",
-          rationale:
-            "Demand ischemia from decompensation; recommend serial troponin and 12-lead ECG to exclude type II MI.",
-        },
-        {
-          dx: "Hospital-Acquired Pneumonia",
-          likelihood: "Low-Moderate",
-          rationale:
-            "Overlap of crackles and hypoxia; obtain CXR to evaluate for new infiltrate vs. cephalization.",
-        },
-      ],
-    },
-    {
-      match: /sepsis|uti|septic/,
-      out: [
-        {
-          dx: "Urosepsis (Gram-negative bacteremia)",
-          likelihood: "High",
-          rationale:
-            "Pyuria with SIRS criteria, lactate elevation, and hypotension responsive to fluids supports urinary source bacteremia.",
-        },
-        {
-          dx: "Pyelonephritis with AKI",
-          likelihood: "Moderate",
-          rationale:
-            "Ascending UTI with flank tenderness pattern; trend creatinine and consider renal US if no improvement.",
-        },
-        {
-          dx: "Septic Shock from Alternate Source",
-          likelihood: "Low-Moderate",
-          rationale:
-            "Broaden workup with blood cultures x2, CXR, and intra-abdominal imaging if hemodynamics worsen.",
-        },
-      ],
-    },
-    {
-      match: /copd|emphysema|asthma/,
-      out: [
-        {
-          dx: "Acute COPD Exacerbation, infectious trigger",
-          likelihood: "High",
-          rationale:
-            "Increased sputum purulence, dyspnea, and hypoxia on home O₂ baseline; appropriate for steroids and macrolide/doxy.",
-        },
-        {
-          dx: "Community-Acquired Pneumonia",
-          likelihood: "Moderate",
-          rationale:
-            "Low-grade fever and worsening gas exchange — repeat CXR and procalcitonin to risk-stratify.",
-        },
-        {
-          dx: "Pulmonary Embolism",
-          likelihood: "Low-Moderate",
-          rationale:
-            "Disproportionate hypoxia and tachycardia in immobile patient; consider Wells score and CTPA if indicated.",
-        },
-      ],
-    },
-    {
-      match: /post.?op|lap chole|cholecystectomy|surgical/,
-      out: [
-        {
-          dx: "Expected Post-operative Recovery",
-          likelihood: "High",
-          rationale:
-            "POD#1 vitals within normal range, ambulating, tolerating PO — consistent with uneventful course.",
-        },
-        {
-          dx: "Surgical Site Infection (early)",
-          likelihood: "Low",
-          rationale:
-            "Monitor incisions for erythema, induration, or drainage; trend WBC and temperature curve.",
-        },
-        {
-          dx: "Post-op Ileus",
-          likelihood: "Low",
-          rationale:
-            "Assess bowel sounds, flatus, and PO tolerance before advancing diet aggressively.",
-        },
-      ],
-    },
-    {
-      match: /fever|febrile|pyrexia/,
-      out: [
-        {
-          dx: "Viral Syndrome",
-          likelihood: "High",
-          rationale:
-            "Self-limited febrile illness with stable hemodynamics and unremarkable focal exam supports viral etiology.",
-        },
-        {
-          dx: "Occult Bacterial Infection",
-          likelihood: "Moderate",
-          rationale:
-            "Obtain CBC w/diff, UA, CXR, and blood cultures if persistent fever >72h or new localizing signs.",
-        },
-        {
-          dx: "Drug Fever / Inflammatory",
-          likelihood: "Low",
-          rationale:
-            "Review medication list and inflammatory markers (CRP/ESR) if fever persists without source.",
-        },
-      ],
-    },
-  ];
-  for (const s of sets) {
-    if (s.match.test(seed)) return s.out;
-  }
+  const scenario = scenarioForPatient(p);
+  if (scenario) return scenario.care.differential;
   return [
     {
       dx: "Undifferentiated Acute Illness",

@@ -1661,7 +1661,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
   },
   {
     kw: /headache|migraine|h\/a\b/i,
-    icd10: { code: "R51", display: "Headache" },
+    icd10: { code: "R51.9", display: "Headache, unspecified" },
     snomed: { code: "25064002", display: "Headache" },
     labs: [{ code: "30799-1", display: "CT head without contrast" }],
   },
@@ -2681,7 +2681,7 @@ function NlpAuditCard({ audit }: { audit: NlpAudit }) {
     },
     { kw: /stroke|cva|tia/i, icd10: "I63.9", snomed: "230690007", display: "Cerebral infarction" },
     { kw: /sepsis|septic/i, icd10: "A41.9", snomed: "91302008", display: "Sepsis, unspecified" },
-    { kw: /headache|migraine/i, icd10: "R51", snomed: "25064002", display: "Headache" },
+    { kw: /headache|migraine/i, icd10: "R51.9", snomed: "25064002", display: "Headache" },
   ];
   const pickFallback = () => {
     const hit = FALLBACK_MAP.find((m) => m.kw.test(audit.raw));
