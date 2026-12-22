@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { formatDateTimeUtc } from "@/lib/format-time";
 import {
   CheckCircle2,
   ChevronDown,
@@ -282,7 +283,7 @@ export function AuditCard({
   const conf = Math.round(((row.confidence_score ?? 0) as number) * 100);
   const approved = row.status === "approved";
   const needsReview = row.status === "needs_review";
-  const created = new Date(row.created_at).toLocaleString();
+  const created = formatDateTimeUtc(row.created_at);
   const approvedBy = (row.approved_by ?? "").toLowerCase();
   const autoReviewed =
     row.__autoReviewed === true || row.extraction_mapping?.auto_reviewed === true;

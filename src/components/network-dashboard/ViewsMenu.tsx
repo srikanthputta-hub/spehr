@@ -137,7 +137,7 @@ export function ViewsMenu({
             </ul>
           ) : (
             <p className="px-2 pb-1 text-xs text-nd-ink-2">
-              None yet. Set the page, window and filters, then save them under a name.
+              None yet. Set the view, page, window and filters, then save them under a name.
             </p>
           )}
           <form

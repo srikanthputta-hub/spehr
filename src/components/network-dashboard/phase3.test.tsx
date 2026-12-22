@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   DASHBOARD_PAGES,
+  VIEW_MODES,
   type DashboardPage,
   type DashboardWindow,
 } from "@/lib/network-dashboard-search";
@@ -49,7 +50,7 @@ import {
 } from "./views";
 import { nextStop, parseInterval, wallZoom } from "./wall";
 
-const ALL: Filters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: Filters = { view: "info", page: "exec", win: 24, fac: null, dept: null, payer: null };
 const noop = () => {};
 const html = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}): string => {
   const el: ReactElement = (
@@ -130,10 +131,10 @@ describe("table view and download", () => {
   const cases: [DashboardPage, DashboardWindow][] = DASHBOARD_PAGES.flatMap((page) =>
     (["7d", 24] as const).filter((w) => w === 24 || page !== "terms").map((w) => [page, w]),
   ) as [DashboardPage, DashboardWindow][];
-  it.each(cases)("%s, %s: every card has both buttons and a table behind it", (page, win) => {
-    const out = html({ page, win });
-    const cards = [...out.matchAll(/<section aria-label="([^"]+)"/g)].map((m) => m[1]);
-    expect(cards.length).toBeGreaterThan(2);
+  it.each(cases)("%s, %s: every chart has both buttons and a table behind it", (page, win) => {
+    const out = html({ view: "visuals", page, win });
+    const cards = [...out.matchAll(/<section [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]);
+    expect(cards.length).toBeGreaterThan(1);
     for (const c of cards) {
       expect(out).toContain(`aria-label="View as table: ${c}"`);
       expect(out).toContain(`aria-label="Download CSV: ${c}"`);
@@ -148,6 +149,7 @@ describe("table view and download", () => {
 
 describe("saved views", () => {
   const mine: Filters = {
+    view: "visuals",
     page: "flow",
     win: "30d",
     fac: ["city", "jude"],
@@ -352,9 +354,13 @@ describe("7 and 30-day pages", () => {
     expect(out).not.toContain("Admissions, 7 days");
     expect(out).toContain("No earlier 7 days to compare");
   });
-  it.each(DASHBOARD_PAGES.filter((p) => p !== "terms"))("%s holds up at the edges", (page) => {
+  it.each(
+    DASHBOARD_PAGES.filter((p) => p !== "terms").flatMap((p) =>
+      VIEW_MODES.map((v) => [p, v] as const),
+    ),
+  )("%s, %s holds up at the edges", (page, view) => {
     const bare = html(
-      { page, win: "30d", fac: ["srik"], dept: "Cardiology" },
+      { view, page, win: "30d", fac: ["srik"], dept: "Cardiology" },
       { history: { data: fixtureHistoryShort }, dims: { data: fixtureNoDims } },
     );
     expect(bare).not.toMatch(/NaN|Infinity|undefined/);
@@ -381,6 +387,8 @@ describe("7 and 30-day pages", () => {
     expect(html({ win: "7d" }, { dims: { failed: true } })).toContain("could not be loaded");
   });
   it("leaves the terminology page alone", () => {
-    expect(html({ page: "terms", win: "7d" })).toContain("Which value sets are working");
+    expect(html({ view: "visuals", page: "terms", win: "7d" })).toContain(
+      "Which value sets are working",
+    );
   });
 });

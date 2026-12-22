@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InfoHint } from "@/components/ui/info-hint";
 import { resolveConcept, type ResolvedConcept } from "@/lib/terminology-resolver";
+import { imagingCptLabel } from "@/lib/imaging-codes";
 import { confirmDuplicateOrder, findRecentDuplicateOrder } from "@/lib/duplicate-order-guard";
 
 interface Props {
@@ -83,6 +84,16 @@ const RADIOLOGY_CATALOG: Array<{
   },
 ];
 
+type ContrastChoice = "unstated" | "with" | "without";
+
+const CONTRAST_FLAG: Record<ContrastChoice, boolean | null> = {
+  unstated: null,
+  with: true,
+  without: false,
+};
+
+const takesContrast = (modality: string) => modality === "CT" || modality === "MRI";
+
 function slugifyExam(s: string): string {
   return s
     .toLowerCase()
@@ -100,9 +111,10 @@ export function RadiologyOrderPanel({
   const [open, setOpen] = useState(false);
   const [examIdx, setExamIdx] = useState(0);
   const [indication, setIndication] = useState(diagnosis ?? "");
-  // CT only: "with contrast" checkbox. Unchecked = unspecified (NULL); the
-  // contrast state is then taken from the report when it comes back.
-  const [withContrast, setWithContrast] = useState(false);
+  // CT and MRI only. "unstated" is saved as NULL; the contrast state is then
+  // taken from the report when it comes back. It decides CT abdomen/pelvis
+  // billing (CPT 74177 with, 74176 without).
+  const [contrast, setContrast] = useState<ContrastChoice>("unstated");
   const [submitting, setSubmitting] = useState(false);
   // Synchronous re-entrancy lock — a `useRef` rather than the `submitting`
   // state above. React batches/defers state updates, so a second click
@@ -150,22 +162,13 @@ export function RadiologyOrderPanel({
           status: "ordered",
           snomed_code: chosen.snomed,
           snomed_display: chosen.snomedDisplay,
+          contrast: takesContrast(chosen.modality) ? CONTRAST_FLAG[contrast] : null,
           source: "spehr",
           created_by_type: "human",
         })
         .select("id")
         .single();
       if (error) throw error;
-
-      // Best-effort, like the ICD-10 stamp below: record "with contrast"
-      // on CT orders (drives CT abdomen/pelvis 74177 vs 74176 billing).
-      if (chosen.modality === "CT" && withContrast && data?.id) {
-        const { error: contrastErr } = await supabase
-          .from("radiology_orders")
-          .update({ contrast: true })
-          .eq("id", data.id);
-        if (contrastErr) console.warn("[radiology] contrast flag not saved", contrastErr.message);
-      }
 
       // Best-effort: resolve the free-text clinical indication to ICD-10
       // via UMLS. Runs after the insert so we can stamp the row; won't
@@ -264,7 +267,7 @@ export function RadiologyOrderPanel({
         description: `Routed to imaging queue · order ${data?.id?.slice(0, 8)}`,
       });
       setIndication(diagnosis ?? "");
-      setWithContrast(false);
+      setContrast("unstated");
     } catch (e) {
       toast.error("Failed to submit radiology order", {
         description: e instanceof Error ? e.message : undefined,
@@ -274,6 +277,13 @@ export function RadiologyOrderPanel({
       setSubmitting(false);
     }
   };
+
+  const exam = RADIOLOGY_CATALOG[examIdx];
+  const cpt = imagingCptLabel({
+    snomed_code: exam.snomed,
+    exam_type: exam.exam,
+    contrast: takesContrast(exam.modality) ? CONTRAST_FLAG[contrast] : null,
+  });
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white">
@@ -290,7 +300,7 @@ export function RadiologyOrderPanel({
               <InfoHint text="Order an imaging study (X-ray / CT / MRI / US). SPEHR pushes a FHIR ServiceRequest to the shared server; the partner imaging center returns a DiagnosticReport once the study is read." />
             </div>
             <div className="text-[11px] text-slate-500">
-              {RADIOLOGY_CATALOG.length} exam types · SNOMED-coded
+              {RADIOLOGY_CATALOG.length} exam types · SNOMED and CPT coded
             </div>
           </div>
         </div>
@@ -307,7 +317,10 @@ export function RadiologyOrderPanel({
               </span>
               <select
                 value={examIdx}
-                onChange={(e) => setExamIdx(Number(e.target.value))}
+                onChange={(e) => {
+                  setExamIdx(Number(e.target.value));
+                  setContrast("unstated");
+                }}
                 className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm"
               >
                 {RADIOLOGY_CATALOG.map((r, i) => (
@@ -318,24 +331,31 @@ export function RadiologyOrderPanel({
               </select>
             </label>
             <div className="text-[11px] text-slate-500 self-end pb-2">
-              SNOMED {RADIOLOGY_CATALOG[examIdx].snomed} · Body site:{" "}
-              <span className="font-medium text-slate-700">
-                {RADIOLOGY_CATALOG[examIdx].bodyPart}
-              </span>
-              {RADIOLOGY_CATALOG[examIdx].modality === "CT" && (
-                <label className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={withContrast}
-                    onChange={(e) => setWithContrast(e.target.checked)}
-                    className="h-3.5 w-3.5"
-                  />
-                  With IV contrast
-                  <span className="text-slate-400">(optional)</span>
-                </label>
-              )}
+              <div>
+                Order code: SNOMED <span className="font-mono">{exam.snomed}</span>
+              </div>
+              <div data-testid="order-cpt">Billing code: {cpt ?? "no CPT mapped (not billed)"}</div>
+              <div>
+                Body site: <span className="font-medium text-slate-700">{exam.bodyPart}</span>
+              </div>
             </div>
           </div>
+          {takesContrast(exam.modality) && (
+            <label className="block md:w-1/2 md:pr-1.5">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Contrast
+              </span>
+              <select
+                value={contrast}
+                onChange={(e) => setContrast(e.target.value as ContrastChoice)}
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm"
+              >
+                <option value="unstated">Not stated (taken from the report)</option>
+                <option value="with">With IV contrast</option>
+                <option value="without">Without contrast</option>
+              </select>
+            </label>
+          )}
           <label className="block">
             <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Clinical Indication <span className="text-red-500">*</span>

@@ -1,6 +1,13 @@
 import { useContext, type ReactNode } from "react";
 import { Download, Table2 } from "lucide-react";
-import { cellText, csvFileName, downloadCsv, ExportContext, type TableData } from "./export";
+import {
+  cellText,
+  csvFileName,
+  downloadCsv,
+  ExportContext,
+  type ExportScope,
+  type TableData,
+} from "./export";
 
 const tool =
   "grid h-6 w-6 place-items-center rounded text-nd-ink-2 hover:bg-nd-hover hover:text-nd-ink aria-pressed:bg-nd-mark-soft aria-pressed:text-nd-ink";
@@ -30,16 +37,30 @@ export function CardTools({
       >
         <Table2 className="h-[15px] w-[15px]" aria-hidden />
       </button>
-      <button
-        type="button"
-        className={tool}
-        aria-label={`Download CSV: ${title}`}
-        title="Download CSV"
-        onClick={() => downloadCsv(csvFileName(title, scope), table)}
-      >
-        <Download className="h-[15px] w-[15px]" aria-hidden />
-      </button>
+      <DownloadButton title={title} table={table} scope={scope} />
     </div>
+  );
+}
+
+export function DownloadButton({
+  title,
+  table,
+  scope,
+}: {
+  title: string;
+  table: TableData;
+  scope: ExportScope;
+}) {
+  return (
+    <button
+      type="button"
+      className={tool}
+      aria-label={`Download CSV: ${title}`}
+      title="Download CSV"
+      onClick={() => downloadCsv(csvFileName(title, scope), table)}
+    >
+      <Download className="h-[15px] w-[15px]" aria-hidden />
+    </button>
   );
 }
 

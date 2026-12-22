@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { AlertTriangle } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
+import { formatDateTimeUtc } from "@/lib/format-time";
 
 type TabId = "auto-doc" | "auto-admin" | "auto-it" | "auto-api";
 
@@ -133,9 +134,7 @@ export function ErrorLogPanel() {
           <ul className="space-y-1 font-mono text-[11px]">
             {rows.map((r) => (
               <li key={r.id} className="flex items-start gap-2">
-                <span className="text-slate-400 shrink-0">
-                  {new Date(r.created_at).toLocaleString()}
-                </span>
+                <span className="text-slate-400 shrink-0">{formatDateTimeUtc(r.created_at)}</span>
                 <span className="inline-flex items-center rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
                   {r.stage}
                 </span>

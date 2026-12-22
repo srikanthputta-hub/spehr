@@ -619,7 +619,7 @@ function resolveGovernedImagingCpt(
   return { cpt: String(hit.code), description: String(hit.display ?? "") };
 }
 
-function lookupImagingCpt(
+export function lookupImagingCpt(
   order: NonNullable<BuildChargesInput["imagingOrders"]>[number],
   radiologyValueSets?: BuildChargesInput["radiologyValueSets"],
 ): { cpt: string; description: string; advanced: boolean } | null {

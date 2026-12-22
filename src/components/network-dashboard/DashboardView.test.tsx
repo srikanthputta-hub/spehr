@@ -6,7 +6,7 @@ import { fixtureCensus, fixtureCompleted, fixtureFlow, fixtureNow } from "./fixt
 import { fixtureOrders, fixtureQuality, fixtureRevenue, fixtureTerminology } from "./fixtures-p2";
 import type { Filters } from "./store";
 
-const ALL: Filters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: Filters = { view: "info", page: "exec", win: 24, fac: null, dept: null, payer: null };
 const noop = () => {};
 const view = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}): ReactElement => (
   <DashboardView
@@ -30,6 +30,8 @@ const view = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}): R
   />
 );
 const html = (el: ReactElement) => renderToStaticMarkup(el);
+const charts = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}) =>
+  html(view({ view: "visuals", ...filters }, props));
 /** Visible text of the KPI card with this label. */
 const kpi = (out: string, label: string) => {
   const at = out.indexOf(`aria-label="${label}"`);
@@ -53,7 +55,6 @@ describe("Executive overview", () => {
   });
   it("shows every visual, with a table behind the charts", () => {
     for (const t of [
-      "Bed occupancy",
       "Census by facility",
       "Needs attention",
       "Admissions by department",
@@ -61,6 +62,8 @@ describe("Executive overview", () => {
       "Facility scorecard",
     ])
       expect(out).toContain(`<h2 class="text-[13.5px] font-semibold leading-snug">${t}</h2>`);
+    for (const t of ["Bed occupancy", "Census by facility", "When patients arrive"])
+      expect(charts()).toContain(`${t}, as a table`);
     expect(out).toContain("Census by facility, as a table");
     expect(out).toContain("updated 22:33 UTC");
     expect(out).toContain("Department is missing on 107 admissions");
@@ -71,7 +74,10 @@ describe("Executive overview", () => {
   it("recounts under a filter and says which visuals cannot honour it", () => {
     const f = html(view({ fac: ["city"], dept: "Cardiology", win: 12 }));
     expect(kpi(f, "Admissions, last 12h")).not.toContain("308");
-    expect(f).toContain("admitted patients match the filters");
+    expect(kpi(f, "Bed occupancy, now")).toContain("admitted, matching the filters");
+    expect(charts({ fac: ["city"], dept: "Cardiology", win: 12 })).toContain(
+      "admitted patients match the filters",
+    );
     expect(f).toContain("Facility filter only");
     expect(f).toContain("Clear filters");
   });
@@ -79,6 +85,7 @@ describe("Executive overview", () => {
 
 describe("Capacity and flow", () => {
   const out = html(view({ page: "flow" }));
+  const visual = charts({ page: "flow" });
   it("shows the figures of the mockup", () => {
     expect(kpi(out, "Net flow, last 24h")).toContain("+2");
     expect(kpi(out, "Beds free, now")).toContain("13");
@@ -93,9 +100,9 @@ describe("Capacity and flow", () => {
       "Who is in the beds",
       "Patient records retired per day",
     ])
-      expect(out).toContain(`aria-label="${t}"`);
-    expect(out).toContain("City General Infirmary: 19 occupied, 1 in turnover, 0 free");
-    expect(out).toContain("Cardiology and cardiac surgery");
+      expect(visual).toContain(`aria-label="${t}"`);
+    expect(visual).toContain("City General Infirmary: 19 occupied, 1 in turnover, 0 free");
+    expect(visual).toContain("Cardiology and cardiac surgery");
   });
 });
 
@@ -126,7 +133,7 @@ describe("Quality and safety", () => {
     expect(kpi(f, "Safety alerts")).toContain("29");
     const d = html(view({ page: "quality", dept: "Cardiology" }));
     expect(kpi(d, "Safety alerts")).not.toContain("62");
-    expect(d).not.toContain("Facility filter only");
+    expect(charts({ page: "quality", dept: "Cardiology" })).not.toContain("Facility filter only");
   });
   it("counts every waiting alert, also one older than 24 hours, unless a filter needs the events", () => {
     const now = {
@@ -142,10 +149,12 @@ describe("Quality and safety", () => {
   it("says how many value sets the cohort list leaves out", () => {
     const row = fixtureQuality.cohorts[0];
     const cohorts = Array.from({ length: 18 }, (_, i) => ({ ...row, k: `Set ${i}`, n: 18 - i }));
-    const c = html(
-      view({ page: "quality" }, { quality: { data: { ...fixtureQuality, cohorts } } }),
+    const quality = { data: { ...fixtureQuality, cohorts } };
+    expect(charts({ page: "quality" }, { quality })).toContain(
+      "Top 12 of 18. Admitted patients matched",
     );
-    expect(c).toContain("Top 12 of 18. Admitted patients matched");
+    // the table has them all
+    expect(html(view({ page: "quality" }, { quality }))).toContain("Set 17");
     expect(out).not.toMatch(/Top \d+ of/);
   });
   it("names the feed when a source is empty", () => {
@@ -170,7 +179,7 @@ describe("Orders and results", () => {
     expect(kpi(out, "Imaging orders")).toContain("167");
     expect(kpi(out, "Medication, order to given")).toContain("2.0 min");
     expect(kpi(out, "Critical results")).toContain("10 5% of lab results");
-    expect(out).toContain("City General Infirmary, 38 results, 6 critical");
+    expect(charts({ page: "orders" })).toContain("City General Infirmary, 38 results, 6 critical");
     for (const t of ["Imaging by modality", "Most ordered labs", "Most ordered medications"])
       expect(out).toContain(`aria-label="${t}"`);
   });
@@ -190,14 +199,16 @@ describe("Orders and results", () => {
       n24: 20 - i,
     }));
     const rows = [{ h: 0, fac, dept: "Cardiology", payer: "Aetna", normal: 3, unflagged: 1 }];
-    const e = html(
-      view({ page: "orders" }, { orders: { data: { ...fixtureOrders, items, rows } } }),
-    );
+    const orders = { data: { ...fixtureOrders, items, rows } };
+    const e = charts({ page: "orders" }, { orders });
     expect(e).toContain("Top 10, all others together as Other.");
     expect(e).toMatch(/<th scope="row"[^>]*>Other<\/th><td[^>]*>29<\/td>/); // 20 and Drug 11
     expect(e).toContain("No known flag");
     expect(e).toContain("City General Infirmary, 4 results");
-    expect(out).not.toContain("No known flag");
+    const all = html(view({ page: "orders" }, { orders }));
+    expect(all).toContain("Drug 11");
+    expect(all).toMatch(/No known <span[^>]*>flag/);
+    for (const o of [out, charts({ page: "orders" })]) expect(o).not.toContain("No known");
   });
   it("shows a clean empty state while the lab tables are empty", () => {
     const e = html(
@@ -223,12 +234,13 @@ describe("Revenue cycle", () => {
     expect(kpi(out, "Average invoice")).toContain("$1,082");
     expect(kpi(out, "Collected, last 24h")).toContain("$318.4K");
     expect(kpi(out, "Issue to payment")).toContain("3.1 hours");
-    expect(out).toContain("How the bill builds up, as a table");
-    expect(out).toMatch(
+    const visual = charts({ page: "revenue" });
+    expect(visual).toContain("How the bill builds up, as a table");
+    expect(visual).toMatch(
       /<th scope="row"[^>]*>Total<\/th><td[^>]*>\$331\.0K<\/td><td[^>]*>100%<\/td>/,
     );
-    expect(out).toContain("Kaiser Permanente, $61.9K billed. Filter the page");
-    expect(out).toContain("Neurosurgery, $1,586 average invoice");
+    expect(visual).toContain("Kaiser Permanente, $61.9K billed. Filter the page");
+    expect(visual).toContain("Neurosurgery, $1,586 average invoice");
   });
   it("takes the automatic share from the window of the payments", () => {
     const paid = fixtureRevenue.paid.map((p) => ({ ...p, n6: 10, auto6: 5 }));
@@ -256,6 +268,7 @@ describe("Revenue cycle", () => {
 
 describe("Terminology intelligence", () => {
   const out = html(view({ page: "terms" }));
+  const visual = charts({ page: "terms" });
   it("shows how far the library has got", () => {
     expect(kpi(out, "Published value sets")).toContain("24");
     expect(kpi(out, "Read by an engine")).toContain("20 of 24");
@@ -267,7 +280,7 @@ describe("Terminology intelligence", () => {
     expect(kpi(out, "In the authoring pipeline")).toContain(
       "29 packets; 28 finished, 31 withdrawn or rejected",
     );
-    expect(out).toContain("Top 14 of 20. Times an engine read the set");
+    expect(visual).toContain("Top 14 of 20. Times an engine read the set");
     expect(out).toContain("care gaps by rule, since");
     expect(kpi(out, "Retired sets")).toContain("4");
     expect(kpi(out, "Audit findings open")).toContain("0");
@@ -275,6 +288,13 @@ describe("Terminology intelligence", () => {
   it("shows the pipeline, what fired, and what waits for a set", () => {
     for (const t of [
       "Which value sets are working",
+      "What they are used for",
+      "What the value sets triggered",
+      "Authoring pipeline",
+      "Requests by status",
+    ])
+      expect(visual).toContain(`aria-label="${t}"`);
+    for (const t of [
       "What they are used for",
       "What the value sets triggered",
       "Uses waiting for a value set",
@@ -285,7 +305,7 @@ describe("Terminology intelligence", () => {
     ])
       expect(out).toContain(`aria-label="${t}"`);
     expect(out).toContain("To author");
-    expect(out).toContain("Waiting for a value set: No ACE inhibitor or ARB (heart failure)");
+    expect(visual).toContain("Waiting for a value set: No ACE inhibitor or ARB (heart failure)");
     // never read, yet 17 alerts name it: the page must not suggest retiring it
     expect(out).toContain("In use: 17 alerts named it, ");
   });
@@ -294,28 +314,23 @@ describe("Terminology intelligence", () => {
     expect(out).not.toContain('aria-label="Time window"');
   });
   it("copes with an empty library", () => {
-    const e = html(
-      view(
-        { page: "terms" },
-        {
-          terms: {
-            data: {
-              as_of: fixtureNow.as_of,
-              tracking_since: null,
-              requests_since: null,
-              sets: [],
-              uses: [],
-              waiting: [],
-              rules: [],
-              packets: [],
-              requests: [],
-              findings: [],
-            },
-          },
-        },
-      ),
-    );
+    const data = {
+      as_of: fixtureNow.as_of,
+      tracking_since: null,
+      requests_since: null,
+      sets: [],
+      uses: [],
+      waiting: [],
+      rules: [],
+      packets: [],
+      requests: [],
+      findings: [],
+    };
+    const e = charts({ page: "terms" }, { terms: { data } });
     expect(e).toContain("No read recorded yet");
+    expect(html(view({ page: "terms" }, { terms: { data } }))).not.toMatch(
+      /NaN|Infinity|undefined/,
+    );
     expect(e).not.toMatch(/NaN|Infinity|undefined/);
   });
 });
@@ -325,7 +340,9 @@ describe("Facility compare", () => {
     expect(html(view({ page: "compare" }))).toContain("Memorial Hospital against the network");
     const out = html(view({ page: "compare", fac: ["city"] }));
     expect(out).toContain("City General Infirmary against the network");
-    expect(out).toContain("City General Infirmary: 95% occupied, 58% past target. Compare it");
+    expect(charts({ page: "compare", fac: ["city"] })).toContain(
+      "City General Infirmary: 95% occupied, 58% past target. Compare it",
+    );
     expect(out).toContain("Facility average");
     expect(out).toContain("Alerts, since 20:10 UTC");
     expect(out).toContain('aria-label="Time window"');
@@ -353,8 +370,10 @@ describe("states", () => {
   it.each(["quality", "orders", "revenue", "compare"] as const)(
     "%s explains an empty selection",
     (page) => {
-      const out = html(view({ page, dept: "Dermatology", win: 6 }));
-      expect(out).not.toMatch(/NaN|Infinity|undefined/);
+      for (const v of ["info", "visuals"] as const)
+        expect(html(view({ page, view: v, dept: "Dermatology", win: 6 }))).not.toMatch(
+          /NaN|Infinity|undefined/,
+        );
     },
   );
   it("shows placeholders on the first load", () => {

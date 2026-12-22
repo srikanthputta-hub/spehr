@@ -62,6 +62,9 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
+import { formatDateTimeUtc, formatDateUtc, formatTimeUtc } from "@/lib/format-time";
+import { imagingCodesLine } from "@/lib/imaging-codes";
+import { labLoincFor } from "@/lib/lab-loinc-map";
 
 /* ------------------------------------------------------------------ */
 /* CDS active suggestion hook — reads cds_suggestions table + realtime */
@@ -491,21 +494,7 @@ const thClass =
   "h-8 px-2 text-left text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-300 bg-slate-100";
 const tdClass = "px-2 py-1.5 text-[12px] text-slate-800 border-b border-slate-200 align-top";
 
-function fmtTime(t: string | null | undefined) {
-  if (!t) return "—";
-  try {
-    return new Date(t).toLocaleString(undefined, {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    });
-  } catch {
-    return "—";
-  }
-}
+const fmtTime = (t: string | null | undefined) => formatDateTimeUtc(t);
 
 /** Live HH:MM:SS clock that ticks every second — true execution-clock time. */
 function LiveClock() {
@@ -514,16 +503,7 @@ function LiveClock() {
     const i = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(i);
   }, []);
-  return (
-    <span className="font-mono">
-      {now.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      })}
-    </span>
-  );
+  return <span className="font-mono">{formatTimeUtc(now, { seconds: true })}</span>;
 }
 
 // --- Per-complaint fallback (used only if DB row hasn't seeded yet) ---
@@ -557,6 +537,8 @@ function fallbackLabs(key: string, complaint?: string | null): LabRow[] {
 interface LabRow {
   id: string;
   test_type: string | null;
+  loinc_code?: string | null;
+  loinc_display?: string | null;
   status: string | null;
   result_value: string | null;
   ordered_by: string | null;
@@ -589,7 +571,9 @@ function useLabs(mrn: string, complaint?: string | null) {
     const load = () =>
       supabase
         .from("lab_orders")
-        .select("id, test_type, status, result_value, ordered_by, created_at, resulted_at")
+        .select(
+          "id, test_type, loinc_code, loinc_display, status, result_value, ordered_by, created_at, resulted_at",
+        )
         .eq("patient_mrn", mrn)
         .order("created_at", { ascending: false })
         .then(({ data }) => {
@@ -760,6 +744,8 @@ function ResultValueCell({ value }: { value: string | null }) {
 
 // ============= Radiology ==============================================
 type RadRow = {
+  snomed_code: string | null;
+  contrast: boolean | null;
   id: string;
   exam_type: string | null;
   modality: string | null;
@@ -783,7 +769,7 @@ function useRadiology(mrn: string) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase.from("radiology_orders") as any)
         .select(
-          "id, exam_type, modality, body_part, status, report_text, impression, ordered_at, resulted_at, requested_by, created_at, image_url",
+          "id, exam_type, modality, body_part, snomed_code, contrast, status, report_text, impression, ordered_at, resulted_at, requested_by, created_at, image_url",
         )
         .eq("patient_mrn", mrn)
         .order("ordered_at", { ascending: false })
@@ -860,6 +846,7 @@ function RadiologyView({ mrn }: { mrn: string }) {
                 <div className="text-[10px] font-normal text-slate-500 mt-0.5">
                   {[r.modality, r.body_part].filter(Boolean).join(" · ") || null}
                 </div>
+                <div className="text-[10px] font-normal text-slate-500">{imagingCodesLine(r)}</div>
               </td>
               <td className={tdClass}>
                 <RadStatusBadge status={r.status} />
@@ -940,6 +927,7 @@ function LabsView({
       <thead>
         <tr>
           <th className={thClass}>Test Type</th>
+          <th className={thClass}>LOINC</th>
           <th className={thClass}>Status</th>
           <th className={thClass}>Result Value</th>
           <th className={thClass}>Ordered By</th>
@@ -948,6 +936,7 @@ function LabsView({
       </thead>
       <tbody>
         {rows.map((r) => {
+          const loinc = labLoincFor(r);
           const isCritical = /\[CRITICAL[^\]]*\]/i.test(r.result_value ?? "");
           return (
             <tr
@@ -958,6 +947,16 @@ function LabsView({
               )}
             >
               <td className={`${tdClass} font-semibold`}>{r.test_type}</td>
+              <td className={tdClass}>
+                {loinc ? (
+                  <>
+                    <span className="font-mono">{loinc.code}</span>{" "}
+                    <span className="text-slate-500">{loinc.display}</span>
+                  </>
+                ) : (
+                  "Not coded"
+                )}
+              </td>
               <td className={tdClass}>
                 <LabStatusBadge status={r.status} />
               </td>
@@ -1231,9 +1230,7 @@ function ClinicalSummary({
 }) {
   const complaint = presentingComplaint(patient.chief_complaint) || "—";
   const problems = useProblemList(patient);
-  const admissionDate = patient.admission_time
-    ? new Date(patient.admission_time).toLocaleDateString("en-GB").replace(/\//g, "/")
-    : "—";
+  const admissionDate = formatDateUtc(patient.admission_time);
   return (
     <div className="bg-[#f7f5ef] border border-slate-300 rounded">
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-300 bg-[#f0ecdc]">
@@ -1297,7 +1294,7 @@ function ClinicalSummary({
                   return (
                     <li
                       key={l.id}
-                      className="grid grid-cols-[110px_1fr_70px] gap-2 px-2.5 py-1.5 text-[12px] items-center"
+                      className="grid grid-cols-[100px_1fr_84px] gap-2 px-2.5 py-1.5 text-[12px] items-center"
                     >
                       <span className="text-slate-700 truncate">{l.test_type}</span>
                       <span
@@ -1306,7 +1303,7 @@ function ClinicalSummary({
                         {display}
                       </span>
                       <span className="font-mono text-[10.5px] text-slate-500 text-right">
-                        {fmtTime(l.created_at).split(",")[0]}
+                        {formatDateUtc(l.created_at)}
                       </span>
                     </li>
                   );
@@ -1357,14 +1354,14 @@ function ClinicalSummary({
               <div className="px-2.5 py-1.5 border-b border-slate-200 flex items-center gap-1 text-slate-700 font-semibold">
                 <ChevronUp className="h-3.5 w-3.5" /> Past
               </div>
-              <div className="grid grid-cols-[80px_1fr_24px] px-2.5 py-1.5 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
+              <div className="grid grid-cols-[96px_1fr_24px] px-2.5 py-1.5 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 font-bold border-b border-slate-200">
                 <span>Date</span>
                 <span>Location / Provider</span>
                 <span></span>
               </div>
-              <div className="grid grid-cols-[80px_1fr_24px] px-2.5 py-1.5 border-b border-slate-100 items-start">
+              <div className="grid grid-cols-[96px_1fr_24px] px-2.5 py-1.5 border-b border-slate-100 items-start">
                 <span className="font-mono text-[11px] text-slate-600">
-                  {fmtTime(patient.admission_time).split(",")[0]}
+                  {formatDateUtc(patient.admission_time)}
                 </span>
                 <div>
                   <div className="text-slate-800">Emergency Department</div>
@@ -1372,7 +1369,7 @@ function ClinicalSummary({
                 </div>
                 <FileText className="h-3.5 w-3.5 text-slate-400" />
               </div>
-              <div className="grid grid-cols-[80px_1fr_24px] px-2.5 py-1.5 border-b border-slate-100 items-start">
+              <div className="grid grid-cols-[96px_1fr_24px] px-2.5 py-1.5 border-b border-slate-100 items-start">
                 <span className="font-mono text-[11px] text-slate-600">—</span>
                 <div>
                   <div className="text-slate-800">
@@ -1408,13 +1405,13 @@ function ClinicalSummary({
                 <EmptyState description="No signed documents on file for this patient yet." />
               ) : (
                 <ul className="divide-y divide-slate-200">
-                  <li className="grid grid-cols-[1fr_24px_80px] px-2.5 py-1.5 items-center text-[12px]">
+                  <li className="grid grid-cols-[1fr_24px_96px] px-2.5 py-1.5 items-center text-[12px]">
                     <span className="text-slate-800 truncate">
                       {latestNote.note_type ?? "Note"}
                     </span>
                     <FileText className="h-3.5 w-3.5 text-slate-400" />
                     <span className="font-mono text-[10.5px] text-slate-500 text-right">
-                      {fmtTime(latestNote.signed_at).split(",")[0]}
+                      {formatDateUtc(latestNote.signed_at)}
                     </span>
                   </li>
                 </ul>
@@ -1534,7 +1531,7 @@ function ActivityView({ mrn, patient }: { mrn: string; patient: PatientRecord })
           {items.map((it, i) => (
             <li
               key={i}
-              className="grid grid-cols-[110px_90px_1fr] gap-2 px-3 py-2 text-[12px] items-start"
+              className="grid grid-cols-[160px_90px_1fr] gap-2 px-3 py-2 text-[12px] items-start"
             >
               <span className="font-mono text-[10.5px] text-slate-600">{fmtTime(it.ts)}</span>
               <span
@@ -3422,7 +3419,7 @@ function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
           <span className="text-[10px] font-mono text-blue-700/80">
-            Captured {rec.capturedAt ? new Date(rec.capturedAt).toLocaleString("en-GB") : "—"}
+            Captured {formatDateTimeUtc(rec.capturedAt)}
           </span>
         </div>
         <div className="grid grid-cols-12 gap-2 p-2">

@@ -101,8 +101,8 @@ export function useNetworkData(page: DashboardPage, win: DashboardWindow) {
   return { now, flow, census, completed, quality, orders, revenue, terms, history, dims };
 }
 
-/** `query` null = the drawer is closed. */
-export function useNetworkPatients(query: PatientQuery | null) {
+/** `query` null = no list is open. `live` keeps a list that stays on screen up to date. */
+export function useNetworkPatients(query: PatientQuery | null, live = false) {
   return useQuery({
     queryKey: ["nd", "patients", query],
     queryFn: () => getNetworkPatients({ data: query! }),
@@ -111,5 +111,6 @@ export function useNetworkPatients(query: PatientQuery | null) {
     staleTime: 10_000,
     gcTime: 60_000,
     retry: 1,
+    refetchInterval: live ? REFRESH.flow : false,
   });
 }

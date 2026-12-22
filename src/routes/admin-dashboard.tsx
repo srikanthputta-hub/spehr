@@ -26,6 +26,15 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
+import {
+  DATA_WINDOW_HOURS,
+  directoryRate,
+  encounterCounts,
+  formatShiftHours,
+  staffLoad,
+  windowStart,
+  type DirectoryStaff,
+} from "@/lib/shift-staffing";
 import { IN_NETWORK_FACILITIES_LIST } from "../../supabase/functions/_shared/in-network-facilities";
 
 export const Route = createFileRoute("/admin-dashboard")({
@@ -46,18 +55,23 @@ interface Patient {
   status?: string | null;
   chief_complaint?: string | null;
   admission_time?: string | null;
+  discharge_time?: string | null;
 }
 
-interface StaffMember {
-  id: string;
-  name: string;
-  role: string;
-  status: string | null;
-  assigned_patients: number | null;
-  max_capacity: number | null;
-  hourly_rate: number | null;
-  facility_name: string | null;
-  hours_worked?: number;
+/**
+ * Everyone admitted now plus every encounter that started or ended inside the counting window. Older discharged rows
+ * (kept only for a booked follow-up) are left out: they are not counted, and without a filter they push current
+ * inpatients past the API's 1000-row page.
+ */
+function queryPatients() {
+  const from = windowStart(Date.now());
+  return supabase
+    .from("patients")
+    .select(
+      "id,mrn,name,first_name,last_name,room,code_status,hr,spo2,facility_name,status,chief_complaint,admission_time,discharge_time",
+    )
+    .or(`status.eq.Admitted,admission_time.gte."${from}",discharge_time.gte."${from}"`)
+    .order("admission_time", { ascending: false });
 }
 
 // Roster: exactly 3 staff per role, rotating on strict 12-hour shifts.
@@ -93,16 +107,6 @@ const ROLE_SUFFIX: Record<RoleKey, string> = {
   Finance: ", CPA",
   Reception: "",
   Rad: ", MD",
-};
-const ROLE_RATE: Record<RoleKey, number> = {
-  RN: 52,
-  MD: 150,
-  PharmD: 68,
-  Lab: 38,
-  Admin: 45,
-  Finance: 60,
-  Reception: 28,
-  Rad: 160,
 };
 const ROLE_CAP: Record<RoleKey, number> = {
   RN: 5,
@@ -254,6 +258,24 @@ function AdminDashboard() {
   const roster = useMemo(() => buildRoster(facility), [facility]);
   const [shiftTick, setShiftTick] = useState(() => shiftStateNow());
 
+  // Pay rates come from the staff directory, the table System Admin > Users shows.
+  const [staff, setStaff] = useState<DirectoryStaff[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void supabase
+      .from("hospital_staff")
+      .select("name,role,facility_name,hourly_rate")
+      .eq("facility_name", facility)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) toast.error("Could not load pay rates", { description: error.message });
+        setStaff(data ?? []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [facility]);
+
   const [transfers, setTransfers] = useState<TransferRequest[]>([]);
   const [transfersLoading, setTransfersLoading] = useState(true);
   const [stuckTransfers, setStuckTransfers] = useState<TransferRequest[]>([]);
@@ -263,12 +285,7 @@ function AdminDashboard() {
     (async () => {
       const { data, error } = await fetchWithTimeout(
         async () => {
-          const res = await supabase
-            .from("patients")
-            .select(
-              "id,mrn,name,first_name,last_name,room,code_status,hr,spo2,facility_name,status,chief_complaint,admission_time",
-            )
-            .order("admission_time", { ascending: false });
+          const res = await queryPatients();
           return { data: res.data, error: res.error };
         },
         { data: [], error: null },
@@ -352,12 +369,7 @@ function AdminDashboard() {
   };
 
   const reloadPatients = async () => {
-    const { data, error } = await supabase
-      .from("patients")
-      .select(
-        "id,mrn,name,first_name,last_name,room,code_status,hr,spo2,facility_name,status,chief_complaint,admission_time",
-      )
-      .order("admission_time", { ascending: false });
+    const { data, error } = await queryPatients();
     if (!error) setPatients((data ?? []) as Patient[]);
   };
 
@@ -577,9 +589,9 @@ function AdminDashboard() {
       name: string;
       status: "On Duty" | "Next Shift";
       hours: number;
-      rate: number;
+      pay: ReturnType<typeof directoryRate>;
       cap: number;
-      assigned: number;
+      load: ReturnType<typeof staffLoad> | null;
     };
     const out: Card[] = [];
     // Slot 0 is always the canonical, system-synced clinician for this
@@ -591,28 +603,17 @@ function AdminDashboard() {
     const curHours = shiftTick.hours;
     for (const role of STAFF_ROLES) {
       const cap = ROLE_CAP[role];
-      const rate = ROLE_RATE[role];
-      // Synthetic patient load — proportional to census, capped at role limit.
-      const loadFactor =
-        role === "RN"
-          ? 0.25
-          : role === "MD"
-            ? 0.5
-            : role === "PharmD"
-              ? 0.8
-              : role === "Lab"
-                ? 0.4
-                : 0;
-      const assigned = cap > 0 ? Math.min(cap, Math.max(1, Math.round(census * loadFactor))) : 0;
+      const payOf = (name: string) => directoryRate(staff, { name, role, facility });
+      const load = staffLoad(census, cap);
       out.push({
         key: `${role}-on`,
         role,
         name: roster[role][onIdx],
         status: "On Duty",
         hours: curHours,
-        rate,
+        pay: payOf(roster[role][onIdx]),
         cap,
-        assigned,
+        load,
       });
       out.push({
         key: `${role}-next`,
@@ -620,13 +621,13 @@ function AdminDashboard() {
         name: roster[role][nextIdx],
         status: "Next Shift",
         hours: curHours,
-        rate,
+        pay: payOf(roster[role][nextIdx]),
         cap,
-        assigned: 0,
+        load: null,
       });
     }
     return out;
-  }, [roster, shiftTick, census]);
+  }, [roster, shiftTick, census, staff, facility]);
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -860,7 +861,7 @@ function AdminDashboard() {
               👥 Simulated Staffing (Demo Data — Not Live)
               <InfoHint
                 className="ml-1"
-                text="Names, hours, rates, and patient assignments on this panel are generated client-side for demo purposes — there is no live staff_shifts/roster table behind them. Do not use these numbers for real staffing-safety decisions."
+                text="Shift hours and relief names are generated for demo purposes — there is no live shift table behind them. Pay rates come from the staff directory (System Admin → Users), and patient load is the current census against each role's limit. Do not use these numbers for real staffing-safety decisions."
               />
             </h2>
             <span className="text-[11px] text-slate-500 font-mono">
@@ -876,7 +877,7 @@ function AdminDashboard() {
           <div className="p-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {rosterCards.map((s) => {
-                const pct = s.cap > 0 ? Math.min(100, Math.round((s.assigned / s.cap) * 100)) : 0;
+                const pct = s.load && s.cap > 0 ? Math.round((s.load.assigned / s.cap) * 100) : 0;
                 const onDuty = s.status === "On Duty";
                 const hoursRemaining = MAX_SHIFT_HOURS - s.hours;
                 return (
@@ -917,8 +918,8 @@ function AdminDashboard() {
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
                           <span>
-                            {onDuty
-                              ? `${s.assigned} / ${s.cap} Patients Assigned`
+                            {s.load
+                              ? `${s.load.assigned} of ${census} patients (limit ${s.cap})`
                               : `Queued for next shift`}
                           </span>
                           <span className="font-medium text-slate-700 flex items-center gap-2">
@@ -933,23 +934,33 @@ function AdminDashboard() {
                                 }`}
                                 title="Hours worked this shift"
                               >
-                                ⏱ {s.hours.toFixed(0)}h / {MAX_SHIFT_HOURS}h
+                                ⏱ {formatShiftHours(s.hours)} / {MAX_SHIFT_HOURS}h
                               </span>
                             ) : (
                               <span
                                 className="text-sky-700 tabular-nums"
                                 title="Hours until shift change"
                               >
-                                in ~{hoursRemaining.toFixed(0)}h
+                                starts in {formatShiftHours(hoursRemaining)}
                               </span>
                             )}
                             {onDuty && <span>{pct}%</span>}
                           </span>
                         </div>
                         {onDuty && <Progress value={pct} />}
+                        {s.load && s.load.beyond > 0 && (
+                          <div className="mt-1 text-[11px] text-amber-700">
+                            {s.load.beyond} more need cover: this census takes {s.load.needed}{" "}
+                            {s.role} at 1 to {s.cap}
+                          </div>
+                        )}
                       </div>
                     )}
-                    <div className="mt-2 text-[11px] text-slate-500">${s.rate}/hr</div>
+                    <div className="mt-2 text-[11px] text-slate-500">
+                      {s.pay
+                        ? `$${s.pay.rate}/hr${s.pay.basis === "role" ? " (facility rate for the role)" : ""}`
+                        : "Rate not on file"}
+                    </div>
                   </div>
                 );
               })}
@@ -964,18 +975,6 @@ function AdminDashboard() {
   );
 }
 
-function fmtTs(ts: string | null | undefined) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return "—";
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}/${dd}/${yy} ${hh}:${mi}`;
-}
-
 function FacilityAnalytics({
   patients,
   facility,
@@ -985,16 +984,7 @@ function FacilityAnalytics({
   facility: string;
   loading: boolean;
 }) {
-  const totals = useMemo(() => {
-    let admitted = 0;
-    let discharged = 0;
-    for (const p of patients) {
-      const status = (p.status ?? "").toLowerCase();
-      if (status === "admitted") admitted++;
-      else if (status === "discharged") discharged++;
-    }
-    return { total: patients.length, admitted, discharged };
-  }, [patients]);
+  const totals = useMemo(() => encounterCounts(patients, Date.now()), [patients]);
 
   const chartData = useMemo(() => {
     const map = new Map<string, number>();
@@ -1019,9 +1009,15 @@ function FacilityAnalytics({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <KpiTile value={totals.total.toLocaleString()} label="Facility Admissions (All Time)" />
+        <KpiTile
+          value={totals.admissions.toLocaleString()}
+          label={`Admissions, last ${DATA_WINDOW_HOURS} h`}
+        />
         <KpiTile value={totals.admitted.toLocaleString()} label="Currently Admitted" />
-        <KpiTile value={totals.discharged.toLocaleString()} label="Discharges" />
+        <KpiTile
+          value={totals.discharges.toLocaleString()}
+          label={`Discharges, last ${DATA_WINDOW_HOURS} h`}
+        />
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">

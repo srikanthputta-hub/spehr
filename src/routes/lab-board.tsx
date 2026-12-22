@@ -20,6 +20,8 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
+import { formatDateTimeUtc } from "@/lib/format-time";
+import { labLoincFor } from "@/lib/lab-loinc-map";
 import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
 
 export const Route = createFileRoute("/lab-board")({
@@ -41,6 +43,8 @@ interface LabOrderRow {
   requested_by: string;
   facility_name: string;
   test_type: string;
+  loinc_code?: string | null;
+  loinc_display?: string | null;
   clinical_condition: string | null;
   status: string | null;
   results_data: LabValue[] | null;
@@ -63,6 +67,7 @@ interface FeedRow {
   patient_name: string;
   patient_mrn: string;
   test_type: string;
+  loinc: { code: string; display: string } | null;
   result_value: string | null;
   status: string;
   physician: string;
@@ -157,6 +162,21 @@ function mockResults(testType: string, condition: string | null): LabValue[] {
   }
 
   return [];
+}
+
+/** The LOINC code and name under a test, or a plain note when the test name has no code. */
+function LoincLine({ loinc }: { loinc: { code: string; display: string } | null }) {
+  return (
+    <div className="mt-0.5 text-[10px] text-slate-500">
+      {loinc ? (
+        <>
+          LOINC <span className="font-mono">{loinc.code}</span> · {loinc.display}
+        </>
+      ) : (
+        "No LOINC code for this test name"
+      )}
+    </div>
+  );
 }
 
 function LabBoard() {
@@ -368,6 +388,7 @@ function LabBoard() {
         patient_name: o.patient_name || "Unknown",
         patient_mrn: o.patient_mrn,
         test_type: o.test_type,
+        loinc: labLoincFor(o),
         result_value:
           o.result_value ??
           (Array.isArray(o.results_data) && o.results_data.length > 0
@@ -559,16 +580,9 @@ function LabBoard() {
                             <span className="font-medium text-[#0c2340]">{o.test_type}</span>
                             {o.clinical_condition && <> · Dx: {o.clinical_condition}</>}
                           </div>
+                          <LoincLine loinc={labLoincFor(o)} />
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by} ·{" "}
-                            {o.created_at
-                              ? new Date(o.created_at).toLocaleString([], {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : "—"}
+                            Requested by {o.requested_by} · {formatDateTimeUtc(o.created_at)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -643,7 +657,10 @@ function LabBoard() {
                                     }),
                                   )}
                                 >
-                                  <td className="px-3 py-2 font-medium text-slate-800">{r.test}</td>
+                                  <td className="px-3 py-2 font-medium text-slate-800">
+                                    {r.test}
+                                    <LoincLine loinc={labLoincFor({ test_type: r.test })} />
+                                  </td>
                                   <td className="px-3 py-2 tabular-nums">
                                     {r.value} {r.unit}
                                   </td>
@@ -737,16 +754,7 @@ function LabBoard() {
                             "pr-3 py-2 tabular-nums text-slate-700 whitespace-nowrap",
                           )}
                         >
-                          {o.timestamp
-                            ? new Date(o.timestamp).toLocaleString([], {
-                                month: "short",
-                                day: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                second: "2-digit",
-                                hour12: false,
-                              })
-                            : "Just now"}
+                          {formatDateTimeUtc(o.timestamp, { seconds: true, empty: "Just now" })}
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900">
                           {o?.patient_name ?? "Unknown"}
@@ -759,6 +767,7 @@ function LabBoard() {
                             <span className="font-medium">{o?.test_type ?? "Unknown"}</span>
                             {o.hasCritical && <StatusBadge status="critical" label="CRITICAL" />}
                           </div>
+                          <LoincLine loinc={o.loinc} />
                           {o.result_value && (
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               {resultForSex(

@@ -19,6 +19,8 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
+import { formatDateTimeUtc } from "@/lib/format-time";
+import { snomedByCpt, type ImagingOrder } from "@/lib/imaging-codes";
 
 export const Route = createFileRoute("/finance-board")({
   component: FinanceBoard,
@@ -39,6 +41,8 @@ interface InvoiceRow {
   issued_at: string;
   paid_at: string | null;
   payment_origin: string | null;
+  primary_diagnosis_icd10: string | null;
+  primary_diagnosis_display: string | null;
 }
 
 interface ChargeItemRow {
@@ -64,13 +68,6 @@ interface PatientLite {
   diagnosis: string | null;
   admission_time: string | null;
   discharge_time: string | null;
-}
-
-function fmtTs(ts: string | null) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 // L17: the invoice dialog showed "Length of Stay: 1 day(s)" for a genuine
@@ -137,7 +134,7 @@ function FinanceBoard() {
         const res = await supabase
           .from("fhir_invoices")
           .select(
-            "id,invoice_no,mrn,patient_name,encounter_id,facility_name,status,subtotal,tax,total,currency,issued_at,paid_at,payment_origin",
+            "id,invoice_no,mrn,patient_name,encounter_id,facility_name,status,subtotal,tax,total,currency,issued_at,paid_at,payment_origin,primary_diagnosis_icd10,primary_diagnosis_display",
           )
           .order("issued_at", { ascending: false });
         return { data: res.data, error: res.error };
@@ -275,7 +272,8 @@ function FinanceBoard() {
       (i) =>
         i.mrn.toLowerCase().includes(q) ||
         (i.patient_name ?? "").toLowerCase().includes(q) ||
-        i.invoice_no.toLowerCase().includes(q),
+        i.invoice_no.toLowerCase().includes(q) ||
+        (i.primary_diagnosis_icd10 ?? "").toLowerCase() === q,
     );
   }, [issued, balanced, search, tab]);
 
@@ -423,7 +421,7 @@ function FinanceBoard() {
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
-                  placeholder="Search MRN / name / invoice #…"
+                  placeholder="Search MRN / name / invoice # / ICD-10…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-8 w-72"
@@ -448,7 +446,7 @@ function FinanceBoard() {
 
           {loading ? (
             <div className="p-5">
-              <TableSkeleton rows={6} columns={9} />
+              <TableSkeleton rows={6} columns={10} />
             </div>
           ) : filtered.length === 0 ? (
             <EmptyState
@@ -463,6 +461,7 @@ function FinanceBoard() {
                     <th className="text-left px-4 py-2.5">Invoice #</th>
                     <th className="text-left px-4 py-2.5">MRN</th>
                     <th className="text-left px-4 py-2.5">Patient</th>
+                    <th className="text-left px-4 py-2.5">Primary diagnosis</th>
                     <th className="text-left px-4 py-2.5">Issued</th>
                     <th className="text-left px-4 py-2.5">Admitted</th>
                     <th className="text-left px-4 py-2.5">Discharged</th>
@@ -479,14 +478,17 @@ function FinanceBoard() {
                       <td className="px-4 py-3 font-medium text-slate-900">
                         {i.patient_name ?? "—"}
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {fmtTs(i.issued_at)}
+                      <td className="px-4 py-3 text-xs text-slate-700">
+                        <PrimaryDiagnosis invoice={i} />
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {fmtTs(patientTimes[i.mrn]?.admission_time ?? null)}
+                        {formatDateTimeUtc(i.issued_at)}
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {fmtTs(patientTimes[i.mrn]?.discharge_time ?? null)}
+                        {formatDateTimeUtc(patientTimes[i.mrn]?.admission_time ?? null)}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono text-slate-600">
+                        {formatDateTimeUtc(patientTimes[i.mrn]?.discharge_time ?? null)}
                       </td>
                       <td className="px-4 py-3">
                         {i.status === "balanced" ? (
@@ -741,6 +743,20 @@ function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices
   );
 }
 
+/**
+ * The ICD-10 code the invoice is filed under (fhir_invoices.primary_diagnosis_icd10), the field Analytics counts. It is
+ * not a charge line: ICD-10 lines among the charges are risk-adjustment fees only.
+ */
+function PrimaryDiagnosis({ invoice }: { invoice: InvoiceRow }) {
+  if (!invoice.primary_diagnosis_icd10) return <>Not coded</>;
+  return (
+    <>
+      <span className="font-mono font-semibold">{invoice.primary_diagnosis_icd10}</span>{" "}
+      {invoice.primary_diagnosis_display}
+    </>
+  );
+}
+
 function PatientFieldSkeleton({ rows = 2 }: { rows?: number }) {
   return (
     <div className="mt-1.5 space-y-1.5" aria-label="Loading patient details">
@@ -769,6 +785,7 @@ function BillModal({
   onPaid?: () => void;
 }) {
   const [items, setItems] = useState<ChargeItemRow[]>([]);
+  const [imagingSnomed, setImagingSnomed] = useState<Map<string, string[]>>(new Map());
   const [patient, setPatient] = useState<PatientLite | null>(null);
   const [loading, setLoading] = useState(true);
   const paid = invoice.status === "balanced";
@@ -776,8 +793,8 @@ function BillModal({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [ciRes, pRes] = await fetchWithTimeout(async () => {
-        const [chargeRes, patientRes] = await Promise.all([
+      const [ciRes, pRes, radRes] = await fetchWithTimeout(async () => {
+        const [chargeRes, patientRes, imagingRes] = await Promise.all([
           supabase
             .from("fhir_charge_items")
             .select(
@@ -792,17 +809,24 @@ function BillModal({
             )
             .eq("mrn", invoice.mrn)
             .maybeSingle(),
+          supabase
+            .from("radiology_orders")
+            .select("snomed_code,exam_type,contrast,report_text,impression")
+            .eq("patient_mrn", invoice.mrn),
         ]);
         return [
           { data: chargeRes.data, error: chargeRes.error },
           { data: patientRes.data, error: patientRes.error },
+          { data: imagingRes.data, error: imagingRes.error },
         ];
       }, [
         { data: [], error: null },
         { data: null, error: null },
+        { data: [], error: null },
       ]);
       if (cancelled) return;
       setItems((ciRes.data ?? []) as ChargeItemRow[]);
+      setImagingSnomed(snomedByCpt((radRes.data ?? []) as ImagingOrder[]));
       setPatient((pRes.data ?? null) as PatientLite | null);
       setLoading(false);
     })();
@@ -862,7 +886,7 @@ function BillModal({
               <div className="font-bold text-slate-900">Invoice #</div>
               <div className="font-mono">{invoiceNo}</div>
               <div className="mt-2 font-bold text-slate-900">Issued</div>
-              <div className="font-mono">{fmtTs(invoice.issued_at)}</div>
+              <div className="font-mono">{formatDateTimeUtc(invoice.issued_at)}</div>
               {paid && (
                 <div className="mt-3">
                   <StatusBadge
@@ -927,13 +951,19 @@ function BillModal({
                     <span className="text-slate-500">Diagnosis: </span>
                     <span className="text-slate-900">{patient?.diagnosis ?? "—"}</span>
                   </div>
+                  <div className="text-xs mt-1">
+                    <span className="text-slate-500">Primary diagnosis (ICD-10): </span>
+                    <span className="text-slate-900">
+                      <PrimaryDiagnosis invoice={invoice} />
+                    </span>
+                  </div>
                   <div className="text-xs mt-1 font-mono">
                     <span className="text-slate-500">Admitted: </span>
-                    {fmtTs(patient?.admission_time ?? null)}
+                    {formatDateTimeUtc(patient?.admission_time ?? null)}
                   </div>
                   <div className="text-xs font-mono">
                     <span className="text-slate-500">Discharged: </span>
-                    {fmtTs(patient?.discharge_time ?? null)}
+                    {formatDateTimeUtc(patient?.discharge_time ?? null)}
                   </div>
                   <div className="text-xs mt-1">
                     <span className="text-slate-500">Length of Stay: </span>
@@ -956,6 +986,10 @@ function BillModal({
                   <FileText className="h-3 w-3" /> Itemized Charges · FHIR ChargeItems (
                   {items.length})
                 </div>
+                <p className="mb-2 text-[11px] text-slate-500">
+                  The primary diagnosis above is on the invoice itself. An ICD-10 line appears below
+                  only as a risk-adjustment fee.
+                </p>
                 <table className="w-full text-sm border border-slate-200 rounded-md overflow-hidden">
                   <thead className="bg-slate-100 text-[10px] uppercase tracking-widest text-slate-600">
                     <tr>
@@ -973,7 +1007,17 @@ function BillModal({
                           {it.code_system !== "internal" ? `${it.code_system}:` : ""}
                           {it.charge_code}
                         </td>
-                        <td className="px-3 py-2">{it.description}</td>
+                        <td className="px-3 py-2">
+                          {it.description}
+                          {it.code_system === "CPT" && imagingSnomed.has(it.charge_code) && (
+                            <div className="text-[11px] text-slate-500">
+                              Ordered as SNOMED{" "}
+                              <span className="font-mono">
+                                {imagingSnomed.get(it.charge_code)!.join(", ")}
+                              </span>
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-right font-mono">{it.quantity}</td>
                         <td className="px-3 py-2 text-right font-mono">
                           {money(Number(it.unit_price))}
