@@ -16,9 +16,14 @@ export const LAB_LOINC: Array<{
 }> = [
   { pattern: /troponin\s*i/i, code: "10839-9", display: "Troponin I cardiac" },
   { pattern: /troponin\s*t/i, code: "6598-7", display: "Troponin T cardiac" },
+  // before creatine kinase: "Creatine kinase MB" is the MB fraction, not total CK
+  { pattern: /ck[- ]?mb|creatine\s*kinase[- ]*mb/i, code: "13969-1", display: "CK-MB" },
   { pattern: /creatine\s*kinase\b/i, code: "2157-6", display: "Creatine kinase" },
-  { pattern: /ck[- ]?mb/i, code: "13969-1", display: "CK-MB" },
   { pattern: /\bbnp\b/i, code: "30934-4", display: "BNP", aliases: ["42637-9"] },
+  // before hemoglobin / WBC: these names contain them but are different tests
+  { pattern: /a1c\b/i, code: "4548-4", display: "Hemoglobin A1c" },
+  { pattern: /urine\s*wbc/i, code: "5821-4", display: "Urine WBC" },
+  { pattern: /synovial\s*(fluid\s*)?wbc/i, code: "26469-7", display: "Synovial Fluid WBC" },
   { pattern: /hemoglobin|hgb\b/i, code: "718-7", display: "Hemoglobin" },
   { pattern: /\bwbc\b|white blood/i, code: "6690-2", display: "WBC count" },
   { pattern: /creatinine/i, code: "2160-0", display: "Creatinine" },
