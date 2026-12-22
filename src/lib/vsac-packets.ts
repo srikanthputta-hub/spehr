@@ -405,6 +405,11 @@ export function isAuthoredStatus(s: PacketStatus): boolean {
   return AUTHORED_STATUSES.includes(s);
 }
 
+/** Authored packets with nothing left to author: published in VSAC, imported into spehr, or bound to a consumer. */
+export function isFinishedStatus(s: PacketStatus): boolean {
+  return s === "published" || s === "imported" || s === "bound";
+}
+
 const PRIORITY_RANK: Record<PacketPriority, number> = { error: 0, high: 1, normal: 2, low: 3 };
 
 /** Priority (error first), then patient impact (highest first), then title. */

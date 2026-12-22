@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getAutomationEnabled, useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { ensureNlpRulesHydrated } from "@/lib/safety-conflicts";
-import { autoFillIntake, intakeToSoap, loadIntake, saveIntake } from "@/lib/intake-record";
+import { intakeFromPatientRow, intakeToSoap, loadIntakeFor, saveIntake } from "@/lib/intake-record";
+import { sampleForSex } from "@/lib/sex-specific-labs";
 import { routeDepartment } from "@/lib/chief-complaints";
 import { templateForPresentation, findLabTemplateByName } from "@/lib/auto-doc-catalog";
 import { attendingFor } from "@/lib/medical-staff";
@@ -728,21 +729,19 @@ export async function seedAdmission(
   const fallbackName = [p.first_name, p.last_name].filter(Boolean).join(" ");
   const patientName = p.name ?? (fallbackName || "Unknown");
   const mrn: string = p.mrn;
+  let sex: string | null = null;
 
   // ------------------------------------------------------------------
-  // Intake auto-fill — every admission (manual OR ghost) gets a full
-  // structured case-history record. Manual admits from the Admit
-  // modal already persist their own intake before calling
-  // seedAdmission, so loadIntake() short-circuits and we skip.
+  // Intake record — every admission (manual OR ghost) gets a structured
+  // case-history record. Manual admits from the Admit modal persist their
+  // own before calling seedAdmission, so they are skipped here. For the
+  // others it repeats the patient's own row; it is never randomly generated.
   // ------------------------------------------------------------------
   try {
-    if (!loadIntake(mrn)) {
-      const intake = autoFillIntake({
-        firstName: p.first_name ?? undefined,
-        lastName: p.last_name ?? undefined,
-        age: typeof p.age === "number" ? p.age : undefined,
-        chiefComplaint: p.chief_complaint ?? undefined,
-      });
+    const { data: row } = await supabase.from("patients").select("*").eq("mrn", mrn).maybeSingle();
+    if (row) sex = row.biological_sex ?? row.gender;
+    if (row && !loadIntakeFor(row)) {
+      const intake = intakeFromPatientRow(row);
       saveIntake(mrn, intake);
       const { data: existingNotes } = await supabase
         .from("clinical_notes")
@@ -886,8 +885,8 @@ export async function seedAdmission(
 
   finalLabs.forEach((l, i) => {
     const t = LAB_FIRST_ORDER_DELAY_MS + i * LAB_ORDER_GAP_MS;
-    const sample = l.gen();
-    const resultSummary = `${l.name}: ${sample.value} ${l.unit} [${sample.flag}] (ref ${l.ref} ${l.unit})`;
+    const sample = sampleForSex(l, l.gen(), sex);
+    const resultSummary = `${l.name}: ${sample.value} ${l.unit} [${sample.flag}] (ref ${sample.ref} ${l.unit})`;
     const timer = setTimeout(async () => {
       untrackTimer(mrn, timer);
       const { data, error } = await supabase
@@ -917,7 +916,7 @@ export async function seedAdmission(
       cascadeLab(mrn, data.id, resultSummary, {
         name: l.name,
         unit: l.unit,
-        referenceRange: l.ref,
+        referenceRange: sample.ref,
         resultExample: `${sample.value} ${l.unit} [${sample.flag}]`,
         numericValue: sample.value,
         flagCode: sample.flag,
@@ -1165,7 +1164,12 @@ export function useAIAutomation() {
             const testType = o.test_type ?? "Lab";
             const tmpl = findLabTemplateByName(testType);
             if (tmpl) {
-              const sample = tmpl.gen();
+              const { data: pt } = await supabase
+                .from("patients")
+                .select("gender")
+                .eq("mrn", mrn)
+                .maybeSingle();
+              const sample = sampleForSex(tmpl, tmpl.gen(), pt?.gender);
               const nowIso = new Date().toISOString();
               await supabase
                 .from("lab_orders")
@@ -1176,11 +1180,11 @@ export function useAIAutomation() {
                   coded_at: nowIso,
                 } as any)
                 .eq("id", o.id);
-              const summary = `${tmpl.name}: ${sample.value} ${tmpl.unit} [${sample.flag}] (ref ${tmpl.ref} ${tmpl.unit})`;
+              const summary = `${tmpl.name}: ${sample.value} ${tmpl.unit} [${sample.flag}] (ref ${sample.ref} ${tmpl.unit})`;
               await cascadeLab(mrn, o.id, summary, {
                 name: tmpl.name,
                 unit: tmpl.unit,
-                referenceRange: tmpl.ref,
+                referenceRange: sample.ref,
                 resultExample: `${sample.value} ${tmpl.unit} [${sample.flag}]`,
                 numericValue: sample.value,
                 flagCode: sample.flag,

@@ -14,6 +14,7 @@ import {
   recommendDefinitionType,
   suggestedRootConceptForStorage,
 } from "@/lib/value-set-registry";
+import { toBillableIcd10 } from "@/lib/icd10-billable";
 import type { Database } from "@/integrations/supabase/types";
 
 interface AutoCodeContext {
@@ -208,6 +209,7 @@ export function autoCodeCondition(text: string, ctx: AutoCodeContext): void {
         resolver: ctx.resolver ?? "condition-coder",
       }),
     ]);
+    const icd10Code = toBillableIcd10(icd10?.code);
     const patchData: Record<string, unknown> = {
       coded_at: new Date().toISOString(),
       coding_source: snomed?.source ?? icd10?.source ?? "umls",
@@ -217,8 +219,8 @@ export function autoCodeCondition(text: string, ctx: AutoCodeContext): void {
       patchData.snomed_display = snomed.display;
       patchData.umls_cui = snomed.umlsCui;
     }
-    if (icd10) {
-      patchData.icd10_code = icd10.code;
+    if (icd10 && icd10Code) {
+      patchData.icd10_code = icd10Code;
       patchData.icd10_display = icd10.display;
     }
     if (snomed || icd10) await patch("conditions", ctx.resourceId, patchData);
@@ -230,10 +232,10 @@ export function autoCodeCondition(text: string, ctx: AutoCodeContext): void {
         mrn: ctx.mrn ?? null,
       });
     }
-    if (icd10?.code) {
+    if (icd10 && icd10Code) {
       await requestCoverageIfMissing({
         vocabulary: "ICD-10",
-        code: icd10.code,
+        code: icd10Code,
         display: icd10.display ?? text,
         mrn: ctx.mrn ?? null,
       });

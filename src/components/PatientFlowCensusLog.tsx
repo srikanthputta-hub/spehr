@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility } from "@/lib/facility-context";
-import { MOCK_AI_MRNS } from "@/lib/mockAiNotes";
+import { presentingComplaint, scenarioForPatient } from "@/lib/clinical-scenarios";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Printer, FileText, Brain } from "lucide-react";
@@ -15,6 +15,7 @@ import {
   type NarrativeVitals,
 } from "@/lib/discharge-narrative";
 import { InfoHint } from "@/components/ui/info-hint";
+import { formatDateTimeUtc } from "@/lib/format-time";
 import {
   followUpDaysFor,
   loadDischargeExtras,
@@ -111,12 +112,8 @@ interface ProcedureRow {
   performed_by: string | null;
 }
 
-function fmtTs(ts: string | null): string {
-  if (!ts) return "-- Active --";
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()} - ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
+const fmtTs = (ts: string | null) =>
+  formatDateTimeUtc(ts, { seconds: true, empty: "-- Active --" });
 
 function durationHrs(a: string | null, b: string | null): string {
   if (!a || !b) return "—";
@@ -747,8 +744,6 @@ export function PatientFlowCensusLog() {
   const [rows, setRows] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PatientRow | null>(null);
-  // SYNCHRONOUS BYPASS: seeded from global mock store. No timers, no DB.
-  const [aiMrns, setAiMrns] = useState<Set<string>>(() => new Set(MOCK_AI_MRNS));
 
   useEffect(() => {
     let cancelled = false;
@@ -775,11 +770,6 @@ export function PatientFlowCensusLog() {
       supabase.removeChannel(ch);
     };
   }, [facility]);
-
-  // Keep mock MRNs marked AI-complete; nothing async to wire up.
-  useEffect(() => {
-    setAiMrns(new Set(MOCK_AI_MRNS));
-  }, [rows]);
 
   const admittedCount = rows.filter((r) => r.status === "Admitted").length;
   const dischargedCount = rows.filter((r) => r.status === "Discharged").length;
@@ -868,16 +858,16 @@ export function PatientFlowCensusLog() {
                       </td>
                       <td className="px-3 py-1.5 text-slate-700 font-sans">
                         <div className="flex flex-col gap-0.5">
-                          <span>{p.chief_complaint ?? "—"}</span>
-                          {p.mrn && aiMrns.has(p.mrn) ? (
+                          <span>{presentingComplaint(p.chief_complaint) || "—"}</span>
+                          {scenarioForPatient(p) ? (
                             <span className="inline-flex items-center gap-1 self-start rounded-full bg-purple-100 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-purple-700 ring-1 ring-purple-300">
                               <Brain className="h-2.5 w-2.5" />
-                              AI Differential Complete
+                              Differential available
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 self-start rounded-full bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
                               <Brain className="h-2.5 w-2.5" />
-                              AI Pending
+                              No differential on file
                             </span>
                           )}
                         </div>

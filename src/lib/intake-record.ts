@@ -8,6 +8,19 @@
  * (Demographics, CC, HPI, PMH/PSH, Allergies/Meds, Family Hx).
  */
 import { ALL_STAFF } from "@/lib/medical-staff";
+import { presentingComplaint } from "@/lib/clinical-scenarios";
+import {
+  ageFromDob,
+  dobForAge,
+  familyHistoryItems,
+  familyHistoryOptions,
+  FEMALE_NAMES,
+  hospitalizationOptions,
+  MALE_NAMES,
+  plausibleConditions,
+  sexForFirstName,
+  surgeryOptions,
+} from "@/lib/synthetic-person";
 
 export const CHRONIC_OPTIONS = [
   "Hypertension",
@@ -219,24 +232,6 @@ export function loadIntake(mrn: string): IntakeRecord | null {
 }
 
 /* --------------------------- auto-fill --------------------------------- */
-const FIRST_NAMES = [
-  "James",
-  "Mary",
-  "Robert",
-  "Patricia",
-  "John",
-  "Linda",
-  "Michael",
-  "Barbara",
-  "William",
-  "Elizabeth",
-  "David",
-  "Jennifer",
-  "Richard",
-  "Susan",
-  "Joseph",
-  "Margaret",
-];
 const LAST_NAMES = [
   "Smith",
   "Johnson",
@@ -319,24 +314,16 @@ function pickN<T>(arr: readonly T[], n: number): T[] {
 function rngInt(lo: number, hi: number) {
   return lo + Math.floor(Math.random() * (hi - lo + 1));
 }
-function pad(n: number) {
-  return n.toString().padStart(2, "0");
-}
-
-function dobFromAge(age: number): string {
-  const now = new Date();
-  const year = now.getFullYear() - age;
-  const month = rngInt(1, 12);
-  const day = rngInt(1, 28);
-  return `${year}-${pad(month)}-${pad(day)}`;
-}
-
 /** Generate a plausible intake record. Optional seed nudges the chief
  *  complaint + HPI toward a specific presentation. */
 export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
-  const age = seed?.age && seed.age > 0 ? seed.age : rngInt(28, 84);
-  const sex: "Male" | "Female" = Math.random() < 0.5 ? "Male" : "Female";
-  const first = seed?.firstName || pick(FIRST_NAMES);
+  const fromDob = seed?.dob ? ageFromDob(seed.dob) : null;
+  const age = fromDob ?? (seed?.age && seed.age > 0 ? seed.age : rngInt(28, 84));
+  // Whatever was typed wins: a chosen sex, then the sex the typed first name is used for, then chance.
+  const sex =
+    seed?.sex || sexForFirstName(seed?.firstName) || (Math.random() < 0.5 ? "Male" : "Female");
+  const namePool = sex === "Female" ? FEMALE_NAMES : MALE_NAMES;
+  const first = seed?.firstName || pick(namePool);
   const last = seed?.lastName || pick(LAST_NAMES);
   const cc =
     seed?.chiefComplaint?.trim() ||
@@ -355,19 +342,27 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
   if (/abdom|stomach|belly/.test(ccLower)) chronicGuess.push("GERD", "Type 2 Diabetes");
   if (/stroke|weakness|tia/.test(ccLower)) chronicGuess.push("Hypertension", "Atrial Fibrillation");
   if (chronicGuess.length === 0) chronicGuess.push(...pickN(CHRONIC_OPTIONS, 2));
+  const chronic = plausibleConditions(Array.from(new Set(chronicGuess)), age).slice(0, 4);
+  const history = { age, chronic, complaint: cc };
+  const family = pick(familyHistoryOptions(age));
+  const relationship = pick(
+    age < 40
+      ? (["Spouse", "Parent", "Sibling"] as const)
+      : (["Spouse", "Child", "Sibling"] as const),
+  );
 
   const medSeeds: IntakeMed[] = [];
-  if (chronicGuess.includes("Hypertension"))
+  if (chronic.includes("Hypertension"))
     medSeeds.push({ name: "Lisinopril", dose: "10 mg", freq: "PO Daily" });
-  if (chronicGuess.includes("Type 2 Diabetes"))
+  if (chronic.includes("Type 2 Diabetes"))
     medSeeds.push({ name: "Metformin", dose: "500 mg", freq: "PO BID" });
-  if (chronicGuess.includes("Hyperlipidemia"))
+  if (chronic.includes("Hyperlipidemia"))
     medSeeds.push({ name: "Atorvastatin", dose: "40 mg", freq: "PO QHS" });
-  if (chronicGuess.includes("Coronary Artery Disease"))
+  if (chronic.includes("Coronary Artery Disease"))
     medSeeds.push({ name: "Aspirin", dose: "81 mg", freq: "PO Daily" });
-  if (chronicGuess.includes("Atrial Fibrillation"))
+  if (chronic.includes("Atrial Fibrillation"))
     medSeeds.push({ name: "Apixaban", dose: "5 mg", freq: "PO BID" });
-  if (chronicGuess.includes("GERD"))
+  if (chronic.includes("GERD"))
     medSeeds.push({ name: "Omeprazole", dose: "20 mg", freq: "PO Daily" });
   if (medSeeds.length === 0)
     medSeeds.push({ name: "Multivitamin", dose: "1 tab", freq: "PO Daily" });
@@ -375,22 +370,17 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
   return {
     firstName: first,
     lastName: last,
-    dob: dobFromAge(age),
+    dob: fromDob != null && seed?.dob ? seed.dob : dobForAge(age, `${first}|${last}|${age}`),
     age,
     sex,
-    genderIdentity: sex === "Male" ? "Man" : "Woman",
+    genderIdentity: sex === "Male" ? "Man" : sex === "Female" ? "Woman" : "Prefer not to say",
     address: `${rngInt(100, 9999)} ${pick(STREETS)}, ${pick(CITIES)}`,
     phone: `(${rngInt(200, 999)}) ${rngInt(200, 999)}-${rngInt(1000, 9999)}`,
-    occupation: pick(OCCUPATIONS),
-    emergencyName: `${pick(FIRST_NAMES)} ${last}`,
-    emergencyRelationship: pick([
-      "Spouse",
-      "Child",
-      "Parent",
-      "Sibling",
-    ]) as IntakeRecord["emergencyRelationship"],
+    occupation: age >= 67 ? "Retired" : pick(OCCUPATIONS.filter((o) => o !== "Retired")),
+    emergencyName: `${pick([...MALE_NAMES, ...FEMALE_NAMES].filter((n) => n !== first))} ${last}`,
+    emergencyRelationship: relationship,
     emergencyPhone: `(${rngInt(200, 999)}) ${rngInt(200, 999)}-${rngInt(1000, 9999)}`,
-    insuranceProvider: pick(INSURERS),
+    insuranceProvider: age >= 65 ? "Medicare" : pick(INSURERS.filter((i) => i !== "Medicare")),
     insurancePolicy: `POL-${rngInt(100000, 999999)}`,
     pcp: pick(PCPS),
     guarantor: "Self",
@@ -410,20 +400,9 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
     hpiAggravating: pick(["Exertion", "Movement", "Deep breathing", "Eating", "Lying flat"]),
     hpiAlleviating: pick(["Rest", "Nitroglycerin", "Antacids", "Sitting upright", "NSAIDs"]),
     hpiSeverity: rngInt(5, 9),
-    chronicIllnesses: Array.from(new Set(chronicGuess)).slice(0, 4),
-    priorSurgeries: pick([
-      "Appendectomy 2008 — no complications",
-      "Cholecystectomy 2015 — uneventful recovery",
-      "CABG x3 2019 — tolerated anesthesia well",
-      "Hip replacement 2021 — physical therapy completed",
-      "None reported",
-    ]),
-    pastHospitalizations: pick([
-      "Admitted 2022 for pneumonia — 4 day stay",
-      "ED visit 2023 for chest pain — ruled out MI",
-      "Admitted 2020 for DKA — ICU 2 days",
-      "No prior admissions",
-    ]),
+    chronicIllnesses: chronic,
+    priorSurgeries: pick(surgeryOptions(history)),
+    pastHospitalizations: pick(hospitalizationOptions(history)),
     drugAllergies:
       Math.random() < 0.7
         ? [
@@ -435,15 +414,118 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
         : [],
     envAllergies: pickN(ENV_ALLERGY_OPTIONS, rngInt(0, 2)) as unknown as string[],
     currentMeds: medSeeds,
-    familyConditions: pickN(FAMILY_OPTIONS, rngInt(1, 3)) as unknown as string[],
-    familyNotes: pick([
-      "Father deceased age 68 — MI. Mother alive, HTN.",
-      "Mother — breast cancer. Father — Type 2 DM.",
-      "Sibling with stroke at age 55. No other notable hx.",
-      "Non-contributory.",
-    ]),
+    familyConditions: family.conditions,
+    familyNotes: family.notes,
     narrative: seed?.narrative || "",
   };
+}
+
+/** The chart columns an intake record can be rebuilt from. */
+export interface IntakePatientRow {
+  mrn: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  age?: number | null;
+  dob?: string | null;
+  gender?: string | null;
+  biological_sex?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  occupation?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_relationship?: string | null;
+  emergency_contact_phone?: string | null;
+  insurance_provider?: string | null;
+  insurance_policy_number?: string | null;
+  primary_care_physician?: string | null;
+  guarantor?: string | null;
+  chief_complaint?: string | null;
+  hpi_onset?: string | null;
+  hpi_location?: string | null;
+  hpi_duration?: string | null;
+  hpi_character?: string | null;
+  hpi_aggravating_factors?: string | null;
+  hpi_alleviating_factors?: string | null;
+  hpi_severity?: string | number | null;
+  past_medical_history?: string | null;
+  past_surgical_history?: string | null;
+  past_hospitalizations?: string | null;
+  allergies?: string | null;
+  environmental_allergies?: string | null;
+  current_medications?: string | null;
+  family_history?: string | null;
+}
+
+const oneOf = <T extends string>(options: readonly T[], v: string | null | undefined): T | "" =>
+  options.find((o) => o.toLowerCase() === (v ?? "").trim().toLowerCase()) ?? "";
+const listOf = (v: string | null | undefined, sep = /[;,]/) =>
+  (v ?? "")
+    .split(sep)
+    .map((s) => s.trim())
+    .filter((s) => s && !/^(none reported|none|nkda)$/i.test(s));
+
+/**
+ * The intake record of a patient who is already on the chart (automatic admissions). It repeats what the chart says,
+ * so the case history can never show another sex, date of birth or allergy than the patient's own record.
+ */
+export function intakeFromPatientRow(p: IntakePatientRow): IntakeRecord {
+  const sex = oneOf(SEX_OPTIONS, p.biological_sex) || oneOf(SEX_OPTIONS, p.gender);
+  return {
+    ...blankIntake(),
+    firstName: p.first_name ?? "",
+    lastName: p.last_name ?? "",
+    dob: p.dob ?? "",
+    age: p.age ?? 0,
+    sex,
+    genderIdentity: sex === "Male" ? "Man" : sex === "Female" ? "Woman" : "",
+    phone: p.phone ?? "",
+    address: p.address ?? "",
+    occupation: p.occupation ?? "",
+    emergencyName: p.emergency_contact_name ?? "",
+    emergencyRelationship: oneOf(RELATIONSHIP_OPTIONS, p.emergency_contact_relationship),
+    emergencyPhone: p.emergency_contact_phone ?? "",
+    insuranceProvider: p.insurance_provider ?? "",
+    insurancePolicy: p.insurance_policy_number ?? "",
+    pcp: p.primary_care_physician ?? "",
+    guarantor: p.guarantor ?? "",
+    chiefComplaint: presentingComplaint(p.chief_complaint),
+    hpiOnset: p.hpi_onset ?? "",
+    hpiLocation: p.hpi_location ?? "",
+    hpiDuration: oneOf(DURATION_OPTIONS, p.hpi_duration),
+    hpiCharacter: listOf(p.hpi_character),
+    hpiAggravating: p.hpi_aggravating_factors ?? "",
+    hpiAlleviating: p.hpi_alleviating_factors ?? "",
+    hpiSeverity: parseInt(String(p.hpi_severity ?? "0"), 10) || 0,
+    chronicIllnesses: listOf(p.past_medical_history),
+    priorSurgeries: p.past_surgical_history ?? "",
+    pastHospitalizations: p.past_hospitalizations ?? "",
+    drugAllergies: listOf(p.allergies, /;/).map((a) => {
+      const m = a.match(/^(.*?)\s*\(([^)]+)\)$/);
+      return { name: m ? m[1] : a, reaction: m ? m[2] : "" };
+    }),
+    envAllergies: listOf(p.environmental_allergies),
+    currentMeds: listOf(p.current_medications, /;/).map((name) => ({ name, dose: "", freq: "" })),
+    familyNotes: familyHistoryItems(p.family_history).join(". "),
+  };
+}
+
+/**
+ * The saved intake record, only when it is about the patient on the chart. Earlier automatic admissions saved a
+ * randomly generated record with another sex and date of birth under the same MRN; those are ignored.
+ */
+export function loadIntakeFor(p: {
+  mrn: string;
+  dob?: string | null;
+  gender?: string | null;
+}): IntakeRecord | null {
+  const rec = loadIntake(p.mrn);
+  if (!rec) return null;
+  const sexDiffers =
+    !!rec.sex &&
+    /^(male|female)$/i.test(p.gender ?? "") &&
+    rec.sex.toLowerCase() !== p.gender?.toLowerCase();
+  const dobDiffers = !!rec.dob && !!p.dob && rec.dob !== p.dob;
+  return sexDiffers || dobDiffers ? null : rec;
 }
 
 /* ------------------- SOAP-formatted text rendering --------------------- */
@@ -471,7 +553,7 @@ export function intakeToSoap(rec: IntakeRecord): string {
     `  Current Meds: ${rec.currentMeds.map((m) => `${m.name} ${m.dose} ${m.freq}`).join("; ") || "None"}.`,
   );
   lines.push(
-    `  Family Hx: ${rec.familyConditions.join(", ") || "Non-contributory"}. ${rec.familyNotes}`,
+    `  Family Hx: ${[rec.familyConditions.join(", "), rec.familyNotes].filter(Boolean).join(". ") || "Not recorded"}.`,
   );
   lines.push("");
   lines.push("A — ASSESSMENT");

@@ -3,6 +3,7 @@ import {
   authored,
   authoredStatusLabel,
   beingVerified,
+  isFinishedStatus,
   needsAttention,
   requirementOf,
   toAuthor,
@@ -97,7 +98,7 @@ function formatDay(iso: string | null): string {
  *  - To author: only packets that are ready AND passed background verification (`toAuthor`).
  *  - To retire: published value sets nobody uses, proposed for retirement.
  *  - To wire: what stands between a published value set and being used.
- *  - Authored: what has been entered in VSAC (the latest few; the rest behind "Show all").
+ *  - Authored packets: what has been entered in VSAC (the latest few; the rest behind "Show all").
  * Nothing else is rendered here, so an agent reading the page cannot pick up anything
  * unverified. Failed, pending and undecided packets are reachable only through the footer link.
  */
@@ -163,6 +164,7 @@ export function BoardLists({
   const verifying = beingVerified(packets).length;
   const attention = needsAttention(packets).length;
   const recent = useLimited(done, 8);
+  const finished = done.filter((p) => isFinishedStatus(p.status)).length;
 
   return (
     <div className="space-y-4">
@@ -198,9 +200,9 @@ export function BoardLists({
         )}
         <SummaryTile
           targetId="authored"
-          label="Authored"
+          label="Authored packets"
           count={done.length}
-          hint="Entered in VSAC"
+          hint={`${finished} published, imported or bound; ${done.length - finished} still in VSAC`}
           tone="emerald"
         />
       </div>
@@ -249,8 +251,8 @@ export function BoardLists({
         id="authored"
         testId="authored"
         count={done.length}
-        title="Authored"
-        hint="Entered in VSAC. Newest first."
+        title="Authored packets"
+        hint="Authoring work entered in VSAC, newest first. A packet is not a library value set: several can update one set, and sets can be retired later."
         tone="emerald"
         defaultOpen={done.length > 0 && done.length <= 8}
       >

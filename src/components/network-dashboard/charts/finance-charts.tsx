@@ -2,7 +2,7 @@ import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts";
 import type { FacilityInfo } from "../tokens";
 import type { HourPoint, Step } from "../insights";
 import { hourMark, hourRange, pct, usd } from "../format";
-import { axis, Frame, grid, tooltip } from "./time-charts";
+import { axis, Frame, grid, TILE, tooltip, WrappedTick } from "./time-charts";
 
 /** Axis marks at 1, 2, 2.5 or 5 times a power of ten, four to six of them, the last at or above `max`. */
 export function niceTicks(max: number): number[] {
@@ -23,7 +23,7 @@ export function BilledColumns({
   asOf: string;
 }) {
   return (
-    <Frame height={250} grow>
+    <Frame height={TILE} grow>
       <BarChart
         data={points}
         margin={{ top: 12, right: 4, bottom: 0, left: 0 }}
@@ -72,7 +72,7 @@ export function Waterfall({ steps }: { steps: Step[] }) {
   const total = steps[steps.length - 1].value;
   const ticks = niceTicks(total);
   return (
-    <Frame height={272}>
+    <Frame height={TILE}>
       <BarChart
         data={steps}
         margin={{ top: 20, right: 4, bottom: 0, left: 0 }}
@@ -116,26 +116,5 @@ export function Waterfall({ steps }: { steps: Step[] }) {
         </Bar>
       </BarChart>
     </Frame>
-  );
-}
-
-/** Axis label with one word per line, so "Advanced imaging" fits under its bar. */
-function WrappedTick({
-  x = 0,
-  y = 0,
-  payload,
-}: {
-  x?: number;
-  y?: number;
-  payload?: { value: string };
-}) {
-  return (
-    <text x={x} y={y} textAnchor="middle" fontSize={11} fill="var(--nd-ink-2)">
-      {(payload?.value ?? "").split(" ").map((w, i) => (
-        <tspan key={w} x={x} dy={i ? 12 : 9}>
-          {w}
-        </tspan>
-      ))}
-    </text>
   );
 }

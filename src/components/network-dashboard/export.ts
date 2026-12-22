@@ -21,7 +21,7 @@ function field(c: Cell): string {
 export const toCsv = (t: TableData) =>
   [t.head, ...t.rows].map((r) => r.map(field).join(",") + "\r\n").join("");
 
-const slug = (s: string) =>
+export const slug = (s: string) =>
   s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

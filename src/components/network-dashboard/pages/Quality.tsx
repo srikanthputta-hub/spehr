@@ -2,6 +2,10 @@ import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
 import { KpiGroup } from "../KpiGroup";
+import { ReportTable, TableGrid } from "../ReportTable";
+import { facilityRows, shareTable } from "../report";
+import type { TableData } from "../export";
+import type { Bar } from "../selectors";
 import { PageGate } from "../PageGate";
 import { Heatmap } from "../charts/Heatmap";
 import { RankedBars } from "../charts/RankedBars";
@@ -102,6 +106,145 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
     .filter((x) => x.inv > 0)
     .sort((a, b) => b.r69 / b.inv - a.r69 / a.inv);
 
+  const ruleTable = shareTable("Rule", "Alerts", byRule, ruleLabel);
+  const where: TableData = {
+    head: ["Rule", ...FACILITIES.map((x) => x.name), "Total"],
+    rows: rules.map((k) => {
+      const n = FACILITIES.map((x) => cell.get(`${k}|${x.name}`) ?? 0);
+      return [ruleLabel(k), ...n, n.reduce((a, b) => a + b, 0)];
+    }),
+  };
+  const cohortTable = (bars: Bar[]): TableData => ({
+    head: ["Value set", "Patients"],
+    rows: bars.map((b) => [b.key, b.value]),
+  });
+  const suggestedTable = shareTable("Suggestion", "Times", suggested, suggestionLabel);
+  const rateTable: TableData = {
+    head: ["Facility", "Rate", "Coded R69", "Invoices"],
+    rows: rates.map((x) => [x.name, pct(x.r69, x.inv), x.r69, x.inv]),
+  };
+
+  const openAlerts: TableData = {
+    head: [
+      "Facility",
+      "Waiting now",
+      `Raised, ${coverage(now.since?.alert, now.as_of, 24) ?? "none yet"}`,
+    ],
+    rows: FACILITIES.map((x) => {
+      const a = now.alerts.find((r) => r.fac === x.name);
+      return [x.name, a?.open ?? 0, a?.raised_24h ?? 0];
+    }),
+  };
+
+  if (f.view === "visuals")
+    return (
+      <div className="grid grid-cols-12 gap-3">
+        <ChartCard
+          title="Alerts by rule"
+          sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
+          className="col-span-12 min-[1100px]:col-span-5"
+          table={ruleTable}
+        >
+          <RankedBars
+            items={byRule}
+            label={ruleLabel}
+            unit="alerts"
+            roomy
+            labelWidth={190}
+            empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="Where alerts fire"
+          sub="Rule by facility. Select a facility to filter the page."
+          className="col-span-12 min-[1100px]:col-span-7"
+          table={where}
+        >
+          {rules.length ? (
+            <Heatmap
+              rows={rules.map((k) => ({ key: k, label: ruleLabel(k) }))}
+              columns={FACILITIES.map((x) => ({
+                key: x.name,
+                head: (
+                  <button
+                    type="button"
+                    onClick={() => dispatch({ type: "focusFacility", key: x.key })}
+                    aria-pressed={!!f.fac?.includes(x.key)}
+                    aria-label={`${x.name}. Filter the page`}
+                    title={x.name}
+                    className="w-full truncate rounded hover:bg-nd-hover"
+                  >
+                    {x.short}
+                  </button>
+                ),
+              }))}
+              value={(k, name) => cell.get(`${k}|${name}`) ?? 0}
+              cellTitle={(k, name, v) => `${ruleLabel(k)} at ${name}: ${plural(v, "alert")}`}
+              dimColumn={(name) => !facs.some((x) => x.name === name)}
+              numbers
+              labelWidth={190}
+              rowHeight={27}
+            />
+          ) : (
+            <EmptyChart />
+          )}
+        </ChartCard>
+
+        <ChartCard
+          title="Condition cohorts"
+          sub={`${topOf(cohorts.length, matched.length)}Admitted patients matched by a published value set, now. A patient can be in several.`}
+          className="col-span-12 min-[1100px]:col-span-5"
+          table={cohortTable(cohorts)}
+        >
+          <RankedBars
+            items={cohorts}
+            unit="admitted patients"
+            labelWidth={215}
+            empty="No current patient in this selection matches a published SNOMED CT value set."
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="Order sets and care gaps suggested"
+          sub={period.cds ? `Decision support, ${period.cds}` : "No suggestion recorded yet"}
+          className="col-span-12 min-[1100px]:col-span-4"
+          table={suggestedTable}
+        >
+          <RankedBars
+            items={suggested}
+            label={suggestionLabel}
+            unit="suggestions"
+            roomy
+            labelWidth={190}
+            empty="Nothing suggested in this selection. The order set watcher suggests one when a diagnosis is in its value set."
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="Unspecified diagnosis rate"
+          sub={`Share of invoices coded R69, last ${f.win} hours`}
+          className="col-span-12 min-[1100px]:col-span-3"
+          table={rateTable}
+        >
+          <RankedBars
+            items={rates.map((x) => ({ key: x.key, value: (100 * x.r69) / x.inv }))}
+            label={(k) => FACILITIES.find((x) => x.key === k)!.short}
+            color={(k) => FACILITIES.find((x) => x.key === k)!.color}
+            format={(v) => `${Math.round(v)}%`}
+            unit="of invoices"
+            roomy
+            selected={f.fac?.length === 1 ? f.fac[0] : null}
+            onSelect={(k) =>
+              dispatch({ type: "focusFacility", key: FACILITIES.find((x) => x.key === k)!.key })
+            }
+            labelWidth={82}
+          />
+        </ChartCard>
+      </div>
+    );
+
+  const byKey = facilityRows(f, dispatch);
   return (
     <div className="grid grid-cols-12 gap-3">
       <KpiGroup>
@@ -135,120 +278,44 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
         />
       </KpiGroup>
 
-      <ChartCard
-        title="Alerts by rule"
-        sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
-        className="col-span-12 min-[1100px]:col-span-5"
-        table={{ head: ["Rule", "Alerts"], rows: byRule.map((b) => [ruleLabel(b.key), b.value]) }}
-      >
-        <RankedBars
-          items={byRule}
-          label={ruleLabel}
-          unit="alerts"
-          roomy
-          labelWidth={190}
+      <TableGrid>
+        <ReportTable
+          title="Alerts by rule"
+          sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
+          table={ruleTable}
+          bars={[1]}
           empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
         />
-      </ChartCard>
-
-      <ChartCard
-        title="Where alerts fire"
-        sub="Rule by facility. Select a facility to filter the page."
-        className="col-span-12 min-[1100px]:col-span-7"
-        table={{
-          head: ["Rule", ...FACILITIES.map((x) => x.name)],
-          rows: rules.map((k) => [
-            ruleLabel(k),
-            ...FACILITIES.map((x) => cell.get(`${k}|${x.name}`) ?? 0),
-          ]),
-        }}
-      >
-        {rules.length ? (
-          <Heatmap
-            rows={rules.map((k) => ({ key: k, label: ruleLabel(k) }))}
-            columns={FACILITIES.map((x) => ({
-              key: x.name,
-              head: (
-                <button
-                  type="button"
-                  onClick={() => dispatch({ type: "focusFacility", key: x.key })}
-                  aria-pressed={!!f.fac?.includes(x.key)}
-                  aria-label={`${x.name}. Filter the page`}
-                  title={x.name}
-                  className="w-full truncate rounded hover:bg-nd-hover"
-                >
-                  {x.short}
-                </button>
-              ),
-            }))}
-            value={(k, name) => cell.get(`${k}|${name}`) ?? 0}
-            cellTitle={(k, name, v) => `${ruleLabel(k)} at ${name}: ${plural(v, "alert")}`}
-            dimColumn={(name) => !facs.some((x) => x.name === name)}
-            numbers
-            labelWidth={190}
-            rowHeight={27}
-          />
-        ) : (
-          <EmptyChart />
-        )}
-      </ChartCard>
-
-      <ChartCard
-        title="Condition cohorts"
-        sub={`${topOf(cohorts.length, matched.length)}Admitted patients matched by a published value set, now. A patient can be in several.`}
-        className="col-span-12 min-[1100px]:col-span-5"
-        table={{ head: ["Value set", "Patients"], rows: cohorts.map((b) => [b.key, b.value]) }}
-      >
-        <RankedBars
-          items={cohorts}
-          unit="admitted patients"
-          labelWidth={215}
-          empty="No current patient in this selection matches a published SNOMED CT value set."
+        <ReportTable
+          title="Open alerts"
+          sub="Waiting for review now, and raised by facility"
+          tag={partial && "Facility filter only"}
+          table={openAlerts}
+          row={(i) => byKey(FACILITIES[i].key)}
         />
-      </ChartCard>
-
-      <ChartCard
-        title="Order sets and care gaps suggested"
-        sub={period.cds ? `Decision support, ${period.cds}` : "No suggestion recorded yet"}
-        className="col-span-12 min-[1100px]:col-span-4"
-        table={{
-          head: ["Suggestion", "Times"],
-          rows: suggested.map((b) => [suggestionLabel(b.key), b.value]),
-        }}
-      >
-        <RankedBars
-          items={suggested}
-          label={suggestionLabel}
-          unit="suggestions"
-          roomy
-          labelWidth={190}
+        <ReportTable title="Where alerts fire" sub="Alerts by rule and facility" table={where} />
+        <ReportTable
+          title="Order sets and care gaps suggested"
+          sub={period.cds ? `Decision support, ${period.cds}` : "No suggestion recorded yet"}
+          table={suggestedTable}
+          bars={[1]}
           empty="Nothing suggested in this selection. The order set watcher suggests one when a diagnosis is in its value set."
         />
-      </ChartCard>
-
-      <ChartCard
-        title="Unspecified diagnosis rate"
-        sub={`Share of invoices coded R69, last ${f.win} hours`}
-        className="col-span-12 min-[1100px]:col-span-3"
-        table={{
-          head: ["Facility", "Rate", "Coded R69", "Invoices"],
-          rows: rates.map((x) => [x.name, pct(x.r69, x.inv), x.r69, x.inv]),
-        }}
-      >
-        <RankedBars
-          items={rates.map((x) => ({ key: x.key, value: (100 * x.r69) / x.inv }))}
-          label={(k) => FACILITIES.find((x) => x.key === k)!.short}
-          color={(k) => FACILITIES.find((x) => x.key === k)!.color}
-          format={(v) => `${Math.round(v)}%`}
-          unit="of invoices"
-          roomy
-          selected={f.fac?.length === 1 ? f.fac[0] : null}
-          onSelect={(k) =>
-            dispatch({ type: "focusFacility", key: FACILITIES.find((x) => x.key === k)!.key })
-          }
-          labelWidth={82}
+        <ReportTable
+          title="Condition cohorts"
+          sub="Admitted patients matched by a published value set, now. A patient can be in several."
+          table={cohortTable(matched)}
+          bars={[1]}
+          empty="No current patient in this selection matches a published SNOMED CT value set."
         />
-      </ChartCard>
+        <ReportTable
+          title="Unspecified diagnosis rate"
+          sub={`Share of invoices coded R69, last ${f.win} hours. Select a facility to filter.`}
+          table={rateTable}
+          bars={[1]}
+          row={(i) => byKey(rates[i].key)}
+        />
+      </TableGrid>
     </div>
   );
 }

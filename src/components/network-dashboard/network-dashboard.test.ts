@@ -29,7 +29,14 @@ import {
   type FlowRow,
 } from "./selectors";
 
-const ALL: LiveFilters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: LiveFilters = {
+  view: "info",
+  page: "exec",
+  win: 24,
+  fac: null,
+  dept: null,
+  payer: null,
+};
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 describe("formatters", () => {
@@ -100,6 +107,7 @@ describe("filters", () => {
   });
   it("round-trips through the URL and keeps a default link clean", () => {
     const f: Filters = {
+      view: "visuals",
       page: "flow",
       win: 12,
       fac: ["memorial", "county"],

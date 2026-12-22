@@ -1,12 +1,24 @@
-import type { ComponentType, Dispatch, KeyboardEvent, Ref, ReactNode } from "react";
-import { Maximize2, Moon, Sun, Users } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type ComponentType,
+  type Dispatch,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { BarChart3, Maximize2, Moon, Sun, Table2, Users } from "lucide-react";
 import {
   HISTORY_DAYS,
   isHistoryWindow,
   type DashboardPage,
   type FacilityKey,
+  type ViewMode,
 } from "@/lib/network-dashboard-search";
 import { ExportContext } from "./export";
+import { cardId, ViewContext } from "./view-context";
 import { History } from "./pages/History";
 import type { DimHistory, History as HistoryData } from "./history";
 import { WallBar } from "./WallBar";
@@ -32,6 +44,7 @@ import {
   type CompletedDays,
   type FlowCube,
   type NowData,
+  type PatientPage,
 } from "./selectors";
 
 export type PageProps = {
@@ -52,6 +65,10 @@ export type PageProps = {
   onDictionary: (subtab: "library" | "autoterm") => void;
   filters: LiveFilters;
   dispatch: Dispatch<FilterAction>;
+  /** First page of the admitted patients in the filter, past target first. Loaded for the Information view only. */
+  patients?: Loaded<PatientPage>;
+  /** Open a patient chart. */
+  onPatient?: (mrn: string) => void;
   /** Open the patient list, for these facilities or for the page filter. */
   onPatients: (fac: FacilityKey[] | null) => void;
 };
@@ -77,6 +94,20 @@ export type ViewProps = Omit<PageProps, "now" | "flow" | "filters"> & {
   children?: ReactNode;
 };
 
+const VIEWS: { id: ViewMode; label: string; Icon: typeof Table2; about: string }[] = [
+  {
+    id: "info",
+    label: "Information",
+    Icon: Table2,
+    about: "Every figure, list and table. Sort by a column, download any table as CSV.",
+  },
+  {
+    id: "visuals",
+    label: "Visuals",
+    Icon: BarChart3,
+    about: "Every chart. Select a chart title to open its table in Information.",
+  },
+];
 const PAGES: { id: DashboardPage; label: string }[] = [
   { id: "exec", label: "Executive overview" },
   { id: "flow", label: "Capacity and flow" },
@@ -115,9 +146,11 @@ export function DashboardView(p: ViewProps) {
   const ready = now && flow;
   const Page = BODY[filters.page];
   const { win } = filters;
+  // A wall screen is read from across the room, so it shows charts whatever view it was opened from.
+  const view: ViewMode = wall ? "visuals" : filters.view;
   const history = isHistoryWindow(win) && filters.page !== "terms";
   // The terminology page has no window, so any live one will do for it.
-  const live: LiveFilters = { ...filters, win: isHistoryWindow(win) ? 24 : win };
+  const live: LiveFilters = { ...filters, view, win: isHistoryWindow(win) ? 24 : win };
   const missing =
     flow && !history
       ? measure(
@@ -137,6 +170,32 @@ export function DashboardView(p: ViewProps) {
     : p.failed
       ? `Could not refresh. Showing data from ${utcTime(now.as_of)} UTC`
       : `Live, updated ${utcTime(now.as_of)} UTC`;
+
+  // From a chart to its table: the table is only there after the switch, so the target waits for it.
+  const target = useRef<string | null>(null);
+  const openTable = useCallback(
+    (title: string) => {
+      target.current = cardId(title);
+      dispatch({ type: "view", view: "info" });
+    },
+    [dispatch],
+  );
+  useEffect(() => {
+    if (!target.current || view !== "info") return;
+    const card = document.getElementById(target.current);
+    target.current = null;
+    card?.scrollIntoView({ block: "start" });
+    card?.focus({ preventScroll: true });
+    // shows which card it was, then fades
+    card?.animate?.(
+      [{ boxShadow: "0 0 0 2px var(--nd-accent)" }, { boxShadow: "0 0 0 2px transparent" }],
+      { duration: 2400, easing: "ease-in" },
+    );
+  }, [view]);
+  const context = useMemo(
+    () => ({ view, openTable: view === "visuals" && !wall ? openTable : null }),
+    [view, wall, openTable],
+  );
 
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PAGES.length - 1 }[e.key];
@@ -212,6 +271,28 @@ export function DashboardView(p: ViewProps) {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pb-2">
+                <div
+                  role="group"
+                  aria-label="Dashboard view"
+                  className="inline-flex gap-0.5 rounded-lg border border-nd-line bg-nd-mark-soft p-0.5"
+                >
+                  {VIEWS.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={view === id}
+                      onClick={() => dispatch({ type: "view", view: id })}
+                      className="inline-flex h-8 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium text-nd-ink-2 hover:text-nd-ink aria-pressed:bg-nd-card aria-pressed:font-semibold aria-pressed:text-nd-ink aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-nd-line-2"
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-nd-ink-2">{VIEWS.find((v) => v.id === view)!.about}</p>
+              </div>
+
               <div
                 role="tablist"
                 aria-label="Dashboard pages"
@@ -264,35 +345,39 @@ export function DashboardView(p: ViewProps) {
             id="nd-panel"
             {...(wall ? {} : { role: "tabpanel", "aria-labelledby": `nd-tab-${filters.page}` })}
           >
-            {history ? (
-              <History
-                filters={filters}
-                dispatch={dispatch}
-                onRetryPage={p.onRetryPage}
-                history={p.history}
-                dims={p.dims}
-              />
-            ) : !ready ? (
-              p.failed ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
-                >
-                  <p className="text-base font-semibold">The network figures could not be loaded</p>
-                  <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
-                    The dashboard keeps retrying by itself. If this persists, check that the
-                    dashboard database functions are installed.
-                  </p>
-                  <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
-                    Try again
-                  </button>
-                </div>
+            <ViewContext.Provider value={context}>
+              {history ? (
+                <History
+                  filters={{ ...filters, view }}
+                  dispatch={dispatch}
+                  onRetryPage={p.onRetryPage}
+                  history={p.history}
+                  dims={p.dims}
+                />
+              ) : !ready ? (
+                p.failed ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
+                  >
+                    <p className="text-base font-semibold">
+                      The network figures could not be loaded
+                    </p>
+                    <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
+                      The dashboard keeps retrying by itself. If this persists, check that the
+                      dashboard database functions are installed.
+                    </p>
+                    <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
+                      Try again
+                    </button>
+                  </div>
+                ) : (
+                  <DashboardSkeleton />
+                )
               ) : (
-                <DashboardSkeleton />
-              )
-            ) : (
-              <Page {...p} filters={live} now={now} flow={flow} />
-            )}
+                <Page {...p} filters={live} now={now} flow={flow} />
+              )}
+            </ViewContext.Provider>
           </div>
 
           <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">

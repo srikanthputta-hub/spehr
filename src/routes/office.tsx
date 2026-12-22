@@ -2,9 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { createClient } from "@supabase/supabase-js";
+import { AdminGate } from "@/components/admin/AdminGate";
 
 export const Route = createFileRoute("/office")({
-  component: OfficePage,
+  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
+  component: GatedOfficePage,
 });
 
 // office_board isn't in the generated Supabase types (added after the last
@@ -475,6 +477,15 @@ interface PopPos {
 }
 
 const POP_W = 290;
+
+/** Internal page: the board shows development task notes, so it needs the same unlock as System Admin. */
+function GatedOfficePage() {
+  return (
+    <AdminGate description="This is an internal development board, not part of the clinical app. Enter the IT admin passcode to continue.">
+      {() => <OfficePage />}
+    </AdminGate>
+  );
+}
 
 function OfficePage() {
   const [rows, setRows] = useState<BoardRow[]>([]);

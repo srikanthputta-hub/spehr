@@ -1,7 +1,7 @@
 import { Area, Bar, ComposedChart, Line, ReferenceLine, XAxis, YAxis } from "recharts";
 import type { Series, TrendPoint } from "../history";
 import { niceTicks } from "./finance-charts";
-import { axis, Frame, grid, tooltip } from "./time-charts";
+import { axis, Frame, grid, TILE, tooltip } from "./time-charts";
 
 /**
  * One chart for every trend of the 7 and 30-day pages. `stack` and `area` add the series up, `group` puts columns side
@@ -16,7 +16,7 @@ export function TrendChart({
   unit,
   limit,
   max,
-  height = 262,
+  height = TILE,
 }: {
   points: TrendPoint[];
   series: Series[];

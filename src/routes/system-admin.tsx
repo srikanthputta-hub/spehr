@@ -41,7 +41,6 @@ import {
   ClipboardCheck,
   Receipt,
   BedDouble,
-  Lock,
 } from "lucide-react";
 import { FACILITIES, useActiveStaff, type Facility } from "@/lib/facility-context";
 import { facilityOptionLabel } from "@/lib/facility-specialties";
@@ -117,6 +116,9 @@ import {
 import type { BannedAbbrev } from "@/lib/safety-conflicts";
 import { Input } from "@/components/ui/input";
 import { OLD_ID_RE } from "@/hooks/useBackgroundFhirSync";
+import { AdminPasscodeGate } from "@/components/admin/AdminGate";
+import { readAdminUnlocked, useIsItAdmin } from "@/hooks/useAdminUnlock";
+import { formatDateTimeUtc, formatTimeUtc } from "@/lib/format-time";
 import { AutoApiCard } from "@/components/admin/AutoApiCard";
 // NOTE: Step8Surfacing also exports `TerminologyMetricsStrip` — a small
 // audit/value-set/CDS-override count strip — but it's not imported here. Its
@@ -459,58 +461,13 @@ function SystemAdminPage() {
   // the network-wide automation switch and bulk "Discharge All Patients" —
   // leaving that bypass in place was the actual bug, even though removing it
   // makes the tab unreachable for now.
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!active || !user) return;
-      const { data } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
-      if (!active) return;
-      const roles = (data ?? []).map((r: any) => r.role);
-      setIsAdmin(roles.includes("it_admin"));
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+  const isAdmin = useIsItAdmin();
 
   // Lightweight stand-in unlock for this tab until real authentication
   // exists (see the SECURITY note above `isAdmin`). Deliberately NOT a
   // replacement for `isAdmin` — just ORed alongside it everywhere this tab
   // gates content, so a future real-auth fix keeps working automatically.
-  const ADMIN_UNLOCK_STORAGE_KEY = "spehr_admin_unlocked";
-  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.sessionStorage.getItem(ADMIN_UNLOCK_STORAGE_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
-  const [passcodeInput, setPasscodeInput] = useState("");
-  const [passcodeError, setPasscodeError] = useState(false);
-
-  const unlockAdmin = () => {
-    if (passcodeInput.trim() === "1998") {
-      setAdminUnlocked(true);
-      if (typeof window !== "undefined") {
-        try {
-          window.sessionStorage.setItem(ADMIN_UNLOCK_STORAGE_KEY, "true");
-        } catch {
-          /* ignore */
-        }
-      }
-      setPasscodeInput("");
-      setPasscodeError(false);
-    } else {
-      setPasscodeError(true);
-      setPasscodeInput("");
-    }
-  };
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(readAdminUnlocked);
 
   useEffect(() => {
     let active = true;
@@ -802,7 +759,8 @@ function SystemAdminPage() {
         </nav>
       </div>
 
-      <section className="max-w-6xl mx-auto px-6 py-8">
+      {/* Nothing in here belongs to the analytics tab, which has its own spacing below. */}
+      <section className={tab === "analytics" ? "hidden" : "max-w-6xl mx-auto px-6 py-8"}>
         {(adminUnlocked || isAdmin) && tab === "feature_controls" && (
           <div
             className={`mb-6 rounded-xl border shadow-sm overflow-hidden ${
@@ -945,41 +903,12 @@ function SystemAdminPage() {
         )}
 
         {tab === "feature_controls" && !(adminUnlocked || isAdmin) && (
-          <div className="flex items-center justify-center py-16">
-            <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-8 text-center">
-              <div className="mx-auto mb-4 grid place-items-center h-12 w-12 rounded-full bg-slate-100 text-slate-500">
-                <Lock className="h-5 w-5" />
-              </div>
-              <h2 className="text-base font-semibold text-slate-900">IT Admin Access Required</h2>
-              <p className="mt-2 text-xs text-slate-500">
-                This tab holds sensitive, network-wide controls — the automation master switch, bulk
-                "Discharge All Patients", vitals simulation, and more. Enter the IT admin passcode
-                to continue.
-              </p>
-              <div className="mt-5 space-y-2 text-left">
-                <input
-                  type="password"
-                  value={passcodeInput}
-                  autoFocus
-                  onChange={(e) => {
-                    setPasscodeInput(e.target.value);
-                    setPasscodeError(false);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") unlockAdmin();
-                  }}
-                  placeholder="Passcode"
-                  className="w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-[#2d8a9e] focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
-                />
-                {passcodeError && (
-                  <p className="text-[11px] font-medium text-red-600">Incorrect passcode.</p>
-                )}
-              </div>
-              <Button onClick={unlockAdmin} className="mt-4 w-full">
-                Unlock
-              </Button>
-            </div>
-          </div>
+          <AdminPasscodeGate
+            description={
+              'This tab holds sensitive, network-wide controls — the automation master switch, bulk "Discharge All Patients", vitals simulation, and more. Enter the IT admin passcode to continue.'
+            }
+            onUnlock={() => setAdminUnlocked(true)}
+          />
         )}
 
         {tab === "feature_controls" && (adminUnlocked || isAdmin) && (
@@ -1236,7 +1165,7 @@ function SystemAdminPage() {
           <MedicalDictionary
             urlSubtab={search.subtab}
             packetSlug={search.packet}
-            view={search.view}
+            view={search.view === "attention" ? "attention" : undefined}
             onSubtabChange={(subtab) =>
               navigate({
                 search:
@@ -1733,7 +1662,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
   },
   {
     kw: /headache|migraine|h\/a\b/i,
-    icd10: { code: "R51", display: "Headache" },
+    icd10: { code: "R51.9", display: "Headache, unspecified" },
     snomed: { code: "25064002", display: "Headache" },
     labs: [{ code: "30799-1", display: "CT head without contrast" }],
   },
@@ -2084,8 +2013,8 @@ function SafetyQueue({ facility }: { facility: string }) {
                     <div className="mt-2 text-[11px] text-slate-600 italic">
                       <span className="font-semibold not-italic">{c.status}</span>
                       {c.decided_by ? ` by ${c.decided_by}` : ""}
-                      {c.decided_at ? ` · ${new Date(c.decided_at).toLocaleString()}` : ""} — “
-                      {c.rationale}”
+                      {c.decided_at ? ` · ${formatDateTimeUtc(c.decided_at)}` : ""} — “{c.rationale}
+                      ”
                     </div>
                   )}
                   <SafetyFhirContext alert={c} />
@@ -2579,7 +2508,7 @@ function NlpAuditLogs({ facility }: { facility: string }) {
 }
 
 function NlpAuditCard({ audit }: { audit: NlpAudit }) {
-  const ts = new Date(audit.created_at).toLocaleString();
+  const ts = formatDateTimeUtc(audit.created_at);
   const confidence = (audit as any).confidence ?? 100;
   const banned: BannedAbbrev[] = (audit as any).banned ?? [];
   const expansions: Array<{ short: string; long: string }> = (audit as any).expansions ?? [];
@@ -2754,7 +2683,7 @@ function NlpAuditCard({ audit }: { audit: NlpAudit }) {
     },
     { kw: /stroke|cva|tia/i, icd10: "I63.9", snomed: "230690007", display: "Cerebral infarction" },
     { kw: /sepsis|septic/i, icd10: "A41.9", snomed: "91302008", display: "Sepsis, unspecified" },
-    { kw: /headache|migraine/i, icd10: "R51", snomed: "25064002", display: "Headache" },
+    { kw: /headache|migraine/i, icd10: "R51.9", snomed: "25064002", display: "Headache" },
   ];
   const pickFallback = () => {
     const hit = FALLBACK_MAP.find((m) => m.kw.test(audit.raw));
@@ -3589,16 +3518,12 @@ const FhirEncounterTableRow = memo(function FhirEncounterTableRow({
   lastSyncAt: number | undefined;
   onOpen: (r: FhirEncounterRow) => void;
 }) {
-  const ts = lastSyncAt
-    ? new Date(lastSyncAt).toLocaleTimeString("en-GB", { hour12: false })
-    : null;
+  const ts = lastSyncAt ? formatTimeUtc(lastSyncAt, { seconds: true }) : null;
   const failed = autoStatus === "err";
   return (
     <tr className="hover:bg-slate-50/60">
       <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
-        {row.admission_time
-          ? new Date(row.admission_time).toLocaleString("en-GB", { hour12: false })
-          : "—"}
+        {formatDateTimeUtc(row.admission_time)}
       </td>
       <td className="px-3 py-2.5 font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
         {row.mrn}
@@ -3907,10 +3832,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
   };
 
   const fmt = (iso: string | null) => {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
-    return d.toLocaleString();
+    return formatDateTimeUtc(iso);
   };
 
   const pushBundle = async () => {
@@ -4236,7 +4158,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
                           </span>
                         </td>
                         <td className="px-3 py-2 text-slate-600 font-mono text-[10px]">
-                          {new Date(bundle.timestamp ?? Date.now()).toLocaleTimeString()}
+                          {formatTimeUtc(bundle.timestamp ?? Date.now(), { seconds: true })}
                         </td>
                         <td className="px-3 py-2">
                           {OLD_ID_RE.test(String(e.resource?.id ?? "")) ? (
@@ -4343,7 +4265,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
           {bundle && (
             <div className="text-[11px] text-slate-500">
               {bundle.entry?.length ?? 0} resources · {bundle.type} bundle · generated{" "}
-              {new Date(bundle.timestamp ?? Date.now()).toLocaleString()}
+              {formatDateTimeUtc(bundle.timestamp ?? Date.now())}
             </div>
           )}
           <DialogFooter>
@@ -4401,24 +4323,7 @@ type AuditEvent = {
   details: string;
 };
 
-function fmtTs(d: Date): string {
-  const months = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getDate())}-${months[d.getMonth()]}-${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
+const formatAuditTime = (d: Date) => formatDateTimeUtc(d, { seconds: true });
 
 function isGhost(actor?: string | null): boolean {
   if (!actor) return true;
@@ -4625,7 +4530,7 @@ function AuditLog() {
         out.push({
           key: `adm-${p.mrn}`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: isAutoAdmission ? "AUTOMATION" : "CLINICAL",
           actor: isAutoAdmission ? "System" : "Admitting Provider",
           facility: p.facility_name ?? "Global Network",
@@ -4637,7 +4542,7 @@ function AuditLog() {
         out.push({
           key: `dis-${p.mrn}`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: isAutoAdmission ? "AUTOMATION" : "CLINICAL",
           actor: isAutoAdmission ? "System" : "Attending Physician",
           facility: p.facility_name ?? "Global Network",
@@ -4660,7 +4565,7 @@ function AuditLog() {
         out.push({
           key: `lab-${l.id}-Ordered`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: catFor("Ordered"),
           actor: isGhost(actor) ? "System" : actor,
           facility: l.facility_name ?? "Global Network",
@@ -4674,7 +4579,7 @@ function AuditLog() {
         out.push({
           key: `lab-${l.id}-Resulted`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: catFor("Auto-resulted"),
           actor: isGhost(actor) ? "System" : actor,
           facility: l.facility_name ?? "Global Network",
@@ -4702,7 +4607,7 @@ function AuditLog() {
         out.push({
           key: `med-${m.id}-Ordered`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: isGhost(orderingActor) ? "AUTOMATION" : "CLINICAL",
           actor: isGhost(orderingActor) ? "System" : orderingActor,
           facility: m.facility_name ?? "Global Network",
@@ -4720,7 +4625,7 @@ function AuditLog() {
         out.push({
           key: `med-${m.id}-Administered`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: "CLINICAL",
           actor: "Nursing Staff",
           facility: m.facility_name ?? "Global Network",
@@ -4733,7 +4638,7 @@ function AuditLog() {
         out.push({
           key: `med-${m.id}-Approved`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: "AUTOMATION",
           actor: "System",
           facility: m.facility_name ?? "Global Network",
@@ -4752,7 +4657,7 @@ function AuditLog() {
         out.push({
           key: `rad-${r.id}-Ordered`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: isGhost(actor) ? "AUTOMATION" : "CLINICAL",
           actor: isGhost(actor) ? "System" : actor,
           facility: r.facility_name ?? "Global Network",
@@ -4765,7 +4670,7 @@ function AuditLog() {
         out.push({
           key: `rad-${r.id}-Reported`,
           tsMs: d.getTime(),
-          ts: fmtTs(d),
+          ts: formatAuditTime(d),
           category: "CLINICAL",
           actor: "Radiologist",
           facility: r.facility_name ?? "Global Network",
@@ -4786,7 +4691,7 @@ function AuditLog() {
       out.push({
         key: `allergy-${a.id}`,
         tsMs: d.getTime(),
-        ts: fmtTs(d),
+        ts: formatAuditTime(d),
         category: isAuto ? "AUTOMATION" : "CLINICAL",
         actor: isAuto ? "System" : "Admitting Provider",
         facility: "Global Network",
@@ -4800,7 +4705,7 @@ function AuditLog() {
       out.push({
         key: `perm-${r.id}`,
         tsMs: d.getTime(),
-        ts: fmtTs(d),
+        ts: formatAuditTime(d),
         category: "SECURITY",
         // Real actor: whoever was the locally-selected Admin when the
         // toggle fired (stamped via `author_id` in SystemAdminPage.toggle).
@@ -4818,7 +4723,7 @@ function AuditLog() {
       out.push({
         key: `automation-state`,
         tsMs: now.getTime() - 1000,
-        ts: fmtTs(now),
+        ts: formatAuditTime(now),
         category: "SYSTEM",
         actor: (settingsRes.data as any)?.author_id ?? "Unknown Admin",
         facility: "Global Network",
@@ -5767,8 +5672,10 @@ function MedicalDictionary({
           </div>
           {subtab === "library" && (
             <p className="text-[11px] mt-1 text-slate-500">
-              VSAC-aligned value set repository · {usageMeta.count} admissions referenced
-              {facilityFilter !== "all" ? ` at ${facilityFilter}` : " across the network"}.
+              VSAC-aligned value set repository · codes marked as in use come from the{" "}
+              {usageMeta.count} most recent admissions
+              {facilityFilter !== "all" ? ` at ${facilityFilter}` : " across the network"}, not from
+              everyone currently admitted.
             </p>
           )}
         </div>

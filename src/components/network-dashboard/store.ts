@@ -7,10 +7,13 @@ import {
   type FacilityKey,
   type LiveWindow,
   type NetworkSearch,
+  type ViewMode,
 } from "@/lib/network-dashboard-search";
 
 /** Filters and cross-filters. One reducer, mirrored in the URL by NetworkDashboard. */
 export type Filters = {
+  /** "info": figures and tables; "visuals": charts. Same pages and filters in both. */
+  view: ViewMode;
   page: DashboardPage;
   win: DashboardWindow;
   /** null = every facility */
@@ -23,6 +26,7 @@ export type Filters = {
 export type LiveFilters = Omit<Filters, "win"> & { win: LiveWindow };
 
 export type FilterAction =
+  | { type: "view"; view: ViewMode }
   | { type: "page"; page: DashboardPage }
   | { type: "window"; win: DashboardWindow }
   /** Filter bar: add or remove one facility. Starting from "all", it selects only that one. */
@@ -37,6 +41,8 @@ export type FilterAction =
 
 export function filterReducer(s: Filters, a: FilterAction): Filters {
   switch (a.type) {
+    case "view":
+      return { ...s, view: a.view };
     case "page":
       return { ...s, page: a.page };
     case "window":
@@ -65,6 +71,7 @@ export function filterReducer(s: Filters, a: FilterAction): Filters {
 export function filtersFromSearch(search: Record<string, unknown>): Filters {
   const p = parseNetworkSearch(search);
   return {
+    view: p.view ?? "info",
     page: p.page ?? "exec",
     win: p.win ?? 24,
     fac: parseFacilityList(p.fac),
@@ -75,6 +82,7 @@ export function filtersFromSearch(search: Record<string, unknown>): Filters {
 
 export const filtersToSearch = (f: Filters): NetworkSearch =>
   parseNetworkSearch({
+    view: f.view === "info" ? undefined : f.view,
     page: f.page === "exec" ? undefined : f.page,
     win: f.win,
     fac: f.fac?.join(","),

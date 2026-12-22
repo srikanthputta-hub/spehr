@@ -7,6 +7,8 @@ import {
 import { saveAudit, type NlpResult } from "@/lib/nlp-engine";
 import { intakeToSoap, saveIntake, type IntakeRecord } from "@/lib/intake-record";
 import type { CodeStatus } from "@/lib/patients";
+import { dobForAge } from "@/lib/synthetic-person";
+import { fToC, vitalsAt } from "@/lib/vitals";
 import { runSixStreamPipeline, upsertCondition } from "@/lib/coding-pipeline";
 import { crosswalkSnomedToIcd10 } from "@/lib/umls-client";
 import { lookupAllergenSnomed } from "@/lib/allergen-map";
@@ -51,12 +53,11 @@ export function normalizeFhirGender(
   return "unknown";
 }
 
-export function safeDob(rawDob: string | null | undefined, age: number): string {
+/** The entered date of birth, or one that agrees with the age. The birthday is spread over the year by `seed`. */
+export function safeDob(rawDob: string | null | undefined, age: number, seed = ""): string {
   if (rawDob && /^\d{4}-\d{2}-\d{2}$/.test(rawDob)) return rawDob;
   const years = Number.isFinite(age) ? Math.max(0, Math.min(120, Math.floor(age))) : 0;
-  const d = new Date();
-  d.setFullYear(d.getFullYear() - years);
-  return d.toISOString().slice(0, 10);
+  return dobForAge(years, seed);
 }
 
 /**
@@ -101,6 +102,14 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
     return { ok: false, error: "No empty beds — admission was not created." };
   }
 
+  // The admission reading comes from the shared vitals model, so the stored row, the coded vitals and the chart's
+  // first flowsheet column are the same numbers.
+  const admissionTime = new Date();
+  const vitals = vitalsAt(
+    { mrn, chief_complaint: input.diagnosis.trim(), admission_time: admissionTime.toISOString() },
+    admissionTime.getTime(),
+  );
+
   const payload = {
     mrn,
     first_name,
@@ -108,21 +117,21 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
     name: `${first_name} ${last_name}`,
     age: input.age,
     gender: fhirGender,
-    dob: safeDob(input.intake?.dob, input.age),
+    dob: safeDob(input.intake?.dob, input.age, mrn),
     biological_sex: fhirGender,
     gender_identity: genderIdentity,
     phone: input.intake?.phone?.trim() || null,
     room: claimedRoom,
     code_status: input.code_status,
     chief_complaint: input.diagnosis.trim(),
-    hr: 76,
-    bp_systolic: 120,
-    bp_diastolic: 78,
-    temp: 98.6,
-    spo2: 98,
+    hr: vitals?.hr,
+    bp_systolic: vitals?.sys,
+    bp_diastolic: vitals?.dia,
+    temp_f: vitals?.tempF,
+    spo2: vitals?.spo2,
     status: "Admitted",
     facility_name: facility,
-    admission_time: new Date().toISOString(),
+    admission_time: admissionTime.toISOString(),
     occupation: it?.occupation?.trim() || null,
     address: it?.address?.trim() || null,
     emergency_contact_name: it?.emergencyName?.trim() || null,
@@ -252,10 +261,7 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
   // Pre-coded entries above are echoed back in here (rxnorm_code /
   // substance_rxcui / substance_snomed) so the pipeline trusts them as-is
   // (see Streams B/C/D in coding-pipeline.ts) instead of re-resolving.
-  const tempC =
-    typeof payload.temp === "number"
-      ? +(((payload.temp as number) - 32) * (5 / 9)).toFixed(1)
-      : null;
+  const tempC = vitals ? fToC(vitals.tempF) : null;
   const codedChronicDisplays = new Set((it2?.chronicIllnessCodes ?? []).map((c) => c.display));
   const admissionData = {
     medications: (it2?.currentMeds ?? [])
@@ -272,6 +278,7 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
       bp_diastolic: payload.bp_diastolic ?? null,
       hr: payload.hr ?? null,
       spo2: payload.spo2 ?? null,
+      rr: vitals?.rr ?? null,
       temp_c: tempC,
     },
     labs: [] as Array<{ test_name: string }>,

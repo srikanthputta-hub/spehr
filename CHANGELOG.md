@@ -8,6 +8,15 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ## [Unreleased]
 
+### Changed
+
+- Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,
+  saved views and share links. Information (the default) holds every figure, list and table: sortable columns, a row
+  filter on long tables, CSV of the rows on show, and new per-facility tables for flow, alerts, receivables and
+  revenue plus the patients past target discharge by name. Visuals holds every chart on larger tiles; a chart title
+  opens the matching table. The wall display rotates through Visuals. The blank band above the cohort tiles on the
+  System Admin tab is gone. No database change.
+
 ### Fixed
 
 - Medication safety: the database now checks every medication order on every path (`medication_safety_gate`). A drug
@@ -18,6 +27,23 @@ Earlier project history predates this changelog and is not reconstructed here â€
   verification is recorded before a dose is dispensed. Order entry warns when a drug is chosen, has dose, route,
   frequency and an imaging tab, and closes its suggestion list on select; suggested order sets can be ordered, and
   dismissing one needs a reason. Migration `20261222160000_medication_safety.sql`.
+- Simulated data and chart content are coherent (QA B-004 to B-007, B-011 to B-015, B-028, B-034, B-035). One vitals
+  model (`src/lib/vitals.ts`) feeds the nursing board, physician board, telemetry strip, "Vitals: Current" and the
+  flowsheet, with units, reference ranges and H / L / critical text; a missing value is unknown, never critical.
+  Differentials, care goals, diet, precautions, nursing priorities and teaching come from the patient's diagnosis
+  scenario. The allergy strip lists every allergy type, the problem list is built from active conditions plus the
+  working diagnosis, the discharge note starts empty with required pending-results and medication reconciliation
+  checks, and hemoglobin uses a range by sex. Migration `20261222170000_data_realism.sql` makes generated names match
+  sex, spreads birthdays over the year, avoids repeated names in a facility, fits history to age, and replaces
+  non-billable ICD-10-CM codes.
+- Workflow consistency: `/office` asks for the IT admin passcode before it shows or loads anything. Every lab row
+  shows its LOINC code and name, and the database codes a lab row from its test name when the writer gave no code
+  (migration `20261222180000_workflow_consistency.sql`). Booking has a patient search, a physician list, a visit length
+  and plain status names. Cross-Map Studio falls back to a local SNOMED CT and ICD-10-CM map. Site manager counts the
+  last 36 hours, shows real patient load per clinician and takes pay rates from the staff directory. Physicians get
+  built-in lab panels while none is published. Imaging shows SNOMED, CPT and contrast on the order, in the queue and on
+  the invoice, and Finance shows the primary diagnosis Analytics counts. Chart, medication, finance and audit times are
+  in UTC and say so.
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
   and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
   settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration

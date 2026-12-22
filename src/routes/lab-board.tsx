@@ -9,6 +9,7 @@ import { ArrowLeft } from "lucide-react";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { resultForSex, sexSpecificRange } from "@/lib/sex-specific-labs";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
@@ -19,6 +20,8 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
+import { formatDateTimeUtc } from "@/lib/format-time";
+import { labLoincFor } from "@/lib/lab-loinc-map";
 import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
 
 export const Route = createFileRoute("/lab-board")({
@@ -40,6 +43,8 @@ interface LabOrderRow {
   requested_by: string;
   facility_name: string;
   test_type: string;
+  loinc_code?: string | null;
+  loinc_display?: string | null;
   clinical_condition: string | null;
   status: string | null;
   results_data: LabValue[] | null;
@@ -53,6 +58,7 @@ interface BoardPatient {
   mrn: string;
   name: string;
   admission_time: string | null;
+  gender: string | null;
 }
 
 interface FeedRow {
@@ -61,13 +67,27 @@ interface FeedRow {
   patient_name: string;
   patient_mrn: string;
   test_type: string;
+  loinc: { code: string; display: string } | null;
   result_value: string | null;
   status: string;
   physician: string;
   hasCritical: boolean;
 }
 
-function generateMockResults(testType: string, condition: string | null): LabValue[] {
+function generateMockResults(
+  testType: string,
+  condition: string | null,
+  sex: string | null,
+): LabValue[] {
+  return mockResults(testType, condition).map((r) => {
+    const range = sexSpecificRange({ name: r.test }, sex);
+    if (!range) return r;
+    const v = Number(r.value);
+    return { ...r, range: range.ref, flag: v < range.lo ? "L" : v > range.hi ? "H" : "NORMAL" };
+  });
+}
+
+function mockResults(testType: string, condition: string | null): LabValue[] {
   const dx = (condition || "").toLowerCase();
   const hasSepsis = dx.includes("sepsis") || dx.includes("septic");
   const hasDKA = mentionsHyperglycemicCrisis(dx);
@@ -144,6 +164,21 @@ function generateMockResults(testType: string, condition: string | null): LabVal
   return [];
 }
 
+/** The LOINC code and name under a test, or a plain note when the test name has no code. */
+function LoincLine({ loinc }: { loinc: { code: string; display: string } | null }) {
+  return (
+    <div className="mt-0.5 text-[10px] text-slate-500">
+      {loinc ? (
+        <>
+          LOINC <span className="font-mono">{loinc.code}</span> · {loinc.display}
+        </>
+      ) : (
+        "No LOINC code for this test name"
+      )}
+    </div>
+  );
+}
+
 function LabBoard() {
   const { facility } = useFacility();
   const tech = useActiveStaff("Lab");
@@ -205,7 +240,7 @@ function LabBoard() {
             .limit(150),
           supabase
             .from("patients")
-            .select("mrn, first_name, last_name, name, admission_time")
+            .select("mrn, first_name, last_name, name, admission_time, gender")
             .eq("facility_name", facility)
             .eq("status", "Admitted")
             .order("admission_time", { ascending: false })
@@ -254,6 +289,7 @@ function LabBoard() {
         last_name: string | null;
         name: string | null;
         admission_time: string | null;
+        gender: string | null;
       }> | null) ?? [];
     setBoardPatients(
       rows
@@ -262,6 +298,7 @@ function LabBoard() {
           mrn: p.mrn,
           name: (p.name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")) || "Unknown",
           admission_time: p.admission_time,
+          gender: p.gender,
         })),
     );
     setLoading(false);
@@ -351,6 +388,7 @@ function LabBoard() {
         patient_name: o.patient_name || "Unknown",
         patient_mrn: o.patient_mrn,
         test_type: o.test_type,
+        loinc: labLoincFor(o),
         result_value:
           o.result_value ??
           (Array.isArray(o.results_data) && o.results_data.length > 0
@@ -376,7 +414,14 @@ function LabBoard() {
   const runSample = async (order: LabOrderRow) => {
     setProcessing(order.id);
     await new Promise((r) => setTimeout(r, 900));
-    const results = generateMockResults(order.test_type, order.clinical_condition);
+    const { data: pt } = order.patient_mrn
+      ? await supabase.from("patients").select("gender").eq("mrn", order.patient_mrn).maybeSingle()
+      : { data: null };
+    const results = generateMockResults(
+      order.test_type,
+      order.clinical_condition,
+      pt?.gender ?? null,
+    );
     setDraft((d) => ({ ...d, [order.id]: results }));
     setProcessing(null);
     toast.success("AI sample analysis complete — review and submit.");
@@ -535,16 +580,9 @@ function LabBoard() {
                             <span className="font-medium text-[#0c2340]">{o.test_type}</span>
                             {o.clinical_condition && <> · Dx: {o.clinical_condition}</>}
                           </div>
+                          <LoincLine loinc={labLoincFor(o)} />
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by} ·{" "}
-                            {o.created_at
-                              ? new Date(o.created_at).toLocaleString([], {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : "—"}
+                            Requested by {o.requested_by} · {formatDateTimeUtc(o.created_at)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -619,7 +657,10 @@ function LabBoard() {
                                     }),
                                   )}
                                 >
-                                  <td className="px-3 py-2 font-medium text-slate-800">{r.test}</td>
+                                  <td className="px-3 py-2 font-medium text-slate-800">
+                                    {r.test}
+                                    <LoincLine loinc={labLoincFor({ test_type: r.test })} />
+                                  </td>
                                   <td className="px-3 py-2 tabular-nums">
                                     {r.value} {r.unit}
                                   </td>
@@ -713,16 +754,7 @@ function LabBoard() {
                             "pr-3 py-2 tabular-nums text-slate-700 whitespace-nowrap",
                           )}
                         >
-                          {o.timestamp
-                            ? new Date(o.timestamp).toLocaleString([], {
-                                month: "short",
-                                day: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                second: "2-digit",
-                                hour12: false,
-                              })
-                            : "Just now"}
+                          {formatDateTimeUtc(o.timestamp, { seconds: true, empty: "Just now" })}
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900">
                           {o?.patient_name ?? "Unknown"}
@@ -735,9 +767,14 @@ function LabBoard() {
                             <span className="font-medium">{o?.test_type ?? "Unknown"}</span>
                             {o.hasCritical && <StatusBadge status="critical" label="CRITICAL" />}
                           </div>
+                          <LoincLine loinc={o.loinc} />
                           {o.result_value && (
                             <div className="text-[11px] text-slate-500 mt-0.5">
-                              {o.result_value}
+                              {resultForSex(
+                                o.test_type,
+                                o.result_value,
+                                boardPatients.find((p) => p.mrn === o.patient_mrn)?.gender,
+                              )}
                             </div>
                           )}
                         </td>

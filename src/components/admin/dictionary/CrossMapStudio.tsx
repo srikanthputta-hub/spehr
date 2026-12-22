@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { TranslateCard } from "@/components/admin/dictionary/FhirOpCards";
+import { crosswalkWithFallback } from "@/lib/local-crosswalk";
 import { InfoHint } from "@/components/ui/info-hint";
 
 const VOCABS = [
@@ -58,8 +59,8 @@ const REFERENCE_CROSSWALKS = [
     srcName: "Pulmonary embolism",
     srcVocab: "SNOMED CT",
     cui: "C0034065",
-    tgt: "I26.09",
-    tgtName: "PE without cor pulmonale",
+    tgt: "I26.99",
+    tgtName: "Other PE without acute cor pulmonale",
     tgtVocab: "ICD-10-CM",
     map: "Equivalent",
   },
@@ -142,7 +143,23 @@ type MapMatch = {
   display: string;
   system: string;
   cui: string;
+  source: string;
 };
+
+/** UMLS first, then the local map. */
+const askCrosswalk = (from: string, code: string, to: string) =>
+  crosswalkWithFallback(
+    () =>
+      supabase.functions.invoke("umls-proxy", {
+        body: {
+          action: "crosswalk",
+          params: { fromSab: vocabToSab(from), fromCode: code, toSab: vocabToSab(to) },
+        },
+      }),
+    from,
+    code,
+    to,
+  );
 
 export function CrossMapStudio() {
   const [src, setSrc] = useState(VOCABS[0]);
@@ -232,18 +249,7 @@ export function CrossMapStudio() {
     if (!code.trim()) return toast.error("Enter a source code");
     setRunning(true);
     try {
-      const { data, error } = await supabase.functions.invoke("umls-proxy", {
-        body: {
-          action: "crosswalk",
-          params: {
-            fromSab: vocabToSab(src.label),
-            fromCode: code.trim(),
-            toSab: vocabToSab(tgt.label),
-          },
-        },
-      });
-      if (error) throw error;
-      const raw = Array.isArray(data?.matches) ? data.matches : data?.result ? [data.result] : [];
+      const cross = await askCrosswalk(src.label, code.trim(), tgt.label);
       // Resolve source display name + CUI (validate against source vocab)
       let sourceDisplayName = code.trim();
       let sourceCui = "";
@@ -275,18 +281,19 @@ export function CrossMapStudio() {
         /* fall back to code */
       }
 
-      const matches: MapMatch[] = raw.map((m: any) => {
-        const rawMap = m.mapType || m.relation || m.rela || "";
-        const mapType = rawMap
-          ? String(rawMap).charAt(0).toUpperCase() + String(rawMap).slice(1)
-          : "Equivalent";
+      if (sourceDisplayName === code.trim() && cross.sourceName) {
+        sourceDisplayName = cross.sourceName;
+      }
+      const matches: MapMatch[] = cross.matches.map((m) => {
+        const rawMap = m.mapType ?? "Equivalent";
         return {
-          equivalence: "equivalent",
-          mapType,
+          equivalence: m.source === "UMLS" ? "equivalent" : "relatedto",
+          mapType: rawMap.charAt(0).toUpperCase() + rawMap.slice(1),
           code: m.code,
           display: m.name,
           system: tgt.uri,
-          cui: m.cui || m.ui || sourceCui || "",
+          cui: m.cui || (m.source === "UMLS" ? sourceCui : ""),
+          source: m.source,
         };
       });
 
@@ -349,19 +356,14 @@ export function CrossMapStudio() {
       const rows: any[] = [];
       for (const c of codes) {
         try {
-          const { data } = await supabase.functions.invoke("umls-proxy", {
-            body: {
-              action: "crosswalk",
-              params: { fromSab: vocabToSab(src.label), fromCode: c, toSab: vocabToSab(tgt.label) },
-            },
-          });
-          const first = data?.result ?? (Array.isArray(data?.matches) ? data.matches[0] : null);
+          const first = (await askCrosswalk(src.label, c, tgt.label)).matches[0];
           if (first) {
             rows.push({
               sourceCode: c,
               targetCode: first.code,
               targetDisplay: first.name,
-              equivalence: "equivalent",
+              equivalence: first.source === "UMLS" ? "equivalent" : "relatedto",
+              source: first.source,
             });
           } else {
             rows.push({
@@ -369,6 +371,7 @@ export function CrossMapStudio() {
               targetCode: "—",
               targetDisplay: "No match",
               equivalence: "unmatched",
+              source: "",
             });
           }
         } catch {
@@ -377,6 +380,7 @@ export function CrossMapStudio() {
             targetCode: "—",
             targetDisplay: "Error",
             equivalence: "error",
+            source: "",
           });
         }
       }
@@ -393,9 +397,9 @@ export function CrossMapStudio() {
 
   const exportBatchCsv = () => {
     const csv = [
-      "source_code,target_code,target_display,equivalence",
+      "source_code,target_code,target_display,equivalence,source",
       ...batchResults.map(
-        (r) => `${r.sourceCode},${r.targetCode},"${r.targetDisplay}",${r.equivalence}`,
+        (r) => `${r.sourceCode},${r.targetCode},"${r.targetDisplay}",${r.equivalence},${r.source}`,
       ),
     ].join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
@@ -414,7 +418,7 @@ export function CrossMapStudio() {
           🔀 Cross-Map Studio
           <InfoHint
             className="ml-1.5"
-            text="Translate a single clinical code between SNOMED CT, ICD-10-CM, LOINC, RxNorm, and CPT — one at a time or as a batch crosswalk. Every mapping is validated through the UMLS Metathesaurus CUI layer; the table below shows common equivalence mappings already on file."
+            text={`Translate a single clinical code between SNOMED CT, ICD-10-CM, LOINC, RxNorm, and CPT — one at a time or as a batch crosswalk. Mappings come from the UMLS Metathesaurus; when it has none, the app's own SNOMED CT and ICD-10-CM map is used and marked "local map". The table below shows common equivalence mappings already on file.`}
           />
         </h3>
       </div>
@@ -491,7 +495,7 @@ export function CrossMapStudio() {
               <div className="text-[11px] text-slate-600 mb-3 font-mono">Source: {code}</div>
               {result.matches.length === 0 ? (
                 <div className="text-xs text-amber-700">
-                  No crosswalk found in UMLS Metathesaurus.
+                  No crosswalk found in the UMLS Metathesaurus or the local map.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -506,6 +510,7 @@ export function CrossMapStudio() {
                         <th className="text-left px-2 py-1.5 font-semibold">Target Name</th>
                         <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
                         <th className="text-left px-2 py-1.5 font-semibold">Map Type</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Source</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -519,6 +524,7 @@ export function CrossMapStudio() {
                           <td className="px-2 py-1">{m.display}</td>
                           <td className="px-2 py-1 text-slate-600">{result.targetVocab}</td>
                           <td className="px-2 py-1">{m.mapType}</td>
+                          <td className="px-2 py-1">{m.source}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -592,6 +598,7 @@ export function CrossMapStudio() {
                 <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
                 <th className="text-left px-2 py-1.5 font-semibold">Target Display</th>
                 <th className="text-left px-2 py-1.5 font-semibold">Equivalence</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Source</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -601,6 +608,7 @@ export function CrossMapStudio() {
                   <td className="px-2 py-1 font-mono">{r.targetCode}</td>
                   <td className="px-2 py-1">{r.targetDisplay}</td>
                   <td className="px-2 py-1 capitalize">{r.equivalence}</td>
+                  <td className="px-2 py-1">{r.source || "—"}</td>
                 </tr>
               ))}
             </tbody>
