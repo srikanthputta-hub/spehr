@@ -5,7 +5,15 @@
  *
  * Parsing never throws. Unrecognised values are dropped, and defaults are left out so a clean link stays clean.
  */
-export const DASHBOARD_PAGES = ["exec", "flow"] as const;
+export const DASHBOARD_PAGES = [
+  "exec",
+  "flow",
+  "quality",
+  "orders",
+  "revenue",
+  "terms",
+  "compare",
+] as const;
 export type DashboardPage = (typeof DASHBOARD_PAGES)[number];
 
 export const WINDOWS = [6, 12, 24] as const;
@@ -38,7 +46,7 @@ export function parseNetworkSearch(search: Record<string, unknown>): NetworkSear
   // Every key is always present: the router merges this over the raw URL, so an omitted key would leak a bad value.
   const win = Number(search.win);
   return {
-    page: search.page === "flow" ? "flow" : undefined,
+    page: DASHBOARD_PAGES.find((p) => p !== "exec" && p === search.page),
     win: win === 6 || win === 12 ? win : undefined,
     fac: parseFacilityList(search.fac)?.join(","),
     dept: label(search.dept),

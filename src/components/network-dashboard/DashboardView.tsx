@@ -1,9 +1,15 @@
-import type { Dispatch, KeyboardEvent, Ref, ReactNode } from "react";
+import type { ComponentType, Dispatch, KeyboardEvent, Ref, ReactNode } from "react";
 import { Moon, Sun, Users } from "lucide-react";
 import type { DashboardPage, FacilityKey } from "@/lib/network-dashboard-search";
 import { FilterBar } from "./FilterBar";
 import { Executive } from "./pages/Executive";
 import { Flow } from "./pages/Flow";
+import { Quality } from "./pages/Quality";
+import { Orders } from "./pages/Orders";
+import { Revenue } from "./pages/Revenue";
+import { Terminology } from "./pages/Terminology";
+import { Compare } from "./pages/Compare";
+import type { Loaded, OrdersCube, QualityCube, RevenueCube, TerminologyData } from "./insights";
 import { NOT_RECORDED } from "./tokens";
 import { plural, utcTime } from "./format";
 import type { FilterAction, Filters } from "./store";
@@ -25,6 +31,15 @@ export type PageProps = {
   censusFailed?: boolean;
   completed?: CompletedDays;
   completedFailed?: boolean;
+  /** Each page's own data, loaded only while the page is open. */
+  quality?: Loaded<QualityCube>;
+  orders?: Loaded<OrdersCube>;
+  revenue?: Loaded<RevenueCube>;
+  terms?: Loaded<TerminologyData>;
+  /** Try the open page's own data again. */
+  onRetryPage: () => void;
+  /** Open the Medical Dictionary: the value set library, or the authoring board. */
+  onDictionary: (subtab: "library" | "autoterm") => void;
   filters: Filters;
   dispatch: Dispatch<FilterAction>;
   /** Open the patient list, for these facilities or for the page filter. */
@@ -46,7 +61,21 @@ export type ViewProps = Omit<PageProps, "now" | "flow"> & {
 const PAGES: { id: DashboardPage; label: string }[] = [
   { id: "exec", label: "Executive overview" },
   { id: "flow", label: "Capacity and flow" },
+  { id: "quality", label: "Quality and safety" },
+  { id: "orders", label: "Orders and results" },
+  { id: "revenue", label: "Revenue cycle" },
+  { id: "terms", label: "Terminology intelligence" },
+  { id: "compare", label: "Facility compare" },
 ];
+const BODY: Record<DashboardPage, ComponentType<PageProps>> = {
+  exec: Executive,
+  flow: Flow,
+  quality: Quality,
+  orders: Orders,
+  revenue: Revenue,
+  terms: Terminology,
+  compare: Compare,
+};
 
 const button =
   "inline-flex h-8 items-center gap-1.5 rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover";
@@ -55,6 +84,7 @@ const button =
 export function DashboardView(p: ViewProps) {
   const { now, flow, filters, dispatch } = p;
   const ready = now && flow;
+  const Page = BODY[filters.page];
   const missing = flow
     ? measure(
         inWindow(applyFilters(flow.rows, { ...filters, dept: null }), filters.win).filter(
@@ -151,12 +181,20 @@ export function DashboardView(p: ViewProps) {
         })}
       </div>
 
-      <FilterBar
-        filters={filters}
-        dispatch={dispatch}
-        departments={filterOptions(flow, now, "dept", filters.dept)}
-        payers={filterOptions(flow, now, "payer", filters.payer)}
-      />
+      {filters.page === "terms" ? (
+        <p className="py-3 text-nd-ink-2">
+          Value sets are shared by the whole network, so facility and time filters do not apply on
+          this page.
+        </p>
+      ) : (
+        <FilterBar
+          filters={filters}
+          dispatch={dispatch}
+          departments={filterOptions(flow, now, "dept", filters.dept)}
+          payers={filterOptions(flow, now, "payer", filters.payer)}
+          windowOnly={filters.page === "compare"}
+        />
+      )}
 
       <div id="nd-panel" role="tabpanel" aria-labelledby={`nd-tab-${filters.page}`}>
         {!ready ? (
@@ -177,16 +215,14 @@ export function DashboardView(p: ViewProps) {
           ) : (
             <DashboardSkeleton />
           )
-        ) : filters.page === "flow" ? (
-          <Flow {...p} now={now} flow={flow} />
         ) : (
-          <Executive {...p} now={now} flow={flow} />
+          <Page {...p} now={now} flow={flow} />
         )}
       </div>
 
       <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">
         <span>Times are UTC. All patients are synthetic.</span>
-        {missing > 0 && (
+        {missing > 0 && filters.page !== "terms" && (
           <span>
             Department is missing on {plural(missing, "admission")} in the last {filters.win} hours,
             shown as Not recorded.

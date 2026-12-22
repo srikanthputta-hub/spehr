@@ -1,5 +1,11 @@
 /** Decorative trend line, oldest value first. The card beside it carries the numbers. */
-export function Sparkline({ values }: { values: number[] }) {
+export function Sparkline({
+  values,
+  color = "var(--nd-mark)",
+}: {
+  values: number[];
+  color?: string;
+}) {
   if (values.length < 2) return <div className="h-7" />;
   const W = 160;
   const H = 28;
@@ -14,11 +20,11 @@ export function Sparkline({ values }: { values: number[] }) {
       className="block h-7 w-full"
       aria-hidden
     >
-      <path d={`${d}L${x(values.length - 1)} ${H}L2 ${H}Z`} fill="var(--nd-mark)" opacity={0.1} />
+      <path d={`${d}L${x(values.length - 1)} ${H}L2 ${H}Z`} fill={color} opacity={0.1} />
       <path
         d={d}
         fill="none"
-        stroke="var(--nd-mark)"
+        stroke={color}
         strokeWidth={1.6}
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"

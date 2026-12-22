@@ -56,7 +56,10 @@ export default function NetworkDashboard() {
   const [theme, setTheme] = useState(readTheme);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<{ fac: FacilityKey[] | null } | null>(null);
-  const { now, flow, census, completed } = useNetworkData(filters.page);
+  const { now, flow, census, completed, quality, orders, revenue, terms } = useNetworkData(
+    filters.page,
+  );
+  const own = { quality, orders, revenue, terms };
 
   return (
     <DashboardView
@@ -67,6 +70,16 @@ export default function NetworkDashboard() {
       censusFailed={census.isError}
       completed={completed.data}
       completedFailed={completed.isError}
+      quality={{ data: quality.data, failed: quality.isError }}
+      orders={{ data: orders.data, failed: orders.isError }}
+      revenue={{ data: revenue.data, failed: revenue.isError }}
+      terms={{ data: terms.data, failed: terms.isError }}
+      onRetryPage={() => {
+        if (filters.page in own) void own[filters.page as keyof typeof own].refetch();
+      }}
+      onDictionary={(subtab) =>
+        void navigate({ to: "/system-admin", search: { tab: "dictionary", subtab } })
+      }
       failed={now.isError || flow.isError}
       onRetry={() => void Promise.all([now.refetch(), flow.refetch()])}
       filters={filters}

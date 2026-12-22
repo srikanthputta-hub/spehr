@@ -4,9 +4,14 @@ import {
   getNetworkCompleted,
   getNetworkFlow,
   getNetworkNow,
+  getNetworkOrders,
   getNetworkPatients,
+  getNetworkQuality,
+  getNetworkRevenue,
+  getNetworkTerminology,
   type PatientQuery,
 } from "@/lib/network-dashboard.functions";
+import type { DashboardPage } from "@/lib/network-dashboard-search";
 
 /**
  * Refresh classes. A refresh keeps the old data on screen until the new arrives, and a failed one keeps the last
@@ -24,7 +29,7 @@ const polled = (ms: number) =>
     retry: 1,
   }) as const;
 
-export function useNetworkData(page: "exec" | "flow") {
+export function useNetworkData(page: DashboardPage) {
   const now = useQuery({
     queryKey: ["nd", "now"],
     queryFn: () => getNetworkNow(),
@@ -39,7 +44,7 @@ export function useNetworkData(page: "exec" | "flow") {
     queryKey: ["nd", "census"],
     queryFn: () => getNetworkCensus(),
     ...polled(REFRESH.flow),
-    enabled: page === "exec",
+    enabled: page === "exec" || page === "compare",
   });
   const completed = useQuery({
     queryKey: ["nd", "completed"],
@@ -47,7 +52,31 @@ export function useNetworkData(page: "exec" | "flow") {
     ...polled(REFRESH.slow),
     enabled: page === "flow",
   });
-  return { now, flow, census, completed };
+  const quality = useQuery({
+    queryKey: ["nd", "quality"],
+    queryFn: () => getNetworkQuality(),
+    ...polled(REFRESH.flow),
+    enabled: page === "quality",
+  });
+  const orders = useQuery({
+    queryKey: ["nd", "orders"],
+    queryFn: () => getNetworkOrders(),
+    ...polled(REFRESH.flow),
+    enabled: page === "orders",
+  });
+  const revenue = useQuery({
+    queryKey: ["nd", "revenue"],
+    queryFn: () => getNetworkRevenue(),
+    ...polled(REFRESH.flow),
+    enabled: page === "revenue",
+  });
+  const terms = useQuery({
+    queryKey: ["nd", "terms"],
+    queryFn: () => getNetworkTerminology(),
+    ...polled(REFRESH.slow),
+    enabled: page === "terms",
+  });
+  return { now, flow, census, completed, quality, orders, revenue, terms };
 }
 
 /** `query` null = the drawer is closed. */

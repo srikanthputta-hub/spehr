@@ -8,6 +8,12 @@ import type {
   NowData,
   PatientPage,
 } from "@/components/network-dashboard/selectors";
+import type {
+  OrdersCube,
+  QualityCube,
+  RevenueCube,
+  TerminologyData,
+} from "@/components/network-dashboard/insights";
 
 /**
  * Read functions of the network dashboard: one per nd_* database function. Aggregates are kept for 10 seconds per
@@ -50,6 +56,20 @@ export const getNetworkCensus = createServerFn({ method: "GET" }).handler(() =>
 
 export const getNetworkCompleted = createServerFn({ method: "GET" }).handler(() =>
   rpc<CompletedDays>("nd_completed_per_day", { p_days: 90 }),
+);
+
+/* Phase 2 pages. Same 24 hours as the flow cube; shorter windows are cut in the browser. */
+export const getNetworkQuality = createServerFn({ method: "GET" }).handler(() =>
+  rpc<QualityCube>("nd_quality_cube", { p_hours: 24 }),
+);
+export const getNetworkOrders = createServerFn({ method: "GET" }).handler(() =>
+  rpc<OrdersCube>("nd_orders_cube", { p_hours: 24 }),
+);
+export const getNetworkRevenue = createServerFn({ method: "GET" }).handler(() =>
+  rpc<RevenueCube>("nd_revenue_cube", { p_hours: 24 }),
+);
+export const getNetworkTerminology = createServerFn({ method: "GET" }).handler(() =>
+  rpc<TerminologyData>("nd_terminology"),
 );
 
 export type PatientQuery = {
