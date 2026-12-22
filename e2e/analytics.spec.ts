@@ -69,6 +69,11 @@ test("a chart can be read as a table and downloaded as CSV", async ({ page }) =>
 });
 
 test("the wall display opens, turns pages and closes on Esc", async ({ page }) => {
+  // Real full screen changes at the browser's own pace, and Esc belongs to the browser while it does. The display
+  // works without it, as on an iPhone, so the test takes that path.
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("refused by the test"));
+  });
   const d = await openDashboard(page);
   await d.getByRole("button", { name: "Wall display" }).click();
   await expect(d.getByText(/1 of 7/)).toBeVisible();

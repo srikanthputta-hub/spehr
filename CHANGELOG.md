@@ -8,6 +8,11 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:e2e`: a browser smoke suite over the main screens with Supabase mocked, and a pull request workflow that
+  reports its result without blocking merges. See `e2e/README.md`.
+
 ### Changed
 
 - Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,

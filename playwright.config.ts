@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { APP_PORT, APP_URL, SERVER_MOCK_URL, SUPABASE_URL } from "./e2e/env";
+import { APP_PORT, APP_URL, NOW, SERVER_MOCK_URL, SUPABASE_URL } from "./e2e/env";
 
 /**
  * End-to-end smoke suite: `npm run test:e2e`. The app is real, everything behind it is mocked; see e2e/README.md.
@@ -46,6 +46,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       PORT: String(APP_PORT),
+      E2E_NOW: NOW,
       VITE_SUPABASE_URL: SUPABASE_URL,
       VITE_SUPABASE_PUBLISHABLE_KEY: key,
       SUPABASE_URL: SERVER_MOCK_URL,

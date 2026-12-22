@@ -21,4 +21,17 @@ if (!process.env.E2E_SKIP_BUILD || !existsSync(ENTRY)) {
   if (built.status !== 0) process.exit(built.status ?? 1);
   renameSync(resolve(".output"), APP);
 }
+
+// The server's clock stands still where the browser's starts. A page that shows the time would otherwise differ
+// between the server's markup and the first render, which React reports as an error.
+const now = Date.parse(process.env.E2E_NOW);
+globalThis.Date = class extends Date {
+  constructor(...args) {
+    super(...(args.length ? args : [now]));
+  }
+  static now() {
+    return now;
+  }
+};
+
 await import(pathToFileURL(ENTRY).href);
