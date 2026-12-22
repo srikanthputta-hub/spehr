@@ -1,0 +1,217 @@
+import type { Dispatch, KeyboardEvent, Ref, ReactNode } from "react";
+import { Moon, Sun, Users } from "lucide-react";
+import type { DashboardPage, FacilityKey } from "@/lib/network-dashboard-search";
+import { FilterBar } from "./FilterBar";
+import { Executive } from "./pages/Executive";
+import { Flow } from "./pages/Flow";
+import { NOT_RECORDED } from "./tokens";
+import { plural, utcTime } from "./format";
+import type { FilterAction, Filters } from "./store";
+import {
+  applyFilters,
+  filterOptions,
+  inWindow,
+  measure,
+  type CensusSeries,
+  type CompletedDays,
+  type FlowCube,
+  type NowData,
+} from "./selectors";
+
+export type PageProps = {
+  now: NowData;
+  flow: FlowCube;
+  census?: CensusSeries;
+  censusFailed?: boolean;
+  completed?: CompletedDays;
+  completedFailed?: boolean;
+  filters: Filters;
+  dispatch: Dispatch<FilterAction>;
+  /** Open the patient list, for these facilities or for the page filter. */
+  onPatients: (fac: FacilityKey[] | null) => void;
+};
+
+export type ViewProps = Omit<PageProps, "now" | "flow"> & {
+  now?: NowData;
+  flow?: FlowCube;
+  /** The last refresh of the core data failed. */
+  failed?: boolean;
+  onRetry: () => void;
+  theme: "light" | "dark";
+  onTheme: () => void;
+  rootRef?: Ref<HTMLDivElement>;
+  children?: ReactNode;
+};
+
+const PAGES: { id: DashboardPage; label: string }[] = [
+  { id: "exec", label: "Executive overview" },
+  { id: "flow", label: "Capacity and flow" },
+];
+
+const button =
+  "inline-flex h-8 items-center gap-1.5 rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover";
+
+/** Presentation only: data and filters come in as props, so tests and screenshots need no server. */
+export function DashboardView(p: ViewProps) {
+  const { now, flow, filters, dispatch } = p;
+  const ready = now && flow;
+  const missing = flow
+    ? measure(
+        inWindow(applyFilters(flow.rows, { ...filters, dept: null }), filters.win).filter(
+          (r) => r.dept === NOT_RECORDED,
+        ),
+        "adm",
+      )
+    : 0;
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PAGES.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = PAGES[(to + PAGES.length) % PAGES.length];
+    dispatch({ type: "page", page: next.id });
+    document.getElementById(`nd-tab-${next.id}`)?.focus();
+  };
+
+  return (
+    <div
+      ref={p.rootRef}
+      data-testid="network-dashboard"
+      className={`nd-root ${p.theme === "dark" ? "dark" : ""} rounded-xl bg-nd-bg px-4 pb-6 text-[13px] leading-[1.45] text-nd-ink sm:px-6`}
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2.5 pt-4">
+        <h1 className="text-xl font-semibold tracking-tight">Network performance</h1>
+        <span className="inline-flex items-center gap-1.5 text-xs text-nd-ink-2" role="status">
+          {!ready ? (
+            p.failed ? (
+              "Not connected"
+            ) : (
+              "Loading…"
+            )
+          ) : (
+            <>
+              <i
+                aria-hidden
+                className={`h-2 w-2 rounded-full ${p.failed ? "bg-warning" : "animate-pulse bg-success"}`}
+              />
+              {p.failed
+                ? `Could not refresh. Showing data from ${utcTime(now.as_of)} UTC`
+                : `Live, updated ${utcTime(now.as_of)} UTC`}
+            </>
+          )}
+        </span>
+        <div className="ml-auto flex gap-1.5">
+          <button type="button" className={button} onClick={() => p.onPatients(null)}>
+            <Users className="h-[15px] w-[15px]" aria-hidden />
+            Patients
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={p.onTheme}
+            aria-label={`Switch the dashboard to ${p.theme === "dark" ? "light" : "dark"} colours`}
+          >
+            {p.theme === "dark" ? (
+              <Sun className="h-[15px] w-[15px]" aria-hidden />
+            ) : (
+              <Moon className="h-[15px] w-[15px]" aria-hidden />
+            )}
+            {p.theme === "dark" ? "Light" : "Dark"}
+          </button>
+        </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Dashboard pages"
+        className="flex gap-[22px] overflow-x-auto border-b border-nd-line"
+      >
+        {PAGES.map((t, i) => {
+          const on = filters.page === t.id;
+          return (
+            <button
+              key={t.id}
+              id={`nd-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-controls="nd-panel"
+              tabIndex={on ? 0 : -1}
+              onClick={() => dispatch({ type: "page", page: t.id })}
+              onKeyDown={(e) => onTabKey(e, i)}
+              className={`whitespace-nowrap border-b-2 pb-2.5 pt-2 -outline-offset-2 ${
+                on
+                  ? "border-nd-accent font-semibold"
+                  : "border-transparent font-medium text-nd-ink-2 hover:text-nd-ink"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <FilterBar
+        filters={filters}
+        dispatch={dispatch}
+        departments={filterOptions(flow, now, "dept", filters.dept)}
+        payers={filterOptions(flow, now, "payer", filters.payer)}
+      />
+
+      <div id="nd-panel" role="tabpanel" aria-labelledby={`nd-tab-${filters.page}`}>
+        {!ready ? (
+          p.failed ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
+            >
+              <p className="text-base font-semibold">The network figures could not be loaded</p>
+              <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
+                The dashboard keeps retrying by itself. If this persists, check that the dashboard
+                database functions are installed.
+              </p>
+              <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
+                Try again
+              </button>
+            </div>
+          ) : (
+            <DashboardSkeleton />
+          )
+        ) : filters.page === "flow" ? (
+          <Flow {...p} now={now} flow={flow} />
+        ) : (
+          <Executive {...p} now={now} flow={flow} />
+        )}
+      </div>
+
+      <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">
+        <span>Times are UTC. All patients are synthetic.</span>
+        {missing > 0 && (
+          <span>
+            Department is missing on {plural(missing, "admission")} in the last {filters.win} hours,
+            shown as Not recorded.
+          </span>
+        )}
+      </p>
+      {p.children}
+    </div>
+  );
+}
+
+/** Card-shaped placeholders in the layout of the overview, so nothing jumps when the data arrives. */
+export function DashboardSkeleton() {
+  const box = "animate-pulse rounded-lg border border-nd-line bg-nd-card";
+  return (
+    <div aria-busy="true" className="grid grid-cols-12 gap-3">
+      <span className="sr-only">Loading network figures</span>
+      <div className={`${box} col-span-12 h-[266px] min-[1100px]:col-span-4`} />
+      <div className="col-span-12 grid grid-cols-2 gap-3 min-[900px]:grid-cols-3 min-[1100px]:col-span-8">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className={`${box} h-[127px]`} />
+        ))}
+      </div>
+      <div className={`${box} col-span-12 h-[350px] min-[1100px]:col-span-8`} />
+      <div className={`${box} col-span-12 h-[350px] min-[1100px]:col-span-4`} />
+    </div>
+  );
+}

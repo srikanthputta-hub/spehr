@@ -1225,7 +1225,8 @@ function SystemAdminPage() {
         {tab === "audit" && <AuditLog />}
       </section>
       {tab === "analytics" && (
-        <div className="max-w-6xl mx-auto px-6 pb-8">
+        // Full width, unlike the other tabs: the dashboard sets its own maximum.
+        <div className="pb-8">
           <GlobalNetworkAnalytics embedded />
         </div>
       )}
