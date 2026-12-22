@@ -1,7 +1,8 @@
 import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart, Legend, Swatch } from "../ChartCard";
 import { KpiCard } from "../KpiCard";
-import { KPI_ROW, PageGate } from "../PageGate";
+import { KpiGroup } from "../KpiGroup";
+import { PageGate } from "../PageGate";
 import { Cell } from "../Scorecard";
 import { RankedBars } from "../charts/RankedBars";
 import { FACILITIES } from "../tokens";
@@ -75,7 +76,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
 
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className={KPI_ROW}>
+      <KpiGroup>
         <KpiCard label="Medication orders" value={int(sum(rows, "med"))} note={last} />
         <KpiCard
           label="Lab orders"
@@ -96,12 +97,16 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
             resulted ? `${pct(sum(rows, "critical"), resulted)} of lab results` : "no lab results"
           }
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Orders by facility"
         sub={`Medications and imaging, ${last}. Labs, ${labs ?? "none yet"}. Select a row to filter.`}
         className="col-span-12 min-[1100px]:col-span-7"
+        table={{
+          head: ["Facility", "Medications", "Labs", "Imaging", "Medications per admission"],
+          rows: table.map((r) => [r.name, r.med, r.lab, r.rad, r.per]),
+        }}
       >
         <div
           className="overflow-x-auto"
@@ -250,7 +255,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
           ["med", "Most ordered medications", last, 120, "No medication order in this selection."],
         ] as const
       ).map(([t, title, period, width, empty]) => {
-        const bars = items(t);
+        const bars = items(t).slice(0, 10);
         return (
           <ChartCard
             key={t}
@@ -264,7 +269,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
             }}
           >
             <RankedBars
-              items={bars.slice(0, 10)}
+              items={bars}
               label={t === "rad" ? modalityLabel : undefined}
               unit="orders"
               roomy={t === "rad"}

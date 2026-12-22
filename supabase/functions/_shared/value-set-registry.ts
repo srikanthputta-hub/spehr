@@ -138,17 +138,17 @@ export async function loadPublishedValueSetsForConsumer(
 const READ_RECORD_INTERVAL_MS = 10 * 60_000;
 const lastReadRecorded = new Map<string, number>();
 
-function recordValueSetReads(
+export function recordValueSetReads(
   client: MinimalUmlsClient,
   consumer: string,
-  hits: PublishedValueSetHit[],
+  hits: ReadonlyArray<{ row: { id?: string } | null }>,
 ): void {
   try {
     if (typeof client.rpc !== "function") return;
     const now = Date.now();
     const ids: string[] = [];
     for (const h of hits) {
-      const id = (h.row as { id?: unknown } | null)?.id;
+      const id = h.row?.id;
       if (typeof id !== "string") continue;
       const k = `${consumer}|${id}`;
       if (now - (lastReadRecorded.get(k) ?? 0) < READ_RECORD_INTERVAL_MS) continue;

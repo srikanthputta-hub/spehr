@@ -2,7 +2,8 @@ import type { PageProps } from "../DashboardView";
 import { AttentionList } from "../AttentionList";
 import { ChartCard, EmptyChart, Legend } from "../ChartCard";
 import { DeltaNote, KpiCard } from "../KpiCard";
-import { Scorecard } from "../Scorecard";
+import { KpiGroup } from "../KpiGroup";
+import { Scorecard, scorecardTable } from "../Scorecard";
 import { Heatmap } from "../charts/Heatmap";
 import { RankedBars } from "../charts/RankedBars";
 import { CensusArea } from "../charts/time-charts";
@@ -46,6 +47,12 @@ export function Executive({
   const late = total(cen, (r) => r.late);
   const beds = facilityTotal(now.beds, f, (b) => b.total);
   const byFacility = applyFilters(now.census, f, "fac");
+  const admittedAt = (name: string) =>
+    total(
+      byFacility.filter((r) => r.fac === name),
+      (r) => r.n,
+    );
+  const bedsAt = (name: string) => now.beds.find((b) => b.fac === name)?.total ?? 0;
 
   const dis = measure(rows, "dis");
   const disHourly = hourly(rows, f.win, "dis");
@@ -66,12 +73,25 @@ export function Executive({
   const step = f.win > 12 ? 6 : 3;
   const last = `last ${f.win}h`;
 
+  const attention = attentionItems(
+    activeStats,
+    {
+      open: facilityTotal(now.alerts, f, (a) => a.open),
+      raised: facilityTotal(now.alerts, f, (a) => a.raised_24h),
+    },
+    f.win,
+  );
+
   return (
     <div className="grid grid-cols-12 gap-3">
       <ChartCard
         title="Bed occupancy"
         sub="Admitted patients against staffed beds, now"
         className="col-span-12 min-[1100px]:col-span-4"
+        table={{
+          head: ["Facility", "Admitted patients", "Staffed beds"],
+          rows: FACILITIES.map((x) => [x.name, admittedAt(x.name), bedsAt(x.name)]),
+        }}
       >
         <div className="flex h-full flex-col justify-between gap-3.5">
           <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
@@ -86,11 +106,8 @@ export function Executive({
           </div>
           <ul className="space-y-1.5 text-[12.5px]">
             {FACILITIES.map((x) => {
-              const n = total(
-                byFacility.filter((r) => r.fac === x.name),
-                (r) => r.n,
-              );
-              const of = now.beds.find((b) => b.fac === x.name)?.total ?? 0;
+              const n = admittedAt(x.name);
+              const of = bedsAt(x.name);
               return (
                 <li key={x.key} className={facs.includes(x) ? "" : "opacity-30"}>
                   <button
@@ -122,7 +139,10 @@ export function Executive({
         </div>
       </ChartCard>
 
-      <div className="col-span-12 grid grid-cols-2 gap-3 min-[900px]:grid-cols-3 min-[1100px]:col-span-8">
+      <KpiGroup
+        className="col-span-12 min-[1100px]:col-span-8"
+        grid="grid-cols-2 min-[900px]:grid-cols-3"
+      >
         <KpiCard
           label={`Admissions, ${last}`}
           value={int(measure(rows, "adm"))}
@@ -179,7 +199,7 @@ export function Executive({
                 )} issued and not yet paid`
           }
         />
-      </div>
+      </KpiGroup>
 
       <ChartCard
         title="Census by facility"
@@ -214,16 +234,13 @@ export function Executive({
         sub="Rules checked on every refresh"
         tag={facTag}
         className="col-span-12 min-[1100px]:col-span-4"
+        table={{
+          head: ["Finding", "Level", "Detail"],
+          rows: attention.map((i) => [i.title, LEVEL_LABEL[i.level], i.detail]),
+        }}
       >
         <AttentionList
-          items={attentionItems(
-            activeStats,
-            {
-              open: facilityTotal(now.alerts, f, (a) => a.open),
-              raised: facilityTotal(now.alerts, f, (a) => a.raised_24h),
-            },
-            f.win,
-          )}
+          items={attention}
           onGo={(go) =>
             go.to === "patients" ? onPatients(go.fac) : dispatch({ type: "page", page: go.to })
           }
@@ -234,6 +251,7 @@ export function Executive({
         title="Admissions by department"
         sub={`Last ${f.win} hours. Select a bar to filter the page.`}
         className="col-span-12 min-[1100px]:col-span-4"
+        table={{ head: ["Department", "Admissions"], rows: depts.map((b) => [b.key, b.value]) }}
       >
         <RankedBars
           items={depts}
@@ -243,37 +261,42 @@ export function Executive({
         />
       </ChartCard>
 
-      <ChartCard
-        title="When patients arrive"
-        sub={`Admissions by facility and hour, last ${f.win} hours. Times in UTC.`}
-        className="col-span-12 min-[1100px]:col-span-8"
-        table={{
-          head: ["Facility", ...hours.map((h) => hourRange(flow.as_of, h))],
-          rows: FACILITIES.map((x) => [
-            x.name,
-            ...hours.map((h) => heat.get(`${x.name}|${h}`) ?? 0),
-          ]),
-        }}
-      >
-        <Heatmap
-          rows={FACILITIES.map((x) => ({ key: x.name, label: x.short, title: x.name }))}
-          columns={hours.map((h) => ({
-            key: String(h),
-            foot: h % step === 0 ? hourMark(flow.as_of, h) : undefined,
-          }))}
-          value={(r, c) => heat.get(`${r}|${c}`) ?? 0}
-          cellTitle={(r, c, v) =>
-            `${r}, ${hourRange(flow.as_of, Number(c))}: ${plural(v, "admission")}`
-          }
-          onRow={(name) =>
-            dispatch({ type: "focusFacility", key: FACILITIES.find((x) => x.name === name)!.key })
-          }
-          dimRow={(name) => !facs.some((x) => x.name === name)}
-          labelWidth={88}
-          rowHeight={33}
-        />
-        <div className="mt-3 border-t border-nd-line pt-3">
-          <h3 className="mb-1.5 font-semibold">Admissions by payer</h3>
+      <div className="col-span-12 flex min-w-0 flex-col gap-3 min-[1100px]:col-span-8">
+        <ChartCard
+          title="When patients arrive"
+          sub={`Admissions by facility and hour, last ${f.win} hours. Times in UTC.`}
+          table={{
+            head: ["Facility", ...hours.map((h) => hourRange(flow.as_of, h))],
+            rows: FACILITIES.map((x) => [
+              x.name,
+              ...hours.map((h) => heat.get(`${x.name}|${h}`) ?? 0),
+            ]),
+          }}
+        >
+          <Heatmap
+            rows={FACILITIES.map((x) => ({ key: x.name, label: x.short, title: x.name }))}
+            columns={hours.map((h) => ({
+              key: String(h),
+              foot: h % step === 0 ? hourMark(flow.as_of, h) : undefined,
+            }))}
+            value={(r, c) => heat.get(`${r}|${c}`) ?? 0}
+            cellTitle={(r, c, v) =>
+              `${r}, ${hourRange(flow.as_of, Number(c))}: ${plural(v, "admission")}`
+            }
+            onRow={(name) =>
+              dispatch({ type: "focusFacility", key: FACILITIES.find((x) => x.name === name)!.key })
+            }
+            dimRow={(name) => !facs.some((x) => x.name === name)}
+            labelWidth={88}
+            rowHeight={33}
+          />
+        </ChartCard>
+        <ChartCard
+          title="Admissions by payer"
+          sub={`Last ${f.win} hours. Select a bar to filter the page.`}
+          className="flex-1"
+          table={{ head: ["Payer", "Admissions"], rows: payers.map((b) => [b.key, b.value]) }}
+        >
           <RankedBars
             items={payers}
             selected={f.payer}
@@ -282,14 +305,15 @@ export function Executive({
             labelWidth={150}
             columns={2}
           />
-        </div>
-      </ChartCard>
+        </ChartCard>
+      </div>
 
       <ChartCard
         title="Facility scorecard"
         sub={`Ranked by share of patients past target discharge. Flow and billing cover the last ${f.win} hours. Select a row to filter.`}
         tag={facTag}
         className="col-span-12"
+        table={scorecardTable(stats)}
       >
         <Scorecard
           stats={stats}

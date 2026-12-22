@@ -1,6 +1,15 @@
 import type { ComponentType, Dispatch, KeyboardEvent, Ref, ReactNode } from "react";
-import { Moon, Sun, Users } from "lucide-react";
-import type { DashboardPage, FacilityKey } from "@/lib/network-dashboard-search";
+import { Maximize2, Moon, Sun, Users } from "lucide-react";
+import {
+  HISTORY_DAYS,
+  isHistoryWindow,
+  type DashboardPage,
+  type FacilityKey,
+} from "@/lib/network-dashboard-search";
+import { ExportContext } from "./export";
+import { History } from "./pages/History";
+import type { DimHistory, History as HistoryData } from "./history";
+import { WallBar } from "./WallBar";
 import { FilterBar } from "./FilterBar";
 import { Executive } from "./pages/Executive";
 import { Flow } from "./pages/Flow";
@@ -10,10 +19,11 @@ import { Revenue } from "./pages/Revenue";
 import { Terminology } from "./pages/Terminology";
 import { Compare } from "./pages/Compare";
 import type { Loaded, OrdersCube, QualityCube, RevenueCube, TerminologyData } from "./insights";
-import { NOT_RECORDED } from "./tokens";
+import { NOT_RECORDED, toolbarButton as button } from "./tokens";
 import { plural, utcTime } from "./format";
-import type { FilterAction, Filters } from "./store";
+import type { FilterAction, Filters, LiveFilters } from "./store";
 import {
+  activeFacilities,
   applyFilters,
   filterOptions,
   inWindow,
@@ -40,13 +50,17 @@ export type PageProps = {
   onRetryPage: () => void;
   /** Open the Medical Dictionary: the value set library, or the authoring board. */
   onDictionary: (subtab: "library" | "autoterm") => void;
-  filters: Filters;
+  filters: LiveFilters;
   dispatch: Dispatch<FilterAction>;
   /** Open the patient list, for these facilities or for the page filter. */
   onPatients: (fac: FacilityKey[] | null) => void;
 };
 
-export type ViewProps = Omit<PageProps, "now" | "flow"> & {
+export type ViewProps = Omit<PageProps, "now" | "flow" | "filters"> & {
+  filters: Filters;
+  /** Snapshot data of the 7 and 30-day windows. */
+  history?: Loaded<HistoryData>;
+  dims?: Loaded<DimHistory>;
   now?: NowData;
   flow?: FlowCube;
   /** The last refresh of the core data failed. */
@@ -55,6 +69,11 @@ export type ViewProps = Omit<PageProps, "now" | "flow"> & {
   theme: "light" | "dark";
   onTheme: () => void;
   rootRef?: Ref<HTMLDivElement>;
+  /** The saved views button. */
+  viewsMenu?: ReactNode;
+  /** Set while the wall display is open. `zoom` enlarges the whole layout. */
+  wall?: { root: HTMLElement | null; zoom: number; onExit: () => void };
+  onWall?: () => void;
   children?: ReactNode;
 };
 
@@ -77,22 +96,47 @@ const BODY: Record<DashboardPage, ComponentType<PageProps>> = {
   compare: Compare,
 };
 
-const button =
-  "inline-flex h-8 items-center gap-1.5 rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover";
+export const WALL_BUTTON_ID = "nd-wall-button";
+
+/** Window and filters in words: on the wall display, and in the names of exported files. */
+const scopeParts = (f: Filters) => {
+  if (f.page === "terms") return [];
+  const long = isHistoryWindow(f.win);
+  return [
+    isHistoryWindow(f.win) ? `${HISTORY_DAYS[f.win]} days` : `${f.win}h`,
+    ...(f.fac ? activeFacilities(f).map((x) => x.short) : []),
+    ...(long ? [] : [f.dept, f.payer].filter((x) => x !== null)),
+  ];
+};
 
 /** Presentation only: data and filters come in as props, so tests and screenshots need no server. */
 export function DashboardView(p: ViewProps) {
-  const { now, flow, filters, dispatch } = p;
+  const { now, flow, filters, dispatch, wall } = p;
   const ready = now && flow;
   const Page = BODY[filters.page];
-  const missing = flow
-    ? measure(
-        inWindow(applyFilters(flow.rows, { ...filters, dept: null }), filters.win).filter(
-          (r) => r.dept === NOT_RECORDED,
-        ),
-        "adm",
-      )
-    : 0;
+  const { win } = filters;
+  const history = isHistoryWindow(win) && filters.page !== "terms";
+  // The terminology page has no window, so any live one will do for it.
+  const live: LiveFilters = { ...filters, win: isHistoryWindow(win) ? 24 : win };
+  const missing =
+    flow && !history
+      ? measure(
+          inWindow(applyFilters(flow.rows, { ...live, dept: null }), live.win).filter(
+            (r) => r.dept === NOT_RECORDED,
+          ),
+          "adm",
+        )
+      : 0;
+  const parts = scopeParts(filters);
+  const asOf = history ? p.history?.data?.as_of : now?.as_of;
+  const index = PAGES.findIndex((t) => t.id === filters.page);
+  const status = !ready
+    ? p.failed
+      ? "Not connected"
+      : "Loading…"
+    : p.failed
+      ? `Could not refresh. Showing data from ${utcTime(now.as_of)} UTC`
+      : `Live, updated ${utcTime(now.as_of)} UTC`;
 
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PAGES.length - 1 }[e.key];
@@ -107,129 +151,162 @@ export function DashboardView(p: ViewProps) {
     <div
       ref={p.rootRef}
       data-testid="network-dashboard"
-      className={`nd-root ${p.theme === "dark" ? "dark" : ""} rounded-xl bg-nd-bg px-4 pb-6 text-[13px] leading-[1.45] text-nd-ink sm:px-6`}
+      className={`nd-root ${p.theme === "dark" ? "dark" : ""} bg-nd-bg px-4 pb-6 text-[13px] leading-[1.45] text-nd-ink sm:px-6 ${
+        wall ? "nd-wall fixed inset-0 z-50 overflow-y-auto" : "rounded-xl"
+      }`}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2.5 pt-4">
-        <h1 className="text-xl font-semibold tracking-tight">Network performance</h1>
-        <span className="inline-flex items-center gap-1.5 text-xs text-nd-ink-2" role="status">
-          {!ready ? (
-            p.failed ? (
-              "Not connected"
-            ) : (
-              "Loading…"
-            )
+      <ExportContext.Provider value={{ parts: parts.map((x, i) => (i ? x : `${x} view`)), asOf }}>
+        <div style={wall ? { zoom: wall.zoom } : undefined}>
+          {wall ? (
+            <WallBar
+              root={wall.root}
+              title={PAGES[index].label}
+              index={index}
+              count={PAGES.length}
+              scope={parts.join(", ")}
+              status={status}
+              onPage={(i) => dispatch({ type: "page", page: PAGES[i].id })}
+              onExit={wall.onExit}
+            />
           ) : (
             <>
-              <i
-                aria-hidden
-                className={`h-2 w-2 rounded-full ${p.failed ? "bg-warning" : "animate-pulse bg-success"}`}
-              />
-              {p.failed
-                ? `Could not refresh. Showing data from ${utcTime(now.as_of)} UTC`
-                : `Live, updated ${utcTime(now.as_of)} UTC`}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2.5 pt-4">
+                <h1 className="text-xl font-semibold tracking-tight">Network performance</h1>
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs text-nd-ink-2"
+                  role="status"
+                >
+                  {ready && (
+                    <i
+                      aria-hidden
+                      className={`h-2 w-2 rounded-full ${p.failed ? "bg-warning" : "animate-pulse bg-success"}`}
+                    />
+                  )}
+                  {status}
+                </span>
+                <div className="flex flex-wrap gap-1.5 sm:ml-auto">
+                  {p.viewsMenu}
+                  <button type="button" className={button} onClick={() => p.onPatients(null)}>
+                    <Users className="h-[15px] w-[15px]" aria-hidden />
+                    Patients
+                  </button>
+                  {p.onWall && (
+                    <button id={WALL_BUTTON_ID} type="button" className={button} onClick={p.onWall}>
+                      <Maximize2 className="h-[15px] w-[15px]" aria-hidden />
+                      Wall display
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={p.onTheme}
+                    aria-label={`Switch the dashboard to ${p.theme === "dark" ? "light" : "dark"} colours`}
+                  >
+                    {p.theme === "dark" ? (
+                      <Sun className="h-[15px] w-[15px]" aria-hidden />
+                    ) : (
+                      <Moon className="h-[15px] w-[15px]" aria-hidden />
+                    )}
+                    {p.theme === "dark" ? "Light" : "Dark"}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Dashboard pages"
+                className="flex gap-[22px] overflow-x-auto border-b border-nd-line"
+              >
+                {PAGES.map((t, i) => {
+                  const on = filters.page === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      id={`nd-tab-${t.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      aria-controls="nd-panel"
+                      tabIndex={on ? 0 : -1}
+                      onClick={() => dispatch({ type: "page", page: t.id })}
+                      onKeyDown={(e) => onTabKey(e, i)}
+                      className={`whitespace-nowrap border-b-2 pb-2.5 pt-2 -outline-offset-2 ${
+                        on
+                          ? "border-nd-accent font-semibold"
+                          : "border-transparent font-medium text-nd-ink-2 hover:text-nd-ink"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filters.page === "terms" ? (
+                <p className="py-3 text-nd-ink-2">
+                  Value sets are shared by the whole network, so facility and time filters do not
+                  apply on this page.
+                </p>
+              ) : (
+                <FilterBar
+                  filters={filters}
+                  dispatch={dispatch}
+                  departments={filterOptions(flow, now, "dept", filters.dept)}
+                  payers={filterOptions(flow, now, "payer", filters.payer)}
+                  windowOnly={filters.page === "compare"}
+                  history={history}
+                />
+              )}
             </>
           )}
-        </span>
-        <div className="ml-auto flex gap-1.5">
-          <button type="button" className={button} onClick={() => p.onPatients(null)}>
-            <Users className="h-[15px] w-[15px]" aria-hidden />
-            Patients
-          </button>
-          <button
-            type="button"
-            className={button}
-            onClick={p.onTheme}
-            aria-label={`Switch the dashboard to ${p.theme === "dark" ? "light" : "dark"} colours`}
+
+          <div
+            id="nd-panel"
+            {...(wall ? {} : { role: "tabpanel", "aria-labelledby": `nd-tab-${filters.page}` })}
           >
-            {p.theme === "dark" ? (
-              <Sun className="h-[15px] w-[15px]" aria-hidden />
+            {history ? (
+              <History
+                filters={filters}
+                dispatch={dispatch}
+                onRetryPage={p.onRetryPage}
+                history={p.history}
+                dims={p.dims}
+              />
+            ) : !ready ? (
+              p.failed ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
+                >
+                  <p className="text-base font-semibold">The network figures could not be loaded</p>
+                  <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
+                    The dashboard keeps retrying by itself. If this persists, check that the
+                    dashboard database functions are installed.
+                  </p>
+                  <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <DashboardSkeleton />
+              )
             ) : (
-              <Moon className="h-[15px] w-[15px]" aria-hidden />
+              <Page {...p} filters={live} now={now} flow={flow} />
             )}
-            {p.theme === "dark" ? "Light" : "Dark"}
-          </button>
+          </div>
+
+          <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">
+            <span>Times are UTC. All patients are synthetic.</span>
+            {missing > 0 && filters.page !== "terms" && (
+              <span>
+                Department is missing on {plural(missing, "admission")} in the last {live.win}{" "}
+                hours, shown as Not recorded.
+              </span>
+            )}
+          </p>
         </div>
-      </div>
-
-      <div
-        role="tablist"
-        aria-label="Dashboard pages"
-        className="flex gap-[22px] overflow-x-auto border-b border-nd-line"
-      >
-        {PAGES.map((t, i) => {
-          const on = filters.page === t.id;
-          return (
-            <button
-              key={t.id}
-              id={`nd-tab-${t.id}`}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              aria-controls="nd-panel"
-              tabIndex={on ? 0 : -1}
-              onClick={() => dispatch({ type: "page", page: t.id })}
-              onKeyDown={(e) => onTabKey(e, i)}
-              className={`whitespace-nowrap border-b-2 pb-2.5 pt-2 -outline-offset-2 ${
-                on
-                  ? "border-nd-accent font-semibold"
-                  : "border-transparent font-medium text-nd-ink-2 hover:text-nd-ink"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {filters.page === "terms" ? (
-        <p className="py-3 text-nd-ink-2">
-          Value sets are shared by the whole network, so facility and time filters do not apply on
-          this page.
-        </p>
-      ) : (
-        <FilterBar
-          filters={filters}
-          dispatch={dispatch}
-          departments={filterOptions(flow, now, "dept", filters.dept)}
-          payers={filterOptions(flow, now, "payer", filters.payer)}
-          windowOnly={filters.page === "compare"}
-        />
-      )}
-
-      <div id="nd-panel" role="tabpanel" aria-labelledby={`nd-tab-${filters.page}`}>
-        {!ready ? (
-          p.failed ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
-            >
-              <p className="text-base font-semibold">The network figures could not be loaded</p>
-              <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
-                The dashboard keeps retrying by itself. If this persists, check that the dashboard
-                database functions are installed.
-              </p>
-              <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
-                Try again
-              </button>
-            </div>
-          ) : (
-            <DashboardSkeleton />
-          )
-        ) : (
-          <Page {...p} now={now} flow={flow} />
-        )}
-      </div>
-
-      <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">
-        <span>Times are UTC. All patients are synthetic.</span>
-        {missing > 0 && filters.page !== "terms" && (
-          <span>
-            Department is missing on {plural(missing, "admission")} in the last {filters.win} hours,
-            shown as Not recorded.
-          </span>
-        )}
-      </p>
-      {p.children}
+        {p.children}
+      </ExportContext.Provider>
     </div>
   );
 }

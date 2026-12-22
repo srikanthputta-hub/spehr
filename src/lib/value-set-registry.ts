@@ -30,6 +30,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   loadPublishedValueSetsForConsumer as sharedLoadPublishedValueSetsForConsumer,
   recommendDefinitionType as sharedRecommendDefinitionType,
+  recordValueSetReads as sharedRecordValueSetReads,
   requestTerminologyUpdate as sharedRequestTerminologyUpdate,
   type MinimalUmlsClient,
   type PublishedValueSetHit,
@@ -77,6 +78,22 @@ export async function loadPublishedValueSetsForConsumer(
     columns ?? "id, name, oid, vocabulary, type, codes, intensional_rule, status",
     // Every app consumer goes through here, so this is where reads are recorded.
     { recordReads: true },
+  );
+}
+
+/**
+ * For a consumer that takes its sets from an already loaded catalogue instead of loadPublishedValueSetsForConsumer:
+ * records that it used them. Same rules: one write per set every 10 minutes at most, never awaited, never throws.
+ */
+export function recordValueSetReads(
+  consumer: string,
+  sets: ReadonlyArray<{ id: string }>,
+  client: MinimalUmlsClient = supabase,
+): void {
+  sharedRecordValueSetReads(
+    client,
+    consumer,
+    sets.map((row) => ({ row })),
   );
 }
 

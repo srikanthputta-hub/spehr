@@ -33,3 +33,7 @@ export const FACILITIES: FacilityInfo[] = FACILITY_KEYS.map((key) => ({
 export const NOT_RECORDED = "Not recorded";
 /** ICD-10 "Illness, unspecified". */
 export const UNSPECIFIED_DX = "R69";
+
+/** Buttons beside the page title and in the views menu. */
+export const toolbarButton =
+  "inline-flex h-8 flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover";

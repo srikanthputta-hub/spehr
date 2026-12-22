@@ -2,7 +2,7 @@ import type { PageProps } from "../DashboardView";
 import { ChartCard, EmptyChart, Swatch } from "../ChartCard";
 import { Sparkline } from "../charts/Sparkline";
 import { FACILITIES } from "../tokens";
-import { pct } from "../format";
+import { hourMark, pct } from "../format";
 import { isPartial } from "../store";
 import { facilityStats, inWindow, measure } from "../selectors";
 import { compareMeasures, rangeRows, type RangeRow } from "../insights";
@@ -94,23 +94,27 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
         {FACILITIES.map((x) => {
           const n = census?.series.find((s) => s.fac === x.name)?.n ?? [];
           return (
-            <section
+            <ChartCard
               key={x.key}
-              aria-label={x.name}
-              className="rounded-lg border border-nd-line bg-nd-card px-4 pb-3 pt-3.5"
+              title={x.name}
+              sub={x.specialty}
               style={
                 x.key === focus
                   ? { borderColor: x.color, boxShadow: `0 0 0 1px ${x.color}` }
                   : undefined
               }
+              table={
+                census && {
+                  head: ["Time (UTC)", "Patients in a bed"],
+                  rows: n
+                    .map((v, h) => [h ? `${hourMark(census.as_of, h)}, ${h}h ago` : "now", v])
+                    .reverse(),
+                }
+              }
             >
-              <h2 className="text-[13.5px] font-semibold">{x.name}</h2>
-              <p className="truncate text-xs text-nd-ink-2" title={x.specialty}>
-                {x.specialty}
-              </p>
               {n.length > 1 ? (
                 <>
-                  <p className="mt-2.5 text-xs text-nd-ink-2">Census, last 28 hours</p>
+                  <p className="text-xs text-nd-ink-2">Census, last 28 hours</p>
                   <Sparkline values={[...n].reverse()} color={x.color} />
                   <p className="mt-2 flex justify-between text-nd-ink-2">
                     <span>
@@ -128,7 +132,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
                       : "Loading census…"}
                 </EmptyChart>
               )}
-            </section>
+            </ChartCard>
           );
         })}
       </div>

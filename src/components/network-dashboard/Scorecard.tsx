@@ -1,6 +1,7 @@
 import type { FacilityKey } from "@/lib/network-dashboard-search";
 import type { FacilityStats } from "./selectors";
-import { facilityLevel } from "./thresholds";
+import { facilityLevel, LEVEL_LABEL } from "./thresholds";
+import { money, type TableData } from "./export";
 import { LevelPill } from "./AttentionList";
 import { Swatch } from "./ChartCard";
 import { int, pct, usd } from "./format";
@@ -36,6 +37,30 @@ const HEAD = [
   "Unspecified diagnosis",
 ];
 
+const ranked = (stats: FacilityStats[]) => [...stats].sort((a, b) => b.lateShare - a.lateShare);
+
+export const scorecardTable = (stats: FacilityStats[]): TableData => ({
+  head: HEAD.map((h) =>
+    h === "Average stay"
+      ? "Average stay (hours)"
+      : h === "Billed" || h === "Per discharge"
+        ? `${h} (USD)`
+        : h,
+  ),
+  rows: ranked(stats).map((s) => [
+    s.name,
+    LEVEL_LABEL[facilityLevel(s)],
+    pct(s.census, s.beds),
+    s.admissions,
+    s.discharges,
+    s.avgStay === null ? "n/a" : s.avgStay.toFixed(1),
+    `${s.late} of ${s.census}`,
+    money(s.billed),
+    s.invoices ? money(s.billed / s.invoices) : "n/a",
+    pct(s.r69, s.invoices),
+  ]),
+});
+
 export function Scorecard({
   stats,
   active,
@@ -70,53 +95,51 @@ export function Scorecard({
           </tr>
         </thead>
         <tbody>
-          {[...stats]
-            .sort((a, b) => b.lateShare - a.lateShare)
-            .map((s) => (
-              <tr
-                key={s.key}
-                onClick={() => onSelect(s.key)}
-                className={`cursor-pointer hover:bg-nd-hover [&:last-child>*]:border-0 ${active && !active.includes(s.key) ? "opacity-30" : ""}`}
+          {ranked(stats).map((s) => (
+            <tr
+              key={s.key}
+              onClick={() => onSelect(s.key)}
+              className={`cursor-pointer hover:bg-nd-hover [&:last-child>*]:border-0 ${active && !active.includes(s.key) ? "opacity-30" : ""}`}
+            >
+              <th
+                scope="row"
+                className="border-b border-nd-line py-[7px] pr-2.5 text-left font-medium"
               >
-                <th
-                  scope="row"
-                  className="border-b border-nd-line py-[7px] pr-2.5 text-left font-medium"
+                <button
+                  type="button"
+                  aria-pressed={!!active?.includes(s.key)}
+                  aria-label={`${s.name}. Filter the page`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelect(s.key);
+                  }}
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded"
                 >
-                  <button
-                    type="button"
-                    aria-pressed={!!active?.includes(s.key)}
-                    aria-label={`${s.name}. Filter the page`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelect(s.key);
-                    }}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded"
-                  >
-                    <Swatch color={s.color} />
-                    {s.name}
-                  </button>
-                </th>
-                <td className={td}>
-                  <LevelPill level={facilityLevel(s)} />
-                </td>
-                <td className={td}>
-                  <Cell share={s.occupancy}>{pct(s.census, s.beds)}</Cell>
-                </td>
-                <td className={td}>
-                  <Cell share={s.admissions / maxAdm}>{int(s.admissions)}</Cell>
-                </td>
-                <td className={td}>{int(s.discharges)}</td>
-                <td className={td}>{s.avgStay === null ? "n/a" : `${s.avgStay.toFixed(1)} h`}</td>
-                <td className={td}>
-                  <Cell share={s.lateShare}>{`${s.late} of ${s.census}`}</Cell>
-                </td>
-                <td className={td}>
-                  <Cell share={s.billed / maxBill}>{usd(s.billed)}</Cell>
-                </td>
-                <td className={td}>{s.invoices ? usd(s.billed / s.invoices) : "n/a"}</td>
-                <td className={td}>{pct(s.r69, s.invoices)}</td>
-              </tr>
-            ))}
+                  <Swatch color={s.color} />
+                  {s.name}
+                </button>
+              </th>
+              <td className={td}>
+                <LevelPill level={facilityLevel(s)} />
+              </td>
+              <td className={td}>
+                <Cell share={s.occupancy}>{pct(s.census, s.beds)}</Cell>
+              </td>
+              <td className={td}>
+                <Cell share={s.admissions / maxAdm}>{int(s.admissions)}</Cell>
+              </td>
+              <td className={td}>{int(s.discharges)}</td>
+              <td className={td}>{s.avgStay === null ? "n/a" : `${s.avgStay.toFixed(1)} h`}</td>
+              <td className={td}>
+                <Cell share={s.lateShare}>{`${s.late} of ${s.census}`}</Cell>
+              </td>
+              <td className={td}>
+                <Cell share={s.billed / maxBill}>{usd(s.billed)}</Cell>
+              </td>
+              <td className={td}>{s.invoices ? usd(s.billed / s.invoices) : "n/a"}</td>
+              <td className={td}>{pct(s.r69, s.invoices)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

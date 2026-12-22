@@ -5,7 +5,13 @@ import { FACILITY_NAMES } from "@/lib/facility-specialties";
 import { fixtureCensus, fixtureFlow, fixtureNow } from "./fixtures";
 import { dayLabel, hourMark, hourRange, int, pct, plural, usd, utcTime } from "./format";
 import { FACILITIES } from "./tokens";
-import { filterReducer, filtersFromSearch, filtersToSearch, type Filters } from "./store";
+import {
+  filterReducer,
+  filtersFromSearch,
+  filtersToSearch,
+  type Filters,
+  type LiveFilters,
+} from "./store";
 import { attentionItems, facilityLevel } from "./thresholds";
 import {
   applyFilters,
@@ -23,7 +29,7 @@ import {
   type FlowRow,
 } from "./selectors";
 
-const ALL: Filters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
+const ALL: LiveFilters = { page: "exec", win: 24, fac: null, dept: null, payer: null };
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 describe("formatters", () => {
@@ -102,6 +108,8 @@ describe("filters", () => {
     };
     expect(filtersFromSearch(filtersToSearch(f))).toEqual(f);
     expect(filtersToSearch(ALL)).toEqual({});
+    const week: Filters = { ...ALL, win: "7d" };
+    expect(filtersFromSearch(filtersToSearch(week))).toEqual(week);
   });
   it("drops junk from the URL, on both routes", () => {
     const junk = { page: "x", win: "999", fac: "nope,<b>", dept: "<script>", payer: 7 };
@@ -133,7 +141,7 @@ describe("selectors", () => {
     ]).toEqual([308, 306, 331_040, 173]);
   });
 
-  const combos: Filters[] = [
+  const combos: LiveFilters[] = [
     ALL,
     { ...ALL, win: 6 },
     { ...ALL, fac: ["city"] },

@@ -3,24 +3,28 @@ import {
   parseNetworkSearch,
   FACILITY_KEYS,
   type DashboardPage,
+  type DashboardWindow,
   type FacilityKey,
+  type LiveWindow,
   type NetworkSearch,
-  type WindowHours,
 } from "@/lib/network-dashboard-search";
 
 /** Filters and cross-filters. One reducer, mirrored in the URL by NetworkDashboard. */
 export type Filters = {
   page: DashboardPage;
-  win: WindowHours;
+  win: DashboardWindow;
   /** null = every facility */
   fac: FacilityKey[] | null;
   dept: string | null;
   payer: string | null;
 };
 
+/** Filters of a page that reads the live tables. */
+export type LiveFilters = Omit<Filters, "win"> & { win: LiveWindow };
+
 export type FilterAction =
   | { type: "page"; page: DashboardPage }
-  | { type: "window"; win: WindowHours }
+  | { type: "window"; win: DashboardWindow }
   /** Filter bar: add or remove one facility. Starting from "all", it selects only that one. */
   | { type: "toggleFacility"; key: FacilityKey }
   /** Chart or table click: only this facility; the same click again clears it. */
@@ -71,7 +75,7 @@ export function filtersFromSearch(search: Record<string, unknown>): Filters {
 
 export const filtersToSearch = (f: Filters): NetworkSearch =>
   parseNetworkSearch({
-    page: f.page,
+    page: f.page === "exec" ? undefined : f.page,
     win: f.win,
     fac: f.fac?.join(","),
     dept: f.dept,

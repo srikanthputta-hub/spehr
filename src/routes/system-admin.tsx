@@ -779,7 +779,7 @@ function SystemAdminPage() {
         hideFacilitySwitcher
       />
       <div className="bg-[#0c2340] text-white">
-        <nav className="max-w-6xl mx-auto px-6 flex gap-1">
+        <nav className="max-w-6xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -787,7 +787,7 @@ function SystemAdminPage() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-t-md transition cursor-pointer ${
+                className={`inline-flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-xs font-semibold rounded-t-md transition cursor-pointer focus-visible:-outline-offset-2 ${
                   active
                     ? "bg-slate-50 text-[#0c2340]"
                     : "text-slate-300 hover:text-white hover:bg-white/5"
@@ -3630,14 +3630,14 @@ function FhirInteropTopLevel() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3 flex-wrap">
-        <label className="inline-flex items-center gap-1.5">
+        <label className="inline-flex max-w-full flex-wrap items-center gap-1.5">
           <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
             🏥 Select Facility Network
           </span>
           <select
             value={facility}
             onChange={(e) => setFacility(e.target.value)}
-            className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
+            className="h-8 max-w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
           >
             <option value="all">All Facilities</option>
             {FACILITIES.map((f) => (
@@ -5736,7 +5736,7 @@ function MedicalDictionary({
     <div className="space-y-6">
       <AutoApiManualBanner />
       <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               📚 Medical Dictionary
@@ -5745,14 +5745,14 @@ function MedicalDictionary({
                 text="VSAC-aligned terminology library powering every clinical, safety, and billing workflow in SPEHR — browse SNOMED CT, ICD-10, LOINC, and RxNorm value sets, or extend the dictionary with site-specific codes."
               />
             </h1>
-            <label className="inline-flex items-center gap-1.5">
+            <label className="inline-flex max-w-full flex-wrap items-center gap-1.5">
               <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                 🏥 Select Facility Network
               </span>
               <select
                 value={facilityFilter}
                 onChange={(e) => setFacilityFilter(e.target.value)}
-                className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
+                className="h-8 max-w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
               >
                 <option value="all">All Facilities</option>
                 {FACILITIES.map((f) => (
@@ -5770,7 +5770,7 @@ function MedicalDictionary({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {subtab === "library" && (
             <>
               {/* Export FHIR always exported whatever `activeSystem` happened to be
@@ -5781,7 +5781,7 @@ function MedicalDictionary({
                 value={activeSystem}
                 onChange={(e) => setActiveSystem(e.target.value)}
                 title="Code system to export"
-                className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
+                className="h-8 max-w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
               >
                 {CODE_SYSTEMS.map((s) => (
                   <option key={s} value={s}>

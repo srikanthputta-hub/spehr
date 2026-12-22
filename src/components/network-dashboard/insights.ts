@@ -3,7 +3,7 @@
  * selectors between that and the charts.
  */
 import { FACILITIES, NOT_RECORDED } from "./tokens";
-import type { WindowHours } from "@/lib/network-dashboard-search";
+import type { LiveWindow } from "@/lib/network-dashboard-search";
 import type { Filters } from "./store";
 import type { Bar, FacilityStats, FlowRow } from "./selectors";
 import { activeFacilities, inWindow } from "./selectors";
@@ -32,7 +32,7 @@ export type QualityCube = {
 export const FLAGS = ["normal", "low", "high", "critical"] as const;
 export type Flag = (typeof FLAGS)[number];
 export type OrderRow = Dims & { h: number } & Partial<Record<"med" | "lab" | "rad" | Flag, number>>;
-type Windowed<P extends string> = Record<`${P}${WindowHours}`, number>;
+type Windowed<P extends string> = Record<`${P}${LiveWindow}`, number>;
 export type OrdersCube = {
   as_of: string;
   since: { lab: string | null };
@@ -248,9 +248,10 @@ const CHARGES: Record<string, string> = {
   lab: "Lab",
   tax: "Tax",
 };
+export const chargeLabel = (k: string) => CHARGES[k] ?? readable(k);
 export type Step = { label: string; value: number; start: number; last: boolean };
 /** Charge categories stacked end to end, largest first, then tax, then the total they reach. */
-export function billSteps(charges: RevenueCube["charges"], win: WindowHours): Step[] {
+export function billSteps(charges: RevenueCube["charges"], win: LiveWindow): Step[] {
   const parts = tally(
     charges,
     (c) => c.k,
@@ -259,7 +260,7 @@ export function billSteps(charges: RevenueCube["charges"], win: WindowHours): St
   parts.sort((a, b) => Number(a.key === "tax") - Number(b.key === "tax"));
   let run = 0;
   const steps = parts.map((p) => {
-    const s = { label: CHARGES[p.key] ?? readable(p.key), value: p.value, start: run, last: false };
+    const s = { label: chargeLabel(p.key), value: p.value, start: run, last: false };
     run += p.value;
     return s;
   });

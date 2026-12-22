@@ -3,6 +3,8 @@ import {
   getNetworkCensus,
   getNetworkCompleted,
   getNetworkFlow,
+  getNetworkHistory,
+  getNetworkHistoryDims,
   getNetworkNow,
   getNetworkOrders,
   getNetworkPatients,
@@ -11,7 +13,12 @@ import {
   getNetworkTerminology,
   type PatientQuery,
 } from "@/lib/network-dashboard.functions";
-import type { DashboardPage } from "@/lib/network-dashboard-search";
+import {
+  HISTORY_DAYS,
+  isHistoryWindow,
+  type DashboardPage,
+  type DashboardWindow,
+} from "@/lib/network-dashboard-search";
 
 /**
  * Refresh classes. A refresh keeps the old data on screen until the new arrives, and a failed one keeps the last
@@ -29,7 +36,9 @@ const polled = (ms: number) =>
     retry: 1,
   }) as const;
 
-export function useNetworkData(page: DashboardPage) {
+export function useNetworkData(page: DashboardPage, win: DashboardWindow) {
+  const days = isHistoryWindow(win) ? HISTORY_DAYS[win] : 7;
+  const long = isHistoryWindow(win) && page !== "terms";
   const now = useQuery({
     queryKey: ["nd", "now"],
     queryFn: () => getNetworkNow(),
@@ -44,31 +53,31 @@ export function useNetworkData(page: DashboardPage) {
     queryKey: ["nd", "census"],
     queryFn: () => getNetworkCensus(),
     ...polled(REFRESH.flow),
-    enabled: page === "exec" || page === "compare",
+    enabled: !long && (page === "exec" || page === "compare"),
   });
   const completed = useQuery({
     queryKey: ["nd", "completed"],
     queryFn: () => getNetworkCompleted(),
     ...polled(REFRESH.slow),
-    enabled: page === "flow",
+    enabled: !long && page === "flow",
   });
   const quality = useQuery({
     queryKey: ["nd", "quality"],
     queryFn: () => getNetworkQuality(),
     ...polled(REFRESH.flow),
-    enabled: page === "quality",
+    enabled: !long && page === "quality",
   });
   const orders = useQuery({
     queryKey: ["nd", "orders"],
     queryFn: () => getNetworkOrders(),
     ...polled(REFRESH.flow),
-    enabled: page === "orders",
+    enabled: !long && page === "orders",
   });
   const revenue = useQuery({
     queryKey: ["nd", "revenue"],
     queryFn: () => getNetworkRevenue(),
     ...polled(REFRESH.flow),
-    enabled: page === "revenue",
+    enabled: !long && page === "revenue",
   });
   const terms = useQuery({
     queryKey: ["nd", "terms"],
@@ -76,7 +85,20 @@ export function useNetworkData(page: DashboardPage) {
     ...polled(REFRESH.slow),
     enabled: page === "terms",
   });
-  return { now, flow, census, completed, quality, orders, revenue, terms };
+  // One new snapshot an hour, so the slow class is plenty.
+  const history = useQuery({
+    queryKey: ["nd", "history", days],
+    queryFn: () => getNetworkHistory({ data: days }),
+    ...polled(REFRESH.slow),
+    enabled: long,
+  });
+  const dims = useQuery({
+    queryKey: ["nd", "history-dims", days],
+    queryFn: () => getNetworkHistoryDims({ data: days }),
+    ...polled(REFRESH.slow),
+    enabled: long,
+  });
+  return { now, flow, census, completed, quality, orders, revenue, terms, history, dims };
 }
 
 /** `query` null = the drawer is closed. */
