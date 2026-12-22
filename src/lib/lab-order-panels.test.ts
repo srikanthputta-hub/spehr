@@ -609,6 +609,64 @@ describe("lab-loinc-map aligned to the live codes", () => {
   });
 });
 
+describe("every lab name to LOINC mapping agrees", () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
+
+  it("tells apart tests whose names contain another test's name", () => {
+    expect(lookupLabLoinc("Hemoglobin A1c")?.code).toBe("4548-4");
+    expect(lookupLabLoinc("Hemoglobin")?.code).toBe("718-7");
+    expect(lookupLabLoinc("Urine WBC")?.code).toBe("5821-4");
+    expect(lookupLabLoinc("Synovial Fluid WBC")?.code).toBe("26469-7");
+    expect(lookupLabLoinc("WBC")?.code).toBe("6690-2");
+    expect(lookupLabLoinc("Creatine Kinase MB")?.code).toBe("13969-1");
+    expect(lookupLabLoinc("Creatine Kinase")?.code).toBe("2157-6");
+    expect(lookupLabLoinc("PT/INR")?.code).toBe("6301-6");
+  });
+
+  it("the order templates, scenarios and result profiles use the map's codes", () => {
+    const pairs: Array<[string, string]> = [];
+    const collect = (src: string, re: RegExp, name: number, code: number) => {
+      const found = [...src.matchAll(re)].map((m) => [m[name], m[code]] as [string, string]);
+      expect(found.length).toBeGreaterThan(5);
+      pairs.push(...found);
+    };
+    collect(read("src/lib/auto-doc-catalog.ts"), /loinc: "([^"]+)",\s*name: "([^"]+)"/g, 2, 1);
+    collect(
+      read("src/hooks/useAIAutomation.ts"),
+      /^ {2}"?([^"\n]+?)"?: \{\n {4}specimen:[^}]*?loinc: "([^"]+)"/gm,
+      1,
+      2,
+    );
+    collect(
+      read("src/data/clinical-scenarios.json"),
+      /"loinc":\s*"([^"]+)",\s*"name":\s*"([^"]+)"/g,
+      2,
+      1,
+    );
+    for (const [name, code] of pairs) {
+      expect(loincCheckDigitOk(code), `${name} ${code}`).toBe(true);
+      const mapped = lookupLabLoinc(name);
+      if (mapped) expect(`${name} ${code}`).toBe(`${name} ${mapped.code}`);
+    }
+  });
+
+  it("the simulated lab resolver returns the same codes", () => {
+    const sql = read("supabase/migrations/20261222140000_lab_loinc_fixes.sql");
+    const codes = Object.fromEntries(
+      [...sql.matchAll(/p_test_type = '([^']+)' THEN\s+RETURN QUERY SELECT '([^']+)'/g)].map(
+        (m) => [m[1], m[2]],
+      ),
+    );
+    expect(codes).toEqual({
+      "CBC Pack": lookupLabLoinc("WBC")?.code,
+      "Metabolic Panel CMP": lookupLabLoinc("Glucose")?.code,
+      "Arterial Blood Gas": "2744-1",
+      "Cardiac Troponin": lookupLabLoinc("Troponin I")?.code,
+      "Serum Lactate": lookupLabLoinc("Lactate")?.code,
+    });
+  });
+});
+
 describe("a VSAC import of a LOINC panel", () => {
   it("is stored with system LOINC, which the picker lists", () => {
     const ins = buildVsacImportInsert(

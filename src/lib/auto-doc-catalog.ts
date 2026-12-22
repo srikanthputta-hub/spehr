@@ -217,7 +217,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
     labs: [
       ...BMP,
       {
-        loinc: "5902-2",
+        loinc: "6301-6",
         name: "PT/INR",
         unit: "—",
         ref: "0.9–1.2",
@@ -264,7 +264,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
     labs: [
       ...CBC,
       {
-        loinc: "5902-2",
+        loinc: "6301-6",
         name: "PT/INR",
         unit: "—",
         ref: "0.9–1.2",
@@ -297,7 +297,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
     labs: [
       ...BMP,
       {
-        loinc: "2532-0",
+        loinc: "2524-7",
         name: "Lactate",
         unit: "mmol/L",
         ref: "0.5–2.2",
@@ -344,7 +344,7 @@ const CATALOG: Partial<Record<Department, ConditionTemplate>> = {
       ...CBC,
       ...BMP,
       {
-        loinc: "2532-0",
+        loinc: "2524-7",
         name: "Lactate",
         unit: "mmol/L",
         ref: "0.5–2.2",
