@@ -10,6 +10,14 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Workflow consistency: `/office` asks for the IT admin passcode before it shows or loads anything. Every lab row
+  shows its LOINC code and name, and the database codes a lab row from its test name when the writer gave no code
+  (migration `20261222180000_workflow_consistency.sql`). Booking has a patient search, a physician list, a visit length
+  and plain status names. Cross-Map Studio falls back to a local SNOMED CT and ICD-10-CM map. Site manager counts the
+  last 36 hours, shows real patient load per clinician and takes pay rates from the staff directory. Physicians get
+  built-in lab panels while none is published. Imaging shows SNOMED, CPT and contrast on the order, in the queue and on
+  the invoice, and Finance shows the primary diagnosis Analytics counts. Chart, medication, finance and audit times are
+  in UTC and say so.
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
   and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
   settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration

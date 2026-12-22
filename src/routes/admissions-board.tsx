@@ -34,6 +34,17 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 
+import {
+  APPT_DURATIONS,
+  APPT_STATUSES,
+  DEFAULT_APPT_MINUTES,
+  appointmentStatusLabel,
+  endFromDuration,
+  nextQuarterHour,
+  patientSearchFilters,
+  toLocalInput,
+} from "@/lib/appointment-booking";
+
 export const Route = createFileRoute("/admissions-board")({
   component: AdmissionsBoard,
 });
@@ -434,17 +445,13 @@ interface AppointmentRow {
   accepted_by: string | null;
 }
 
-const APPT_STATUSES = [
-  "proposed",
-  "waitlist",
-  "pending",
-  "booked",
-  "arrived",
-  "checked-in",
-  "fulfilled",
-  "cancelled",
-  "noshow",
-] as const;
+type PatientHit = Pick<
+  Database["public"]["Tables"]["patients"]["Row"],
+  "mrn" | "name" | "first_name" | "last_name" | "dob"
+>;
+
+const patientHitName = (p: PatientHit) =>
+  `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || p.name || "Unknown";
 
 // Statuses that no longer belong on the "Upcoming" list.
 const CLOSED_APPT_STATUSES = ["fulfilled", "cancelled", "noshow"];
@@ -902,7 +909,7 @@ function AppointmentTable({
                               ? "critical"
                               : "neutral"
                       }
-                      label={r.status}
+                      label={appointmentStatusLabel(r.status)}
                     />
                   </td>
                   {showActions && (
@@ -942,7 +949,7 @@ function AppointmentTable({
                         >
                           {APPT_STATUSES.map((s) => (
                             <option key={s} value={s}>
-                              {s}
+                              {appointmentStatusLabel(s)}
                             </option>
                           ))}
                         </select>
@@ -959,7 +966,10 @@ function AppointmentTable({
                           <input
                             type="datetime-local"
                             value={editStart}
-                            onChange={(e) => setEditStart(e.target.value)}
+                            onChange={(e) => {
+                              setEditStart(e.target.value);
+                              setEditEnd(endFromDuration(e.target.value, DEFAULT_APPT_MINUTES));
+                            }}
                             className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
                           />
                         </label>
@@ -975,6 +985,10 @@ function AppointmentTable({
                         <button
                           onClick={async () => {
                             if (!editStart || !editEnd) return;
+                            if (new Date(editEnd) <= new Date(editStart)) {
+                              toast.error("The end must be after the start");
+                              return;
+                            }
                             await onReschedule(r.id, editStart, editEnd);
                             setEditing(null);
                           }}
@@ -1009,11 +1023,6 @@ function BookAppointmentModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const nowLocal = (() => {
-    const d = new Date();
-    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-    return d.toISOString().slice(0, 16);
-  })();
   const [form, setForm] = useState({
     patient_name: "",
     patient_mrn: "",
@@ -1021,11 +1030,14 @@ function BookAppointmentModal({
     practitioner_name: "",
     service_type: "Outpatient Visit",
     description: "",
-    start_time: nowLocal,
-    end_time: nowLocal,
+    start_time: toLocalInput(nextQuarterHour(new Date())),
     status: "booked",
     comment: "",
   });
+  const [minutes, setMinutes] = useState(DEFAULT_APPT_MINUTES);
+  const endTime = endFromDuration(form.start_time, minutes);
+  const [patientQuery, setPatientQuery] = useState("");
+  const [patientHits, setPatientHits] = useState<PatientHit[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [looking, setLooking] = useState(false);
   // True once "Auto-fill" has populated practitioner/service/reason with
@@ -1036,7 +1048,8 @@ function BookAppointmentModal({
   const [autoFilled, setAutoFilled] = useState(false);
 
   // The facility's own physicians plus consultants who serve the whole network.
-  const PRACTITIONERS = physiciansFor(facility).map((s) => s.name);
+  const PHYSICIANS = physiciansFor(facility);
+  const PRACTITIONERS = PHYSICIANS.map((s) => s.name);
   const SERVICE_TYPES = [
     "Outpatient Visit",
     "Follow-up Consultation",
@@ -1080,12 +1093,6 @@ function BookAppointmentModal({
       0,
       0,
     );
-    const end = new Date(start.getTime() + 30 * 60 * 1000);
-    const toLocal = (d: Date) => {
-      const x = new Date(d);
-      x.setMinutes(x.getMinutes() - x.getTimezoneOffset());
-      return x.toISOString().slice(0, 16);
-    };
     setForm({
       patient_name: `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim(),
       patient_mrn: p.mrn,
@@ -1093,44 +1100,52 @@ function BookAppointmentModal({
       practitioner_name: PRACTITIONERS[Math.floor(Math.random() * PRACTITIONERS.length)],
       service_type: SERVICE_TYPES[Math.floor(Math.random() * SERVICE_TYPES.length)],
       description: REASONS[Math.floor(Math.random() * REASONS.length)],
-      start_time: toLocal(start),
-      end_time: toLocal(end),
+      start_time: toLocalInput(start),
       status: "booked",
       comment: "",
     });
+    setMinutes(DEFAULT_APPT_MINUTES);
+    setPatientQuery("");
     setAutoFilled(true);
     toast.success(`Auto-filled with ${p.first_name ?? ""} ${p.last_name ?? ""} (${p.mrn})`);
   };
 
-  const lookupByMrn = async (mrnRaw?: string): Promise<boolean> => {
-    const mrn = (mrnRaw ?? form.patient_mrn).trim();
-    if (!mrn) {
-      toast.error("Enter an MRN to auto-fill");
-      return false;
+  // Name / MRN search over this facility's patients, while the dialog's search box has text.
+  useEffect(() => {
+    const filters = patientSearchFilters(patientQuery);
+    if (!filters) {
+      setPatientHits(null);
+      return;
     }
-    setLooking(true);
-    const { data, error } = await supabase
-      .from("patients")
-      .select("first_name, last_name, dob")
-      .eq("mrn", mrn)
-      .maybeSingle();
-    setLooking(false);
-    if (error) {
-      toast.error("Lookup failed", { description: error.message });
-      return false;
-    }
-    if (!data) {
-      toast.error(`No patient found for ${mrn}`);
-      return false;
-    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      let q = supabase
+        .from("patients")
+        .select("mrn, name, first_name, last_name, dob")
+        .eq("facility_name", facility)
+        .not("mrn", "is", null);
+      for (const f of filters) q = q.or(f);
+      const { data, error } = await q
+        .order("admission_time", { ascending: false, nullsFirst: false })
+        .limit(8);
+      if (cancelled) return;
+      if (error) toast.error("Patient search failed", { description: error.message });
+      setPatientHits(error ? null : (data ?? []));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [patientQuery, facility]);
+
+  const choosePatient = (p: PatientHit) => {
     setForm((f) => ({
       ...f,
-      patient_mrn: mrn,
-      patient_name: `${data.first_name ?? ""} ${data.last_name ?? ""}`.trim(),
-      patient_dob: (data.dob as string) ?? "",
+      patient_mrn: p.mrn ?? "",
+      patient_name: patientHitName(p),
+      patient_dob: p.dob ?? "",
     }));
-    toast.success("Patient details filled");
-    return true;
+    setPatientQuery("");
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -1139,13 +1154,13 @@ function BookAppointmentModal({
       toast.error("Patient name is required");
       return;
     }
-    if (!form.start_time || !form.end_time) {
-      toast.error("Start and end times are required");
+    if (!endTime) {
+      toast.error("A start time is required");
       return;
     }
     setSubmitting(true);
     const startIso = new Date(form.start_time).toISOString();
-    const endIso = new Date(form.end_time).toISOString();
+    const endIso = new Date(endTime).toISOString();
     const mrnTrim = form.patient_mrn.trim();
     // Insert only. The `fhir_appointments_mark_dirty` trigger assigns a
     // stable `fhir_id` (`appt-<uuid>`) and flags `needs_fhir_push` — the
@@ -1254,6 +1269,44 @@ function BookAppointmentModal({
           </button>
         </div>
         <div className="p-5 grid grid-cols-12 gap-3 text-sm">
+          <div className="col-span-12">
+            <FormField label="Find patient by name or MRN">
+              <input
+                type="search"
+                value={patientQuery}
+                onChange={(e) => setPatientQuery(e.target.value)}
+                className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+                placeholder="Two letters or more"
+              />
+            </FormField>
+            {patientHits && (
+              <ul
+                aria-label="Matching patients"
+                className="mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-card divide-y divide-border"
+              >
+                {patientHits.length === 0 && (
+                  <li className="px-3 py-2 text-xs text-muted-foreground">
+                    No patient at {facility} matches. Enter the name below to book a new patient.
+                  </li>
+                )}
+                {patientHits.map((p) => (
+                  <li key={p.mrn}>
+                    <button
+                      type="button"
+                      onClick={() => choosePatient(p)}
+                      className="w-full px-3 py-2 text-left hover:bg-secondary"
+                    >
+                      <span className="font-medium">{patientHitName(p)}</span>{" "}
+                      <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                      {p.dob && (
+                        <span className="text-xs text-muted-foreground"> · born {p.dob}</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <FormField label="Patient Name *" className="col-span-7">
             <input
               value={form.patient_name}
@@ -1266,13 +1319,8 @@ function BookAppointmentModal({
             <input
               value={form.patient_mrn}
               onChange={(e) => setForm({ ...form, patient_mrn: e.target.value })}
-              onBlur={(e) => {
-                if (e.target.value.trim() && !form.patient_name.trim()) {
-                  void lookupByMrn(e.target.value);
-                }
-              }}
               className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="MRN-482910"
+              placeholder="Filled by the search"
             />
           </FormField>
           <FormField label="Date of Birth" className="col-span-5">
@@ -1284,17 +1332,24 @@ function BookAppointmentModal({
             />
           </FormField>
           <FormField label="Practitioner / CareTeam" className="col-span-7">
-            <input
+            <select
               value={form.practitioner_name}
               onChange={(e) => {
                 setForm({ ...form, practitioner_name: e.target.value });
                 setAutoFilled(false);
               }}
               className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-              placeholder="Dr. Robert Patel"
-            />
+            >
+              <option value="">Not assigned</option>
+              {PHYSICIANS.map((p) => (
+                <option key={`${p.facility}|${p.name}`} value={p.name}>
+                  {p.name} · {p.specialty}
+                  {p.facility === facility ? "" : ` (${p.facility})`}
+                </option>
+              ))}
+            </select>
           </FormField>
-          <FormField label="Service Type" className="col-span-5">
+          <FormField label="Service Type" className="col-span-12">
             <input
               value={form.service_type}
               onChange={(e) => {
@@ -1313,13 +1368,21 @@ function BookAppointmentModal({
               className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
             />
           </FormField>
-          <FormField label="End" className="col-span-6">
-            <input
-              type="datetime-local"
-              value={form.end_time}
-              onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+          <FormField label="Duration" className="col-span-6">
+            <select
+              value={minutes}
+              onChange={(e) => setMinutes(Number(e.target.value))}
               className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
-            />
+            >
+              {APPT_DURATIONS.map((m) => (
+                <option key={m} value={m}>
+                  {m} minutes
+                </option>
+              ))}
+            </select>
+            <span className="text-[11px] text-muted-foreground" data-testid="appt-end">
+              Ends {endTime ? fmtTs(endTime) : "—"}
+            </span>
           </FormField>
           <FormField label="Status" className="col-span-6">
             <select
@@ -1329,7 +1392,7 @@ function BookAppointmentModal({
             >
               {APPT_STATUSES.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {appointmentStatusLabel(s)}
                 </option>
               ))}
             </select>

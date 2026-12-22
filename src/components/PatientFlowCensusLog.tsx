@@ -15,6 +15,7 @@ import {
   type NarrativeVitals,
 } from "@/lib/discharge-narrative";
 import { InfoHint } from "@/components/ui/info-hint";
+import { formatDateTimeUtc } from "@/lib/format-time";
 import {
   followUpDaysFor,
   loadDischargeExtras,
@@ -111,12 +112,8 @@ interface ProcedureRow {
   performed_by: string | null;
 }
 
-function fmtTs(ts: string | null): string {
-  if (!ts) return "-- Active --";
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()} - ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
+const fmtTs = (ts: string | null) =>
+  formatDateTimeUtc(ts, { seconds: true, empty: "-- Active --" });
 
 function durationHrs(a: string | null, b: string | null): string {
   if (!a || !b) return "—";

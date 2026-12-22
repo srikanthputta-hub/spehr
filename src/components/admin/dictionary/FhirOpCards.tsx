@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { crosswalkWithFallback } from "@/lib/local-crosswalk";
 
 const CODE_SYSTEMS = [
   { label: "SNOMED CT", uri: "http://snomed.info/sct" },
@@ -333,14 +334,19 @@ export function TranslateCard() {
     setLoading(true);
     const t0 = performance.now();
     try {
-      const { data, error } = await supabase.functions.invoke("umls-proxy", {
-        body: {
-          action: "crosswalk",
-          params: { fromSab: toSab(src.label), fromCode: code, toSab: toSab(tgt.label) },
-        },
-      });
-      if (error) throw error;
-      const first = data?.result ?? (Array.isArray(data?.matches) ? data.matches[0] : null);
+      const { matches } = await crosswalkWithFallback(
+        () =>
+          supabase.functions.invoke("umls-proxy", {
+            body: {
+              action: "crosswalk",
+              params: { fromSab: toSab(src.label), fromCode: code, toSab: toSab(tgt.label) },
+            },
+          }),
+        src.label,
+        code,
+        tgt.label,
+      );
+      const first = matches[0];
       if (first) {
         setData({
           resourceType: "Parameters",
@@ -349,7 +355,11 @@ export function TranslateCard() {
             {
               name: "match",
               part: [
-                { name: "equivalence", valueCode: "equivalent" },
+                {
+                  name: "equivalence",
+                  valueCode: first.source === "UMLS" ? "equivalent" : "relatedto",
+                },
+                { name: "source", valueString: first.source },
                 {
                   name: "concept",
                   valueCoding: { system: tgt.uri, code: first.code, display: first.name },

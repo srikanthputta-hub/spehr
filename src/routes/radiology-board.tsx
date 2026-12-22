@@ -14,6 +14,9 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 
+import { formatDateTimeUtc } from "@/lib/format-time";
+import { imagingCodesLine } from "@/lib/imaging-codes";
+
 export const Route = createFileRoute("/radiology-board")({
   head: () => ({
     meta: [
@@ -40,6 +43,7 @@ interface RadRow {
   clinical_indication: string | null;
   snomed_code: string | null;
   snomed_display: string | null;
+  contrast: boolean | null;
   status: string | null;
   impression: string | null;
   report_text: string | null;
@@ -71,7 +75,7 @@ function RadiologyBoard() {
         const res = await supabase
           .from("radiology_orders")
           .select(
-            "id, patient_mrn, patient_name, facility_name, requested_by, exam_type, modality, body_part, clinical_indication, snomed_code, snomed_display, status, impression, report_text, ordered_at, resulted_at, created_at",
+            "id, patient_mrn, patient_name, facility_name, requested_by, exam_type, modality, body_part, clinical_indication, snomed_code, snomed_display, contrast, status, impression, report_text, ordered_at, resulted_at, created_at",
           )
           .eq("facility_name", facility)
           .order("created_at", { ascending: false })
@@ -248,20 +252,13 @@ function RadiologyBoard() {
                             </div>
                           )}
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by ?? "—"} ·{" "}
-                            {o.ordered_at
-                              ? new Date(o.ordered_at).toLocaleString([], {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : "—"}
+                            Requested by {o.requested_by ?? "—"} · {formatDateTimeUtc(o.ordered_at)}
                           </div>
-                          {o.snomed_code && (
-                            <div className="mt-0.5 text-[10px] font-mono text-slate-400">
-                              SNOMED {o.snomed_code} · {o.snomed_display ?? ""}
-                            </div>
+                          <div className="mt-0.5 text-[11px] font-mono text-slate-500">
+                            {imagingCodesLine(o)}
+                          </div>
+                          {o.snomed_display && (
+                            <div className="text-[11px] text-slate-500">{o.snomed_display}</div>
                           )}
                         </div>
                         <StatusBadge status="warning" label={o.status ?? "Ordered"} />
@@ -387,16 +384,7 @@ function RadiologyBoard() {
                           className={`border-t border-slate-200 ${i % 2 === 0 ? "bg-white" : "bg-slate-50/70"} hover:bg-amber-50/40 transition-colors`}
                         >
                           <td className="px-3 py-2 tabular-nums text-slate-700 whitespace-nowrap">
-                            {ts
-                              ? new Date(ts).toLocaleString([], {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  second: "2-digit",
-                                  hour12: false,
-                                })
-                              : "Just now"}
+                            {formatDateTimeUtc(ts, { seconds: true, empty: "Just now" })}
                           </td>
                           <td className="px-3 py-2 font-medium text-slate-900">
                             {o.patient_name ?? "Unknown"}
@@ -404,6 +392,9 @@ function RadiologyBoard() {
                           <td className="px-3 py-2 font-mono text-slate-600">{o.patient_mrn}</td>
                           <td className="px-3 py-2 text-slate-800">
                             <div className="font-medium">{o.exam_type}</div>
+                            <div className="mt-0.5 text-[10px] font-mono text-slate-500">
+                              {imagingCodesLine(o)}
+                            </div>
                             {o.impression && (
                               <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
                                 {o.impression}

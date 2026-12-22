@@ -22,7 +22,7 @@ function formatRelative(iso: string | null): string {
 export function TerminologyStatusStrip() {
   const [umlsMs, setUmlsMs] = useState<number | null>(null);
   const [umlsOk, setUmlsOk] = useState(true);
-  const [vsCounts, setVsCounts] = useState({ published: 0, review: 0, draft: 0 });
+  const [vsCounts, setVsCounts] = useState({ published: 0, review: 0, draft: 0, retired: 0 });
   // Real cache-hit-rate + last-resolved timestamp, both derived from
   // `terminology_audit` (written by `terminology-resolver.ts` on every
   // resolution attempt, with a genuine `cache_hit` boolean per row) — not a
@@ -38,11 +38,12 @@ export function TerminologyStatusStrip() {
       // Value set counts
       const { data: vs } = await supabase.from("custom_value_sets").select("status");
       if (vs && alive) {
-        const c = { published: 0, review: 0, draft: 0 };
+        const c = { published: 0, review: 0, draft: 0, retired: 0 };
         vs.forEach((r) => {
           if (r.status === "published") c.published++;
           else if (r.status === "review") c.review++;
           else if (r.status === "draft") c.draft++;
+          else if (r.status === "deprecated" || r.status === "retired") c.retired++;
         });
         setVsCounts(c);
       }
@@ -111,12 +112,14 @@ export function TerminologyStatusStrip() {
       </div>
       <div className="flex items-center gap-1.5">
         <Database className="h-3 w-3 text-slate-500" />
-        <span className="text-slate-500">Value Sets</span>
+        <span className="text-slate-500">Library value sets</span>
         <span className="font-semibold text-emerald-700">{vsCounts.published} published</span>
         <span className="text-slate-400">·</span>
         <span className="font-semibold text-amber-700">{vsCounts.review} in review</span>
         <span className="text-slate-400">·</span>
         <span className="font-semibold text-slate-700">{vsCounts.draft} draft</span>
+        <span className="text-slate-400">·</span>
+        <span className="font-semibold text-slate-700">{vsCounts.retired} retired</span>
       </div>
       <div className="flex items-center gap-1.5">
         <Gauge className="h-3 w-3 text-slate-500" />
