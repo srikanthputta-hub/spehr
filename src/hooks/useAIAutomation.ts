@@ -11,7 +11,7 @@ import { attendingFor } from "@/lib/medical-staff";
 import { lookupLabLoinc } from "@/lib/lab-loinc-map";
 import { runAutoDoc } from "@/lib/auto-doc.functions";
 import { autoCodeMedication } from "@/lib/auto-code";
-import { runMedicationOrderRules } from "@/lib/safety-alerts-engine";
+import { HOME_MEDICATION_STATUS, runMedicationOrderRules } from "@/lib/safety-alerts-engine";
 import { resolveConcept } from "@/lib/terminology-resolver";
 import { LAB_CATALOG } from "@/constants/clinical-catalog";
 import { mockLabValue, seededHash } from "@/lib/fallback-labs";
@@ -469,24 +469,19 @@ async function cascadeMed(mrn: string, orderId: string) {
       .eq("id", orderId)
       .maybeSingle();
     const s = String((data as any)?.status ?? "").toUpperCase();
-    return s === "HELD_SAFETY_REVIEW" || s === "REJECTED" || s === "CANCELLED";
+    return /^(HELD_SAFETY_REVIEW|REJECTED|CANCEL)/.test(s);
   };
   await trackedDelay(mrn, TRANSITION_GAP_MS);
   if (await isHeld()) return;
   const approvedAt = new Date().toISOString();
-  // Real, honestly-labeled verification record — this is the automation's
-  // own sign-off, not a human pharmacist, and must never be presented as
-  // one. It is only reached once the caller has run (and seen pass) the
-  // same Safety Alerts Engine Rule 1/2 check a manually-verified order
-  // goes through — see callers of cascadeMed, which await
-  // runMedicationOrderRules() and check for HELD_SAFETY_REVIEW first.
+  // The database records the verifying pharmacist (the facility's, marked "(simulated)") before an order is
+  // dispensed, and holds the order itself if a safety rule stops it (medication_safety_gate), on every path.
   await supabase
     .from("medication_orders")
     .update({
       status: "Pending Verification",
       approved_at: approvedAt,
-      verified_by: "Automated Verification — Safety Alerts Engine (Rule 1/2 clear)",
-    } as any)
+    })
     .eq("id", orderId);
   await trackedDelay(mrn, TRANSITION_GAP_MS);
   if (await isHeld()) return;
@@ -783,7 +778,12 @@ export async function seedAdmission(
 
   const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
   const [{ data: existingMeds }, { data: existingLabs }] = await Promise.all([
-    supabase.from("medication_orders").select("medication_name, drug_name").eq("patient_mrn", mrn),
+    // Home medications on record are not orders: they must not stop the work-up's own.
+    supabase
+      .from("medication_orders")
+      .select("medication_name, drug_name")
+      .eq("patient_mrn", mrn)
+      .neq("status", HOME_MEDICATION_STATUS),
     supabase.from("lab_orders").select("test_type").eq("patient_mrn", mrn),
   ]);
   const existingMedNames = new Set(
@@ -1134,11 +1134,7 @@ export function useAIAutomation() {
               .eq("id", o.id)
               .maybeSingle();
             const freshStatus = String((freshRow as any)?.status ?? "").toUpperCase();
-            if (
-              freshStatus === "HELD_SAFETY_REVIEW" ||
-              freshStatus === "REJECTED" ||
-              freshStatus === "CANCELLED"
-            ) {
+            if (/^(HELD_SAFETY_REVIEW|REJECTED|CANCEL)/.test(freshStatus)) {
               // Conflict found — order is held for pharmacist verification
               // exactly as a manual-verification order would be. Do NOT
               // auto-dispense.

@@ -53,6 +53,13 @@ import {
   type AllergyPair,
   type CodedAllergy,
 } from "../../supabase/functions/_shared/safety-alerts-matching";
+import {
+  ctShowsHaemorrhage,
+  isAcuteStrokeComplaint,
+  isAntithrombotic,
+  isFollowUpVisit,
+  STROKE_CT_RULE,
+} from "@/lib/stroke-safety";
 
 /* ------------------------------------------------------------------ */
 /*  Value-set cache                                                    */
@@ -172,7 +179,8 @@ async function alreadyFired(
 /*  Firing                                                             */
 /* ------------------------------------------------------------------ */
 
-type FireInput = {
+/** One alert a rule raises, before it is written. */
+export type FireInput = {
   mrn: string;
   patient_name?: string | null;
   facility_name?: string | null;
@@ -199,12 +207,16 @@ type FireInput = {
   conflictKind?: "anticoag" | "nsaid";
 };
 
-async function fireAlert(input: FireInput): Promise<void> {
+/** The `family` text of an alert row; its [rule:code] marker is what stops a second alert this admission. */
+export function alertFamily(input: FireInput): string {
   const vsSeg =
     input.valueSetNames.length > 0
       ? ` · Value Sets: ${Array.from(new Set(input.valueSetNames)).join(", ")}`
       : "";
-  const family = `${input.message}${vsSeg} [${input.ruleKey}:${input.triggerCode}] (${input.triggerDisplay})`;
+  return `${input.message}${vsSeg} [${input.ruleKey}:${input.triggerCode}] (${input.triggerDisplay})`;
+}
+
+async function fireAlert(input: FireInput): Promise<void> {
   const severityLevel =
     input.severity === "HIGH" || input.severity === "CRITICAL" ? "high" : "medium";
   const row: Record<string, any> = {
@@ -215,7 +227,7 @@ async function fireAlert(input: FireInput): Promise<void> {
     drug: input.drug,
     drug_b: input.drug_b ?? null,
     allergy_name: input.allergy_name ?? null,
-    family,
+    family: alertFamily(input),
     severity: severityLevel,
     status: "Pending Review",
     auto_resolve_at: new Date(Date.now() + 45_000).toISOString(),
@@ -279,7 +291,12 @@ export type MedOrderEvent = {
   medication_name?: string | null;
   drug_name?: string | null;
   medication_order_id?: string | null;
+  /** The order's status: a home medication on record is checked but never held. */
+  status?: string | null;
 };
+
+/** The status of a home medication on record: not an inpatient order, never dispensed or administered. */
+export const HOME_MEDICATION_STATUS = "Home Medication";
 
 /**
  * Stable (non-cryptographic) string hash — FNV-1a. Used below only as a
@@ -323,7 +340,7 @@ function stableStringHash(s: string): number {
  *     different pairs at the same severity/kind don't collapse onto one
  *     identical number.
  */
-function riskScoreFor(
+export function riskScoreFor(
   input: Pick<
     FireInput,
     | "severity"
@@ -415,7 +432,139 @@ async function loadAllergyPairs(publishedVs: VsRow[]): Promise<AllergyPair[]> {
   return pairs;
 }
 
-export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void> {
+/**
+ * The drug's code as the published sets know it, from its name alone: "Amoxicillin 500 mg" is amoxicillin (723). The
+ * longest member name the drug name starts with wins. Pure.
+ */
+export function setCodeForDrugName(
+  sets: Array<{ vocabulary?: string | null; codes: VsRow["codes"] }>,
+  name: string,
+): string | null {
+  const n = name.trim().toLowerCase();
+  let best: { code: string; len: number } | null = null;
+  for (const s of sets) {
+    if (s.vocabulary && !/rxnorm/i.test(s.vocabulary)) continue;
+    for (const c of Array.isArray(s.codes) ? s.codes : []) {
+      const d = String(c?.display ?? "")
+        .trim()
+        .toLowerCase();
+      if (d.length < 5 || !n.startsWith(d) || /[a-z]/.test(n.charAt(d.length))) continue;
+      if (!best || d.length > best.len) best = { code: String(c.code), len: d.length };
+    }
+  }
+  return best?.code ?? null;
+}
+
+/** Allergies written on the patient header ("Penicillin (Hives); Latex"), without reactions or "NKDA". Pure. */
+export function headerAllergies(text: string | null | undefined): string[] {
+  return String(text ?? "")
+    .replace(/\([^)]*\)/g, "")
+    .split(/[;,]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4 && !/^(nkda|none|no known|not known|unknown|denies)/i.test(s));
+}
+
+/**
+ * The alerts this drug would raise for this patient if it were ordered now: the same rules as below, plus the
+ * head-CT rule for antithrombotics in an acute stroke. Writes nothing. Throws when the check could not run, so the
+ * caller can say so.
+ */
+export async function previewMedicationOrder(evt: {
+  mrn: string;
+  code?: string | null;
+  name: string;
+}): Promise<FireInput[]> {
+  const found: FireInput[] = [];
+  const emit = async (i: FireInput) => {
+    if (!found.some((f) => f.ruleKey === i.ruleKey)) found.push(i);
+  };
+  const published = await loadAllPublishedValueSets();
+  if (published.length === 0) throw new Error("the published value sets could not be read");
+  const given = (evt.code ?? "").trim();
+  const known = given && published.some((s) => extensionalContains(s, given));
+  const code = known ? given : (setCodeForDrugName(published, evt.name) ?? given);
+  if (code) {
+    await runMedicationOrderRules(
+      { mrn: evt.mrn, rxnorm_code: code, rxnorm_display: evt.name },
+      emit,
+    );
+  }
+  const stroke = await strokeCtConflict(evt.mrn, code, evt.name);
+  if (stroke) await emit(stroke);
+  return found;
+}
+
+/** Rule 17: an antithrombotic for an acute stroke before a head CT result, or with a haemorrhage on it. */
+async function strokeCtConflict(
+  mrn: string,
+  code: string,
+  name: string,
+): Promise<FireInput | null> {
+  const isDrug =
+    isAntithrombotic(code, name) ||
+    extensionalContains((await ensureValueSetsLoaded()).get("Anticoagulants"), code);
+  if (!isDrug) return null;
+  const { data: p, error } = await supabase
+    .from("patients")
+    .select("chief_complaint, snomed_codes, admission_time")
+    .eq("mrn", mrn)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!p || isFollowUpVisit(p.chief_complaint)) return null;
+  if (!isAcuteStrokeComplaint(p.chief_complaint)) {
+    const strokeSet = (await loadAllPublishedValueSets()).find(
+      (v) => v.name === "SPEHR Ischemic Stroke",
+    );
+    const { encounter } = await currentConditionsForDrugRules(mrn, p.snomed_codes ?? []);
+    if (!encounter.some((c) => extensionalContains(strokeSet, c.code))) return null;
+  }
+  const { data: studies, error: radErr } = await supabase
+    .from("radiology_orders")
+    .select(
+      "exam_type, modality, body_part, status, impression, report_text, ordered_at, resulted_at",
+    )
+    .eq("patient_mrn", mrn);
+  if (radErr) throw new Error(radErr.message);
+  const since = p.admission_time ? new Date(p.admission_time).getTime() - 6 * 3_600_000 : 0;
+  const heads = (studies ?? [])
+    .filter(
+      (r) =>
+        (/^ct$/i.test(r.modality ?? "") || /\bct\b/i.test(r.exam_type ?? "")) &&
+        /head|brain/i.test(`${r.exam_type ?? ""} ${r.body_part ?? ""}`) &&
+        (r.resulted_at || /^(reported|resulted|completed|final)$/i.test(r.status ?? "")) &&
+        new Date(r.ordered_at).getTime() >= since,
+    )
+    .sort((a, b) =>
+      String(b.resulted_at ?? b.ordered_at).localeCompare(String(a.resulted_at ?? a.ordered_at)),
+    );
+  if (heads.length > 0 && !ctShowsHaemorrhage(heads[0].impression || heads[0].report_text))
+    return null;
+  return {
+    mrn,
+    ruleKey: STROKE_CT_RULE,
+    kind: "Clinical-Acuity",
+    severity: "CRITICAL",
+    message:
+      heads.length === 0
+        ? "🔴 Antithrombotic before head CT — acute stroke: hold until a head CT result excludes haemorrhage"
+        : "🔴 Antithrombotic with haemorrhage on head CT — contraindicated",
+    triggerCode: code || name.toLowerCase(),
+    triggerDisplay: name || code,
+    drug: name || code,
+    valueSetNames: ["Anticoagulants", "SPEHR Ischemic Stroke"],
+  };
+}
+
+/**
+ * Rules 1, 2 and the drug-pair / drug-condition rules for one order. With `emit` (preview), every alert goes there
+ * instead of being written, whether or not it already fired this admission, and no terminology request is filed.
+ */
+export async function runMedicationOrderRules(
+  evt: MedOrderEvent,
+  emit?: (input: FireInput) => Promise<void>,
+): Promise<void> {
+  const fire = emit ?? fireAlert;
+  const holdId = evt.status === HOME_MEDICATION_STATUS ? null : (evt.medication_order_id ?? null);
   const mrn = evt.mrn;
   if (!mrn) return;
   const code = (evt.rxnorm_code ?? "").trim();
@@ -429,7 +578,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
   // Patient meta for anchoring & row display
   const { data: pRow } = await supabase
     .from("patients")
-    .select("name, first_name, last_name, facility_name, admission_time")
+    .select("name, first_name, last_name, facility_name, admission_time, allergies")
     .eq("mrn", mrn)
     .maybeSingle();
   const patient_name =
@@ -461,11 +610,12 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
    * amoxicillin AND its name contains "penicillin".
    */
   if (code) {
-    const { data: allergyRows } = await supabase
+    const { data: allAllergyRows, error: allergyErr } = await supabase
       .from("allergies")
-      .select("substance, substance_rxcui, substance_snomed")
-      .eq("mrn", mrn)
-      .eq("status", "active");
+      .select("substance, substance_rxcui, substance_snomed, status")
+      .eq("mrn", mrn);
+    if (allergyErr && emit) throw new Error(allergyErr.message);
+    const allergyRows = (allAllergyRows ?? []).filter((a) => a.status === "active");
     const chartAllergies = (
       (allergyRows ?? []) as Array<{
         substance: string | null;
@@ -479,6 +629,12 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
         snomed: r?.substance_snomed ? String(r.substance_snomed).trim() : null,
       }))
       .filter((a) => Boolean(a.substance));
+    if (emit) {
+      // Not coded into the allergies table yet: the header still counts (as in the database's own check).
+      const onFile = new Set((allAllergyRows ?? []).map((a) => a.substance.trim().toLowerCase()));
+      for (const substance of headerAllergies(pRow?.allergies))
+        if (!onFile.has(substance.toLowerCase())) chartAllergies.push({ substance });
+    }
 
     if (chartAllergies.length > 0) {
       type Match = {
@@ -536,8 +692,8 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
         });
         const best = matches[0]!;
         const ruleKey = "rule1-drug-allergy";
-        if (!(await alreadyFired(mrn, ruleKey, code, sinceIso))) {
-          await fireAlert({
+        if (emit || !(await alreadyFired(mrn, ruleKey, code, sinceIso))) {
+          await fire({
             mrn,
             patient_name,
             facility_name,
@@ -549,7 +705,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
             triggerDisplay: name || code,
             drug: name || code,
             allergy_name: best.allergyName,
-            medication_order_id: evt.medication_order_id ?? null,
+            medication_order_id: holdId,
             valueSetNames: best.allergenSetName
               ? [best.vs.name, best.allergenSetName]
               : [best.vs.name],
@@ -562,7 +718,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
         // drug. File a governed terminology request so the terminologist
         // knows Rule 1 could not evaluate this order.
         const anyDrugVsHasCode = publishedVs.some((v) => extensionalContains(v, code));
-        if (!anyDrugVsHasCode && name) {
+        if (!emit && !anyDrugVsHasCode && name) {
           await requestTerminologyUpdate({
             requesting_consumer: "Safety Alerts Engine",
             requested_name: `Drug-Allergy coverage for "${chartAllergies[0].substance}"`,
@@ -617,8 +773,8 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
     });
     if (conflict) {
       const ruleKey = "rule2-anticoag-bleed";
-      if (!(await alreadyFired(mrn, ruleKey, code, sinceIso))) {
-        await fireAlert({
+      if (emit || !(await alreadyFired(mrn, ruleKey, code, sinceIso))) {
+        await fire({
           mrn,
           patient_name,
           facility_name,
@@ -630,7 +786,7 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
           triggerDisplay: name || code,
           drug: name || code,
           drug_b: conflict.name,
-          medication_order_id: evt.medication_order_id ?? null,
+          medication_order_id: holdId,
           valueSetNames:
             conflict.kind === "nsaid" || newIsNsaid
               ? ["Anticoagulants", "NSAIDs"]
@@ -646,7 +802,9 @@ export async function runMedicationOrderRules(evt: MedOrderEvent): Promise<void>
     await runDrugUseRules(
       mrn,
       { patient_name, facility_name, sinceIso },
-      { code, name, medication_order_id: evt.medication_order_id ?? null },
+      { code, name, medication_order_id: holdId },
+      undefined,
+      emit,
     );
   }
 }
@@ -713,7 +871,9 @@ export async function runDrugUseRules(
   ctx: PatientCtx,
   newOrder: (DrugRef & { medication_order_id?: string | null }) | null,
   patientCodes?: unknown,
+  emit?: (input: FireInput) => Promise<void>,
 ): Promise<void> {
+  const fire = emit ?? fireAlert;
   try {
     const [pairUses, condUses] = await Promise.all([
       usesFor("drug_pair_alert", SAFETY_ALERTS_CONSUMER, []),
@@ -757,8 +917,8 @@ export async function runDrugUseRules(
     }
     const holdId = newOrder?.medication_order_id ?? null;
     for (const d of pairDrafts) {
-      if (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso)) continue;
-      await fireAlert({
+      if (!emit && (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso))) continue;
+      await fire({
         mrn,
         ...ctx,
         ruleKey: d.ruleKey,
@@ -774,8 +934,8 @@ export async function runDrugUseRules(
       });
     }
     for (const d of condDrafts) {
-      if (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso)) continue;
-      await fireAlert({
+      if (!emit && (await alreadyFired(mrn, d.ruleKey, d.triggerCode, ctx.sinceIso))) continue;
+      await fire({
         mrn,
         ...ctx,
         ruleKey: d.ruleKey,
@@ -790,6 +950,7 @@ export async function runDrugUseRules(
       });
     }
   } catch (e) {
+    if (emit) throw e;
     console.warn("[safety-alerts] drug use rules failed", e);
   }
 }

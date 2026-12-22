@@ -71,7 +71,8 @@ import { AnalyticsPage as GlobalNetworkAnalytics } from "./analytics";
 import {
   SAFETY_AUTO_REJECT_THRESHOLD,
   buildSafetyRationale,
-  lookupOrderingPhysician,
+  AUTO_DECIDER,
+  autoDecisionFor,
   resolveAlertSideEffects,
   type DbSafetyAlert,
 } from "@/lib/safety-alert-resolution";
@@ -1557,7 +1558,7 @@ function UserDirectory() {
 /*  Safety Alerts — drug↔allergy conflict queue                 */
 /* ============================================================ */
 /* DbSafetyAlert, buildSafetyRationale, buildAlternateMed,
- * lookupOrderingPhysician and resolveAlertSideEffects moved to
+ * autoDecisionFor and resolveAlertSideEffects moved to
  * src/lib/safety-alert-resolution.ts so the auto-decision threshold
  * (SAFETY_AUTO_REJECT_THRESHOLD) lives in one canonical spot. */
 
@@ -1822,9 +1823,8 @@ function SafetyQueue({ facility }: { facility: string }) {
    * auto-decided the moment its `auto_resolve_at` SLA expires
    * (45-second window). Decision is derived from risk_score:
    *   risk_score >= SAFETY_AUTO_REJECT_THRESHOLD → auto-Reject (protect patient)
-   *   risk_score <  SAFETY_AUTO_REJECT_THRESHOLD → auto-Override (safe to proceed)
-   * Attribution follows the ordering physician on the linked
-   * medication order, not "AI Safety Engine".
+   *   risk_score <  SAFETY_AUTO_REJECT_THRESHOLD → auto-Override, never for an allergy alert
+   * No clinician decided, so it is signed AUTO_DECIDER, never a doctor.
    * ---------------------------------------------------------------- */
   useEffect(() => {
     const FALLBACK_MS = 45_000;
@@ -1843,11 +1843,9 @@ function SafetyQueue({ facility }: { facility: string }) {
       for (const c of due) {
         inflight.add(c.id);
         const score = c.risk_score ?? 50;
-        const status: "Overridden" | "Rejected" =
-          score >= SAFETY_AUTO_REJECT_THRESHOLD ? "Rejected" : "Overridden";
-        const physicianName = await lookupOrderingPhysician(c.medication_order_id);
+        const status = autoDecisionFor(c);
         const base = buildSafetyRationale(c, status, "AI Safety Engine");
-        const rationale = `Risk score ${score}/100 (threshold: score >= ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Override) → ${status}. [SLA auto-resolved on behalf of ${physicianName} — 45s review window expired] ${base}`;
+        const rationale = `Risk score ${score}/100 (threshold: score >= ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Override; allergy = always Reject) → ${status}. [SLA auto-resolved by the simulation, no clinician reviewed it — 45s review window expired] ${base}`;
 
         setItems((prev) =>
           prev.map((row) =>
@@ -1855,7 +1853,7 @@ function SafetyQueue({ facility }: { facility: string }) {
               ? {
                   ...row,
                   status,
-                  decided_by: physicianName,
+                  decided_by: AUTO_DECIDER,
                   decided_at: new Date().toISOString(),
                   rationale,
                 }
@@ -1867,7 +1865,7 @@ function SafetyQueue({ facility }: { facility: string }) {
           .from("clinical_safety_alerts")
           .update({
             status,
-            decided_by: physicianName,
+            decided_by: AUTO_DECIDER,
             decided_at: new Date().toISOString(),
             rationale,
           })
@@ -1880,7 +1878,7 @@ function SafetyQueue({ facility }: { facility: string }) {
         // tick already resolved it, so skip to avoid duplicate cds_overrides
         // and duplicate substitute medication orders.
         if (!error && (updated?.length ?? 0) > 0) {
-          await resolveAlertSideEffects(c, status, physicianName, rationale);
+          await resolveAlertSideEffects(c, status, AUTO_DECIDER, rationale);
           toast.success(`SLA auto-${status.toLowerCase()}: ${c.patient_name ?? c.mrn}`, {
             description: rationale,
           });
@@ -1935,7 +1933,7 @@ function SafetyQueue({ facility }: { facility: string }) {
             <ShieldAlert className="h-4 w-4 text-red-600" /> Intervention & Safety Queue
             <InfoHint
               className="ml-1.5"
-              text={`Fires whenever an order or NLP-extracted code conflicts with a documented patient allergy or a dangerous drug-drug interaction. Drug-Allergy checks are governed by the Drug-Allergy pair registry (see Value Set Library → any pair under "Safety Alerts Engine · Drug-Allergy" — Penicillin, Sulfa, Cephalosporin, NSAID-hypersensitivity, Iodine-contrast, …). Other rules use published Safety value sets (Anticoagulants, NSAIDs, High-Acuity, Sepsis). A clinician can manually Override or Reject within 45 seconds; after that, the SLA auto-resolves it using a computed risk score — ${SAFETY_AUTO_REJECT_THRESHOLD}/100 or higher auto-Rejects, below ${SAFETY_AUTO_REJECT_THRESHOLD} auto-Overrides. Showing the latest 15 alerts for the selected facility scope.`}
+              text={`Fires whenever an order or NLP-extracted code conflicts with a documented patient allergy or a dangerous drug-drug interaction. Drug-Allergy checks are governed by the Drug-Allergy pair registry (see Value Set Library → any pair under "Safety Alerts Engine · Drug-Allergy" — Penicillin, Sulfa, Cephalosporin, NSAID-hypersensitivity, Iodine-contrast, …). Other rules use published Safety value sets (Anticoagulants, NSAIDs, High-Acuity, Sepsis). A clinician can manually Override or Reject within 45 seconds; after that, the SLA auto-resolves it using a computed risk score — ${SAFETY_AUTO_REJECT_THRESHOLD}/100 or higher auto-Rejects, below ${SAFETY_AUTO_REJECT_THRESHOLD} auto-Overrides, except allergy alerts, which are always rejected. Automatic decisions are signed Auto (simulation). Showing the latest 15 alerts for the selected facility scope.`}
             />
           </h2>
         </div>
@@ -1983,7 +1981,7 @@ function SafetyQueue({ facility }: { facility: string }) {
                           : "border-amber-200 bg-amber-50 text-amber-700"
                       }`}
                     >
-                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : "Drug-Allergy"}
+                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : c.kind}
                     </span>
                     <span className="font-mono text-[11px] text-slate-500">{c.mrn}</span>
                     <span className="text-sm font-semibold text-slate-900">{c.patient_name}</span>
@@ -1997,6 +1995,10 @@ function SafetyQueue({ facility }: { facility: string }) {
                         Co-prescribed <span className="font-semibold">{c.drug}</span> +{" "}
                         <span className="font-semibold">{c.drug_b}</span> —{" "}
                         <span className="font-mono text-[11px]">{c.family}</span>.
+                      </>
+                    ) : c.kind === "Clinical-Acuity" ? (
+                      <>
+                        <span className="font-semibold">{c.drug}</span> — {c.family}
                       </>
                     ) : (
                       <>
@@ -2021,7 +2023,7 @@ function SafetyQueue({ facility }: { facility: string }) {
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     {(() => {
                       const score = c.risk_score ?? 50;
-                      const willReject = score >= SAFETY_AUTO_REJECT_THRESHOLD;
+                      const willReject = autoDecisionFor(c) === "Rejected";
                       const tone = willReject
                         ? "border-red-300 bg-red-50 text-red-700"
                         : "border-emerald-300 bg-emerald-50 text-emerald-700";

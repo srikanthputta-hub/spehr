@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SlaCountdown } from "@/components/patient/SlaCountdown";
 import {
   SAFETY_AUTO_REJECT_THRESHOLD,
+  autoDecisionFor,
   buildSafetyRationale,
   resolveAlertSideEffects,
   type DbSafetyAlert,
@@ -118,7 +119,7 @@ export function PatientSafetyAlertQueue({
       <div className="space-y-2 p-4">
         {items.map((c) => {
           const score = c.risk_score ?? 50;
-          const willReject = score >= SAFETY_AUTO_REJECT_THRESHOLD;
+          const willReject = autoDecisionFor(c) === "Rejected";
           const scoreTone = willReject
             ? "border-red-300 bg-red-50 text-red-700"
             : "border-emerald-300 bg-emerald-50 text-emerald-700";
@@ -137,7 +138,7 @@ export function PatientSafetyAlertQueue({
                           : "border-amber-200 bg-amber-50 text-amber-700"
                       }`}
                     >
-                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : "Drug-Allergy"}
+                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : c.kind}
                     </span>
                   </div>
                   <div className="mt-1.5 text-sm text-slate-800">
@@ -146,6 +147,10 @@ export function PatientSafetyAlertQueue({
                         Co-prescribed <span className="font-semibold">{c.drug}</span> +{" "}
                         <span className="font-semibold">{c.drug_b}</span> —{" "}
                         <span className="font-mono text-[11px]">{c.family}</span>.
+                      </>
+                    ) : c.kind === "Clinical-Acuity" ? (
+                      <>
+                        <span className="font-semibold">{c.drug}</span> — {c.family}
                       </>
                     ) : (
                       <>

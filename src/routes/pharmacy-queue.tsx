@@ -13,7 +13,7 @@ import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
 import { SlaCountdown } from "@/components/patient/SlaCountdown";
-import { SAFETY_AUTO_REJECT_THRESHOLD } from "@/lib/safety-alert-resolution";
+import { autoDecisionFor, SAFETY_AUTO_REJECT_THRESHOLD } from "@/lib/safety-alert-resolution";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -22,6 +22,7 @@ import { severityRowVariants } from "@/components/common/SeverityRow";
 
 type HeldAlert = {
   id: string;
+  kind: string;
   medication_order_id: string | null;
   auto_resolve_at: string | null;
   risk_score: number | null;
@@ -205,7 +206,7 @@ function PharmacyQueue() {
     const load = async () => {
       const { data } = await supabase
         .from("clinical_safety_alerts")
-        .select("id, medication_order_id, auto_resolve_at, risk_score, created_at")
+        .select("id, kind, medication_order_id, auto_resolve_at, risk_score, created_at")
         .eq("status", "Pending Review")
         .in("medication_order_id", heldOrderIds);
       if (!active) return;
@@ -399,12 +400,9 @@ function PharmacyQueue() {
   // Real medication_orders rows win; otherwise fall back to the same
   // deterministic per-MRN panel the admission randomizer would have seeded.
   const recentDispensed: DispensedFeedRow[] = useMemo(() => {
-    // Real, per-row verification actor — a real PharmD's name for a manual
-    // approval, or the honestly-labeled automated-verification string
-    // cascadeMed() stamps after the Safety Alerts Engine check clears (see
-    // `medication_orders.verified_by`). NEVER fabricate a pharmacist
-    // credential for a row nobody/nothing actually verified: say so
-    // plainly instead.
+    // Per-row verification actor (`medication_orders.verified_by`): the PharmD who approved it here, or the
+    // facility's pharmacist marked "(simulated)" that the database records when automation dispenses it. A row
+    // without one says so plainly.
     const rows: DispensedFeedRow[] = [];
     for (const o of dispensed) {
       if ((o.facility_name ?? facility) !== facility) continue;
@@ -489,7 +487,7 @@ function PharmacyQueue() {
               approved_at: new Date().toISOString(),
               // Real verification record — the actual logged-in PharmD who
               // reviewed this order, not a fabricated name.
-              verified_by: pharm?.name ? `${pharm.name}, PharmD` : null,
+              verified_by: pharm?.name ?? null,
             } as any)
           : { status: newStatus },
       )
@@ -616,7 +614,7 @@ function PharmacyQueue() {
                           const alert = heldAlertByOrderId.get(o.id);
                           if (alert) {
                             const score = alert.risk_score ?? 50;
-                            const willReject = score >= SAFETY_AUTO_REJECT_THRESHOLD;
+                            const willReject = autoDecisionFor(alert) === "Rejected";
                             return (
                               <span className="inline-flex items-center gap-1 flex-wrap justify-end">
                                 <StatusBadge

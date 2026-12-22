@@ -23,6 +23,13 @@ export function SlaCountdown({
     ? new Date(autoResolveAt).getTime()
     : new Date(createdAt).getTime() + TOTAL_MS;
   const remaining = Math.max(0, end - nowTs);
+  // A hold that waits for something else (a head CT result) is not on the 45-second clock.
+  if (remaining > 5 * TOTAL_MS)
+    return (
+      <div className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+        On hold · waiting for result
+      </div>
+    );
   const secs = Math.ceil(remaining / 1000);
   const mm = Math.floor(secs / 60);
   const ss = secs % 60;
