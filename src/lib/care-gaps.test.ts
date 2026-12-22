@@ -406,9 +406,7 @@ describe("the seven data order sets", () => {
     ].map((m) => m[1]),
   );
   const radiology = new Set(
-    [...read("../components/physician/RadiologyOrderPanel.tsx").matchAll(/snomed: "(\d+)"/g)].map(
-      (m) => m[1],
-    ),
+    [...read("./order-placement.ts").matchAll(/snomed: "(\d+)"/g)].map((m) => m[1]),
   );
   const labs = new Set(LAB_LOINC.map((l) => l.code));
 

@@ -10,6 +10,14 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Medication safety: the database now checks every medication order on every path (`medication_safety_gate`). A drug
+  that conflicts with a charted allergy, or an antithrombotic for an acute stroke before a head CT excludes
+  haemorrhage, is held with its safety alert and cannot be dispensed or administered unless a named person overrides
+  it with a reason. Home medications are recorded as `Home Medication`, never given automatically. Automatic alert
+  decisions are signed "Auto (simulation)", never a doctor, and never override an allergy alert. A pharmacist
+  verification is recorded before a dose is dispensed. Order entry warns when a drug is chosen, has dose, route,
+  frequency and an imaging tab, and closes its suggestion list on select; suggested order sets can be ordered, and
+  dismissing one needs a reason. Migration `20261222160000_medication_safety.sql`.
 - Network dashboard: the most-ordered lists are complete for every facility and window, close with an "Other" row
   and show one bar per drug whatever its salt; value set uses also count the uses that name a set in their
   settings; the authoring pipeline leaves out finished packets; labels say what a figure really covers. Migration

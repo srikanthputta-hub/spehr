@@ -35,6 +35,9 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SemanticAutocomplete, type Suggestion } from "@/components/physician/SemanticAutocomplete";
 import { CdsHookAlert } from "@/components/physician/CdsHookAlert";
+import { OrderSafetyPanel } from "@/components/patient/OrderSafetyPanel";
+import { useOrderSafety } from "@/hooks/useOrderSafety";
+import { placeMedicationOrder } from "@/lib/order-placement";
 import { InfoHint } from "@/components/ui/info-hint";
 import { OrderPanelPicker } from "@/components/physician/OrderPanelPicker";
 import { RadiologyOrderPanel } from "@/components/physician/RadiologyOrderPanel";
@@ -329,12 +332,27 @@ function PhysicianBoard() {
     setDestination(TRANSFER_DESTINATIONS.find((d) => d !== facility) ?? "Outside Network");
   }, [selectedMrn]);
 
+  // Allergy and interaction alerts for the drug being ordered, shown as it is chosen.
+  const orderSafety = useOrderSafety(selected?.mrn, drug, drugCode?.code);
+  const [overrideReason, setOverrideReason] = useState("");
+  useEffect(() => setOverrideReason(""), [drug, selectedMrn]);
+
   const submitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitOrderLockRef.current) return;
     if (!selected) return;
     if (!drug.trim() || !dose.trim()) {
       toast.error("Drug name and dose are required");
+      return;
+    }
+    if (orderSafety.state === "checking") {
+      toast.info("Still checking allergies and interactions, try again in a moment");
+      return;
+    }
+    if (orderSafety.alerts.length > 0 && !overrideReason.trim()) {
+      toast.error("Safety alert", {
+        description: "Give a reason to order this drug, or choose another one.",
+      });
       return;
     }
     submitOrderLockRef.current = true;
@@ -346,61 +364,31 @@ function PhysicianBoard() {
     // against a stale pick from a previous drug name.
     const confirmedCode = drugCode && drugCode.display === drug.trim() ? drugCode : null;
     try {
-      // Duplicate-order guard (H2 QA fix): same patient + same drug/dose/
-      // route/frequency within a short window almost certainly means a
-      // double-click/double-submit, not two genuinely separate orders.
-      const dup = await findRecentDuplicateOrder({
-        mrn: selected.mrn,
-        table: "medication_orders",
-        matchColumns: {
-          drug_name: drug.trim(),
+      const placed = await placeMedicationOrder(
+        {
+          mrn: selected.mrn,
+          name: patientName,
+          facility: facility ?? "Memorial Hospital",
+          indication: selected.diagnosis || selected.chief_complaint,
+        },
+        {
+          name: drug.trim(),
+          code: confirmedCode?.code,
+          codeDisplay: confirmedCode?.display,
+          codingSource: "physician-cpoe-picker",
           dose: dose.trim(),
           route,
           frequency: freq,
         },
-      });
-      if (dup.isDuplicate && !confirmDuplicateOrder(dup.ageSeconds ?? 0)) {
-        return;
-      }
-      const { data: inserted, error } = await supabase
-        .from("medication_orders")
-        .insert({
-          patient_name: patientName,
-          mrn: selected.mrn,
-          patient_mrn: selected.mrn,
-          facility_name: facility ?? "Memorial Hospital",
-          drug_name: drug.trim(),
-          medication_name: drug.trim(),
-          dose: dose.trim(),
-          route,
-          frequency: freq,
+        {
+          clinician: md.name,
           status: "PENDING_VERIFICATION",
-          ordering_physician: md.name,
-          ordered_by: md.name,
-          // Write the RxNorm code atomically at order-creation time when the
-          // physician actually picked a SemanticAutocomplete suggestion —
-          // don't leave it to the async autoCodeMedication recode below,
-          // which re-resolves from the drug name and could in principle
-          // land on a different concept than the one just picked.
-          rxnorm_code: confirmedCode?.code ?? null,
-          rxnorm_display: confirmedCode?.display ?? null,
-          coding_source: confirmedCode ? "physician-cpoe-picker" : null,
-          coded_at: confirmedCode ? new Date().toISOString() : null,
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-      // Fallback path: only re-code in the background when the order
-      // somehow arrived without a pre-resolved code (e.g. the second,
-      // plain-text "Write Orders" entry point in the actions modal, or
-      // AUTO API being off so SemanticAutocomplete never offered picks).
-      if (inserted?.id && !confirmedCode) {
-        autoCodeMedication(drug.trim(), {
-          resourceId: inserted.id,
-          mrn: selected.mrn,
-          resolver: "physician-cpoe",
-        });
-      }
+          orderedBy: md.name,
+          alerts: orderSafety.alerts,
+          overrideReason,
+        },
+      );
+      if (!placed) return;
       toast.success("Order routed to Pharmacy queue", {
         description: `${drug.trim()} ${dose.trim()} ${route} ${freq}`,
       });
@@ -757,7 +745,12 @@ function PhysicianBoard() {
                     </button>
                   </div>
                   {selected && (
-                    <div className="col-span-12">
+                    <div className="col-span-12 space-y-2">
+                      <OrderSafetyPanel
+                        safety={orderSafety}
+                        reason={overrideReason}
+                        onReason={setOverrideReason}
+                      />
                       <CdsHookAlert
                         drugName={drug}
                         mrn={selected.mrn}
@@ -1131,6 +1124,11 @@ function PhysicianBoard() {
                         </select>
                       </Field>
                     </div>
+                    <OrderSafetyPanel
+                      safety={orderSafety}
+                      reason={overrideReason}
+                      onReason={setOverrideReason}
+                    />
                     <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                       Routes to Pharmacy at{" "}
                       <span className="font-semibold">{facility ?? "Memorial Hospital"}</span> as{" "}

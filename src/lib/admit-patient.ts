@@ -16,6 +16,7 @@ import {
   suggestedRootConceptForStorage,
 } from "@/lib/value-set-registry";
 import { matchAdmissionDiagnosisToPublishedValueSet } from "@/lib/diagnosis-value-set-map";
+import { HOME_MEDICATION_STATUS } from "@/lib/safety-alerts-engine";
 import type { Database } from "@/integrations/supabase/types";
 
 export interface AdmitInput {
@@ -581,13 +582,13 @@ async function upsertMedicationOrderCode(args: {
       coding_source: "admission-intake-picker",
       coded_at: new Date().toISOString(),
       term_status: "pending",
-      status: "PENDING_PHARMACY",
       created_by_type: "human",
     };
     if (existing?.id) {
       await supabase.from("medication_orders").update(row).eq("id", existing.id);
     } else {
-      await supabase.from("medication_orders").insert(row);
+      // Taken at home: recorded for reconciliation, not an inpatient order.
+      await supabase.from("medication_orders").insert({ ...row, status: HOME_MEDICATION_STATUS });
     }
   } catch (e) {
     console.warn("[admit] medication code write failed for", args.drugName, e);

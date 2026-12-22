@@ -33,7 +33,7 @@ import { VITALS_LOINC } from "@/lib/vitals-loinc-map";
 import { lookupLabLoinc } from "@/lib/lab-loinc-map";
 import { lookupDrugRxnorm, leadingDrugToken } from "@/lib/drug-rxnorm-map";
 import { validateStreamCodes, type StreamKey, type CodeInput } from "@/lib/nlp-validate";
-import { runMedicationOrderRules } from "@/lib/safety-alerts-engine";
+import { HOME_MEDICATION_STATUS, runMedicationOrderRules } from "@/lib/safety-alerts-engine";
 
 /**
  * Stream C helper: hardcoded map first, then live RxNorm with an exact
@@ -401,12 +401,14 @@ export async function runSixStreamPipeline(
           coding_source: "nlp-stream-c",
           coded_at: new Date().toISOString(),
           term_status: "pending",
-          status: "PENDING_PHARMACY",
         };
         if (existing?.id) {
           await supabase.from("medication_orders").update(row).eq("id", existing.id);
         } else {
-          await supabase.from("medication_orders").insert(row);
+          // Taken at home: recorded for reconciliation, not an inpatient order.
+          await supabase
+            .from("medication_orders")
+            .insert({ ...row, status: HOME_MEDICATION_STATUS });
         }
         streamC.count++;
         streamC.items.push({ name: drugName, rxnorm_code: rx.code, rxnorm_display: rx.display });

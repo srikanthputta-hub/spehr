@@ -1,7 +1,8 @@
 /**
  * Condition-triggered CDS order-set catalog + matcher.
  *
- * Display-only: no auto-ordering, no writes to order tables. Consumed by
+ * No auto-ordering, no writes to order tables here: a clinician orders the ticked lines on the chart
+ * (`CdsProtocolModal`, order-set-lines.ts). Consumed by
  * `useCdsSuggestionsWatcher` which persists suggestions to localStorage,
  * and by `CdsSuggestionsBanners` which renders them on the patient chart.
  */

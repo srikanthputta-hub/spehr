@@ -1,10 +1,8 @@
 import { useRef, useState } from "react";
 import { Loader2, Send, ChevronDown, Scan } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { InfoHint } from "@/components/ui/info-hint";
-import { resolveConcept, type ResolvedConcept } from "@/lib/terminology-resolver";
-import { confirmDuplicateOrder, findRecentDuplicateOrder } from "@/lib/duplicate-order-guard";
+import { placeImagingOrder, RADIOLOGY_CATALOG } from "@/lib/order-placement";
 
 interface Props {
   mrn: string;
@@ -12,82 +10,6 @@ interface Props {
   facility: string | null;
   diagnosis: string | null;
   physicianName?: string;
-}
-
-// SNOMED CT procedure codes for common imaging studies. Internal consistency
-// matters more than perfect real-world accuracy — the partner Imaging center
-// keys result DiagnosticReports back to us via `basedOn` on the ServiceRequest,
-// not by matching these codes.
-const RADIOLOGY_CATALOG: Array<{
-  exam: string;
-  modality: "XR" | "CT" | "MRI" | "US";
-  bodyPart: string;
-  snomed: string;
-  snomedDisplay: string;
-}> = [
-  {
-    exam: "Chest X-ray",
-    modality: "XR",
-    bodyPart: "Chest",
-    snomed: "399208008",
-    snomedDisplay: "Plain chest X-ray",
-  },
-  {
-    exam: "Knee X-ray",
-    modality: "XR",
-    bodyPart: "Knee",
-    snomed: "168731009",
-    snomedDisplay: "Plain X-ray of knee",
-  },
-  {
-    exam: "CT Head",
-    modality: "CT",
-    bodyPart: "Head",
-    snomed: "169069000",
-    snomedDisplay: "Computed tomography of head",
-  },
-  {
-    exam: "CT Chest",
-    modality: "CT",
-    bodyPart: "Chest",
-    snomed: "169070004",
-    snomedDisplay: "Computed tomography of chest",
-  },
-  {
-    exam: "CT Abdomen/Pelvis",
-    modality: "CT",
-    bodyPart: "Abdomen/Pelvis",
-    snomed: "169071000",
-    snomedDisplay: "Computed tomography of abdomen and pelvis",
-  },
-  {
-    exam: "MRI Brain",
-    modality: "MRI",
-    bodyPart: "Brain",
-    snomed: "241601008",
-    snomedDisplay: "MRI of brain",
-  },
-  {
-    exam: "MRI Spine",
-    modality: "MRI",
-    bodyPart: "Spine",
-    snomed: "241645009",
-    snomedDisplay: "MRI of spine",
-  },
-  {
-    exam: "Abdominal Ultrasound",
-    modality: "US",
-    bodyPart: "Abdomen",
-    snomed: "45036003",
-    snomedDisplay: "Ultrasonography of abdomen",
-  },
-];
-
-function slugifyExam(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 export function RadiologyOrderPanel({
@@ -125,143 +47,15 @@ export function RadiologyOrderPanel({
     submitLockRef.current = true;
     setSubmitting(true);
     try {
-      // Duplicate-order guard: same patient + same exam type within a
-      // short window almost certainly means a double-click/double-submit,
-      // not two genuinely separate orders.
-      const dup = await findRecentDuplicateOrder({
-        mrn,
-        table: "radiology_orders",
-        matchColumns: { exam_type: chosen.exam },
-      });
-      if (dup.isDuplicate && !confirmDuplicateOrder(dup.ageSeconds ?? 0)) {
-        return;
-      }
-      const { data, error } = await supabase
-        .from("radiology_orders")
-        .insert({
-          patient_mrn: mrn,
-          patient_name: patientName,
-          facility_name: facility,
-          requested_by: physicianName ?? "Physician",
-          exam_type: chosen.exam,
-          modality: chosen.modality,
-          body_part: chosen.bodyPart,
-          clinical_indication: trimmed,
-          status: "ordered",
-          snomed_code: chosen.snomed,
-          snomed_display: chosen.snomedDisplay,
-          source: "spehr",
-          created_by_type: "human",
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-
-      // Best-effort, like the ICD-10 stamp below: record "with contrast"
-      // on CT orders (drives CT abdomen/pelvis 74177 vs 74176 billing).
-      if (chosen.modality === "CT" && withContrast && data?.id) {
-        const { error: contrastErr } = await supabase
-          .from("radiology_orders")
-          .update({ contrast: true })
-          .eq("id", data.id);
-        if (contrastErr) console.warn("[radiology] contrast flag not saved", contrastErr.message);
-      }
-
-      // Best-effort: resolve the free-text clinical indication to ICD-10
-      // via UMLS. Runs after the insert so we can stamp the row; won't
-      // block the toast/UX if it misses or errors.
-      let coded: ResolvedConcept | null = null;
-      try {
-        coded = await resolveConcept(trimmed, "ICD10CM", {
-          resourceType: "radiology_order",
-          resourceId: data?.id,
-          mrn,
-          resolver: "radiology-order-panel",
-        });
-        if (coded && data?.id) {
-          await supabase
-            .from("radiology_orders")
-            .update({
-              indication_icd10_code: coded.code,
-              indication_icd10_display: coded.display,
-              indication_icd10_confidence: coded.confidence,
-            })
-            .eq("id", data.id);
-        }
-      } catch (codeErr) {
-        console.warn(
-          "[radiology] ICD-10 resolution failed",
-          codeErr instanceof Error ? codeErr.message : codeErr,
-        );
-      }
-
-      // Push a FHIR ServiceRequest to the shared server so the sibling
-      // Health Hub Suite imaging pipeline receives the order. Stable id
-      // per (mrn, exam) so re-submits idempotently PUT the same resource.
-      const svcId = `radsvc-${mrn}-${slugifyExam(chosen.exam)}`;
-      const svcReq = {
-        resourceType: "ServiceRequest",
-        id: svcId,
-        meta: { tag: [{ system: "urn:spehr:source", code: "spehr" }] },
-        status: "active",
-        intent: "order",
-        category: [
-          {
-            coding: [{ system: "http://snomed.info/sct", code: "363679005", display: "Imaging" }],
-          },
-        ],
-        code: {
-          coding: [
-            {
-              system: "http://snomed.info/sct",
-              code: chosen.snomed,
-              display: chosen.snomedDisplay,
-            },
-          ],
-          text: chosen.exam,
-        },
-        subject: { reference: `Patient/${mrn}` },
-        reasonCode: [
-          {
-            text: trimmed,
-            coding: coded
-              ? [
-                  {
-                    system: "http://hl7.org/fhir/sid/icd-10-cm",
-                    code: coded.code,
-                    display: coded.display,
-                  },
-                ]
-              : undefined,
-          },
-        ],
-        authoredOn: new Date().toISOString(),
-        requester: { display: physicianName ?? "Physician" },
-      };
-      try {
-        await supabase.functions.invoke("fhir-proxy", {
-          body: {
-            method: "PUT",
-            path: `/ServiceRequest/${svcId}`,
-            body: svcReq,
-          },
-        });
-        // Best-effort: also stamp the FHIR id back onto the row.
-        if (data?.id) {
-          await supabase
-            .from("radiology_orders")
-            .update({ svcreq_fhir_id: svcId })
-            .eq("id", data.id);
-        }
-      } catch (pushErr) {
-        console.warn(
-          "[radiology] FHIR push failed",
-          pushErr instanceof Error ? pushErr.message : pushErr,
-        );
-      }
+      const id = await placeImagingOrder(
+        { mrn, name: patientName ?? mrn, facility, indication: diagnosis },
+        chosen,
+        { indication: trimmed, withContrast, clinician: physicianName ?? "Physician" },
+      );
+      if (!id) return;
 
       toast.success(`${chosen.exam} ordered`, {
-        description: `Routed to imaging queue · order ${data?.id?.slice(0, 8)}`,
+        description: `Routed to imaging queue · order ${id.slice(0, 8)}`,
       });
       setIndication(diagnosis ?? "");
       setWithContrast(false);
