@@ -132,13 +132,13 @@ const LAB_PROFILE: Record<
     specimen: "Citrated Plasma (blue top, 3.2%)",
     method: "Optical clot detection, ISI-corrected",
     tat: "≤ 60 min",
-    loinc: "5902-2",
+    loinc: "6301-6",
   },
   Lactate: {
     specimen: "Arterial / Venous whole blood, fluoride",
     method: "Enzymatic amperometric (lactate oxidase)",
     tat: "≤ 20 min STAT",
-    loinc: "2532-0",
+    loinc: "2524-7",
   },
   Fibrinogen: {
     specimen: "Citrated Plasma (blue top)",

@@ -1652,8 +1652,8 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     snomed: { code: "29857009", display: "Chest pain" },
     labs: [
       { code: "10839-9", display: "Troponin I, cardiac" },
-      { code: "2157-6", display: "Creatine kinase MB" },
-      { code: "33747-0", display: "ECG 12-lead" },
+      { code: "13969-1", display: "Creatine kinase MB" },
+      { code: "11524-6", display: "ECG 12-lead" },
     ],
     meds: [
       { code: "1191", display: "Aspirin 325 mg PO ×1" },
@@ -1666,8 +1666,8 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     snomed: { code: "267036007", display: "Dyspnea" },
     labs: [
       { code: "33762-6", display: "NT-proBNP" },
-      { code: "2703-7", display: "Arterial blood gas" },
-      { code: "24627-2", display: "Chest X-ray" },
+      { code: "24336-0", display: "Arterial blood gas" },
+      { code: "30745-4", display: "Chest X-ray" },
     ],
   },
   {
@@ -1676,7 +1676,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     snomed: { code: "233604007", display: "Pneumonia" },
     labs: [
       { code: "57021-8", display: "CBC with differential" },
-      { code: "24627-2", display: "Chest X-ray" },
+      { code: "30745-4", display: "Chest X-ray" },
       { code: "600-7", display: "Blood culture ×2" },
     ],
     meds: [
@@ -1692,7 +1692,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
       { code: "24323-8", display: "Comprehensive metabolic panel" },
       { code: "1742-6", display: "ALT (SGPT)" },
       { code: "1920-8", display: "AST (SGOT)" },
-      { code: "2243-4", display: "Lipase" },
+      { code: "3040-3", display: "Lipase" },
     ],
   },
   {
@@ -1702,7 +1702,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     labs: [
       { code: "57021-8", display: "CBC with differential" },
       { code: "600-7", display: "Blood culture ×2" },
-      { code: "5811-5", display: "Urinalysis" },
+      { code: "24356-8", display: "Urinalysis" },
     ],
     meds: [{ code: "161", display: "Acetaminophen 650 mg PO q6h prn fever" }],
   },
@@ -1712,8 +1712,8 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     snomed: { code: "230690007", display: "Cerebrovascular accident" },
     labs: [
       { code: "2160-0", display: "Creatinine" },
-      { code: "5894-1", display: "PT/INR" },
-      { code: "24590-2", display: "CT head without contrast" },
+      { code: "6301-6", display: "PT/INR" },
+      { code: "30799-1", display: "CT head without contrast" },
     ],
   },
   {
@@ -1734,7 +1734,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     kw: /headache|migraine|h\/a\b/i,
     icd10: { code: "R51", display: "Headache" },
     snomed: { code: "25064002", display: "Headache" },
-    labs: [{ code: "24590-2", display: "CT head without contrast" }],
+    labs: [{ code: "30799-1", display: "CT head without contrast" }],
   },
   {
     kw: /back pain|lumbago|low back/i,
@@ -1746,7 +1746,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     icd10: { code: "N39.0", display: "Urinary tract infection, site unspecified" },
     snomed: { code: "68566005", display: "Urinary tract infectious disease" },
     labs: [
-      { code: "5811-5", display: "Urinalysis" },
+      { code: "24356-8", display: "Urinalysis" },
       { code: "630-4", display: "Urine culture" },
     ],
     meds: [{ code: "10180", display: "Ceftriaxone 1 g IV ×1" }],
@@ -1757,7 +1757,7 @@ const NLP_ENRICH: NlpEnrichRule[] = [
     snomed: { code: "84114007", display: "Heart failure" },
     labs: [
       { code: "33762-6", display: "NT-proBNP" },
-      { code: "24627-2", display: "Chest X-ray" },
+      { code: "30745-4", display: "Chest X-ray" },
     ],
     meds: [{ code: "4603", display: "Furosemide 40 mg IV ×1" }],
   },

@@ -10,6 +10,12 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- Lab LOINC codes: "Lactate" results no longer carry 2532-0 (lactate dehydrogenase) or the invalid 2519-9;
+  they use 2524-7. "PT/INR", whose value is an INR, uses 6301-6 instead of 5902-2 (prothrombin time in
+  seconds). The simulated arterial blood gas pH uses 2744-1. `lab-loinc-map.ts` no longer reads "Hemoglobin
+  A1c", "Urine WBC", "Synovial Fluid WBC" or "Creatine kinase MB" as hemoglobin, blood WBC or total CK, and
+  eight wrong suggestion codes on the System Admin audit are corrected. Migration
+  `20261222140000_lab_loinc_fixes.sql` corrects the function and the existing rows.
 - Coded-data defects (Phase 0 audit): cephalosporin allergens (cefazolin, ceftriaxone, cefepime,
   cephalexin, cefuroxime, cefdinir, "cephalosporin") no longer map to SNOMED 764146007 "Penicillin" in
   `allergen-map.ts`; they use SNOMED codes validated active in the International 20260701 release. Other
