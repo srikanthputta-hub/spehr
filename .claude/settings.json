@@ -166,7 +166,13 @@
       "Bash(npx @claude-flow*)",
       "Bash(npx claude-flow*)",
       "Bash(node .claude/*)",
-      "mcp__claude-flow__*"
+      "mcp__claude-flow__*",
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__apply_migration",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__query_logs",
+      "mcp__Supabase__get_edge_function",
+      "mcp__Supabase__list_edge_functions"
     ],
     "deny": [
       "Read(./.env)",
