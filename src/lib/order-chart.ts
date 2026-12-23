@@ -6,9 +6,18 @@ import { supabase } from "@/integrations/supabase/client";
 import { allergyList, allergySummary } from "@/lib/allergies";
 import { checkDrugDisease, checkDrugDiseaseFromValueSets } from "@/lib/contraindications";
 import { labLoincAliases } from "@/lib/lab-loinc-map";
-import { alertText, itemName, type OrderItem, type OrderWarning } from "@/lib/order-basket";
+import {
+  alertText,
+  itemName,
+  takesContrast,
+  type MedItem,
+  type OrderItem,
+  type OrderWarning,
+  type WarningTier,
+} from "@/lib/order-basket";
 import { previewMedicationOrder, type FireInput } from "@/lib/safety-alerts-engine";
 import { formatDateTime } from "@/lib/format";
+import { courseEnded, parseFrequency } from "@/lib/worklists";
 import { sameDrug } from "../../supabase/functions/_shared/safety-alerts-matching";
 
 export type ChartOrder = {
@@ -31,6 +40,8 @@ export type ChartOrder = {
   modality: string;
   snomedDisplay: string;
   verifiedAt: string | null;
+  /** Discontinued after a dose was given: that dose stays on record, no other follows. */
+  stoppedAt: string | null;
   fhirId: string | null;
 };
 
@@ -38,6 +49,8 @@ export type Renal = { creatinine: number; egfr: number | null; at: string };
 export type ChartAlert = { id: string; text: string };
 
 export type OrderChart = {
+  /** Null when not recorded. */
+  age: number | null;
   allergies: string;
   hasAllergies: boolean;
   contrastAllergy: string | null;
@@ -52,6 +65,18 @@ export const isClosed = (status: string) =>
   /^(administered|home medication|reported|resulted|completed|final|cancel|discontinu|denied|void|stopped|entered in error)/i.test(
     status.trim(),
   );
+/**
+ * Given at least once and still running: the nurses' list keeps asking for its next dose, so it is therapy to count, and
+ * to stop, although the order's status is "Administered". Pure.
+ */
+export const isOngoing = (o: ChartOrder, now = Date.now()): boolean =>
+  o.kind === "med" &&
+  /^administered$/i.test(o.status.trim()) &&
+  !o.stoppedAt &&
+  ["interval", "prn"].includes(parseFrequency(o.frequency)?.kind ?? "") &&
+  !courseEnded(o.duration, o.resultedAt, now);
+/** Something is left to carry out. */
+export const isActive = (o: ChartOrder) => !isClosed(o.status) || isOngoing(o);
 const isCancelled = (status: string) =>
   /^(cancel|discontinu|denied|void|stopped|entered in error)/i.test(status.trim());
 
@@ -97,6 +122,7 @@ export function chartOrder(kind: ChartOrder["kind"], r: Row): ChartOrder {
     contrast: typeof r.contrast === "boolean" ? r.contrast : null,
     modality: text(r.modality),
     snomedDisplay: text(r.snomed_display),
+    stoppedAt: r.stopped_at ? text(r.stopped_at) : null,
     verifiedAt: r.approved_at ? text(r.approved_at) : null,
     resultedAt:
       r.resulted_at || r.administered_at ? text(r.resulted_at ?? r.administered_at) : null,
@@ -170,6 +196,7 @@ export async function loadOrderChart(mrn: string): Promise<OrderChart> {
   const creatinine = cr ? creatinineValue(text(cr.result_value))! : 0;
   const sex = [p.biological_sex, p.gender].map(text).find((s) => /^[mf]/i.test(s)) ?? null;
   return {
+    age: p.age == null ? null : Number(p.age),
     allergies: allergySummary(source),
     hasAllergies: list.length > 0,
     contrastAllergy: list.find((a) => a.type === "Contrast")?.name ?? null,
@@ -196,9 +223,95 @@ export async function loadOrderChart(mrn: string): Promise<OrderChart> {
 const LOW_EGFR = 30;
 
 /** Same drug, but not merely the same salt: sodium chloride is not sodium bicarbonate. */
-const duplicateDrug = (a: { code: string; name: string }, b: { code: string; name: string }) =>
+export const duplicateDrug = (
+  a: { code: string; name: string },
+  b: { code: string; name: string },
+) =>
   (!!a.code && a.code === b.code) ||
-  (sameDrug(a, b) && !/^(sodium|potassium|calcium|magnesium)\b/i.test(a.name.trim()));
+  // Each ingredient: acetaminophen is given twice with "hydrocodone / acetaminophen".
+  ingredients(a.name).some((x) =>
+    ingredients(b.name).some(
+      (y) =>
+        sameDrug({ code: "", name: x }, { code: "", name: y }) &&
+        !/^(sodium|potassium|calcium|magnesium|insulin)\b/i.test(x),
+    ),
+  );
+const ingredients = (name: string) =>
+  name
+    .split(/\s*[/+]\s*|\s+and\s+|(?<=[a-z]{4})-(?=[a-z]{5})/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** Cleared by the kidney: what an adult dose needs when they work poorly. Below `limit` mL/min/1.73 m². */
+const RENAL: Array<[RegExp, number, WarningTier, string]> = [
+  [/metformin/i, 30, "interruptive", "Contraindicated: risk of lactic acidosis."],
+  [/ketorolac|toradol/i, 30, "interruptive", "Contraindicated in advanced renal impairment."],
+  [/nitrofurantoin/i, 30, "interruptive", "Does not reach the urine and accumulates."],
+  [
+    /ibuprofen|naproxen|diclofenac|meloxicam|celecoxib|indomet/i,
+    30,
+    "interruptive",
+    "Avoid NSAIDs.",
+  ],
+  [/enoxaparin|lovenox/i, 30, "interruptive", "Accumulates: reduce the dose or use heparin."],
+  [/vancomycin|gentamicin|tobramycin|amikacin/i, 60, "passive", "Dose by level."],
+  [
+    /cef(epime|azolin|tazidime)|piperacillin|meropenem|ampicillin|gabapentin|pregabalin|famotidine|levofloxacin|digoxin|morphine|apixaban|dabigatran|rivaroxaban|tramadol|baclofen|methotrexate|colchicine|allopurinol|acyclovir/i,
+    30,
+    "passive",
+    "Cleared by the kidney: check for a lower dose or longer interval.",
+  ],
+];
+
+/** The offered doses are adult doses for normal kidneys and need no weight. Says so where that does not hold. Pure. */
+export function doseWarnings(i: MedItem, chart: OrderChart): OrderWarning[] {
+  const out: OrderWarning[] = [];
+  if (/\/\s*kg/i.test(i.dose))
+    out.push({
+      id: "dose-weight",
+      tier: "interruptive",
+      title: "No weight recorded",
+      message: `${i.dose} cannot be worked out from this chart. Enter the total dose, or give the measured weight as the reason.`,
+    });
+  if (chart.age !== null && chart.age < 18)
+    out.push({
+      id: "dose-child",
+      tier: "interruptive",
+      title: "Child",
+      message: `Age ${chart.age}: the usual doses offered here are for adults. Confirm the dose for this child.`,
+    });
+  const egfrNow = chart.renal?.egfr;
+  const rule = egfrNow == null ? null : RENAL.find(([d, max]) => d.test(i.name) && egfrNow < max);
+  if (rule)
+    out.push({
+      id: "dose-renal",
+      tier: rule[2],
+      title: "Low kidney function",
+      message: `eGFR ${egfrNow}. ${rule[3]}`,
+    });
+  // Not held by the database: cross-reactivity is low, and withholding the better antibiotic has a price.
+  if (
+    /penicillin|cillin\b|\bpcn\b/i.test(chart.allergies) &&
+    /^\s*(cef|ceph)|penem\b/i.test(i.name)
+  )
+    out.push({
+      id: "allergy-cross",
+      tier: "passive",
+      title: "Penicillin allergy",
+      message: `Cross-reaction with ${i.name} is uncommon (about 2%). Check what the reaction was (${chart.allergies}).`,
+    });
+  if (
+    /codeine|morphine|opioid|opiate/i.test(chart.allergies) &&
+    /tramadol|fentanyl|methadone/i.test(i.name)
+  )
+    out.push({
+      id: "allergy-cross",
+      tier: "passive",
+      title: "Opioid allergy",
+      message: `Another opioid class, but check what the reaction was (${chart.allergies}).`,
+    });
+  return out;
+}
 
 /** Duplicates and imaging contrast: what the chart alone says about ordering this now. Pure. */
 export function chartWarnings(i: OrderItem, chart: OrderChart | null): OrderWarning[] {
@@ -230,8 +343,16 @@ export function chartWarnings(i: OrderItem, chart: OrderChart | null): OrderWarn
     const match = (o: ChartOrder) =>
       identical(o) || duplicateDrug(drug, { code: o.code ?? "", name: o.name });
     const other = open.find(match);
+    const ongoing = same.find((o) => isOngoing(o) && match(o));
     const given = same.find((o) => /^administered/i.test(o.status) && match(o));
     if (other) passive("duplicate-drug", `${other.name} ${other.dose} is already on order.`);
+    else if (ongoing)
+      out.push({
+        id: "duplicate-ongoing",
+        tier: "interruptive",
+        title: "Already being given",
+        message: `${ongoing.name} ${ongoing.dose} ${ongoing.frequency} is still running (last given ${formatDateTime(ongoing.resultedAt ?? ongoing.at)}). Discontinue it in Active orders, or say why both are needed.`,
+      });
     else if (given && hoursSince(given.resultedAt ?? given.at) < 24)
       passive(
         "duplicate-given",
@@ -240,6 +361,7 @@ export function chartWarnings(i: OrderItem, chart: OrderChart | null): OrderWarn
     const home = same.find((o) => /^home medication/i.test(o.status) && match(o));
     if (home)
       passive("duplicate-home", `Takes ${home.name} ${home.dose} at home. Avoid giving both.`);
+    out.push(...doseWarnings(i, chart));
   }
   if (i.kind === "lab") {
     const codes = i.loinc ? labLoincAliases(i.loinc) : [];
@@ -259,12 +381,13 @@ export function chartWarnings(i: OrderItem, chart: OrderChart | null): OrderWarn
         "duplicate-recent",
         `${name} was done ${formatDateTime(recent.resultedAt ?? recent.at)}.`,
       );
-    if (i.contrast && chart.contrastAllergy)
+    // "Radiologist decides" can end in contrast too, and nothing later in the chain checks for it.
+    if (i.contrast !== false && takesContrast(i.exam) && chart.contrastAllergy)
       out.push({
         id: "contrast-allergy",
         tier: "interruptive",
         title: "Contrast allergy",
-        message: `Contrast chosen, and the chart records an allergy to ${chart.contrastAllergy}.`,
+        message: `${i.contrast ? "Contrast chosen" : "Contrast not ruled out"}, and the chart records an allergy to ${chart.contrastAllergy}.`,
       });
     if (i.contrast && chart.renal?.egfr != null && chart.renal.egfr < LOW_EGFR)
       out.push({

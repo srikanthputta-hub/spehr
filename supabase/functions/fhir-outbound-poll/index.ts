@@ -31,6 +31,12 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conditionCategoryFor } from "../_shared/fhir-condition-category.ts";
+import {
+  cancelledLast,
+  labObservationStatus,
+  medicationRequestStatus,
+  serviceRequestStatus,
+} from "../_shared/order-fhir-status.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -483,21 +489,7 @@ function buildEncounterResource(p: any) {
 function buildMedRequest(mrn: string, m: any) {
   const drug = m.drug_name ?? m.medication_name ?? m.drug ?? "medication";
   const raw = String(m.status ?? "").toLowerCase();
-  const status =
-    raw === "administered" || raw === "completed" || raw === "given"
-      ? "completed"
-      : raw.includes("rejected")
-        ? "stopped"
-        : raw === "pending" ||
-            raw === "draft" ||
-            raw === "pending verification" ||
-            raw === "pending_pharmacy"
-          ? "draft"
-          : raw === "cancelled" || raw === "canceled"
-            ? "cancelled"
-            : raw === "stopped" || raw === "discontinued"
-              ? "stopped"
-              : "active";
+  const status = medicationRequestStatus(m.status);
   const medCC = m.rxnorm_code
     ? {
         coding: [
@@ -569,12 +561,7 @@ function buildLabObservation(mrn: string, l: any) {
   return tagged({
     resourceType: "Observation",
     id,
-    status:
-      String(l.status ?? "").toLowerCase() === "resulted" ||
-      String(l.status ?? "").toLowerCase() === "reported" ||
-      value
-        ? "final"
-        : "registered",
+    status: labObservationStatus(l.status, !!value),
     category: [
       {
         coding: [
@@ -624,7 +611,7 @@ function buildLabServiceRequest(mrn: string, l: any) {
   return tagged({
     resourceType: "ServiceRequest",
     id,
-    status: l.result_value ? "completed" : "active",
+    status: serviceRequestStatus(l.status, !!l.result_value),
     intent: "order",
     category: [
       {
@@ -662,7 +649,7 @@ function buildRadiologyServiceRequest(mrn: string, r: any) {
   return tagged({
     resourceType: "ServiceRequest",
     id,
-    status: hasReport ? "completed" : "active",
+    status: serviceRequestStatus(r.status, hasReport),
     intent: "order",
     category: [
       {
@@ -781,7 +768,10 @@ function buildAllergyIntolerance(mrn: string, a: any, reactions: any[]) {
     id: stableIds.allergy(a.substance, mrn),
     clinicalStatus: {
       coding: [
-        { system: "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical", code: "active" },
+        {
+          system: "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+          code: "active",
+        },
       ],
     },
     verificationStatus: {
@@ -1534,9 +1524,7 @@ async function buildEntriesForMrn(
   }
   for (const a of ((allergiesRes as any)?.data ?? []) as any[]) {
     if (!a?.substance) continue;
-    entries.push(
-      entryFor(buildAllergyIntolerance(mrn, a, reactionsByAllergyId.get(a.id) ?? [])),
-    );
+    entries.push(entryFor(buildAllergyIntolerance(mrn, a, reactionsByAllergyId.get(a.id) ?? [])));
   }
 
   // Medications: emit BOTH MedicationRequest (order intent) AND

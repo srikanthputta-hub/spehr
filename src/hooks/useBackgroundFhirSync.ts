@@ -248,7 +248,7 @@ async function buildBundleForMrn(r: Row) {
     supabase
       .from("radiology_orders")
       .select(
-        "id, exam_type, modality, body_part, clinical_indication, snomed_code, snomed_display, report_text, impression, requested_by, ordered_at, resulted_at, created_at",
+        "id, status, exam_type, modality, body_part, clinical_indication, snomed_code, snomed_display, report_text, impression, requested_by, ordered_at, resulted_at, created_at",
       )
       .eq("patient_mrn", r.mrn)
       .order("created_at", { ascending: false })

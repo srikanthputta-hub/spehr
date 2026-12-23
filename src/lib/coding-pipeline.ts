@@ -388,6 +388,8 @@ export async function runSixStreamPipeline(
           .select("id")
           .eq("patient_mrn", mrn)
           .eq("medication_name", drugName)
+          // Only the record of what is taken at home: an inpatient order of the drug keeps its dose and prescriber.
+          .eq("status", HOME_MEDICATION_STATUS)
           .maybeSingle();
         const row: Database["public"]["Tables"]["medication_orders"]["Insert"] = {
           patient_mrn: mrn,

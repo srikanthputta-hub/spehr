@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Loader2, PenLine } from "lucide-react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/common/InlineError";
@@ -14,7 +14,7 @@ import {
   type SignOptions,
   type SignResult,
 } from "@/lib/order-basket";
-import { isClosed, type OrderChart } from "@/lib/order-chart";
+import { isActive, type OrderChart } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import type { SearchHit } from "@/lib/order-search";
 import { cn } from "@/lib/utils";
@@ -97,6 +97,7 @@ export function OrderBasket({
   const favorites = useFavorites(md.name, signing);
   const searchRef = useRef<HTMLInputElement>(null);
   const wasReviewing = useRef(false);
+  const tabsId = useId();
   const reviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -113,7 +114,7 @@ export function OrderBasket({
   }, [reviewing]);
 
   const problems = openProblems(basket);
-  const active = (chart?.orders ?? []).filter((o) => !isClosed(o.status)).length;
+  const active = (chart?.orders ?? []).filter(isActive).length;
 
   const add = async (hit: SearchHit) => {
     const many = hit.type === "Panel" || hit.type === "Order set";
@@ -181,7 +182,18 @@ export function OrderBasket({
     <div onKeyDown={onKeyDown} data-testid="order-basket" className="min-w-0 space-y-3">
       <OrderDataLists />
       {!reviewing && (
-        <div role="tablist" aria-label="Orders" className="flex gap-4 border-b border-slate-200">
+        <div
+          role="tablist"
+          aria-label="Orders"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const next = view === "new" ? "active" : "new";
+            setView(next);
+            document.getElementById(`${tabsId}-${next}`)?.focus();
+          }}
+          className="flex gap-4 border-b border-slate-200"
+        >
           {(
             [
               ["new", `New orders${lines.length ? ` (${lines.length})` : ""}`],
@@ -192,6 +204,8 @@ export function OrderBasket({
               key={v}
               type="button"
               role="tab"
+              id={`${tabsId}-${v}`}
+              tabIndex={view === v ? 0 : -1}
               aria-selected={view === v}
               onClick={() => setView(v)}
               className={cn(
@@ -219,7 +233,8 @@ export function OrderBasket({
         <div
           ref={reviewRef}
           tabIndex={-1}
-          aria-label="Review orders"
+          role="region"
+          aria-label={`Review ${lines.length} orders for ${patient.name}`}
           className="space-y-3 focus:outline-none"
         >
           <h3 className="text-sm font-semibold text-slate-900">
@@ -270,12 +285,13 @@ export function OrderBasket({
                       <button
                         type="button"
                         disabled={signing}
-                        onClick={() =>
+                        onClick={() => {
                           removeLines(
                             mrn,
                             g.lines.map((l) => l.id),
-                          )
-                        }
+                          );
+                          searchRef.current?.focus();
+                        }}
                         className={cn(btnCls, "py-0.5")}
                       >
                         Remove all {g.lines.length}

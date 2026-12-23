@@ -74,6 +74,18 @@ warfarin|5 mg|PO|Daily`
   .split("\n")
   .map((l) => l.split("|"));
 
+export const drugDefaultNames = TABLE.map(([n]) => n);
+
+/** "Amoxicillin-Clavulanate", "amoxicillin and clavulanate" -> "amoxicillin / clavulanate". */
+const spelled = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/\s*[/+]\s*|\s+and\s+|(?<=[a-z]{4})-(?=[a-z]{5})/g, " / ");
+/** Long-acting forms have their own dose and interval. */
+const LONG_ACTING =
+  /\b(er|xr|xl|sr|cr|la|cd)\b|extended|sustained|controlled|delayed|succinate|\bcontin\b/i;
+
 /** "amoxicillin (Oral Pill)" -> { name: "amoxicillin", form: "Oral Pill" }. Pure. */
 export function splitDrugForm(display: string): { name: string; form: string } {
   const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(display.trim());
@@ -91,14 +103,22 @@ function routeOfForm(form: string): string | null {
   return null;
 }
 
-/** Defaults for a drug: its usual ones, else the first strength listed for it ("250 mg Cap"). Pure. */
+/**
+ * Defaults for a drug: its usual ones, else the first strength listed for it ("250 mg Cap"). A combination or a
+ * long-acting form never takes the dose of the plain drug its name starts with, and a drug this list does not know gets
+ * no frequency: "Daily" is the wrong guess for methotrexate. The prescriber has to choose. Pure.
+ */
 export function drugDefaults(name: string, form = "", strengths: string[] = []): DrugDefaults {
-  const n = name.trim().toLowerCase();
-  const row = TABLE.find(([d]) => n.startsWith(d));
+  const n = spelled(name);
+  const found = TABLE.find(([d]) => n.startsWith(d) && !/^[a-z]/.test(n.slice(d.length)));
+  const other =
+    LONG_ACTING.test(`${name} ${form}`) ||
+    (n.includes(" / ") && !found?.[0].includes(" / ") && !/^piperacillin \/ tazobactam/.test(n));
+  const row = other ? undefined : found;
   const formRoute = routeOfForm(form);
   // The usual dose belongs to the usual route: another form keeps its own listed strength.
   if (row && (!formRoute || formRoute === row[2]))
     return { dose: row[1], route: row[2], frequency: row[3] };
   const strength = /[\d.,]+\s*(mg|mcg|g|mEq|units?|mL)\b/i.exec(strengths[0] ?? "")?.[0] ?? "";
-  return { dose: strength, route: formRoute ?? "PO", frequency: row?.[3] ?? "Daily" };
+  return { dose: strength, route: formRoute ?? row?.[2] ?? "", frequency: row?.[3] ?? "" };
 }

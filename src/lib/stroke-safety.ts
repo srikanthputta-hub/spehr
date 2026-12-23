@@ -1,7 +1,8 @@
 /**
  * Antithrombotic drugs in an acute stroke: nothing that thins the blood until a head CT has excluded a haemorrhage.
  * Pure. The database applies the same patterns to every order (medication_safety_gate, migration
- * 20261222160000_medication_safety.sql); medication-safety.db.test.ts keeps the two in step.
+ * 20261222160000_medication_safety.sql, then 20261223150000_order_safety_hardening.sql);
+ * order-safety-hardening.db.test.ts keeps the two in step.
  */
 export const STROKE_CT_RULE = "rule17-antithrombotic-before-ct";
 
@@ -11,7 +12,7 @@ const NOT_CURRENT =
 const ACUTE_STROKE =
   /(^|[^a-z])(stroke|cva|cerebrovascular accident|cerebral infarct|slurr[a-z]* (of )?speech|speech (is )?slurr|(facial|face) droop|hemipar|hemipleg|aphasia|((right|left|one)[- ]sided|unilateral) (weakness|numbness|paralysis))/;
 const ANTITHROMBOTIC =
-  /(^|[^a-z])(aspirin|acetylsalicylic|clopidogrel|ticagrelor|prasugrel|dipyridamole|cilostazol|apixaban|rivaroxaban|edoxaban|dabigatran|warfarin|heparin|enoxaparin|dalteparin|tinzaparin|fondaparinux|argatroban|bivalirudin|alteplase|tenecteplase|reteplase)/;
+  /(^|[^a-z])(aspirin|acetylsalicylic|asa([^a-z]|$)|ecotrin|excedrin|aggrenox|clopidogrel|plavix|ticagrelor|brilinta|prasugrel|effient|cangrelor|eptifibatide|tirofiban|abciximab|dipyridamole|cilostazol|apixaban|eliquis|rivaroxaban|xarelto|edoxaban|savaysa|dabigatran|pradaxa|warfarin|coumadin|jantoven|heparin|enoxaparin|lovenox|dalteparin|fragmin|tinzaparin|fondaparinux|arixtra|argatroban|bivalirudin|alteplase|activase|tenecteplase|tnkase|reteplase)/;
 /** Aspirin, clopidogrel, ticagrelor, prasugrel, dipyridamole, cilostazol (RxNorm). Anticoagulants: the value set. */
 const ANTIPLATELET_CODES = new Set(["1191", "32968", "1116632", "613391", "3521", "21107"]);
 
@@ -29,10 +30,28 @@ export function isAntithrombotic(code: string | null | undefined, name: string):
   return ANTIPLATELET_CODES.has((code ?? "").trim()) || ANTITHROMBOTIC.test(name.toLowerCase());
 }
 
-/** Does a CT impression describe a bleed ("No hemorrhage" does not)? */
+/**
+ * Does a CT impression describe a bleed? A "no ..." covers what follows it up to a stop, a "but", or a new finding after
+ * a comma or a "with" ("No shift, acute hemorrhage" is a bleed). What it misreads is read as a bleed, never as clear.
+ */
 export function ctShowsHaemorrhage(text: string | null | undefined): boolean {
   const t = (text ?? "")
     .toLowerCase()
+    .replace(/,? +(but|however|although|there (is|are)|shows?|demonstrates?) /g, ". ")
+    .replace(
+      /(,| with) *(?=(an?|acute|new|large|small|moderate|tiny|trace|left|right|bilateral|subtle) )/g,
+      ". ",
+    )
     .replace(/(^|[^a-z])(no|without|negative for|absence of)[^a-z][^.;]*/g, " ");
-  return /ha?emorrhag|ha?ematoma|bleed/.test(t);
+  return /ha?emorrhag|ha?ematoma|bleed|(subarachnoid|intraventricular|subdural|epidural) blood|(^|[^a-z])(ich|sah|sdh|edh)([^a-z]|$)/.test(
+    t,
+  );
+}
+
+/** What a head CT found, or "" when it has no report yet: a study without a report clears nobody. */
+export function ctFindings(r: { impression?: string | null; report_text?: string | null }): string {
+  const impression = (r.impression ?? "").trim();
+  return /^(see (the )?report.?)?$/i.test(impression)
+    ? (r.report_text ?? "").replace(/indication:[^\n]*/gi, "").trim()
+    : impression;
 }

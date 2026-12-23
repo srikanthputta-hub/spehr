@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { autoCodeLab, autoCodeMedication } from "@/lib/auto-code";
 import { confirmDuplicateOrder, findRecentDuplicateOrder } from "@/lib/duplicate-order-guard";
 import { alertFamily, riskScoreFor, type FireInput } from "@/lib/safety-alerts-engine";
+import { isReason } from "@/lib/order-basket";
 import { resolveConcept, type ResolvedConcept } from "@/lib/terminology-resolver";
 
 export type OrderPatient = {
@@ -144,7 +145,7 @@ export async function placeMedicationOrder(
   },
 ): Promise<Placed> {
   const reason = (opts.overrideReason ?? "").trim();
-  if (opts.alerts.length > 0 && !reason)
+  if (opts.alerts.length > 0 && !isReason(reason))
     throw new Error("A reason is required to order past a safety alert");
   const dup = await findRecentDuplicateOrder({
     mrn: p.mrn,
