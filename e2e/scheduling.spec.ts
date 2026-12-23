@@ -17,7 +17,7 @@ test("a new appointment starts at the next quarter hour and ends 30 minutes late
   backend,
 }) => {
   const dialog = await openBooking(page);
-  // The browser clock starts at 17:33 in New York.
+  // The browser clock starts at 17:34 in New York.
   await expect(dialog.getByLabel("Start", { exact: true })).toHaveValue("2026-12-21T17:45");
   await expect(dialog.getByText(/Ends .*18:15/)).toBeVisible();
 

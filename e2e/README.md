@@ -15,7 +15,7 @@ The app is the production build on plain Node. Everything behind it is mocked, a
   `backend.writes` after, or `backend.hold("patients")` to keep a table loading.
 - **App server to Supabase** (Network Analytics): the same mock over HTTP, started by `global-setup.ts`, with the
   dashboard fixtures from `src/components/network-dashboard`. It is shared, so writes there are not kept.
-- **Time**: the browser clock starts at 21 Dec 2026, 22:33 UTC, in New York.
+- **Time**: the browser clock starts at 21 Dec 2026, 22:34 UTC, in New York.
 
 Every test also fails on a console error, an uncaught exception or rejection, or a request that nothing mocks.
 

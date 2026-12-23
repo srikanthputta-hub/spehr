@@ -12,7 +12,7 @@ test("invoices write money and dates one way, in the list and on the bill", asyn
   await open(page, "/finance-board");
   const row = page.getByRole("row").filter({ hasText: `INV-${HYPOXIC.mrn.slice(4)}` });
   await expect(row).toContainText("$1,508.85");
-  await expect(row).toContainText("21 Dec 2026, 18:33 UTC");
+  await expect(row).toContainText("21 Dec 2026, 18:34 UTC");
 
   const check = async () => {
     const text = await page.getByRole("main").innerText();

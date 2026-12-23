@@ -9,5 +9,8 @@ export const SERVER_MOCK_URL = `http://127.0.0.1:${SERVER_MOCK_PORT}`;
 export const SUPABASE_HOST = "supabase.e2e.test";
 export const SUPABASE_URL = `http://${SUPABASE_HOST}`;
 
-/** The browser clock starts here in every test. The dashboard fixtures in src are frozen at the same moment. */
-export const NOW = "2026-12-21T22:33:00.000Z";
+/**
+ * Where the clocks of the browser and the app server start: just after the moment the dashboard fixtures in src were
+ * taken. Not at 22:33:00 itself: the Site Manager page rounds the time to a tenth of an hour, and rounds up there.
+ */
+export const NOW = "2026-12-21T22:34:30.000Z";
