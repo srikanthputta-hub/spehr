@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { toastWithUndo } from "@/components/worklists/undo-toast";
 
 type State = { count: number; at: string; dismissed: boolean } | null;
 
@@ -42,13 +43,18 @@ export default function DischargeConformanceBanner({ mrn }: { mrn: string }) {
 
   if (!state || state.dismissed || state.count <= 0) return null;
 
-  const dismiss = () => {
+  const setHidden = (dismissed: boolean) => {
     try {
-      window.localStorage.setItem(keyFor(mrn), JSON.stringify({ ...state, dismissed: true }));
+      window.localStorage.setItem(keyFor(mrn), JSON.stringify({ ...state, dismissed }));
     } catch {
       /* noop */
     }
-    setState({ ...state, dismissed: true });
+    // The banner on screen may belong to another patient by the time of an undo; the listener checks the MRN.
+    window.dispatchEvent(new CustomEvent("spehr:conformance", { detail: { mrn } }));
+  };
+  const dismiss = () => {
+    setHidden(true);
+    toastWithUndo("Code warning dismissed", () => setHidden(false));
   };
 
   return (

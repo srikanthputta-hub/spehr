@@ -15,9 +15,10 @@
  * Purely additive — never replaces existing routing / admission logic.
  */
 import { consultHitsFor, isolationHitsFor, loadDiagnosisCodesForMrn } from "@/lib/patient-codes";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ShieldAlert, Stethoscope, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { toastWithUndo } from "@/components/worklists/undo-toast";
 import {
   loadPublishedValueSetsForConsumer,
   type PublishedValueSetHit,
@@ -50,7 +51,17 @@ function useDismissable(mrn: string, kind: string) {
     }
     setDismissed(true);
   };
-  return { dismissed, dismiss };
+  // The undo may be pressed after the chart has moved on to another patient.
+  const shown = useRef(mrn);
+  shown.current = mrn;
+  const dismissWithUndo = () => {
+    dismiss();
+    toastWithUndo("Suggestion dismissed", () => {
+      window.sessionStorage.removeItem(DISMISS_KEY(mrn, kind));
+      if (shown.current === mrn) setDismissed(false);
+    });
+  };
+  return { dismissed, dismiss, dismissWithUndo };
 }
 
 function useValueSets(): {
@@ -150,7 +161,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
             ))}
           </div>
           <button
-            onClick={consult.dismiss}
+            onClick={consult.dismissWithUndo}
             className="text-sky-700 hover:text-sky-900"
             aria-label="Dismiss"
           >
@@ -192,7 +203,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
             ))}
           </div>
           <button
-            onClick={inp.dismiss}
+            onClick={inp.dismissWithUndo}
             className="text-indigo-700 hover:text-indigo-900"
             aria-label="Dismiss"
           >
