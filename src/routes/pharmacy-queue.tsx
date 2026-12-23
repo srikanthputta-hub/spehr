@@ -526,18 +526,9 @@ function PharmacyQueue() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Pharmacy Workspace: ${pharm.name} | ${pharm.facility}`}
-        badge="Pharmacy · PharmD"
-        subtitle={`${pharm.ward} · Order verification & clinical review`}
+        title="Pharmacy Queue"
+        subtitle={`${pharm.name} · ${pharm.ward} · Order verification & clinical review`}
       />
-      <div className="px-6 pt-3">
-        <Link
-          to="/ancillary-services"
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
-        >
-          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
-        </Link>
-      </div>
       <ModuleRibbon
         module="PHA"
         context={`${facility} · Central Pharmacy`}

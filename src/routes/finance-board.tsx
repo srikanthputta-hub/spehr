@@ -345,9 +345,8 @@ function FinanceBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Finance & Accounts: ${officer.name} | ${officer.facility}`}
-        badge="Finance · Revenue Cycle"
-        subtitle={`${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
+        title="Finance & Accounts"
+        subtitle={`${officer.name} · ${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
       />
 
       {/* KPI strip */}
