@@ -111,20 +111,11 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
         <BoardHeader
           title="Global Network Analytics"
           subtitle="Real-time admission, census, and facility load telemetry"
-          badge="Analytics"
         />
       )}
 
       <section className="mx-auto max-w-[1680px] space-y-6 px-4 py-6 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <CohortCountsStrip />
-          <Link
-            to="/nursing-board"
-            className="text-xs text-slate-500 hover:text-slate-900 underline-offset-2 hover:underline"
-          >
-            ← Back to Floor Board
-          </Link>
-        </div>
+        <CohortCountsStrip />
 
         <ClientOnly fallback={<DashboardFallback />}>
           <Suspense fallback={<DashboardFallback />}>

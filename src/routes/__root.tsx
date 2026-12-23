@@ -12,6 +12,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
 import { FacilityProvider } from "@/lib/facility-context";
+import { AppShell } from "@/components/shell/AppShell";
 import { PrintFrame } from "@/components/PrintFrame";
 import { SimulationStrip } from "@/components/SimulationStrip";
 import { useAIAutomation } from "@/hooks/useAIAutomation";
@@ -183,9 +184,13 @@ function RootComponent() {
         {!isOfficeRoute && <ClinicalAutomation />}
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
-        <div className={isOfficeRoute ? undefined : "app-screen"}>
+        {isOfficeRoute ? (
           <Outlet />
-        </div>
+        ) : (
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        )}
         <Toaster />
       </FacilityProvider>
     </QueryClientProvider>

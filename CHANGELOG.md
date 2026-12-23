@@ -10,6 +10,12 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Added
 
+- Application shell (`src/components/shell`). A left rail lists the pages of the signed-in role, the last ten patients
+  opened in this browser and every other page; it collapses to icons, and on a phone it becomes a bottom bar and a
+  drawer. Ctrl/Cmd+K or `/` opens a search over patients (name, MRN, date of birth or part of it, diagnosis), pages
+  and role or facility switches. Charts and sub-pages have breadcrumbs. The nursing and physician boards filter by
+  department, acuity and status, and keep named filters, with their facility, in the browser. Facility, role and
+  sign-out are in one menu in the top bar, beside the UTC time. A new page is added in `shell/nav-config.ts`.
 - Clinical worklists at `/worklists`. Critical results (laboratory and imaging) are acknowledged with a read-back that
   must repeat the value, within 30 minutes, and read OVERDUE after that; the nursing and physician boards show the
   count. The medication list times first and repeat doses and marks them given in bulk, never a held, rejected, home or
@@ -20,6 +26,9 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Changed
 
+- The tab rows of the Command Center and the Admissions Desk are gone: the rail links to each section. Admissions Desk
+  sections have addresses (`/admissions-board?tab=admit|roster|scheduling|beds`). Switching role now also switches the
+  role that permission checks use; the old header menu only changed the page.
 - Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,
   saved views and share links. Information (the default) holds every figure, list and table: sortable columns, a row
   filter on long tables, CSV of the rows on show, and new per-facility tables for flow, alerts, receivables and

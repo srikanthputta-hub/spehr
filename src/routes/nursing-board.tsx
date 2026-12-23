@@ -1,9 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import { LiveClock } from "@/components/common/LiveClock";
+import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
+import {
+  NO_FILTER,
+  departmentOptions,
+  isFiltered,
+  matchesCensusFilter,
+  type CensusFilter,
+} from "@/components/shell/census-filters";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
 import {
   Loader2,
@@ -76,6 +83,7 @@ interface PatientRow {
   facility: string;
   unreadLabs: boolean;
   admittedAt: string | null;
+  department?: string | null;
 }
 
 function normalizeCode(s: string | null | undefined): CodeStatus {
@@ -132,6 +140,7 @@ type ToRowPatient = Pick<
   | "admission_time"
   | "rr"
   | "temp"
+  | "assigned_department"
 >;
 
 function toRow(p: ToRowPatient): PatientRow {
@@ -150,6 +159,7 @@ function toRow(p: ToRowPatient): PatientRow {
     facility: p.facility_name ?? "Memorial Hospital",
     unreadLabs: !!p.unread_labs_alert,
     admittedAt: p.admission_time ?? null,
+    department: p.assigned_department,
   };
 }
 
@@ -160,6 +170,7 @@ function Dashboard() {
   const [email, setEmail] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");
+  const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const initialLoadRef = useRef(true);
@@ -342,7 +353,7 @@ function Dashboard() {
           const res = await supabase
             .from("patients")
             .select(
-              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes",
+              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes, assigned_department",
             )
             .in("mrn", mrns);
           return { data: res.data, error: res.error };
@@ -455,6 +466,8 @@ function Dashboard() {
                     vitals: p,
                     codedDiagnosis: p.diagnosis ?? row.codedDiagnosis,
                     medsDue: p.meds_due_count ?? row.medsDue,
+                    unreadLabs: !!p.unread_labs_alert,
+                    department: p.assigned_department,
                   }
                 : row,
             ),
@@ -487,15 +500,42 @@ function Dashboard() {
     };
   }, [ready]);
 
+  // A row's own alert, and the severity that colours it: a pending safety alert is always critical.
+  const rowAlert = useCallback(
+    (p: PatientRow) => {
+      const alert = computeClinicalAlert({
+        dx: p.diagnosis,
+        vitals: currentVitals(p.vitals, vitalsNow),
+        coded: boardExtras.get(p.mrn)?.alert ?? null,
+      });
+      const rowSeverity: AlertSeverity = alertMrns.has(p.mrn) ? "critical" : alert.severity;
+      return { alert, rowSeverity };
+    },
+    [vitalsNow, boardExtras, alertMrns],
+  );
+
   const rows = useMemo(() => {
     let list = patients.filter((p) => p.facility === facility);
     if (showOnlyMedsDue) {
       list = list.filter((p) => (p.medsDue ?? 0) > 0);
     }
-    return list.filter((p) =>
-      matchesCensus([p.name, p.mrn, p.room, p.diagnosis, p.codedDiagnosis], query),
+    return list.filter(
+      (p) =>
+        matchesCensus([p.name, p.mrn, p.room, p.diagnosis, p.codedDiagnosis], query) &&
+        matchesCensusFilter(
+          {
+            department: p.department,
+            acuity: rowAlert(p).rowSeverity,
+            safetyAlert: alertMrns.has(p.mrn),
+            unreadLabs: p.unreadLabs,
+            admittedAt: p.admittedAt,
+            codeStatus: p.code,
+          },
+          censusFilter,
+          vitalsNow,
+        ),
     );
-  }, [query, patients, showOnlyMedsDue, facility]);
+  }, [query, patients, showOnlyMedsDue, facility, censusFilter, rowAlert, alertMrns, vitalsNow]);
 
   const facilityPatients = useMemo(
     () => patients.filter((p) => p.facility === facility),
@@ -504,17 +544,11 @@ function Dashboard() {
 
   // Counts the rows whose own Clinical Alerts badge is critical, from the same reading at the same clock time.
   const criticalAlertCount = useMemo(
-    () =>
-      facilityPatients.filter(
-        (p) =>
-          computeClinicalAlert({
-            dx: p.diagnosis,
-            vitals: currentVitals(p.vitals, vitalsNow),
-            coded: boardExtras.get(p.mrn)?.alert ?? null,
-          }).severity === "critical",
-      ).length,
-    [facilityPatients, boardExtras, vitalsNow],
+    () => facilityPatients.filter((p) => rowAlert(p).alert.severity === "critical").length,
+    [facilityPatients, rowAlert],
   );
+
+  const narrowed = query.trim() !== "" || isFiltered(censusFilter);
 
   if (!ready) {
     return (
@@ -540,30 +574,20 @@ function Dashboard() {
 
   return (
     <main className="min-h-screen bg-background">
-      <BoardHeader
-        title="Status Board"
-        subtitle={`RN: ${nurse.name.replace(/, RN$/, "")} · ${nurse.facility} — ${nurse.ward}`}
-        badge="RN"
-      />
-      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-[var(--navy)] text-white">
+      <BoardHeader title="Status Board" subtitle={`${nurse.name} · ${nurse.ward}`} />
+      <div className="sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-card">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-4">
           <div className="flex-1 max-w-md">
-            <div className="flex items-center gap-2 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3 focus-within:bg-white/15 focus-within:ring-2 focus-within:ring-sky-300 transition">
-              <Search className="h-4 w-4 text-white/60" />
+            <div className="flex items-center gap-2 h-9 rounded-md border border-input bg-background px-3 text-foreground focus-within:ring-2 focus-within:ring-ring transition">
+              <Search className="h-4 w-4 text-muted-foreground" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search name, MRN, room, diagnosis…"
                 aria-label="Search patients by name, MRN, room, chief complaint or diagnosis"
-                className="w-full bg-transparent outline-none text-sm placeholder:text-white/70"
+                className="w-full bg-transparent outline-none text-sm placeholder:text-muted-foreground"
               />
             </div>
-          </div>
-          <div className="hidden sm:flex flex-col items-end leading-tight tabular-nums">
-            <LiveClock
-              className="text-sm font-semibold tracking-tight"
-              dateClassName="text-[10px] uppercase tracking-wider text-white/55"
-            />
           </div>
         </div>
       </div>
@@ -610,7 +634,7 @@ function Dashboard() {
         </section>
 
         <section className="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_0_rgba(15,23,42,0.04)]">
-          <div className="flex items-center justify-between px-5 h-12 border-b border-border bg-secondary/40">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-[var(--teal)]" />
               <h2 className="text-sm font-semibold tracking-tight">
@@ -637,6 +661,14 @@ function Dashboard() {
               </span>
             </div>
           </div>
+
+          <CensusFilterBar
+            value={censusFilter}
+            onChange={setCensusFilter}
+            departments={departmentOptions(facilityPatients, censusFilter.department)}
+            shown={rows.length}
+            total={facilityPatients.length}
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] font-sans border-collapse">
@@ -675,15 +707,21 @@ function Dashboard() {
                   <tr>
                     <td colSpan={9} className="px-5 py-8">
                       <EmptyState
-                        title={query.trim() ? "No matches" : "Floor census empty"}
+                        title={narrowed ? "No matches" : "Floor census empty"}
                         action={
-                          query.trim()
-                            ? { label: "Clear search", onClick: () => setQuery("") }
+                          narrowed
+                            ? {
+                                label: "Clear search and filters",
+                                onClick: () => {
+                                  setQuery("");
+                                  setCensusFilter(NO_FILTER);
+                                },
+                              }
                             : undefined
                         }
                         description={
-                          query.trim()
-                            ? `No patient on this floor matches “${query.trim()}”.`
+                          narrowed
+                            ? "No patient on this floor matches the search and filters."
                             : `No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`
                         }
                       />
@@ -696,13 +734,8 @@ function Dashboard() {
                     const room = p.room?.trim() || "—";
                     const extras = boardExtras.get(p.mrn);
                     const reading = currentVitals(p.vitals, vitalsNow);
-                    const alert = computeClinicalAlert({
-                      dx: p.diagnosis,
-                      vitals: reading,
-                      coded: extras?.alert ?? null,
-                    });
                     const hasSafetyAlert = alertMrns.has(p.mrn);
-                    const rowSeverity: AlertSeverity = hasSafetyAlert ? "critical" : alert.severity;
+                    const { rowSeverity } = rowAlert(p);
                     return (
                       <tr
                         key={p.mrn}
@@ -726,7 +759,7 @@ function Dashboard() {
                             {p.age ? `${p.age}${p.sex ?? ""}` : ""}
                           </span>
                         </td>
-                        <td className="px-3 py-2 align-middle text-slate-700 max-w-[260px]">
+                        <td className="px-3 py-2 align-middle text-slate-700 max-w-[200px]">
                           <div className="truncate" title={p.diagnosis}>
                             {p.diagnosis || "—"}
                           </div>
