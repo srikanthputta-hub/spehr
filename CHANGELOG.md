@@ -12,6 +12,13 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 - `npm run test:e2e`: a browser smoke suite over the main screens with Supabase mocked, and a pull request workflow that
   reports its result without blocking merges. See `e2e/README.md`.
+- Clinical worklists at `/worklists`. Critical results (laboratory and imaging) are acknowledged with a read-back that
+  must repeat the value, within 30 minutes, and read OVERDUE after that; the nursing and physician boards show the
+  count. The medication list times first and repeat doses and marks them given in bulk, never a held, rejected, home or
+  unverified order. There is a pharmacy waiting list, a nursing task list and a printable SBAR handoff per unit.
+  A discharge from either board needs four attributed checks, no unacknowledged critical result, and a reason.
+  Migration `20261223100000_clinical_worklists.sql`; until it is applied the worklists say they cannot be read and
+  discharge from the boards stays blocked.
 
 ### Changed
 

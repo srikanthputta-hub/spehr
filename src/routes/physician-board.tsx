@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   Activity,
@@ -27,6 +27,9 @@ import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
 import { VitalSign } from "@/components/patient/VitalSign";
 import { getPatient as getSeedPatient } from "@/lib/patients";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
+import { authorizeDischarge } from "@/lib/worklist-data";
+import { CriticalResultsBadge } from "@/components/worklists/CriticalResultsBadge";
+import { DischargeChecklist } from "@/components/worklists/DischargeChecklist";
 import { MEDICATION_CATALOG, LAB_CATALOG } from "@/constants/clinical-catalog";
 import {
   Dialog,
@@ -40,19 +43,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { SemanticAutocomplete, type Suggestion } from "@/components/physician/SemanticAutocomplete";
-import { CdsHookAlert } from "@/components/physician/CdsHookAlert";
-import { OrderSafetyPanel } from "@/components/patient/OrderSafetyPanel";
-import { useOrderSafety } from "@/hooks/useOrderSafety";
-import { placeMedicationOrder } from "@/lib/order-placement";
+import { OrderBasket } from "@/components/orders/OrderBasket";
+import { OrdersDialog } from "@/components/patient/OrdersDialog";
+import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
+import type { OrderPatient } from "@/lib/order-placement";
 import { InfoHint } from "@/components/ui/info-hint";
 import { OrderPanelPicker } from "@/components/physician/OrderPanelPicker";
 import { RadiologyOrderPanel } from "@/components/physician/RadiologyOrderPanel";
 import { PatientSafetyAlertQueue } from "@/components/physician/PatientSafetyAlertQueue";
-import { autoCodeMedication } from "@/lib/auto-code";
 import { fetchWithTimeout } from "@/lib/async-timeout";
-import { confirmDuplicateOrder, findRecentDuplicateOrder } from "@/lib/duplicate-order-guard";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
@@ -97,21 +96,6 @@ const PATIENT_COLUMNS =
 
 const CENSUS_VITALS: VitalKey[] = ["hr", "bp", "spo2"];
 
-const ROUTES = ["PO", "IV", "IM", "SubQ", "Inh", "Neb", "Topical", "PR"];
-const FREQS = [
-  "Once",
-  "Daily",
-  "BID",
-  "TID",
-  "QID",
-  "Q4H",
-  "Q6H",
-  "Q8H",
-  "Q12H",
-  "PRN",
-  "Continuous",
-];
-
 // Deterministic per-MRN catalog fallback. Mirrors the seed randomizer so
 // every patient yields a stable 3-med / 2-lab payload even when the DB
 // row has no attached arrays.
@@ -144,6 +128,13 @@ function fallbackLabsFor(mrn: string) {
   }));
 }
 
+const orderPatient = (p: Patient, facility: string | null): OrderPatient => ({
+  mrn: p.mrn,
+  name: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.mrn,
+  facility: p.facility_name ?? facility ?? "Memorial Hospital",
+  indication: p.diagnosis || p.chief_complaint,
+});
+
 function PhysicianBoard() {
   const { facility, activeRole } = useFacility();
   const vitalsNow = useVitalsClock();
@@ -155,22 +146,9 @@ function PhysicianBoard() {
   const [selectedMrn, setSelectedMrn] = useState<string | null>(null);
   const [chartView, setChartView] = useState<"workspace" | "chart">("workspace");
 
-  // Order form
-  const [drug, setDrug] = useState("");
-  // RxNorm code the physician actually picked from SemanticAutocomplete's
-  // suggestion list, if any — cleared whenever `drug` no longer matches
-  // what was picked (manual edit), so a stale code from a prior pick can
-  // never be sent for a different drug name.
-  const [drugCode, setDrugCode] = useState<Suggestion | null>(null);
-  const [dose, setDose] = useState("");
-  const [route, setRoute] = useState("PO");
-  const [freq, setFreq] = useState("Daily");
-  const [submitting, setSubmitting] = useState(false);
-  // Synchronous re-entrancy lock (H2 QA fix) — see RadiologyOrderPanel for
-  // why this must be a ref, not the `submitting` state: a second click
-  // fired before React re-renders the disabled button would still read a
-  // stale `submitting === false` closure.
-  const submitOrderLockRef = useRef(false);
+  // The order window, opened from the clinical actions of any patient in the census
+  const [orderingFor, setOrderingFor] = useState<Patient | null>(null);
+  const automationEnabled = useAutomationEnabled();
 
   // AI DDx
   const [ddxLoading, setDdxLoading] = useState(false);
@@ -186,16 +164,14 @@ function PhysicianBoard() {
 
   // Clinical Actions modal
   const [actionsMrn, setActionsMrn] = useState<string | null>(null);
-  const [actionsView, setActionsView] = useState<"menu" | "orders" | "lab" | "note" | "discharge">(
-    "menu",
-  );
-  const [labTest, setLabTest] = useState("Complete Blood Count (CBC)");
-  const [labStat, setLabStat] = useState(false);
+  const [actionsView, setActionsView] = useState<"menu" | "note" | "discharge">("menu");
   const [noteText, setNoteText] = useState("");
   const [notePin, setNotePin] = useState("");
   const [savingProgressNote, setSavingProgressNote] = useState(false);
   const [disposition, setDisposition] = useState("Discharge to Home");
   const [dischargeLoading, setDischargeLoading] = useState(false);
+  const [dischargeReady, setDischargeReady] = useState(false);
+  const [dischargeReason, setDischargeReason] = useState("");
   const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -232,12 +208,12 @@ function PhysicianBoard() {
   useEffect(() => {
     if (!actionsMrn) return;
     setActionsView("menu");
-    setLabTest("Complete Blood Count (CBC)");
-    setLabStat(false);
     setNoteText("");
     setNotePin("");
     setDisposition("Discharge to Home");
     setDischargeLoading(false);
+    setDischargeReady(false);
+    setDischargeReason("");
   }, [actionsMrn]);
 
   useEffect(() => {
@@ -319,90 +295,9 @@ function PhysicianBoard() {
   // Reset side panels when patient changes
   useEffect(() => {
     setDdx(null);
-    setDrug("");
-    setDrugCode(null);
-    setDose("");
-    setRoute("PO");
-    setFreq("Daily");
     setReason("");
     setDestination(TRANSFER_DESTINATIONS.find((d) => d !== facility) ?? "Outside Network");
   }, [selectedMrn]);
-
-  // Allergy and interaction alerts for the drug being ordered, shown as it is chosen.
-  const orderSafety = useOrderSafety(selected?.mrn, drug, drugCode?.code);
-  const [overrideReason, setOverrideReason] = useState("");
-  useEffect(() => setOverrideReason(""), [drug, selectedMrn]);
-
-  const submitOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitOrderLockRef.current) return;
-    if (!selected) return;
-    if (!drug.trim() || !dose.trim()) {
-      toast.error("Drug name and dose are required");
-      return;
-    }
-    if (orderSafety.state === "checking") {
-      toast.info("Still checking allergies and interactions, try again in a moment");
-      return;
-    }
-    if (orderSafety.alerts.length > 0 && !overrideReason.trim()) {
-      toast.error("Safety alert", {
-        description: "Give a reason to order this drug, or choose another one.",
-      });
-      return;
-    }
-    submitOrderLockRef.current = true;
-    setSubmitting(true);
-    const patientName =
-      [selected.first_name, selected.last_name].filter(Boolean).join(" ") || selected.mrn;
-    // Only trust drugCode when it still matches the current drug text —
-    // it's cleared on manual edits, but this is a belt-and-suspenders check
-    // against a stale pick from a previous drug name.
-    const confirmedCode = drugCode && drugCode.display === drug.trim() ? drugCode : null;
-    try {
-      const placed = await placeMedicationOrder(
-        {
-          mrn: selected.mrn,
-          name: patientName,
-          facility: facility ?? "Memorial Hospital",
-          indication: selected.diagnosis || selected.chief_complaint,
-        },
-        {
-          name: drug.trim(),
-          code: confirmedCode?.code,
-          codeDisplay: confirmedCode?.display,
-          codingSource: "physician-cpoe-picker",
-          dose: dose.trim(),
-          route,
-          frequency: freq,
-        },
-        {
-          clinician: md.name,
-          status: "PENDING_VERIFICATION",
-          orderedBy: md.name,
-          alerts: orderSafety.alerts,
-          overrideReason,
-        },
-      );
-      if (!placed) return;
-      toast.success("Order routed to Pharmacy queue", {
-        description: `${drug.trim()} ${dose.trim()} ${route} ${freq}`,
-      });
-      setDrug("");
-      setDrugCode(null);
-      setDose("");
-      setRoute("PO");
-      setFreq("Daily");
-      if (actionsMrn) setActionsMrn(null);
-    } catch (err) {
-      toast.error("Order failed", {
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    } finally {
-      submitOrderLockRef.current = false;
-      setSubmitting(false);
-    }
-  };
 
   const runDdx = async () => {
     if (!selected) return;
@@ -485,7 +380,8 @@ function PhysicianBoard() {
         }
       />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">
-        <div className="lg:col-span-3">
+        <div className="space-y-3 lg:col-span-3">
+          <CriticalResultsBadge facility={facility} />
           <CohortCountsStrip facilityName={facility} />
         </div>
         {/* Patient list */}
@@ -678,127 +574,26 @@ function PhysicianBoard() {
                     <h2 className="text-sm font-semibold text-slate-900">CPOE: Write New Orders</h2>
                   </div>
                   <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
-                    Routes to Pharmacy Queue
+                    Pharmacist verifies medications
                   </span>
                 </div>
-                <form onSubmit={submitOrder} className="grid grid-cols-12 gap-3 p-5">
-                  <Field label="Drug Name" className="col-span-12 md:col-span-5">
-                    <SemanticAutocomplete
-                      value={drug}
-                      onChange={(v) => {
-                        setDrug(v);
-                        setDrugCode((prev) => (prev && v === prev.display ? prev : null));
-                      }}
-                      onSelect={(s) => {
-                        setDrug(s.display);
-                        setDrugCode(s);
-                      }}
-                      placeholder="e.g. Furosemide"
-                      vocabulary="RxNorm"
-                      ariaLabel="Drug Name"
-                    />
-                  </Field>
-                  <Field label="Dose" className="col-span-6 md:col-span-3">
-                    <input
-                      value={dose}
-                      onChange={(e) => setDose(e.target.value)}
-                      placeholder="40 mg"
-                      aria-label="Dose"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                    />
-                  </Field>
-                  <Field label="Route" className="col-span-6 md:col-span-2">
-                    <select
-                      value={route}
-                      onChange={(e) => setRoute(e.target.value)}
-                      aria-label="Route"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                    >
-                      {ROUTES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Frequency" className="col-span-12 md:col-span-2">
-                    <select
-                      value={freq}
-                      onChange={(e) => setFreq(e.target.value)}
-                      aria-label="Frequency"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                    >
-                      {FREQS.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <div className="col-span-12 flex items-center justify-between pt-1">
-                    <div className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                      New orders set to{" "}
-                      <span className="font-mono text-slate-700">PENDING_VERIFICATION</span>
-                      <InfoHint text="Order lifecycle: PENDING_VERIFICATION (this state) → pharmacist verifies on the Pharmacy Queue → Approved on the nurse's task list, ready to administer → Administered. If a safety alert fires during routing, status flips to HELD_SAFETY_REVIEW instead." />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="inline-flex items-center gap-2 rounded-md bg-[#0c2340] px-4 py-2 text-sm font-medium text-white hover:bg-[#0c2340]/90 disabled:opacity-60"
-                    >
-                      {submitting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Send className="h-4 w-4" />
-                      )}
-                      Submit &amp; Route to Pharmacy
-                    </button>
-                  </div>
-                  {selected && (
-                    <div className="col-span-12 space-y-2">
-                      <OrderSafetyPanel
-                        safety={orderSafety}
-                        reason={overrideReason}
-                        onReason={setOverrideReason}
-                      />
-                      <CdsHookAlert
-                        drugName={drug}
-                        mrn={selected.mrn}
-                        patientConditions={[
-                          selected.chief_complaint ?? "",
-                          selected.diagnosis ?? "",
-                        ].filter(Boolean)}
-                        physicianName={md.name}
-                      />
-                    </div>
-                  )}
-                </form>
+                <div className="px-5 py-3">
+                  <OrderBasket
+                    key={selected.mrn}
+                    patient={orderPatient(selected, facility)}
+                    medStatus="PENDING_VERIFICATION"
+                  />
+                </div>
               </div>
 
               {/* Inline per-patient safety alerts — renders nothing when queue is clear */}
               <PatientSafetyAlertQueue mrn={selected.mrn} physicianName={md.name} />
 
               {/* Value-set–driven physician order panels */}
-              <OrderPanelPicker
-                mrn={selected.mrn}
-                patientName={
-                  `${selected.first_name ?? ""} ${selected.last_name ?? ""}`.trim() || null
-                }
-                facility={selected.facility_name}
-                diagnosis={selected.diagnosis || selected.chief_complaint}
-                physicianName={md.name}
-              />
+              <OrderPanelPicker patient={orderPatient(selected, facility)} />
 
               {/* Radiology / imaging order entry (placer → filler pattern) */}
-              <RadiologyOrderPanel
-                mrn={selected.mrn}
-                patientName={
-                  `${selected.first_name ?? ""} ${selected.last_name ?? ""}`.trim() || null
-                }
-                facility={selected.facility_name}
-                diagnosis={selected.diagnosis || selected.chief_complaint}
-                physicianName={md.name}
-              />
+              <RadiologyOrderPanel patient={orderPatient(selected, facility)} />
 
               {/* AI DDx */}
               <div className="rounded-lg border border-slate-200 bg-white">
@@ -945,6 +740,15 @@ function PhysicianBoard() {
         </DialogContent>
       </Dialog>
 
+      {orderingFor && (
+        <OrdersDialog
+          patient={orderPatient(orderingFor, facility)}
+          automationEnabled={automationEnabled}
+          medStatus="PENDING_VERIFICATION"
+          onClose={() => setOrderingFor(null)}
+        />
+      )}
+
       {/* Clinical Actions Modal */}
       <Dialog
         open={!!actionsMrn}
@@ -1030,7 +834,10 @@ function PhysicianBoard() {
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       <button
                         type="button"
-                        {...gate("btn_create_med_order", () => setActionsView("orders"))}
+                        {...gate("btn_create_med_order", () => {
+                          setActionsMrn(null);
+                          setOrderingFor(p);
+                        })}
                         className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">💊</span>
@@ -1038,7 +845,10 @@ function PhysicianBoard() {
                       </button>
                       <button
                         type="button"
-                        {...gate("btn_order_labs", () => setActionsView("lab"))}
+                        {...gate("btn_order_labs", () => {
+                          setActionsMrn(null);
+                          setOrderingFor(p);
+                        })}
                         className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">🧪</span>
@@ -1073,145 +883,6 @@ function PhysicianBoard() {
                       </Button>
                     </DialogFooter>
                   </>
-                )}
-
-                {actionsView === "orders" && (
-                  <form onSubmit={submitOrder} className="space-y-4">
-                    <div className="grid grid-cols-12 gap-3">
-                      <Field label="Drug Name" className="col-span-12 md:col-span-6">
-                        <input
-                          value={drug}
-                          onChange={(e) => {
-                            // Plain free-text entry point (no SemanticAutocomplete
-                            // here) — always clear any stale pick from the other
-                            // CPOE form so autoCodeMedication's fallback recode
-                            // below runs instead of reusing an unrelated code.
-                            setDrug(e.target.value);
-                            setDrugCode(null);
-                          }}
-                          placeholder="e.g. Vancomycin"
-                          aria-label="Drug Name"
-                          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                        />
-                      </Field>
-                      <Field label="Dose" className="col-span-6 md:col-span-2">
-                        <input
-                          value={dose}
-                          onChange={(e) => setDose(e.target.value)}
-                          placeholder="1 g"
-                          aria-label="Dose"
-                          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                        />
-                      </Field>
-                      <Field label="Route" className="col-span-6 md:col-span-2">
-                        <select
-                          value={route}
-                          onChange={(e) => setRoute(e.target.value)}
-                          aria-label="Route"
-                          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                        >
-                          {ROUTES.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Frequency" className="col-span-12 md:col-span-2">
-                        <select
-                          value={freq}
-                          onChange={(e) => setFreq(e.target.value)}
-                          aria-label="Frequency"
-                          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                        >
-                          {FREQS.map((f) => (
-                            <option key={f} value={f}>
-                              {f}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                    </div>
-                    <OrderSafetyPanel
-                      safety={orderSafety}
-                      reason={overrideReason}
-                      onReason={setOverrideReason}
-                    />
-                    <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                      Routes to Pharmacy at{" "}
-                      <span className="font-semibold">{facility ?? "Memorial Hospital"}</span> as{" "}
-                      <span className="font-mono">PENDING_VERIFICATION</span> by{" "}
-                      <span className="font-semibold">{md.name}</span>.
-                    </div>
-                    <DialogFooter className="gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setActionsView("menu")}
-                        disabled={submitting}
-                      >
-                        Back
-                      </Button>
-                      <Button type="submit" disabled={submitting}>
-                        {submitting ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Submitting…
-                          </>
-                        ) : (
-                          "Submit & Route to Pharmacy"
-                        )}
-                      </Button>
-                    </DialogFooter>
-                  </form>
-                )}
-
-                {actionsView === "lab" && (
-                  <div className="space-y-4">
-                    <div>
-                      <Label className="text-xs uppercase tracking-wider text-slate-500">
-                        Test Type
-                      </Label>
-                      <select
-                        value={labTest}
-                        onChange={(e) => setLabTest(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
-                      >
-                        <option>Complete Blood Count (CBC)</option>
-                        <option>Basic Metabolic Panel (BMP)</option>
-                        <option>Troponin</option>
-                      </select>
-                    </div>
-                    <div className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2.5">
-                      <div>
-                        <Label className="text-sm font-medium text-slate-900">STAT Priority</Label>
-                        <p className="text-[11px] text-slate-500">
-                          Routes order to lab immediately.
-                        </p>
-                      </div>
-                      <Switch checked={labStat} onCheckedChange={setLabStat} />
-                    </div>
-                    <DialogFooter className="gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setActionsView("menu")}
-                      >
-                        Back
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          toast.success(`${labTest} ordered${labStat ? " — STAT" : ""}`, {
-                            description: `For ${fullName} (${p.mrn})`,
-                          });
-                          setActionsMrn(null);
-                        }}
-                      >
-                        Submit Order
-                      </Button>
-                    </DialogFooter>
-                  </div>
                 )}
 
                 {actionsView === "note" && (
@@ -1309,6 +980,17 @@ function PhysicianBoard() {
                         <option>Transfer to SNF</option>
                       </select>
                     </div>
+                    <DischargeChecklist mrn={p.mrn} role="MD" onReady={setDischargeReady} />
+                    <div>
+                      <Label htmlFor="disposition-reason">Reason (required)</Label>
+                      <Input
+                        id="disposition-reason"
+                        value={dischargeReason}
+                        onChange={(e) => setDischargeReason(e.target.value)}
+                        placeholder="For example: goals met, stable on oral treatment"
+                        className="mt-1"
+                      />
+                    </div>
                     <DialogFooter className="gap-2">
                       <Button
                         type="button"
@@ -1319,10 +1001,22 @@ function PhysicianBoard() {
                       </Button>
                       <Button
                         type="button"
-                        disabled={dischargeLoading}
+                        disabled={dischargeLoading || !dischargeReady || !dischargeReason.trim()}
                         onClick={async () => {
                           const mrn = p.mrn;
                           setDischargeLoading(true);
+                          try {
+                            await authorizeDischarge(mrn, `${disposition}: ${dischargeReason}`, {
+                              name: md.name,
+                              role: "MD",
+                            });
+                          } catch (error) {
+                            toast.error("Discharge stopped", {
+                              description: error instanceof Error ? error.message : undefined,
+                            });
+                            setDischargeLoading(false);
+                            return;
+                          }
                           try {
                             // Delegate to ghost-discharge-worker: builds the
                             // rich narrative from real medication_orders /
