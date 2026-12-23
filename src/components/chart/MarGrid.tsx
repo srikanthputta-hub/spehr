@@ -7,7 +7,9 @@ import { DataGate, EmptyLine } from "@/components/chart/DataGate";
 import {
   alertFor,
   alertReason,
+  blockingAlert,
   dosesFor,
+  givenTimes,
   marGrid,
   marSections,
   medName,
@@ -21,6 +23,7 @@ import {
 import { criticalText, smallButton, thClass, warningText } from "@/components/chart/styles";
 import type { MedOrderRow } from "@/components/chart/types";
 import { Card } from "@/components/chart/WidgetHeader";
+import { InlineError } from "@/components/common/InlineError";
 import { HistoryList } from "@/components/chart/HistoryList";
 import { cn } from "@/lib/utils";
 
@@ -62,11 +65,23 @@ function DoseChip({ dose, first }: { dose: Dose; first?: string }) {
 }
 
 function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
-  const { alerts, dischargedAt } = useChart();
+  const { alerts, doses, dischargedAt } = useChart();
+  const repeats = doses.error ? null : doses.rows;
   const state = medState(m.status);
-  const cells = slotDoses(dosesFor(m, now, grid.end, dischargedAt), grid);
+  const cells = slotDoses(
+    dosesFor(m, now, grid.end, { repeats, alerts: alerts.rows ?? [], stop: dischargedAt }),
+    grid,
+  );
   const stopped = state === "held" || state === "rejected";
-  const alert = stopped ? alertFor(m, alerts.rows ?? []) : null;
+  const alert = stopped
+    ? alertFor(m, alerts.rows ?? [])
+    : state === "active"
+      ? blockingAlert(m, alerts.rows ?? [])
+      : null;
+  const lastRepeat = (doses.rows ?? [])
+    .filter((d) => d.medication_order_id === m.id && d.given_at)
+    .sort((a, b) => Date.parse(b.given_at!) - Date.parse(a.given_at!))[0];
+  const count = givenTimes(m, doses.rows).length;
   const f = parseFrequency(m.frequency);
   return (
     <tr data-testid="mar-row" data-state={state}>
@@ -81,8 +96,9 @@ function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
         <div className="mt-1">
           <MedStatusBadge status={m.status} />
         </div>
-        {stopped && (
+        {(stopped || alert) && (
           <div className={cn("mt-1 text-[12px]", criticalText)}>
+            {!stopped && "No further dose: "}
             {alert ? alertReason(alert) : "The safety alert behind this is not on file."}
             {alert && alert.status !== "Pending Review" && alert.decided_by && (
               <span className="block font-normal text-muted-foreground">
@@ -97,7 +113,10 @@ function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
             : state === "active"
               ? "Verifying pharmacist not recorded"
               : "Not verified by a pharmacist"}
-          {m.administered_by && <span className="block">Given by {m.administered_by}</span>}
+          {count > 1 && <span className="block">{count} doses recorded</span>}
+          {(lastRepeat?.given_by ?? m.administered_by) && (
+            <span className="block">Last given by {lastRepeat?.given_by ?? m.administered_by}</span>
+          )}
         </div>
       </th>
       {cells.map((doses, i) => (
@@ -151,7 +170,7 @@ function Group({
 
 /** Doses given and due per order on a clock grid, with the reason beside every order that was held or rejected. */
 export function MarSection() {
-  const { meds, patient, dischargedAt } = useChart();
+  const { meds, doses, patient, dischargedAt } = useChart();
   const now = useMinuteClock();
   const [zoom, setZoom] = useState(1);
   const [page, setPage] = useState(0);
@@ -209,6 +228,14 @@ export function MarSection() {
           </div>
         }
       >
+        {doses.error && (
+          <div className="p-2">
+            <InlineError
+              message="Repeat doses could not be read. Doses already given may be missing here, and due times are not shown."
+              onRetry={doses.reload}
+            />
+          </div>
+        )}
         <DataGate
           data={{ ...meds, rows: meds.rows && [...current, ...stopped] }}
           what="Medication orders"
@@ -269,11 +296,10 @@ export function MarSection() {
                 </table>
               </div>
               <p className="px-3 py-2 text-[12px] text-muted-foreground">
-                Due times are calculated from the ordered frequency, counted from the dose given;
-                the record holds one administration per order.{" "}
-                <span className={warningText}>Not charted</span> means a calculated time passed with
-                no administration on file, not that the dose was missed. As-needed, single and
-                continuous orders have no calculated times.
+                Due times are calculated from the ordered frequency, counted from the last dose
+                recorded. <span className={warningText}>Not charted</span> means a calculated time
+                passed with no administration on file, not that the dose was missed. As-needed,
+                single and continuous orders have no calculated times.
               </p>
             </>
           )}

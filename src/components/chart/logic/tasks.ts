@@ -1,6 +1,6 @@
 /** Open work for one patient, from what is already in the chart. Pure. */
 import { dosesFor, medName, medState, nextDue, statusText } from "./mar";
-import type { LabRow, MedOrderRow, RadRow } from "../types";
+import type { AlertRow, GivenDoseRow, LabRow, MedOrderRow, RadRow } from "../types";
 
 export interface ChartTask {
   id: string;
@@ -19,12 +19,15 @@ const DONE = /^(reported|resulted|completed|final|cancell?ed|rejected|entered.in
 
 export function buildTasks(input: {
   meds: MedOrderRow[];
+  repeats: GivenDoseRow[] | null;
+  alerts: AlertRow[];
   labs: LabRow[];
   imaging: RadRow[];
   now: number;
   discharged: boolean;
 }): ChartTask[] {
   if (input.discharged) return [];
+  const ctx = { repeats: input.repeats, alerts: input.alerts, stop: null };
   const out: ChartTask[] = [];
   for (const m of input.meds) {
     const state = medState(m.status);
@@ -49,7 +52,9 @@ export function buildTasks(input: {
         anchor: "mar",
       });
     else if (state === "active") {
-      const passed = dosesFor(m, input.now, input.now).filter((d) => d.state === "not-charted");
+      const passed = dosesFor(m, input.now, input.now, ctx).filter(
+        (d) => d.state === "not-charted",
+      );
       if (passed.length > 0)
         out.push({
           id: `check-${m.id}`,
@@ -59,7 +64,7 @@ export function buildTasks(input: {
           urgent: false,
           anchor: "mar",
         });
-      const due = nextDue(m, input.now);
+      const due = nextDue(m, input.now, ctx);
       if (due !== null && due <= input.now + LOOK_AHEAD_MS)
         out.push({
           id: `due-${m.id}`,

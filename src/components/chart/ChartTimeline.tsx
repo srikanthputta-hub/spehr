@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 /** Everything that happened, newest first, by day. Choosing types narrows the list; none chosen shows all. */
 export function ChartTimeline() {
-  const { patient, labs, meds, imaging, alerts, notes, ready } = useChart();
+  const { patient, labs, meds, doses, imaging, alerts, notes, ready } = useChart();
   const [types, setTypes] = useState<ReadonlySet<EventType>>(new Set());
   const events = useMemo(
     () =>
@@ -27,15 +27,16 @@ export function ChartTimeline() {
         complaint: presentingComplaint(patient.chief_complaint),
         labs: labs.rows ?? [],
         meds: meds.rows ?? [],
+        doses: doses.rows ?? [],
         imaging: imaging.rows ?? [],
         alerts: alerts.rows ?? [],
         notes: notes.rows ?? [],
       }),
-    [patient, labs.rows, meds.rows, imaging.rows, alerts.rows, notes.rows],
+    [patient, labs.rows, meds.rows, doses.rows, imaging.rows, alerts.rows, notes.rows],
   );
   const counts = countByType(events);
   const shown = filterEvents(events, types);
-  const failed = [labs, meds, imaging, alerts, notes].filter((s) => s.error);
+  const failed = [labs, meds, doses, imaging, alerts, notes].filter((s) => s.error);
   const days = [...new Set(shown.map((e) => formatDate(e.at, { empty: "Time not recorded" })))];
   const toggle = (t: EventType) =>
     setTypes((cur) => {

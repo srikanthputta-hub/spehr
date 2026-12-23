@@ -22,6 +22,7 @@ import type { VitalsReading } from "@/lib/vitals";
 import { loadValueSetUses } from "@/lib/value-set-uses";
 import type {
   AlertRow,
+  GivenDoseRow,
   LabRow,
   MedOrderRow,
   NoteRow,
@@ -104,6 +105,8 @@ export interface ChartValue extends ChartActions {
   /** Only released results with a value. Everything that shows a value uses this. */
   results: LabRow[] | null;
   meds: Loaded<MedOrderRow>;
+  /** Repeat doses; the first dose of an order is on the order. */
+  doses: Loaded<GivenDoseRow>;
   imaging: Loaded<RadRow>;
   notes: Loaded<NoteRow>;
   alerts: Loaded<AlertRow>;
@@ -173,6 +176,22 @@ export function ChartProvider({
         })),
     { table: "medication_orders" },
   );
+  const doses = useLive<GivenDoseRow>(
+    `doses-${mrn}`,
+    () =>
+      supabase
+        .from("mar_logs")
+        .select("id, medication_order_id, given_at, given_by")
+        .eq("patient_mrn", mrn)
+        .not("medication_order_id", "is", null),
+    null,
+  );
+  // mar_logs has no live updates, so a dose given from the worklist is read within a minute.
+  const { reload: reloadDoses } = doses;
+  useEffect(() => {
+    const id = setInterval(reloadDoses, 60_000);
+    return () => clearInterval(id);
+  }, [reloadDoses]);
   const imaging = useLive<RadRow>(
     `rad-${mrn}`,
     () =>
@@ -251,6 +270,7 @@ export function ChartProvider({
     labs,
     results,
     meds,
+    doses,
     imaging,
     notes,
     alerts,
@@ -258,7 +278,9 @@ export function ChartProvider({
     careGaps,
     problems,
     dischargedAt: /^discharged$/i.test(patient.status ?? "") && !Number.isNaN(left) ? left : null,
-    ready: [labs, meds, imaging, notes, alerts].every((l) => l.rows !== null || l.error !== null),
+    ready: [labs, meds, doses, imaging, notes, alerts].every(
+      (l) => l.rows !== null || l.error !== null,
+    ),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

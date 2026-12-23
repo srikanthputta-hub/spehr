@@ -91,6 +91,14 @@ export interface MedOrderRow extends MedRow {
   ordering_physician: string | null;
 }
 
+/** A repeat dose charted against an order. The first dose is on the order itself. */
+export interface GivenDoseRow {
+  id: string;
+  medication_order_id: string | null;
+  given_at: string | null;
+  given_by: string | null;
+}
+
 export interface AlertRow {
   id: string;
   kind: string;

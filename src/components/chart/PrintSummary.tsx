@@ -10,6 +10,7 @@ import { useChart, useChartVitals, type Loaded } from "@/components/chart/chart-
 import {
   alertFor,
   alertReason,
+  givenTimes,
   marSections,
   medName,
   medState,
@@ -77,6 +78,12 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
   const reported = (c.imaging.rows ?? []).filter((i) => i.impression || i.report_text);
   const awaiting = (c.imaging.rows ?? []).filter((i) => !i.impression && !i.report_text);
   const gaps = c.careGaps?.length ? screeningRows(c.careGaps).rows : [];
+  const given = (m: MedOrderRow) => {
+    const times = givenTimes(m, c.doses.rows);
+    if (times.length === 0) return "Not given";
+    const last = formatDateTime(times[times.length - 1]);
+    return times.length === 1 ? last : `${times.length} doses, last ${last}`;
+  };
   const why = (m: MedOrderRow) => {
     const a = /held|rejected/.test(medState(m.status)) ? alertFor(m, c.alerts.rows ?? []) : null;
     return a ? `${statusText(m.status)}: ${alertReason(a)}` : statusText(m.status);
@@ -141,6 +148,11 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
             what="Medications"
             none="None ordered."
           />
+          {c.doses.error && (
+            <p className="text-[11px] font-bold">
+              Repeat doses could not be read; doses may be missing.
+            </p>
+          )}
           {inpatient.length > 0 && (
             <Table
               head={["Medication", "Dose, route, frequency", "Status", "Given", "Verified by"]}
@@ -148,7 +160,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
                 <b key="n">{medName(m)}</b>,
                 [m.dose, m.route, m.frequency].filter(Boolean).join(" · "),
                 why(m),
-                medState(m.status) === "active" ? formatDateTime(m.administered_at) : "Not given",
+                given(m),
                 m.verified_by ?? "Not recorded",
               ])}
             />

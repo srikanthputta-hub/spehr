@@ -255,14 +255,11 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
       </header>
 
       {ordersOpen && (
-        // This dialog has fixed light colours, so its text must not follow the theme.
-        <div className="text-slate-900">
-          <OrdersDialog
-            patient={orderPatient}
-            automationEnabled={automationEnabled}
-            onClose={() => setOrdersOpen(false)}
-          />
-        </div>
+        <OrdersDialog
+          patient={orderPatient}
+          automationEnabled={automationEnabled}
+          onClose={() => setOrdersOpen(false)}
+        />
       )}
       {workloadOpen && <WorkloadDialog patient={patient} onClose={() => setWorkloadOpen(false)} />}
       {dischargeOpen && (
@@ -346,7 +343,7 @@ function Protocol({
   const suggestion = cds.rows?.[0];
   if (!open || !suggestion) return null;
   return (
-    // Fixed light colours, like the order dialog.
+    // This dialog has fixed light colours, so its text must not follow the theme.
     <div className="text-slate-900">
       <CdsProtocolModal
         key={suggestion.id}

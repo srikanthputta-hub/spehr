@@ -311,16 +311,19 @@ function CareGapsCard() {
 }
 
 function TasksCard() {
-  const { labs, meds, imaging, cds, goTo, openProtocol, ready, dischargedAt } = useChart();
+  const { labs, meds, doses, alerts, imaging, cds, goTo, openProtocol, ready, dischargedAt } =
+    useChart();
   const now = useMinuteClock();
   const tasks = buildTasks({
     meds: meds.rows ?? [],
+    repeats: doses.error ? null : doses.rows,
+    alerts: alerts.rows ?? [],
     labs: labs.rows ?? [],
     imaging: imaging.rows ?? [],
     now,
     discharged: dischargedAt !== null,
   });
-  const failed = [labs, meds, imaging].some((s) => s.error);
+  const failed = [labs, meds, doses, alerts, imaging].some((s) => s.error);
   const suggestion = dischargedAt === null ? cds.rows?.[0] : undefined;
   return (
     <Card title="Tasks due">

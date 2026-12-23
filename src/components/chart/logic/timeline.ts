@@ -1,5 +1,13 @@
 /** Everything that happened to the patient in one list, newest first. Pure. */
-import type { AlertRow, LabRow, MedOrderRow, NoteRow, PatientRecord, RadRow } from "../types";
+import type {
+  AlertRow,
+  GivenDoseRow,
+  LabRow,
+  MedOrderRow,
+  NoteRow,
+  PatientRecord,
+  RadRow,
+} from "../types";
 import { alertReason, medName, medState, statusText } from "./mar";
 import { isCriticalFlag, parseResult, RESULT_FLAG_TEXT } from "./results";
 
@@ -39,6 +47,8 @@ export function buildTimeline(input: {
   /** Every lab order; a value is read only from the released ones. */
   labs: LabRow[];
   meds: MedOrderRow[];
+  /** Repeat doses. */
+  doses: GivenDoseRow[];
   imaging: RadRow[];
   alerts: AlertRow[];
   notes: NoteRow[];
@@ -130,6 +140,18 @@ export function buildTimeline(input: {
         title: `Given: ${name}`,
         detail: join(m.dose, m.route, m.verified_by && `Verified by ${m.verified_by}`),
       });
+  }
+
+  for (const d of input.doses) {
+    const m = input.meds.find((x) => x.id === d.medication_order_id);
+    if (!m) continue;
+    out.push({
+      id: `md-${d.id}`,
+      type: "Administration",
+      at: d.given_at,
+      title: `Given: ${medName(m)}`,
+      detail: join(m.dose, m.route, d.given_by && `Given by ${d.given_by}`),
+    });
   }
 
   for (const a of input.alerts) {

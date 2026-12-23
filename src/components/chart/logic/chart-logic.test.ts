@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { VITAL_INFO, vitalFlag, type VitalsReading } from "@/lib/vitals";
+import { buildDoses } from "@/lib/worklists";
 import { CHART_TABS, placeFromHash, SEARCH_PLACE } from "../tabs";
 import { alert, lab, med, patient, scan } from "./fixtures";
 import {
   alertFor,
   alertReason,
   dosesFor,
+  type DoseContext,
   marGrid,
   marSections,
   medState,
@@ -44,6 +46,14 @@ import {
 
 const T = (s: string) => Date.parse(`2026-12-22T${s}:00Z`);
 const H = 3_600_000;
+const ctx: DoseContext = { repeats: [], alerts: [], stop: null };
+const repeat = (at: string, o = {}) => ({
+  id: at,
+  medication_order_id: "m1",
+  given_at: `2026-12-22T${at}:00Z`,
+  given_by: "N. Example",
+  ...o,
+});
 
 describe("reading a stored result", () => {
   it("takes value, unit, flag and range from both stored formats", () => {
@@ -298,7 +308,7 @@ describe("administration record", () => {
     expect(parseFrequency(null).kind).toBe("unknown");
   });
   it("counts due doses from the dose given and separates passed ones", () => {
-    const d = dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("23:00"));
+    const d = dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("23:00"), ctx);
     expect(d.map((x) => [new Date(x.t).getUTCHours(), x.state])).toEqual([
       [10, "given"],
       [14, "not-charted"],
@@ -306,21 +316,54 @@ describe("administration record", () => {
       [22, "due"],
     ]);
   });
+  it("counts from the last repeat dose, and never calls a dose that was given uncharted", () => {
+    const d = dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("20:00"), {
+      ...ctx,
+      repeats: [repeat("14:10"), repeat("12:00", { medication_order_id: "other" })],
+    });
+    expect(d).toEqual([
+      { t: T("10:00"), state: "given" },
+      { t: T("14:10"), state: "given" },
+      { t: T("18:10"), state: "due" },
+    ]);
+  });
+  it("calculates nothing when repeat doses could not be read or an alert is open or upheld", () => {
+    const run = (o: Partial<DoseContext>) =>
+      dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("23:00"), { ...ctx, ...o }).length;
+    const linked = (status: string) => [alert({ medication_order_id: "m1", status })];
+    expect(run({ repeats: null })).toBe(1);
+    expect(run({ alerts: linked("Pending Review") })).toBe(1);
+    expect(run({ alerts: linked("Rejected") })).toBe(1);
+    expect(run({ alerts: linked("Overridden") })).toBe(4);
+  });
+  it("agrees with the nursing worklist on the next due time", () => {
+    for (const frequency of ["Q4H", "BID", "TID", "Daily", "QHS", "Weekly", "Q6H PRN", "Once"]) {
+      const m = med({ frequency });
+      const order = { ...m, mrn: "MRN-1", patient_mrn: "MRN-1", created_at: m.created_at! };
+      const [row] = buildDoses([order], [], [repeat("11:00")], T("11:30"));
+      const mine = nextDue(m, T("11:30"), { ...ctx, repeats: [repeat("11:00")] });
+      expect(mine).toBe(row?.dueAt ?? null);
+    }
+  });
   it("still calls a dose due within the grace hour", () => {
-    expect(dosesFor(med({ frequency: "Q4H" }), T("14:59"), T("15:00"))[1].state).toBe("due");
+    expect(dosesFor(med({ frequency: "Q4H" }), T("14:59"), T("15:00"), ctx)[1].state).toBe("due");
   });
   it("makes nothing due after discharge, and nothing at all for once, as-needed or home", () => {
-    expect(dosesFor(med({ frequency: "Q4H" }), T("20:00"), T("23:00"), T("13:00"))).toHaveLength(1);
+    expect(
+      dosesFor(med({ frequency: "Q4H" }), T("20:00"), T("23:00"), { ...ctx, stop: T("13:00") }),
+    ).toHaveLength(1);
     for (const frequency of ["Once", "Q6H PRN", "Infusion", null])
-      expect(dosesFor(med({ frequency }), T("20:00"), T("23:00"))).toHaveLength(1);
-    expect(dosesFor(med({ status: "Home Medication" }), T("20:00"), T("23:00"))).toEqual([]);
+      expect(dosesFor(med({ frequency }), T("20:00"), T("23:00"), ctx)).toHaveLength(1);
+    expect(dosesFor(med({ status: "Home Medication" }), T("20:00"), T("23:00"), ctx)).toEqual([]);
   });
   it("never shows a held or rejected order as given or due", () => {
     for (const [status, state] of [
       ["HELD_SAFETY_REVIEW", "held"],
       ["REJECTED_SAFETY_ALERT", "rejected"],
     ])
-      expect(dosesFor(med({ status }), T("20:00"), T("23:00"))).toEqual([{ t: T("09:50"), state }]);
+      expect(dosesFor(med({ status }), T("20:00"), T("23:00"), ctx)).toEqual([
+        { t: T("09:50"), state },
+      ]);
   });
   it("puts each dose in its column, edges included, and drops the rest", () => {
     const grid = marGrid(T("12:20"), 1, 12);
@@ -360,7 +403,14 @@ describe("administration record", () => {
 });
 
 describe("tasks", () => {
-  const base = { labs: [], imaging: [], now: T("17:00"), discharged: false };
+  const base = {
+    labs: [],
+    imaging: [],
+    repeats: [],
+    alerts: [],
+    now: T("17:00"),
+    discharged: false,
+  };
   it("puts a held order first, then doses by time, then open orders", () => {
     const t = buildTasks({
       ...base,
@@ -374,7 +424,7 @@ describe("tasks", () => {
     });
     expect(t.map((x) => x.id)).toEqual(["held-h", "due-g", "lab-l"]);
     expect(t[1].due).toBe(T("18:00"));
-    expect(nextDue(med({ frequency: "Once" }), T("17:00"))).toBeNull();
+    expect(nextDue(med({ frequency: "Once" }), T("17:00"), ctx)).toBeNull();
   });
   it("asks to check an order whose calculated doses passed uncharted", () => {
     const t = buildTasks({ ...base, now: T("20:00"), meds: [med({ frequency: "Q4H" })] });
@@ -408,6 +458,7 @@ describe("timeline", () => {
       med({ verified_by: "P. Smith, PharmD" }),
       med({ id: "m2", status: "HELD_SAFETY_REVIEW" }),
     ],
+    doses: [repeat("18:00")],
     imaging: [scan()],
     alerts: [alert()],
     notes: [
@@ -423,6 +474,10 @@ describe("timeline", () => {
   });
   it("merges every source, newest first, undated last", () => {
     expect(events[0]).toMatchObject({
+      id: "md-18:00",
+      detail: "2 g · IV · Given by N. Example",
+    });
+    expect(events[1]).toMatchObject({
       id: "ma-m1",
       detail: expect.stringContaining("Verified by P. Smith"),
     });
@@ -434,7 +489,7 @@ describe("timeline", () => {
       Result: 2,
       Alert: 2,
       Note: 1,
-      Administration: 1,
+      Administration: 2,
     });
   });
   it("never shows a value that has not been released", () => {
