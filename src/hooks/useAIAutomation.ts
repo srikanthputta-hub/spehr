@@ -525,7 +525,13 @@ async function cascadeLab(
     .update({ collected_at: collectedAt } as any)
     .eq("id", orderId);
   await trackedDelay(mrn, TRANSITION_GAP_MS);
-  await supabase.from("lab_orders").update({ status: "Processing" }).eq("id", orderId);
+  // An order discontinued meanwhile stays as it is and gets no result (keep_cancelled_order skips the update).
+  const { data: started } = await supabase
+    .from("lab_orders")
+    .update({ status: "Processing" })
+    .eq("id", orderId)
+    .select("id");
+  if (!started?.length) return;
   await trackedDelay(mrn, TRANSITION_GAP_MS);
   const resultedAt = new Date().toISOString();
   // Build the elaborative narrative AT report time so timestamps in the
@@ -578,7 +584,7 @@ async function cascadeLab(
       },
     ];
   }
-  await supabase
+  const { data: reported } = await supabase
     .from("lab_orders")
     .update({
       status: "Reported",
@@ -587,7 +593,9 @@ async function cascadeLab(
       collected_at: collectedAt,
       resulted_at: resultedAt,
     } as any)
-    .eq("id", orderId);
+    .eq("id", orderId)
+    .select("id");
+  if (!reported?.length) return;
 
   // Persist the simulated result into the canonical lab_results table so it
   // survives a refresh and shows up in downstream reports/exports — not just

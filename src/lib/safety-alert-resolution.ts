@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { isAntithrombotic } from "@/lib/stroke-safety";
 
 /**
  * Auto-decision threshold for safety alerts.
@@ -190,8 +191,9 @@ export function buildSafetyRationale(
 /* ------------------------------------------------------------------ */
 export function buildAlternateMed(
   c: Pick<DbSafetyAlert, "kind" | "drug" | "drug_b" | "allergy_name" | "family">,
-): { medication_name: string; dose: string; route: string; frequency: string } {
+): { medication_name: string; dose: string; route: string; frequency: string } | null {
   const fam = (c.family ?? "").toLowerCase();
+  if (isAntithrombotic("", c.drug) && !/aspirin/i.test(c.drug)) return null;
   if (/penicillin|β-lactam|beta-lactam|cephalosporin/.test(fam))
     return { medication_name: "Vancomycin", dose: "15 mg/kg", route: "IV", frequency: "q12h" };
   if (/sulfonamide/.test(fam))
@@ -296,8 +298,11 @@ export async function resolveAlertSideEffects(
     .eq("id", c.medication_order_id);
 
   // A condition alert (antithrombotic in a stroke, ...) has no substitute drug: a person decides what is next.
-  if (!original || c.kind === "Clinical-Acuity") return;
+  // Nor does a person's rejection order anything: the rationale names an alternative, and ordering it is theirs to do.
+  if (!original || c.kind === "Clinical-Acuity" || physicianName !== AUTO_DECIDER) return;
   const alt = buildAlternateMed(c);
+  // No weight is recorded, so a dose per kg cannot be given; pain relief does not replace an anticoagulant.
+  if (!alt || /\/\s*kg/i.test(alt.dose)) return;
   const originalName =
     (original as any).drug_name ?? (original as any).medication_name ?? c.drug ?? "prior order";
   const displayName = `${alt.medication_name} (auto-substitute for rejected ${originalName})`;

@@ -251,9 +251,24 @@ export function itemFromOrderSet(o: OrderSetItem): { item: OrderItem; note?: str
   };
 }
 
+/** A reason in words: "ok" and "." say nothing. The database asks the same of an override (alert_override_counts). */
+export const isReason = (text: string | null | undefined): boolean =>
+  (text ?? "").replace(/[^\p{L}]/gu, "").length >= 5;
+
+/** What is wrong with a typed dose, or null: "500" could be mg or mcg, ".5 mg" and "5.0 mg" are read tenfold. Pure. */
+export function doseProblem(dose: string): string | null {
+  const d = dose.trim();
+  if (!d) return "Dose is missing";
+  if (/^[\d.,\s/-]+$/.test(d)) return "Dose needs a unit";
+  if (/(^|[^\d])[.,]\d/.test(d)) return "Write the dose with a zero before the point (0.5, not .5)";
+  if (/\d\.0+(?!\d)/.test(d)) return "Write the dose without a zero after the point (5, not 5.0)";
+  if (/^0+([.,]0+)?\s*[a-z%]/i.test(d)) return "Dose is zero";
+  return /\d\s*(u|iu)\b/i.test(d) ? "Write units in full, not U" : null;
+}
+
 /** The interruptive warnings a typed reason does not cover yet. */
 export function unanswered(line: BasketLine, warnings: OrderWarning[]): OrderWarning[] {
-  const covered = line.override?.reason.trim() ? line.override.ids : [];
+  const covered = isReason(line.override?.reason) ? line.override!.ids : [];
   return warnings.filter((w) => w.tier === "interruptive" && !w.blocks && !covered.includes(w.id));
 }
 
@@ -262,7 +277,8 @@ export function lineProblems(line: BasketLine, warnings: OrderWarning[]): string
   const i = line.item;
   const out = warnings.filter((w) => w.blocks).map((w) => w.message);
   if (i.kind === "med") {
-    if (!i.dose.trim()) out.push("Dose is missing");
+    const dose = doseProblem(i.dose);
+    if (dose) out.push(dose);
     if (!i.route.trim()) out.push("Route is missing");
     if (!i.frequency.trim()) out.push("Frequency is missing");
   }
@@ -326,7 +342,9 @@ async function placeLine(line: BasketLine, p: OrderPatient, o: SignOptions): Pro
   const i = line.item;
   const warnings = o.warningsOf(line);
   // The orderer saw the duplicate in the basket and signed anyway. One that appeared since is not accepted for them.
-  const onDuplicate = () => warnings.some((w) => w.id.startsWith("duplicate"));
+  // Nor does a home medication, or the same drug elsewhere in the basket, count as having seen it.
+  const onDuplicate = () =>
+    warnings.some((w) => /^duplicate-(active|drug|given|pending|recent|ongoing)$/.test(w.id));
   if (i.kind === "lab") return placeLabOrder(p, i, o.clinician, onDuplicate);
   if (i.kind === "imaging")
     return placeImagingOrder(p, i.exam, { ...i, clinician: o.clinician, onDuplicate });

@@ -13,7 +13,7 @@ import {
   modifyOrder,
   type OrderEdit,
 } from "@/lib/order-changes";
-import { isClosed, type ChartOrder } from "@/lib/order-chart";
+import { isActive, type ChartOrder } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import { formatDateTime } from "@/lib/format";
 import { refreshChart, useBasket } from "./basket-store";
@@ -76,12 +76,13 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
     await refreshChart(patient.mrn);
     setLoading(false);
   };
-  const orders = (chart?.orders ?? []).filter((o) => !isClosed(o.status));
+  const orders = (chart?.orders ?? []).filter(isActive);
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[12px] text-slate-600">
-          Orders not yet given, resulted or reported. A medication already given stays on record.
+          Orders not yet given, resulted or reported, and medications still being given. Stopping
+          one of those keeps the doses given on record.
         </p>
         <button type="button" onClick={refresh} disabled={loading} className={btnCls}>
           {loading ? (
@@ -157,6 +158,7 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
                     action={action}
                     patient={patient}
                     clinician={clinician}
+                    contrastAllergy={chart?.contrastAllergy ?? null}
                     onDone={(changed) => {
                       if (changed) setOpen(null);
                       void refresh();
@@ -177,12 +179,14 @@ function ChangeForm({
   action,
   patient,
   clinician,
+  contrastAllergy,
   onDone,
 }: {
   order: ChartOrder;
   action: "modify" | "discontinue";
   patient: OrderPatient;
   clinician: string;
+  contrastAllergy: string | null;
   onDone: (changed: boolean) => void;
 }) {
   const [edit, setEdit] = useState<OrderEdit>({});
@@ -252,6 +256,12 @@ function ChangeForm({
             );
           })}
         </div>
+      )}
+      {contrastAllergy && "contrast" in edit && edit.contrast !== false && (
+        <p role="alert" className="text-[12px] font-semibold text-red-800">
+          Contrast allergy on the chart: {contrastAllergy}. Say in the reason why contrast is
+          needed.
+        </p>
       )}
       <div className="flex items-end gap-2">
         <Field

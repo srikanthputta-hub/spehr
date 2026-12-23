@@ -16,6 +16,7 @@ import {
 } from "@/lib/order-basket";
 import {
   chartWarnings,
+  duplicateDrug,
   loadOrderChart,
   medicationWarnings,
   type OrderChart,
@@ -72,9 +73,42 @@ export function useBasket(mrn: string): Basket {
 
 /** Every warning on a line, the interruptive ones first. */
 export const warningsOf = (b: Basket, line: BasketLine): OrderWarning[] =>
-  [...line.safety, ...chartWarnings(line.item, b.chart)].sort(
-    (x, y) => Number(x.tier === "passive") - Number(y.tier === "passive"),
+  [
+    ...(line.check === "failed" ? [NOT_CHECKED] : line.safety),
+    ...chartWarnings(line.item, b.chart),
+    ...basketDuplicates(b, line),
+  ].sort((x, y) => Number(x.tier === "passive") - Number(y.tier === "passive"));
+
+/** The database holds an allergy conflict by itself; interactions are checked nowhere else, so this needs an answer. */
+const NOT_CHECKED: OrderWarning = {
+  id: "not-checked",
+  tier: "interruptive",
+  title: "Not checked",
+  message: "The allergy and interaction check could not run. Check the chart yourself and say so.",
+};
+
+/** The same drug twice in one signature under two names ("heparin", "heparin sodium"). */
+function basketDuplicates(b: Basket, line: BasketLine): OrderWarning[] {
+  const { item } = line;
+  if (item.kind !== "med") return [];
+  const drug = (i: OrderItem) => ({
+    name: itemName(i),
+    code: i.kind === "med" ? (i.code ?? "") : "",
+  });
+  const other = b.lines.find(
+    (l) => l.id !== line.id && l.item.kind === "med" && duplicateDrug(drug(item), drug(l.item)),
   );
+  return other
+    ? [
+        {
+          id: `basket-duplicate|${itemName(other.item).toLowerCase()}`,
+          tier: "interruptive",
+          title: "Twice in the basket",
+          message: `${itemName(other.item)} contains the same drug. Remove one, or say why both are needed.`,
+        },
+      ]
+    : [];
+}
 
 /** Read the chart (again). Never rejects: the basket says when it could not be read. */
 export function refreshChart(mrn: string): Promise<OrderChart | null> {
@@ -114,7 +148,9 @@ export async function checkMedications(mrn: string, force = false): Promise<void
       let answer: Partial<BasketLine>;
       try {
         const chart = await chartFor(mrn);
-        const safety = await medicationWarnings(mrn, drug(line), others, chart?.conditions ?? []);
+        // Without the chart the conditions are unknown, not absent.
+        if (!chart) throw new Error("the chart could not be read");
+        const safety = await medicationWarnings(mrn, drug(line), others, chart.conditions);
         answer = { check: "checked", safety };
       } catch (e) {
         console.warn("[order-basket] safety check failed", e);
@@ -203,16 +239,37 @@ export async function recheck(mrn: string): Promise<void> {
 export const openProblems = (b: Basket) =>
   b.lines.filter((l) => lineProblems(l, warningsOf(b, l)).length > 0);
 
+/** Every warning on screen, with the line it is on. */
+const warningKeys = (b: Basket) =>
+  b.lines.flatMap((l) =>
+    warningsOf(b, l).map((w) => ({
+      key: `${l.id}|${w.id}`,
+      name: itemName(l.item),
+      message: w.message,
+    })),
+  );
+
 /** Sign everything. What reached the database leaves the basket; what failed stays, with the reason. */
 export async function signBasket(
   patient: OrderPatient,
   o: Pick<SignOptions, "clinician" | "medStatus">,
 ): Promise<SignResult[]> {
   const mrn = patient.mrn;
-  const b = getBasket(mrn);
-  if (b.signing || b.lines.length === 0) return [];
+  if (getBasket(mrn).signing || getBasket(mrn).lines.length === 0) return [];
   set(mrn, { signing: true, results: [] });
   try {
+    // The review may have been open for an hour: an allergy charted since, or an order placed by someone else, has to
+    // be seen before the signature, so nothing is placed while a warning is new.
+    const seen = new Set(warningKeys(getBasket(mrn)).map((w) => w.key));
+    await recheck(mrn);
+    const b = getBasket(mrn);
+    if (!b.chart)
+      throw new Error(`Nothing was signed. ${b.chartError ?? "The chart could not be read."}`);
+    const fresh = warningKeys(b).find((w) => !seen.has(w.key));
+    if (fresh)
+      throw new Error(
+        `Nothing was signed: the chart has changed. ${fresh.name}: ${fresh.message} Check it and sign again.`,
+      );
     const results = await signAll(b.lines, patient, {
       ...o,
       warningsOf: (l) => warningsOf(b, l),
