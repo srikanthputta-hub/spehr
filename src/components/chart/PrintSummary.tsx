@@ -17,6 +17,7 @@ import {
   statusText,
 } from "@/components/chart/logic/mar";
 import { buildAnalytes, groupByPanel, RESULT_FLAG_TEXT } from "@/components/chart/logic/results";
+import { readDraft } from "@/components/chart/discharge-draft";
 import { FLOWSHEET_VITALS } from "@/components/chart/logic/trend";
 import type { MedOrderRow } from "@/components/chart/types";
 
@@ -67,6 +68,8 @@ function State({ of, what, none }: { of: Loaded<unknown>; what: string; none: st
 /** The whole chart summary as one document, always black on white. Shown before printing so it can be checked. */
 export function PrintSummary({ onClose }: { onClose: () => void }) {
   const c = useChart();
+  const draft = readDraft(c.patient.mrn).trim();
+  const filed = c.dischargedAt !== null ? c.patient.discharge_summary?.trim() : "";
   const { patient: p } = c;
   const { latest } = useChartVitals();
   const care = careProfileFor(p);
@@ -253,6 +256,12 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
             {care.diet} · {care.activity} · {care.precautions}
           </p>
         </Block>
+
+        {(filed || draft) && (
+          <Block title={filed ? "Discharge summary" : "Discharge summary: unsigned draft"}>
+            <p className="whitespace-pre-wrap text-[11px]">{filed || draft}</p>
+          </Block>
+        )}
 
         <Block title="Notes">
           <State of={c.notes} what="Notes" none="No signed note." />
