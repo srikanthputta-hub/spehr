@@ -13,7 +13,7 @@ type Fixtures = {
 function clinicalTables(url: string): unknown {
   if (url.includes("loinc_items"))
     return [1, ["2345-7"], null, [["2345-7", "Glucose [Mass/volume]"]]];
-  const drugs = { amoxicillin: "Amoxicillin (Oral Pill)", lisinopril: "Lisinopril (Oral Pill)" };
+  const drugs = { amoxicillin: "Amoxicillin (Oral Pill)", ampicillin: "Ampicillin (Oral Pill)" };
   const typed = new URL(url).searchParams.get("terms")?.toLowerCase() ?? "";
   const hits = Object.entries(drugs).filter(([name]) => name.startsWith(typed));
   const names = hits.map(([, display]) => display);

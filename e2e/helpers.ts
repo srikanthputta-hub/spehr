@@ -13,6 +13,7 @@ export const ROUTES: { path: string; title: string }[] = [
   { path: "/admin-dashboard", title: "Site Manager" },
   { path: "/finance-board", title: "Finance" },
   { path: "/tasks", title: "Tasks" },
+  { path: "/worklists", title: "Worklists" },
   { path: "/analytics", title: "Network Analytics" },
   { path: "/system-admin", title: "Command Center" },
   { path: "/patient/MRN-100002", title: "Patient Chart" },

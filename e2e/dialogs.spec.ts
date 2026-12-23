@@ -47,8 +47,7 @@ const DIALOGS: { name: string; esc?: false; open: (page: Page) => Promise<void> 
     },
   },
   {
-    name: "new order",
-    esc: false,
+    name: "order basket",
     open: async (page) => {
       await openChart(page, DIABETIC.mrn);
       await page.getByRole("button", { name: "Orders", exact: true }).click();
@@ -78,7 +77,7 @@ for (const d of DIALOGS) {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
-  // Not on main yet: OrdersDialog and CdsProtocolModal on the shared dialog frame (the order basket change).
+  // Not on main yet: CdsProtocolModal on the shared dialog frame (ModalDialog).
   if (d.esc === false) test.fixme(title, body);
   else test(title, body);
 }

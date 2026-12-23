@@ -26,3 +26,10 @@ test.fixme("the pharmacy queue shows RxNorm codes", async ({ page }) => {
   await open(page, "/pharmacy-queue");
   await expect(page.getByText(/RxNorm\D*18631/)).toBeVisible();
 });
+
+test("a critical result waits on the worklist until someone acknowledges it", async ({ page }) => {
+  await open(page, "/worklists");
+  const main = page.getByRole("main");
+  await expect(main.getByText(/6\.9 mmol\/L/).first()).toBeVisible();
+  await expect(main.getByText(/Marcus Oyelaran/).first()).toBeVisible();
+});

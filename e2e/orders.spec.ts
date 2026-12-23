@@ -1,34 +1,42 @@
 import { expect, test, type Page } from "./fixtures";
 import { openChart } from "./helpers";
+import type { Backend } from "./mock/backend";
 import { DIABETIC, PENICILLIN, STROKE } from "./mock/data";
 
-async function pickDrug(page: Page, name: string) {
+/** Opens the order basket and adds one drug to it. */
+async function addDrug(page: Page, name: string) {
   await page.getByRole("button", { name: "Orders", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /order/i });
-  await dialog.getByRole("button", { name: "Medication", exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Drug" }).fill(name.slice(0, 6));
-  await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  const dialog = page.getByRole("dialog", { name: /Orders/ });
+  await dialog.getByRole("combobox", { name: "Search orders" }).fill(name);
+  await dialog
+    .getByRole("option", { name: new RegExp(`Medication.*${name}`, "is") })
+    .first()
+    .click();
   return dialog;
 }
+const orders = (backend: Backend) =>
+  backend.writes.filter((w) => w.method === "POST" && /_orders$/.test(w.table));
 
-test("choosing amoxicillin for a penicillin allergy warns at once and asks for a reason", async ({
+test("adding ampicillin for a penicillin allergy warns at once, and signing needs a reason", async ({
   page,
   backend,
 }) => {
+  // Not amoxicillin: an order for it is already waiting, and a duplicate cannot be signed whatever the reason.
   await openChart(page, PENICILLIN.mrn);
-  const dialog = await pickDrug(page, "Amoxicillin");
-  await expect(dialog.getByRole("alert")).toContainText(/Penicillin/);
-  const order = dialog.getByRole("button", { name: /Order$/ });
-  await expect(order).toBeDisabled();
-  expect(backend.writes.filter((w) => w.table === "medication_orders")).toEqual([]);
-  await dialog.getByRole("textbox", { name: "Override reason" }).fill("Tolerated in 2024");
-  await expect(order).toBeEnabled();
+  const dialog = await addDrug(page, "ampicillin");
+  await expect(dialog.getByRole("alert").first()).toContainText(/Penicillin/);
+  await dialog.getByRole("button", { name: /Review and sign/ }).click();
+  const sign = dialog.getByRole("button", { name: /Sign all/ });
+  await expect(sign).toBeDisabled();
+  await dialog.getByRole("combobox", { name: /Override reason/ }).fill("Tolerated before");
+  await expect(sign).toBeEnabled();
+  expect(orders(backend)).toEqual([]);
 });
 
 test("the same drug raises nothing for a patient without the allergy", async ({ page }) => {
   await openChart(page, DIABETIC.mrn);
-  const dialog = await pickDrug(page, "Amoxicillin");
-  await expect(dialog.getByRole("button", { name: /Submit Order/ })).toBeEnabled();
+  const dialog = await addDrug(page, "ampicillin");
+  await expect(dialog.getByText("1 ready to sign")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
@@ -38,19 +46,26 @@ const openStroke = async (page: Page) => {
   return page.getByRole("dialog", { name: /Stroke/ });
 };
 
-test("stroke order set: 'Order selected' orders what is ticked and nothing else", async ({
+test("stroke order set: 'Order selected' puts what is ticked in the basket, and signing orders it", async ({
   page,
   backend,
 }) => {
-  const dialog = await openStroke(page);
-  const order = dialog.getByRole("button", { name: /^Order selected/ });
+  const set = await openStroke(page);
+  const order = set.getByRole("button", { name: /^Order selected/ });
   await expect(order).toBeDisabled();
-  await dialog.getByRole("checkbox", { name: /Glucose/ }).check();
+  await set.getByRole("checkbox", { name: /Glucose/ }).check();
   await order.click();
-  await expect(dialog.getByText(/· done/)).toHaveCount(1);
-  const placed = backend.writes.filter((w) => w.method === "POST" && /_orders$/.test(w.table));
-  expect(placed.map((w) => w.table)).toEqual(["lab_orders"]);
-  expect(placed[0].rows[0]).toMatchObject({ patient_mrn: STROKE.mrn, loinc_code: "2345-7" });
+  const basket = page.getByRole("dialog", { name: /Orders/ });
+  await expect(basket.getByText("1 ready to sign")).toBeVisible();
+  expect(orders(backend)).toEqual([]);
+  await basket.getByRole("button", { name: /Review and sign/ }).click();
+  await basket.getByRole("button", { name: /Sign all \(1\)/ }).click();
+  await expect(basket.getByRole("region", { name: "Result of signing" })).toContainText("Glucose");
+  expect(orders(backend).map((w) => w.table)).toEqual(["lab_orders"]);
+  expect(orders(backend)[0].rows[0]).toMatchObject({
+    patient_mrn: STROKE.mrn,
+    loinc_code: "2345-7",
+  });
 });
 
 test("stroke order set: aspirin before a head CT warns", async ({ page }) => {
