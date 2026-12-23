@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["**/*.ts", "../playwright.config.ts"],
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "paths": { "@/*": ["../src/*"] }
+  }
+}
