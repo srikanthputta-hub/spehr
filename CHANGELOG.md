@@ -16,6 +16,13 @@ Earlier project history predates this changelog and is not reconstructed here â€
   and role or facility switches. Charts and sub-pages have breadcrumbs. The nursing and physician boards filter by
   department, acuity and status, and keep named filters, with their facility, in the browser. Facility, role and
   sign-out are in one menu in the top bar, beside the UTC time. A new page is added in `shell/nav-config.ts`.
+- Clinical worklists at `/worklists`. Critical results (laboratory and imaging) are acknowledged with a read-back that
+  must repeat the value, within 30 minutes, and read OVERDUE after that; the nursing and physician boards show the
+  count. The medication list times first and repeat doses and marks them given in bulk, never a held, rejected, home or
+  unverified order. There is a pharmacy waiting list, a nursing task list and a printable SBAR handoff per unit.
+  A discharge from either board needs four attributed checks, no unacknowledged critical result, and a reason.
+  Migration `20261223100000_clinical_worklists.sql`; until it is applied the worklists say they cannot be read and
+  discharge from the boards stays blocked.
 
 ### Changed
 

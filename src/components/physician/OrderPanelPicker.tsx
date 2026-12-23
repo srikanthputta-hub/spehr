@@ -1,113 +1,44 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { FlaskConical, Loader2, Send, ChevronDown } from "lucide-react";
-import { toast } from "sonner";
-import { listValueSets } from "@/lib/auto-api.functions";
-import { supabase } from "@/integrations/supabase/client";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, FlaskConical, Loader2, Plus } from "lucide-react";
 import { useAutoApiEnabled } from "@/hooks/useAutomationEnabled";
 import { InfoHint } from "@/components/ui/info-hint";
-import { loadConsumerSets, loadValueSetUses } from "@/lib/value-set-uses";
-import {
-  ORDER_PANEL_CONSUMER,
-  buildOrderPanels,
-  panelsToOffer,
-  submitOrderPanel,
-  truncationNote,
-  type OrderPanel,
-  type PanelSetRow,
-} from "@/lib/order-panels";
-
-interface Props {
-  mrn: string;
-  patientName: string | null;
-  facility: string | null;
-  diagnosis: string | null;
-  physicianName?: string;
-}
+import { truncationNote, type OrderPanel } from "@/lib/order-panels";
+import type { OrderPatient } from "@/lib/order-placement";
+import { loadOrderPanels, panelLines } from "@/lib/order-search";
+import { addToBasket, tellAdded } from "@/components/orders/OrderBasket";
 
 /**
  * Value-set–driven physician order panel.
  * Lists the published LOINC sets that have an enabled `order_panel` use for "Physician Order Panels" (label,
  * category, order and member cap from the use), then every other published LOINC/Mixed set as before (or the
  * built-in panels when there is neither), and
- * one-click stages the members as PENDING lab_orders pre-coded with their LOINC concept. At most the panel's
- * member cap is ordered, and members the patient already has an active order for are skipped
- * (src/lib/order-panels.ts).
+ * one click adds the members to the order basket, pre-coded with their LOINC concept. At most the panel's member cap
+ * is added, and members the patient already has an active order for are left out.
  */
-export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physicianName }: Props) {
+export function OrderPanelPicker({ patient }: { patient: OrderPatient }) {
   const autoApi = useAutoApiEnabled();
   const [open, setOpen] = useState(false);
   const [sets, setSets] = useState<OrderPanel[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
-  // Synchronous re-entrancy lock (H2 QA fix) — a ref, not the
-  // `submittingId` state, so a near-simultaneous second click on the same
-  // panel can't slip through before React re-renders the disabled button.
-  const submitLockRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!open || sets.length > 0) return;
+    if (!open || fetched) return;
     setLoading(true);
-    Promise.all([
-      listValueSets().then((r) => (r.items ?? []) as unknown as PanelSetRow[]),
-      loadValueSetUses().catch(() => null),
-      loadConsumerSets(ORDER_PANEL_CONSUMER).catch(() => new Map()),
-    ])
-      .then(([library, snap, bound]) => {
-        setSets(
-          panelsToOffer(
-            buildOrderPanels({
-              library,
-              snap,
-              bound: bound as unknown as Map<string, PanelSetRow>,
-            }),
-          ),
-        );
-      })
-      // The library could not be read: the built-in panels can still be ordered.
-      .catch(() => setSets(panelsToOffer([])))
-      .finally(() => {
-        setLoading(false);
-        setFetched(true);
-      });
-  }, [open, sets.length]);
+    void loadOrderPanels().then((panels) => {
+      setSets(panels);
+      setLoading(false);
+      setFetched(true);
+    });
+  }, [open, fetched]);
 
-  const submitPanel = async (panel: OrderPanel) => {
-    if (submitLockRef.current.has(panel.setId)) return;
-    submitLockRef.current.add(panel.setId);
-    setSubmittingId(panel.setId);
-    try {
-      // One lab order per member (up to the panel's cap), pre-coded; members already on order are skipped.
-      const r = await submitOrderPanel(supabase, panel, {
-        mrn,
-        patientName,
-        facility,
-        diagnosis,
-        physicianName,
-      });
-      const skipped = r.skipped.length
-        ? ` ${r.skipped.length} already on order: ${r.skipped.map((c) => c.display).join(", ")}.`
-        : "";
-      const capped = r.notOrdered
-        ? ` ${r.notOrdered} codes beyond the panel's cap not ordered.`
-        : "";
-      if (r.ordered === 0)
-        toast.info(`Nothing new to order: ${panel.label}`, {
-          description: `${skipped}${capped}`.trim(),
-        });
-      else
-        toast.success(`Panel staged: ${panel.label}`, {
-          description: `${r.ordered} lab orders routed to the lab queue.${skipped}${capped}`,
-        });
-    } catch (e) {
-      toast.error("Failed to stage panel", {
-        description: e instanceof Error ? e.message : undefined,
-      });
-    } finally {
-      submitLockRef.current.delete(panel.setId);
-      setSubmittingId(null);
-    }
-  };
+  const add = async (panel: OrderPanel) =>
+    tellAdded(
+      await addToBasket(
+        patient,
+        panelLines(panel).map((l) => ({ ...l, group: panel.label })),
+      ),
+    );
 
   const headerHint = useMemo(() => {
     if (loading) return "Loading order panels…";
@@ -130,7 +61,7 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
           <div className="text-left">
             <div className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1">
               Lab Order Panels
-              <InfoHint text="Lab bundles published in System Admin → Medical Dictionary → Value Set Library, or the built-in ones when none is published. Clicking a panel one-shot submits every member LOINC code as an individual PENDING lab order, each already pre-coded — no separate auto-coder round trip needed." />
+              <InfoHint text="Lab bundles published in System Admin → Medical Dictionary → Value Set Library, or the built-in ones when none is published. A panel adds each of its tests to the order basket, already coded with LOINC. Nothing is ordered until the basket is signed." />
             </div>
             <div className="text-[11px] text-slate-500">{headerHint}</div>
           </div>
@@ -186,16 +117,13 @@ export function OrderPanelPicker({ mrn, patientName, facility, diagnosis, physic
               </div>
               <button
                 type="button"
-                disabled={(panel.source !== "builtin" && !autoApi) || submittingId === panel.setId}
-                onClick={() => submitPanel(panel)}
+                disabled={panel.source !== "builtin" && !autoApi}
+                onClick={() => void add(panel)}
+                aria-label={`Add ${panel.label} to the basket`}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#0c2340] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0c2340]/90 disabled:opacity-50 shrink-0"
               >
-                {submittingId === panel.setId ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                Order Panel
+                <Plus className="h-3.5 w-3.5" />
+                Add to basket
               </button>
             </div>
           ))}

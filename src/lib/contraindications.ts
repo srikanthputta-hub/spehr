@@ -3,6 +3,7 @@
  * Keyed by lowercase drug-name token + ICD-10/SNOMED code that signals
  * the contraindicated condition. Extend freely.
  */
+import { supabase } from "@/integrations/supabase/client";
 
 export type CdsSeverity = "CONTRAINDICATION" | "CAUTION" | "INFO";
 
@@ -107,7 +108,6 @@ export async function checkDrugDiseaseFromValueSets(
   patientConditions: string[],
 ): Promise<{ hits: CdsHit[]; matchedAnyDrugSet: boolean }> {
   if (!drugName) return { hits: [], matchedAnyDrugSet: false };
-  const { supabase } = await import("@/integrations/supabase/client");
   const { data, error } = await supabase
     .from("custom_value_sets")
     .select("id, name, description, codes, clinical_application, status")

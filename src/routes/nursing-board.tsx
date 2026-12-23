@@ -21,7 +21,7 @@ import {
   ChevronRight,
   Activity,
   X,
-  Trash2,
+  LogOut,
 } from "lucide-react";
 import { toast } from "sonner";
 import { type CodeStatus } from "@/lib/patients";
@@ -49,7 +49,8 @@ import {
 } from "../../supabase/functions/_shared/operations-uses";
 import { titleHead } from "@/lib/page-title";
 import { matchesCensus } from "@/lib/census-search";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { ConfirmDischargeDialog } from "@/components/worklists/ConfirmDischargeDialog";
+import { CriticalResultsBadge } from "@/components/worklists/CriticalResultsBadge";
 import { formatDateTime } from "@/lib/format";
 
 export const Route = createFileRoute("/nursing-board")({
@@ -592,6 +593,7 @@ function Dashboard() {
       </div>
 
       <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-6 md:px-5 md:py-6">
+        <CriticalResultsBadge facility={facility} />
         <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <StatCard
             icon={Users}
@@ -822,7 +824,7 @@ function Dashboard() {
                               aria-label={`Discharge ${p.name}`}
                               className="inline-grid place-items-center h-7 w-7 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <LogOut className="h-3 w-3" />
                             </button>
                           </div>
                         </td>
@@ -841,13 +843,13 @@ function Dashboard() {
       </div>
 
       {discharging && (
-        <ConfirmDischargeModal
+        <ConfirmDischargeDialog
           patient={discharging}
           onCancel={() => setDischarging(null)}
-          onConfirm={async () => {
+          onAuthorized={() => {
             const p = discharging;
             setDischarging(null);
-            await handleDischarge(p);
+            void handleDischarge(p);
           }}
         />
       )}
@@ -929,47 +931,5 @@ function StatCard({
         </div>
       </div>
     </Comp>
-  );
-}
-
-function ConfirmDischargeModal({
-  patient,
-  onCancel,
-  onConfirm,
-}: {
-  patient: PatientRow;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <ModalDialog
-      title="Discharge patient?"
-      icon={<Trash2 className="h-4 w-4 text-red-600" />}
-      size="sm"
-      onClose={onCancel}
-      footer={
-        <>
-          <button
-            onClick={onCancel}
-            className="rounded-md border border-border bg-background px-3 h-9 text-xs font-medium hover:bg-secondary transition"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onConfirm}
-            className="inline-flex items-center gap-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white px-3 h-9 text-xs font-semibold shadow-sm transition"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Discharge
-          </button>
-        </>
-      }
-    >
-      <p className="text-sm text-muted-foreground">
-        Are you sure you want to discharge{" "}
-        <span className="font-medium text-foreground">{patient.name}</span> ({patient.mrn})? This
-        will remove them from the floor census.
-      </p>
-    </ModalDialog>
   );
 }

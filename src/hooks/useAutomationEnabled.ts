@@ -158,7 +158,9 @@ async function fetchVitalsSimFlag(): Promise<boolean> {
   );
   // Default false if the column is missing/unreadable — never assume the
   // server-side simulation is running when we can't confirm it.
-  return Boolean((data as { vitals_simulation_enabled?: boolean } | null)?.vitals_simulation_enabled);
+  return Boolean(
+    (data as { vitals_simulation_enabled?: boolean } | null)?.vitals_simulation_enabled,
+  );
 }
 
 function ensureVitalsSimChannel() {
@@ -248,16 +250,8 @@ export async function getAutomationEnabled(): Promise<boolean> {
  * Autocomplete disables, MySpehr CHV sub-lines hide, and the 400 ms
  * FHIR live sync pauses.
  *
- * NOTE — this flag ALSO silently gates drug-disease and drug-allergy
- * contraindication alerting in CdsHookAlert.tsx, even though that is
- * outside the scope described above (toggling autocomplete off was never
- * meant to also turn off safety alerting). CdsHookAlert.tsx renders a
- * visible disclosure banner and writes an auto_doc_logs entry whenever it
- * suppresses a contraindication check for this reason, so the gap is at
- * least never silent — but a clinician flipping this OFF for autocomplete
- * reasons should know it also disables those checks. Prefer introducing a
- * dedicated `cds_contraindication_alerts_enabled` flag if this coupling
- * ever needs to be fully removed.
+ * It never turns off a safety check: the order basket checks allergies,
+ * interactions and contraindications whatever this flag says.
  * ---------------------------------------------------------------- */
 let cachedApi: boolean | null = null;
 const apiListeners = new Set<(v: boolean) => void>();

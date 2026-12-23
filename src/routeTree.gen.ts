@@ -24,6 +24,7 @@ import { Route as PhysicianBoardRouteImport } from './routes/physician-board'
 import { Route as RadiologyBoardRouteImport } from './routes/radiology-board'
 import { Route as SystemAdminRouteImport } from './routes/system-admin'
 import { Route as TasksRouteImport } from './routes/tasks'
+import { Route as WorklistsRouteImport } from './routes/worklists'
 import { Route as PatientMrnRouteImport } from './routes/patient.$mrn'
 import { Route as ApiPublicDirectoryRouteImport } from './routes/api/public/directory'
 import { Route as ApiPublicUmlsSearchRouteImport } from './routes/api/public/umls-search'
@@ -107,6 +108,11 @@ const TasksRoute = TasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorklistsRoute = WorklistsRouteImport.update({
+  id: '/worklists',
+  path: '/worklists',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PatientMrnRoute = PatientMrnRouteImport.update({
   id: '/patient/$mrn',
   path: '/patient/$mrn',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/radiology-board': typeof RadiologyBoardRoute
   '/system-admin': typeof SystemAdminRoute
   '/tasks': typeof TasksRoute
+  '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
@@ -186,6 +193,7 @@ export interface FileRoutesByTo {
   '/radiology-board': typeof RadiologyBoardRoute
   '/system-admin': typeof SystemAdminRoute
   '/tasks': typeof TasksRoute
+  '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
@@ -211,6 +219,7 @@ export interface FileRoutesById {
   '/radiology-board': typeof RadiologyBoardRoute
   '/system-admin': typeof SystemAdminRoute
   '/tasks': typeof TasksRoute
+  '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
@@ -237,6 +246,7 @@ export interface FileRouteTypes {
     | '/radiology-board'
     | '/system-admin'
     | '/tasks'
+    | '/worklists'
     | '/patient/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/radiology-board'
     | '/system-admin'
     | '/tasks'
+    | '/worklists'
     | '/patient/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
@@ -285,6 +296,7 @@ export interface FileRouteTypes {
     | '/radiology-board'
     | '/system-admin'
     | '/tasks'
+    | '/worklists'
     | '/patient/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
@@ -310,6 +322,7 @@ export interface RootRouteChildren {
   RadiologyBoardRoute: typeof RadiologyBoardRoute
   SystemAdminRoute: typeof SystemAdminRoute
   TasksRoute: typeof TasksRoute
+  WorklistsRoute: typeof WorklistsRoute
   PatientMrnRoute: typeof PatientMrnRoute
   ApiPublicDirectoryRoute: typeof ApiPublicDirectoryRoute
   ApiPublicUmlsSearchRoute: typeof ApiPublicUmlsSearchRoute
@@ -426,6 +439,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/worklists': {
+      id: '/worklists'
+      path: '/worklists'
+      fullPath: '/worklists'
+      preLoaderRoute: typeof WorklistsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/patient/$mrn': {
       id: '/patient/$mrn'
       path: '/patient/$mrn'
@@ -494,6 +514,7 @@ const rootRouteChildren: RootRouteChildren = {
   RadiologyBoardRoute: RadiologyBoardRoute,
   SystemAdminRoute: SystemAdminRoute,
   TasksRoute: TasksRoute,
+  WorklistsRoute: WorklistsRoute,
   PatientMrnRoute: PatientMrnRoute,
   ApiPublicDirectoryRoute: ApiPublicDirectoryRoute,
   ApiPublicUmlsSearchRoute: ApiPublicUmlsSearchRoute,
