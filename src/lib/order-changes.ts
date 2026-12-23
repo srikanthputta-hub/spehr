@@ -3,13 +3,14 @@
  * saw: if the pharmacy, the lab or automation moved the order on meanwhile, nothing changes and they are told.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { doseProblem } from "@/lib/order-basket";
 import {
   imagingServiceRequest,
   isMissingColumn,
   pushImagingRequest,
   type OrderPatient,
 } from "@/lib/order-placement";
-import { isClosed, type ChartOrder } from "@/lib/order-chart";
+import { isClosed, isOngoing, type ChartOrder } from "@/lib/order-chart";
 
 const TABLE = {
   med: "medication_orders",
@@ -17,7 +18,7 @@ const TABLE = {
   imaging: "radiology_orders",
 } as const;
 
-export const canDiscontinue = (o: ChartOrder) => !isClosed(o.status);
+export const canDiscontinue = (o: ChartOrder) => !isClosed(o.status) || isOngoing(o);
 
 /** Only before the pharmacy or the department has acted on it; after that, discontinue and order again. */
 export const canModify = (o: ChartOrder) =>
@@ -105,7 +106,16 @@ export async function discontinueOrder(
   if (!why) throw new Error("A reason is required to discontinue an order.");
   if (!canDiscontinue(o)) throw new Error(`${o.name} is ${o.status}: there is nothing to stop.`);
   // "Cancelled" is the word the automation, the queues, billing and FHIR already leave alone.
-  await updateIfUnchanged(o, { status: "Cancelled" });
+  // A drug already given stays "Administered" (it was); only its later doses stop.
+  if (isOngoing(o))
+    try {
+      await updateIfUnchanged(o, { stopped_at: new Date().toISOString(), stopped_by: clinician });
+    } catch (e) {
+      if (isMissingColumn(e as { code?: string }))
+        throw new Error("This database cannot stop an order after its first dose yet.");
+      throw e;
+    }
+  else await updateIfUnchanged(o, { status: "Cancelled" });
   if (o.kind === "med") {
     // An alert left pending would still be decided later, and could order a substitute for the stopped drug.
     const { error } = await supabase
@@ -154,6 +164,8 @@ export async function modifyOrder(
     [fields.dose, fields.route, fields.frequency].some((v) => v?.trim() === "")
   )
     throw new Error("Dose, route and frequency cannot be empty.");
+  const dose = o.kind === "med" && fields.dose !== undefined ? doseProblem(fields.dose) : null;
+  if (dose) throw new Error(dose);
   const { indication, ...rest } = fields;
   const row: Record<string, unknown> = {
     ...rest,

@@ -54,6 +54,7 @@ import {
   type CodedAllergy,
 } from "../../supabase/functions/_shared/safety-alerts-matching";
 import {
+  ctFindings,
   ctShowsHaemorrhage,
   isAcuteStrokeComplaint,
   isAntithrombotic,
@@ -501,6 +502,29 @@ export async function previewMedicationOrder(evt: {
       emit,
     );
   }
+  // The database's own answer as well: it knows allergy classes no value set is published for, brand names and
+  // combinations, and it is what decides whether the order is held.
+  const { data: conflicts, error } = await supabase.rpc("medication_allergy_conflict", {
+    p_mrn: evt.mrn,
+    p_rxcuis: code ? [code] : [],
+    p_name: evt.name,
+  });
+  if (error) throw new Error(error.message);
+  const conflict = (conflicts ?? [])[0];
+  if (conflict)
+    await emit({
+      mrn: evt.mrn,
+      ruleKey: "rule1-drug-allergy",
+      kind: "Drug-Allergy",
+      severity: "HIGH",
+      message: `⚠ Allergy Conflict — ${evt.name} matches "${conflict.allergy}" allergy documented for this patient (value set: ${conflict.drug_set})`,
+      triggerCode: code || evt.name.toLowerCase(),
+      triggerDisplay: evt.name,
+      drug: evt.name,
+      allergy_name: conflict.allergy,
+      valueSetNames: [conflict.drug_set, conflict.allergen_set].filter((n): n is string => !!n),
+      matchSpecificity: conflict.set_size,
+    });
   const stroke = await strokeCtConflict(evt.mrn, code, evt.name);
   if (stroke) await emit(stroke);
   return found;
@@ -544,13 +568,14 @@ async function strokeCtConflict(
         (/^ct$/i.test(r.modality ?? "") || /\bct\b/i.test(r.exam_type ?? "")) &&
         /head|brain/i.test(`${r.exam_type ?? ""} ${r.body_part ?? ""}`) &&
         (r.resulted_at || /^(reported|resulted|completed|final)$/i.test(r.status ?? "")) &&
+        !/^cancel/i.test(r.status ?? "") &&
+        ctFindings(r) !== "" &&
         new Date(r.ordered_at).getTime() >= since,
     )
     .sort((a, b) =>
       String(b.resulted_at ?? b.ordered_at).localeCompare(String(a.resulted_at ?? a.ordered_at)),
     );
-  if (heads.length > 0 && !ctShowsHaemorrhage(heads[0].impression || heads[0].report_text))
-    return null;
+  if (heads.length > 0 && !ctShowsHaemorrhage(ctFindings(heads[0]))) return null;
   return {
     mrn,
     ruleKey: STROKE_CT_RULE,
@@ -779,11 +804,7 @@ export async function runMedicationOrderRules(
       nsaids,
       nsaidOnly,
       meds: [
-        ...((activeMeds ?? []) as any[]).map((m) => ({
-          code: String(m?.rxnorm_code ?? "").trim(),
-          name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
-          status: m?.status ?? null,
-        })),
+        ...((activeMeds ?? []) as any[]).map((m) => currentDrug(publishedVs, m)),
         ...(evt.alsoOrdered ?? []),
       ],
     });
@@ -829,6 +850,13 @@ export async function runMedicationOrderRules(
 /* ------------------------------------------------------------------ */
 /*  Drug-pair / drug-condition rules (value_set_uses)                   */
 /* ------------------------------------------------------------------ */
+
+/** A drug the patient is on. One ordered by name only is not coded yet and still interacts. */
+const currentDrug = (published: VsRow[], m: DbRow) => {
+  const name = String(m?.medication_name ?? m?.drug_name ?? "").trim();
+  const code = String(m?.rxnorm_code ?? "").trim() || (setCodeForDrugName(published, name) ?? "");
+  return { code, name, status: m?.status ?? null };
+};
 
 /** A row read through the generated client, typed loosely (only string fields are read). */
 type DbRow = Record<string, string | null | undefined> & { snomed_codes?: unknown };
@@ -901,6 +929,7 @@ export async function runDrugUseRules(
     const condRules = drugConditionAlertRules(condUses);
     if (pairRules.length === 0 && condRules.length === 0) return;
     const sets = await setResolver();
+    const published = await loadAllPublishedValueSets();
     const { data: medRows, error } = await supabase
       .from("medication_orders")
       .select("rxnorm_code, medication_name, drug_name, status")
@@ -908,11 +937,7 @@ export async function runDrugUseRules(
     if (error && emit) throw new Error(error.message);
     if (error) console.warn("[safety-alerts] active meds lookup failed", error.message);
     const meds = [
-      ...((medRows ?? []) as DbRow[]).map((m) => ({
-        code: String(m?.rxnorm_code ?? "").trim(),
-        name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
-        status: m?.status ?? null,
-      })),
+      ...((medRows ?? []) as DbRow[]).map((m) => currentDrug(published, m)),
       ...alsoOrdered.map((d) => ({ ...d, status: null })),
     ];
     const order = newOrder ? { code: newOrder.code, name: newOrder.name } : null;

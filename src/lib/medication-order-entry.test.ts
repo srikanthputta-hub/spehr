@@ -204,7 +204,8 @@ describe("helpers", () => {
       dose: "20 mg",
       route: "PO",
     });
-    expect(drugDefaults("zzz")).toEqual({ dose: "", route: "PO", frequency: "Daily" });
+    // an unknown drug gets no guess: "Daily" is wrong for methotrexate
+    expect(drugDefaults("zzz")).toEqual({ dose: "", route: "", frequency: "" });
   });
 
   it("turns order set lines into orders", async () => {

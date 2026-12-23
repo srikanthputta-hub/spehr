@@ -61,9 +61,9 @@ export async function findRecentDuplicateOrder(
       query = query.eq(col, v);
     }
     const { data, error } = await query;
-    // An order that was discontinued or rejected is not in the way of a new one.
+    // An order that was discontinued or rejected, or a record of what is taken at home, is not in the way of a new one.
     const row = ((data ?? []) as { id: string; created_at: string; status?: string | null }[]).find(
-      (r) => !/^(cancel|discontinu|reject)/i.test(r.status ?? ""),
+      (r) => !/^(cancel|discontinu|reject|home medication)/i.test(r.status ?? ""),
     );
     if (error || !row) return { isDuplicate: false };
     const ageSeconds = Math.max(

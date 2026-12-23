@@ -1924,6 +1924,8 @@ export type Database = {
           rxnorm_display: string | null;
           rxnorm_tty: string | null;
           status: string | null;
+          stopped_at: string | null;
+          stopped_by: string | null;
           term_status: string | null;
           umls_cui: string | null;
           updated_at: string | null;
@@ -1962,6 +1964,8 @@ export type Database = {
           rxnorm_display?: string | null;
           rxnorm_tty?: string | null;
           status?: string | null;
+          stopped_at?: string | null;
+          stopped_by?: string | null;
           term_status?: string | null;
           umls_cui?: string | null;
           updated_at?: string | null;
@@ -2000,6 +2004,8 @@ export type Database = {
           rxnorm_display?: string | null;
           rxnorm_tty?: string | null;
           status?: string | null;
+          stopped_at?: string | null;
+          stopped_by?: string | null;
           term_status?: string | null;
           umls_cui?: string | null;
           updated_at?: string | null;
@@ -3850,6 +3856,15 @@ export type Database = {
       };
       office_room_tick: { Args: never; Returns: undefined };
       office_room_tick_loop: { Args: never; Returns: undefined };
+      medication_allergy_conflict: {
+        Args: { p_mrn: string; p_name: string; p_rxcuis: string[] };
+        Returns: {
+          allergen_set: string;
+          allergy: string;
+          drug_set: string;
+          set_size: number;
+        }[];
+      };
       open_critical_results: {
         Args: { p_facility?: string; p_mrn?: string };
         Returns: {

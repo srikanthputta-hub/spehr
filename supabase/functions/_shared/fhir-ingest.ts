@@ -405,6 +405,9 @@ function extractLabValueText(resource: any): string | null {
 // (patient_mrn + LOINC/test_type). Inserts a new lab_orders row when no
 // match exists so labs originated entirely by the partner account still
 // appear in SPEHR (tagged `source = 'labs-pharm-rad'`).
+/** A result that arrives for a cancelled order is still a result: it is stored as a new row, not lost on that order. */
+const NOT_CANCELLED = "status.is.null,status.not.ilike.cancel*";
+
 async function handleLabObservation(admin: any, resource: any): Promise<IngestOutcome> {
   const fhirId = String(resource?.id ?? "");
   if (!fhirId) return { ok: false, reason: "missing_id" };
@@ -438,13 +441,14 @@ async function handleLabObservation(admin: any, resource: any): Promise<IngestOu
       .from("lab_orders")
       .select("id")
       .eq("svcreq_fhir_id", svcReqId)
+      .or(NOT_CANCELLED)
       .maybeSingle();
     matched = q.data ?? null;
   }
 
   // 2) Fall back to (patient_mrn + LOINC) or (patient_mrn + test_type).
   if (!matched) {
-    let q = admin.from("lab_orders").select("id").eq("patient_mrn", subjectMrn);
+    let q = admin.from("lab_orders").select("id").eq("patient_mrn", subjectMrn).or(NOT_CANCELLED);
     if (loinc) q = q.eq("loinc_code", loinc);
     else q = q.eq("test_type", testText);
     const res = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -569,6 +573,7 @@ async function handleRadiologyReport(admin: any, resource: any): Promise<IngestO
       .from("radiology_orders")
       .select("id")
       .eq("svcreq_fhir_id", svcReqId)
+      .or(NOT_CANCELLED)
       .maybeSingle();
     matched = q.data ?? null;
   }
@@ -580,6 +585,7 @@ async function handleRadiologyReport(admin: any, resource: any): Promise<IngestO
       .select("id")
       .eq("patient_mrn", subjectMrn)
       .eq("exam_type", codeText)
+      .or(NOT_CANCELLED)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();

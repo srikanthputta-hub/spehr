@@ -1731,6 +1731,8 @@ function enrichAuditResult<T extends ReturnType<typeof analyzeNarrative>>(
 }
 
 function SafetyQueue({ facility }: { facility: string }) {
+  // An override is signed by a person: the database refuses "a clinician".
+  const clinician = useActiveStaff("MD").name;
   const [items, setItems] = useState<DbSafetyAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState<number>(Date.now());
@@ -1872,7 +1874,7 @@ function SafetyQueue({ facility }: { facility: string }) {
 
   const act = async (c: DbSafetyAlert, status: "Overridden" | "Rejected") => {
     const score = c.risk_score ?? 50;
-    const defaultRationale = `Risk score ${score}/100 (auto-decision threshold: >= ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override) — manually set to ${status} by clinician. ${buildSafetyRationale(c, status, "Pharmacist")}`;
+    const defaultRationale = `Risk score ${score}/100 (auto-decision threshold: >= ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override) — manually set to ${status} by ${clinician}. ${buildSafetyRationale(c, status, "Pharmacist")}`;
     const rationale =
       status === "Overridden"
         ? window.prompt("Override this alert — clinical rationale:", defaultRationale)
@@ -1882,7 +1884,7 @@ function SafetyQueue({ facility }: { facility: string }) {
       .from("clinical_safety_alerts")
       .update({
         status,
-        decided_by: "Human Clinician",
+        decided_by: clinician,
         decided_at: new Date().toISOString(),
         rationale,
       })
@@ -1898,7 +1900,7 @@ function SafetyQueue({ facility }: { facility: string }) {
       refresh();
       return;
     }
-    await resolveAlertSideEffects(c, status, "Human Clinician", rationale);
+    await resolveAlertSideEffects(c, status, clinician, rationale);
     toast.success(`Alert ${status.toLowerCase()}`);
     refresh();
   };
