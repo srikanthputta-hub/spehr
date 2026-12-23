@@ -49,3 +49,7 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+
+# End-to-end tests: the mocked build and the results
+.e2e-app/
+e2e-results/
