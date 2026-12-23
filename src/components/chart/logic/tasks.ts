@@ -1,0 +1,102 @@
+/** Open work for one patient, from what is already in the chart. Pure. */
+import { dosesFor, medName, medState, nextDue, statusText } from "./mar";
+import type { AlertRow, GivenDoseRow, LabRow, MedOrderRow, RadRow } from "../types";
+
+export interface ChartTask {
+  id: string;
+  title: string;
+  detail: string;
+  /** When it is due, in ms; null when it is simply open. */
+  due: number | null;
+  urgent: boolean;
+  /** The section that deals with it. */
+  anchor: string;
+}
+
+/** Doses calculated to fall due within this time are listed. */
+export const LOOK_AHEAD_MS = 4 * 3_600_000;
+const DONE = /^(reported|resulted|completed|final|cancell?ed|rejected|entered.in.error)$/i;
+
+export function buildTasks(input: {
+  meds: MedOrderRow[];
+  repeats: GivenDoseRow[] | null;
+  alerts: AlertRow[];
+  labs: LabRow[];
+  imaging: RadRow[];
+  now: number;
+  discharged: boolean;
+}): ChartTask[] {
+  if (input.discharged) return [];
+  const ctx = { repeats: input.repeats, alerts: input.alerts, stop: null };
+  const out: ChartTask[] = [];
+  for (const m of input.meds) {
+    const state = medState(m.status);
+    const name = medName(m);
+    const line = [m.dose, m.route, m.frequency].filter(Boolean).join(" · ");
+    if (state === "held")
+      out.push({
+        id: `held-${m.id}`,
+        title: `Review held order: ${name}`,
+        detail: statusText(m.status),
+        due: null,
+        urgent: true,
+        anchor: "mar",
+      });
+    else if (state === "awaiting")
+      out.push({
+        id: `wait-${m.id}`,
+        title: name,
+        detail: [statusText(m.status), line].filter(Boolean).join(" · "),
+        due: null,
+        urgent: false,
+        anchor: "mar",
+      });
+    else if (state === "active") {
+      const passed = dosesFor(m, input.now, input.now, ctx).filter(
+        (d) => d.state === "not-charted",
+      );
+      if (passed.length > 0)
+        out.push({
+          id: `check-${m.id}`,
+          title: `Check ${name}: ${passed.length === 1 ? "a calculated dose is" : `${passed.length} calculated doses are`} not charted`,
+          detail: line,
+          due: passed[passed.length - 1].t,
+          urgent: false,
+          anchor: "mar",
+        });
+      const due = nextDue(m, input.now, ctx);
+      if (due !== null && due <= input.now + LOOK_AHEAD_MS)
+        out.push({
+          id: `due-${m.id}`,
+          title: `Give ${name}`,
+          detail: line,
+          due,
+          urgent: false,
+          anchor: "mar",
+        });
+    }
+  }
+  for (const l of input.labs)
+    if (!DONE.test(l.status ?? ""))
+      out.push({
+        id: `lab-${l.id}`,
+        title: `Result pending: ${l.test_type ?? "laboratory test"}`,
+        detail: l.status ?? "Ordered",
+        due: null,
+        urgent: false,
+        anchor: "order-list",
+      });
+  for (const i of input.imaging)
+    if (!DONE.test(i.status ?? ""))
+      out.push({
+        id: `rad-${i.id}`,
+        title: `Report pending: ${i.exam_type ?? "imaging"}`,
+        detail: i.status ?? "Ordered",
+        due: null,
+        urgent: false,
+        anchor: "imaging",
+      });
+  return out.sort(
+    (a, b) => Number(b.urgent) - Number(a.urgent) || (a.due ?? Infinity) - (b.due ?? Infinity) || 0,
+  );
+}
