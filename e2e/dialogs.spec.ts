@@ -1,14 +1,21 @@
 import { expect, test, type Page } from "./fixtures";
-import { expectDialogFits, open, openChart } from "./helpers";
-import { DIABETIC, STROKE } from "./mock/data";
+import {
+  chartTool,
+  expectDialogFits,
+  open,
+  openBooking,
+  openChart,
+  openStrokeSet,
+} from "./helpers";
+import { DIABETIC } from "./mock/data";
 
-/** Each opens one dialog. `esc: false` marks the ones that ignore Escape on main; see the fixme below. */
-const DIALOGS: { name: string; esc?: false; open: (page: Page) => Promise<void> }[] = [
+/** Each opens one dialog. */
+const DIALOGS: { name: string; open: (page: Page) => Promise<void> }[] = [
   {
     name: "discharge from the chart",
     open: async (page) => {
       await openChart(page, DIABETIC.mrn);
-      await page.getByRole("button", { name: "Discharge", exact: true }).click();
+      await chartTool(page, "Discharge").click();
     },
   },
   {
@@ -28,12 +35,7 @@ const DIALOGS: { name: string; esc?: false; open: (page: Page) => Promise<void> 
   {
     name: "book appointment",
     open: async (page) => {
-      await open(page, "/admissions-board");
-      await page
-        .getByRole("button", { name: /Scheduling/ })
-        .first()
-        .click();
-      await page.getByRole("button", { name: /Book Appointment/ }).click();
+      await openBooking(page);
     },
   },
   {
@@ -50,15 +52,13 @@ const DIALOGS: { name: string; esc?: false; open: (page: Page) => Promise<void> 
     name: "order basket",
     open: async (page) => {
       await openChart(page, DIABETIC.mrn);
-      await page.getByRole("button", { name: "Orders", exact: true }).click();
+      await chartTool(page, "Orders").click();
     },
   },
   {
     name: "stroke order set",
-    esc: false,
     open: async (page) => {
-      await openChart(page, STROKE.mrn);
-      await page.getByRole("button", { name: /Acute Ischaemic Stroke/ }).click();
+      await openStrokeSet(page);
     },
   },
 ];
@@ -70,14 +70,10 @@ for (const d of DIALOGS) {
     await expectDialogFits(page, page.getByRole("dialog"));
   });
 
-  const title = `${d.name}: closes on Esc`;
-  const body = async ({ page }: { page: Page }) => {
+  test(`${d.name}: closes on Esc`, async ({ page }) => {
     await d.open(page);
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-  };
-  // Not on main yet: CdsProtocolModal on the shared dialog frame (ModalDialog).
-  if (d.esc === false) test.fixme(title, body);
-  else test(title, body);
+  });
 }

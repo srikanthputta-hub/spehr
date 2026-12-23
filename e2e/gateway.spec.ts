@@ -1,14 +1,14 @@
 import { expect, test } from "./fixtures";
-import { open } from "./helpers";
+import { chooseInUserMenu, open } from "./helpers";
 
-const ROLES: [label: RegExp, path: string, landing: RegExp][] = [
-  [/Admissions \/ Reception/, "/admissions-board", /Admissions/],
+const ROLES: [label: RegExp, path: string, heading: RegExp][] = [
+  [/Admissions \/ Reception/, "/admissions-board", /Admissions Desk/],
   [/Registered Nurse/, "/nursing-board", /Status Board/],
   [/Attending Physician/, "/physician-board", /Physician Workspace/],
   [/Clinical Ancillary Services/, "/ancillary-services", /Ancillary Services/],
-  [/Clinical Site Manager/, "/admin-dashboard", /Admin Workspace/],
+  [/Clinical Site Manager/, "/admin-dashboard", /Site Operations/],
   [/Corporate Finance/, "/finance-board", /Finance & Accounts/],
-  [/Command Center/, "/system-admin", /Feature Controls/],
+  [/Command Center/, "/system-admin", /Command Center/],
 ];
 
 test("the gateway offers seven roles and waits for a choice", async ({ page }) => {
@@ -19,7 +19,7 @@ test("the gateway offers seven roles and waits for a choice", async ({ page }) =
   await expect(page.getByRole("option")).toHaveCount(ROLES.length);
 });
 
-for (const [label, path, landing] of ROLES) {
+for (const [label, path, heading] of ROLES) {
   test(`${path} is where its role lands`, async ({ page }) => {
     await open(page, "/");
     await page.getByRole("button", { name: /Clinical Workspace/ }).click();
@@ -28,6 +28,13 @@ for (const [label, path, landing] of ROLES) {
     await page.getByRole("button", { name: /Launch/ }).click();
     await expect(page).toHaveURL(new RegExp(`${path}(\\?|$)`));
     await expect(page.getByRole("button", { name: /Launch/ })).toHaveCount(0);
-    await expect(page.getByRole("main").getByText(landing).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
   });
 }
+
+test("the user menu changes role without going back to the gateway", async ({ page }) => {
+  await open(page, "/nursing-board");
+  await chooseInUserMenu(page, /Corporate Finance/);
+  await expect(page).toHaveURL(/finance-board/);
+  await expect(page.getByRole("heading", { level: 1, name: /Finance & Accounts/ })).toBeVisible();
+});

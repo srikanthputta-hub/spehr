@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { STROKE } from "./mock/data";
 
 /** Every page and the name in its tab title. */
 export const ROUTES: { path: string; title: string }[] = [
@@ -37,6 +38,37 @@ export async function open(page: Page, path: string) {
 export async function openChart(page: Page, mrn: string) {
   await open(page, chart(mrn));
   await expect(page.getByRole("region", { name: "Patient banner" })).toBeVisible();
+}
+
+/** The chart's toolbar comes before its tabs, and some names are in both. */
+export const chartTool = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true }).first();
+
+/** The order set suggested for the stroke patient, from her chart. */
+export async function openStrokeSet(page: Page) {
+  await openChart(page, STROKE.mrn);
+  await page
+    .getByRole("button", { name: /Acute Ischaemic Stroke/ })
+    .first()
+    .click();
+  return page.getByRole("dialog", { name: /Stroke/ });
+}
+
+/** A page from the role's own list in the navigation rail. */
+export const railLink = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
+
+/** Facility and role are both chosen in the menu under the signed-in name. */
+export async function chooseInUserMenu(page: Page, name: RegExp) {
+  await page.getByRole("button", { name: /Change facility or role/ }).click();
+  await page.getByRole("menuitemradio", { name }).click();
+}
+
+export async function openBooking(page: Page) {
+  await open(page, "/admissions-board");
+  await railLink(page, "Scheduling").click();
+  await page.getByRole("button", { name: /Book Appointment/ }).click();
+  return page.getByRole("dialog", { name: /Book Appointment/ });
 }
 
 /** The page itself must not scroll sideways; a table inside it may. */

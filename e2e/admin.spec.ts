@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { open } from "./helpers";
+import { open, railLink } from "./helpers";
 
 const PASSCODE = "1998"; // a stand-in lock, shipped in the browser bundle; see src/hooks/useAdminUnlock.ts
 
@@ -17,18 +17,19 @@ test("/office shows nothing until the passcode is right", async ({ page, backend
   expect(backend.unknown).toEqual([]);
 });
 
-const TABS: [name: RegExp, heading: RegExp][] = [
-  [/Feature Controls/, /IT Admin Access Required/],
-  [/Users/, /User Directory/],
-  [/Audit Log/, /Audit|Event Ledger/],
-  [/Network Analytics/, /Network performance/],
-  [/Medical Dictionary/, /Medical Dictionary/],
-  [/FHIR/, /FHIR Interoperability/],
+// The page heading names the section too, so each is recognised by something inside it.
+const SECTIONS: [link: string, heading: RegExp][] = [
+  ["Feature controls", /IT Admin Access Required/],
+  ["Users", /User Directory/],
+  ["Audit log", /Event Ledger/],
+  ["Admin analytics", /Network performance/],
+  ["Medical dictionary", /Value Set Library/],
+  ["FHIR interoperability", /^FHIR Interoperability/],
 ];
-for (const [name, heading] of TABS) {
-  test(`System Admin tab ${name.source} loads`, async ({ page }) => {
+for (const [link, heading] of SECTIONS) {
+  test(`System Admin section "${link}" loads`, async ({ page }) => {
     await open(page, "/system-admin");
-    await page.getByRole("button", { name }).or(page.getByRole("tab", { name })).first().click();
+    await railLink(page, link).click();
     await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
     await page.waitForLoadState("networkidle");
   });

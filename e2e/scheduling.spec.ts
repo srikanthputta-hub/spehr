@@ -1,16 +1,6 @@
-import { expect, test, type Page } from "./fixtures";
-import { open } from "./helpers";
+import { expect, test } from "./fixtures";
+import { openBooking } from "./helpers";
 import { DIABETIC } from "./mock/data";
-
-async function openBooking(page: Page) {
-  await open(page, "/admissions-board");
-  await page
-    .getByRole("button", { name: /Scheduling/ })
-    .first()
-    .click();
-  await page.getByRole("button", { name: /Book Appointment/ }).click();
-  return page.getByRole("dialog", { name: /Book Appointment/ });
-}
 
 test("a new appointment starts at the next quarter hour and ends 30 minutes later", async ({
   page,

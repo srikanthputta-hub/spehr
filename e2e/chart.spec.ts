@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
-import { expectNoSidewaysScroll, open, openChart } from "./helpers";
-import { DIABETIC, PENICILLIN, STROKE } from "./mock/data";
+import { chartTool, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { DIABETIC, HYPOXIC, PENICILLIN, STROKE } from "./mock/data";
 
 for (const width of [390, 1024, 1440]) {
   test(`the banner says who and what allergy at ${width} px, with no sideways scroll`, async ({
@@ -35,20 +35,35 @@ test("chart search finds a result and a note, and opens the section", async ({ p
   await expect(page.getByRole("button", { name: /Progress Note.*insulin/s })).toBeVisible();
   await box.fill("potassium 6.9");
   await page.getByRole("button", { name: /Potassium.*Results/s }).click();
-  await expect(page.getByRole("row", { name: /Potassium.*2823-3.*CRITICAL/s })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Potassium.*6\.9.*CRITICAL/s })).toBeVisible();
   await box.fill("zzzz");
   await expect(page.getByText(/No matches for/)).toBeVisible();
 });
 
-test("the discharge summary starts empty and needs both checks", async ({ page }) => {
-  await openChart(page, DIABETIC.mrn);
-  await page.getByRole("button", { name: "Discharge", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /Discharge Patient/ });
-  await expect(dialog.getByRole("textbox").first()).toHaveValue("");
-  const confirm = dialog.getByRole("button", { name: /Confirm Discharge/ });
+test("the discharge summary starts empty, and every check and a reason are needed", async ({
+  page,
+}) => {
+  await openChart(page, HYPOXIC.mrn);
+  await chartTool(page, "Discharge").click();
+  const dialog = page.getByRole("dialog", { name: /Discharge patient/i });
+  await expect(dialog.getByLabel(/Discharge summary/)).toHaveValue("");
+  const confirm = dialog.getByRole("button", { name: "Discharge", exact: true });
+  await dialog.getByLabel(/Reason for discharge/).fill("Goals met");
   await expect(confirm).toBeDisabled();
-  await dialog.getByRole("checkbox", { name: /results reviewed/ }).check();
-  await expect(confirm).toBeDisabled();
-  await dialog.getByRole("checkbox", { name: /reconciled/ }).check();
+  await dialog.getByLabel(/Follow-up: with whom/).fill("Dr. Patel in one week");
+  const checks = dialog.getByRole("checkbox");
+  await expect(checks).toHaveCount(4);
+  for (const check of await checks.all()) {
+    await expect(confirm).toBeDisabled();
+    await check.click();
+    await expect(check).toBeChecked();
+  }
   await expect(confirm).toBeEnabled();
+});
+
+test("a critical result nobody has acknowledged blocks the discharge", async ({ page }) => {
+  await openChart(page, DIABETIC.mrn);
+  await chartTool(page, "Discharge").click();
+  const dialog = page.getByRole("dialog", { name: /Discharge patient/i });
+  await expect(dialog.getByRole("alert")).toContainText(/blocked.*Potassium/);
 });

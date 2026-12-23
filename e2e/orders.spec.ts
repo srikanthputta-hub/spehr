@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "./fixtures";
-import { openChart } from "./helpers";
+import { chartTool, openChart, openStrokeSet } from "./helpers";
 import type { Backend } from "./mock/backend";
 import { DIABETIC, PENICILLIN, STROKE } from "./mock/data";
 
 /** Opens the order basket and adds one drug to it. */
 async function addDrug(page: Page, name: string) {
-  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await chartTool(page, "Orders").click();
   const dialog = page.getByRole("dialog", { name: /Orders/ });
   await dialog.getByRole("combobox", { name: "Search orders" }).fill(name);
   await dialog
@@ -40,17 +40,11 @@ test("the same drug raises nothing for a patient without the allergy", async ({ 
   await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
-const openStroke = async (page: Page) => {
-  await openChart(page, STROKE.mrn);
-  await page.getByRole("button", { name: /Acute Ischaemic Stroke/ }).click();
-  return page.getByRole("dialog", { name: /Stroke/ });
-};
-
 test("stroke order set: 'Order selected' puts what is ticked in the basket, and signing orders it", async ({
   page,
   backend,
 }) => {
-  const set = await openStroke(page);
+  const set = await openStrokeSet(page);
   const order = set.getByRole("button", { name: /^Order selected/ });
   await expect(order).toBeDisabled();
   await set.getByRole("checkbox", { name: /Glucose/ }).check();
@@ -69,7 +63,7 @@ test("stroke order set: 'Order selected' puts what is ticked in the basket, and 
 });
 
 test("stroke order set: aspirin before a head CT warns", async ({ page }) => {
-  const dialog = await openStroke(page);
+  const dialog = await openStrokeSet(page);
   await expect(dialog.getByRole("alert")).toContainText(/CT/);
   await dialog.getByRole("checkbox", { name: /Aspirin/ }).check();
   await expect(dialog.getByRole("button", { name: /^Order selected/ })).toBeDisabled();
@@ -79,7 +73,7 @@ test("stroke order set: dismissing needs a reason, which is recorded", async ({
   page,
   backend,
 }) => {
-  const dialog = await openStroke(page);
+  const dialog = await openStrokeSet(page);
   await dialog.getByRole("button", { name: /Dismiss/ }).click();
   const confirm = dialog.getByRole("button", { name: /Confirm dismissal/ });
   await expect(confirm).toBeDisabled();
