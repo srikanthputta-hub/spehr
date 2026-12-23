@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
-import { OrderSafetyPanel } from "@/components/patient/OrderSafetyPanel";
-import type { OrderSafety } from "@/hooks/useOrderSafety";
+import { getBasket } from "@/components/orders/basket-store";
+import { addToBasket, tellAdded } from "@/components/orders/OrderBasket";
+import { OrdersDialog } from "@/components/patient/OrdersDialog";
+import { OrderSafetyPanel, type OrderSafety } from "@/components/patient/OrderSafetyPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { dataOrderSetsFrom } from "@/lib/cds-order-sets";
-import { drugDefaults } from "@/lib/drug-defaults";
 import { useActiveStaff } from "@/lib/facility-context";
-import {
-  imagingExamFor,
-  placeImagingOrder,
-  placeLabOrder,
-  placeMedicationOrder,
-  type OrderPatient,
-} from "@/lib/order-placement";
+import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
+import { itemFromOrderSet, type SignResult } from "@/lib/order-basket";
+import { alertWarning } from "@/lib/order-chart";
+import type { OrderPatient } from "@/lib/order-placement";
 import { drugNameOf, ordersForLine } from "@/lib/order-set-lines";
 import { previewMedicationOrder } from "@/lib/safety-alerts-engine";
 import { usesOfType } from "@/lib/value-set-uses";
@@ -59,6 +57,8 @@ export function CdsProtocolModal({
   const [dismissing, setDismissing] = useState(false);
   const [dismissReason, setDismissReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [basketOpen, setBasketOpen] = useState(false);
+  const automationEnabled = useAutomationEnabled();
   const lock = useRef(false);
 
   // The set's coded items, and the safety check of every drug in it, before anything is ticked.
@@ -93,80 +93,90 @@ export function CdsProtocolModal({
       ((safety[i]?.alerts.length ?? 0) > 0 && !(reasons[i] ?? "").trim()),
   );
 
-  const placeOne = async (o: OrderSetItem, i: number): Promise<boolean> => {
-    if (o.kind === "lab")
-      return placeLabOrder(patient, { name: o.display, loinc: o.code }, md.name);
-    if (o.kind === "imaging") {
-      const exam = imagingExamFor(o.code, o.display);
-      if (!exam) throw new Error("not an exam this hospital's imaging queue offers");
-      const indication = patient.indication || suggestion.trigger_display || suggestion.label;
-      return !!(await placeImagingOrder(patient, exam, { indication, clinician: md.name }));
-    }
-    const name = drugNameOf(o);
-    const d = drugDefaults(name);
-    return placeMedicationOrder(
-      patient,
-      {
-        name,
-        code: o.code,
-        codeDisplay: name,
-        codingSource: "order-set",
-        dose: o.dose ?? d.dose,
-        route: o.route ?? d.route,
-        frequency: o.frequency ?? d.frequency,
-      },
-      {
-        clinician: md.name,
-        status: "Ordered",
-        orderedBy: "Human",
-        alerts: safety[i]?.alerts ?? [],
-        overrideReason: reasons[i],
-      },
-    );
+  const refOf = (i: number) => `${suggestion.id}#${i}`;
+
+  const log = async (ordered: string[], tasks: string[]) => {
+    await supabase.from("auto_doc_logs").insert({
+      mrn: patient.mrn,
+      stage: "cds-order-set",
+      level: "info",
+      message: `${suggestion.label}: ${ordered.length} ordered, ${tasks.length} care task(s) noted by ${md.name}`,
+      meta: { suggestion_id: suggestion.suggestion_id, ordered, tasks, by: md.name },
+      created_by_type: "human",
+    });
   };
 
+  /** The ticked orders go to the basket, with any reason already given here, and are signed from there. */
   const orderSelected = async () => {
     if (lock.current || !coded || picked.length === 0 || blocked) return;
     lock.current = true;
     setBusy(true);
-    const ordered: string[] = [];
-    const tasks: string[] = [];
-    const failed: string[] = [];
-    for (const i of picked) {
-      const line = suggestion.items[i];
-      const orders = ordersForLine(line, coded);
-      try {
-        let all = true;
-        for (const o of orders) all = (await placeOne(o, i)) && all;
-        if (!all) continue;
-        (orders.length ? ordered : tasks).push(line);
-        setDone((d) => ({ ...d, [i]: true }));
-      } catch (e) {
-        failed.push(`${line}: ${e instanceof Error ? e.message : "could not be ordered"}`);
-      }
-    }
-    if (ordered.length + tasks.length > 0) {
-      await supabase.from("auto_doc_logs").insert({
-        mrn: patient.mrn,
-        stage: "cds-order-set",
-        level: "info",
-        message: `${suggestion.label}: ${ordered.length} ordered, ${tasks.length} care task(s) noted by ${md.name}`,
-        meta: { suggestion_id: suggestion.suggestion_id, ordered, tasks, by: md.name },
-        created_by_type: "human",
+    try {
+      const tasks: number[] = [];
+      const unavailable: string[] = [];
+      const lines = picked.flatMap((i) => {
+        const orders = ordersForLine(suggestion.items[i], coded);
+        if (orders.length === 0) tasks.push(i);
+        return orders.flatMap((o) => {
+          const made = itemFromOrderSet(o);
+          if (!made) {
+            unavailable.push(o.display);
+            return [];
+          }
+          const reason = (reasons[i] ?? "").trim();
+          return {
+            ...made,
+            group: suggestion.label,
+            ref: refOf(i),
+            ...(o.kind === "med" && reason
+              ? {
+                  override: {
+                    reason,
+                    ids: (safety[i]?.alerts ?? []).map((a) => alertWarning(a).id),
+                  },
+                }
+              : {}),
+          };
+        });
       });
-      toast.success(
-        [
-          ordered.length && `${ordered.length} ordered`,
-          tasks.length && `${tasks.length} care task(s) noted`,
-        ]
-          .filter(Boolean)
-          .join(", "),
-      );
+      if (tasks.length > 0) {
+        setDone((d) => ({ ...d, ...Object.fromEntries(tasks.map((i) => [i, true])) }));
+        toast.success(`${tasks.length} care task(s) noted`);
+        void log(
+          [],
+          tasks.map((i) => suggestion.items[i]),
+        );
+      }
+      if (unavailable.length > 0)
+        toast.error("Not an exam this hospital's imaging queue offers", {
+          description: unavailable.join(", "),
+        });
+      if (lines.length > 0) {
+        const reason = patient.indication || suggestion.trigger_display || suggestion.label;
+        tellAdded(await addToBasket({ ...patient, indication: reason }, lines));
+        if (getBasket(patient.mrn).lines.length > 0) setBasketOpen(true);
+      }
+    } finally {
+      lock.current = false;
+      setBusy(false);
     }
-    if (failed.length)
-      toast.error("Some items were not ordered", { description: failed.join("; ") });
-    lock.current = false;
-    setBusy(false);
+  };
+
+  /** A line of the set is done once something it ordered is signed and nothing it ordered is left. */
+  const onSigned = (results: SignResult[]) => {
+    const left = new Set(getBasket(patient.mrn).lines.map((l) => l.ref));
+    const signed = suggestion.items
+      .map((_, i) => i)
+      .filter(
+        (i) =>
+          !left.has(refOf(i)) && results.some((r) => r.ref === refOf(i) && r.outcome !== "failed"),
+      );
+    if (signed.length === 0) return;
+    setDone((d) => ({ ...d, ...Object.fromEntries(signed.map((i) => [i, true])) }));
+    void log(
+      signed.map((i) => suggestion.items[i]),
+      [],
+    );
   };
 
   const dismiss = async () => {
@@ -207,6 +217,15 @@ export function CdsProtocolModal({
   };
 
   const btn = "rounded px-3 h-8 text-[11.5px] font-semibold disabled:opacity-50";
+  if (basketOpen)
+    return (
+      <OrdersDialog
+        patient={patient}
+        automationEnabled={automationEnabled}
+        onSigned={onSigned}
+        onClose={() => setBasketOpen(false)}
+      />
+    );
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
       <div

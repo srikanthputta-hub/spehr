@@ -293,6 +293,8 @@ export type MedOrderEvent = {
   medication_order_id?: string | null;
   /** The order's status: a home medication on record is checked but never held. */
   status?: string | null;
+  /** Drugs being ordered in the same signature, checked against this one as if already on the chart (preview). */
+  alsoOrdered?: DrugRef[];
 };
 
 /** The status of a home medication on record: not an inpatient order, never dispensed or administered. */
@@ -473,6 +475,8 @@ export async function previewMedicationOrder(evt: {
   mrn: string;
   code?: string | null;
   name: string;
+  /** The other drugs in the order basket: they interact with this one although no order exists yet. */
+  alsoOrdered?: Array<{ code?: string | null; name: string }>;
 }): Promise<FireInput[]> {
   const found: FireInput[] = [];
   const emit = async (i: FireInput) => {
@@ -480,12 +484,20 @@ export async function previewMedicationOrder(evt: {
   };
   const published = await loadAllPublishedValueSets();
   if (published.length === 0) throw new Error("the published value sets could not be read");
-  const given = (evt.code ?? "").trim();
-  const known = given && published.some((s) => extensionalContains(s, given));
-  const code = known ? given : (setCodeForDrugName(published, evt.name) ?? given);
+  const codeOf = (d: { code?: string | null; name: string }) => {
+    const given = (d.code ?? "").trim();
+    const known = given && published.some((s) => extensionalContains(s, given));
+    return known ? given : (setCodeForDrugName(published, d.name) ?? given);
+  };
+  const code = codeOf(evt);
   if (code) {
     await runMedicationOrderRules(
-      { mrn: evt.mrn, rxnorm_code: code, rxnorm_display: evt.name },
+      {
+        mrn: evt.mrn,
+        rxnorm_code: code,
+        rxnorm_display: evt.name,
+        alsoOrdered: (evt.alsoOrdered ?? []).map((d) => ({ code: codeOf(d), name: d.name })),
+      },
       emit,
     );
   }
@@ -752,6 +764,7 @@ export async function runMedicationOrderRules(
       .select("rxnorm_code, medication_name, drug_name, status, created_at")
       .eq("patient_mrn", mrn);
     if (activeMedsErr) {
+      if (emit) throw new Error(activeMedsErr.message);
       console.warn("[safety-alerts] active meds lookup failed", activeMedsErr.message);
     }
     const nsaidOnly =
@@ -765,11 +778,14 @@ export async function runMedicationOrderRules(
       anticoags,
       nsaids,
       nsaidOnly,
-      meds: ((activeMeds ?? []) as any[]).map((m) => ({
-        code: String(m?.rxnorm_code ?? "").trim(),
-        name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
-        status: m?.status ?? null,
-      })),
+      meds: [
+        ...((activeMeds ?? []) as any[]).map((m) => ({
+          code: String(m?.rxnorm_code ?? "").trim(),
+          name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
+          status: m?.status ?? null,
+        })),
+        ...(evt.alsoOrdered ?? []),
+      ],
     });
     if (conflict) {
       const ruleKey = "rule2-anticoag-bleed";
@@ -805,6 +821,7 @@ export async function runMedicationOrderRules(
       { code, name, medication_order_id: holdId },
       undefined,
       emit,
+      evt.alsoOrdered,
     );
   }
 }
@@ -872,6 +889,7 @@ export async function runDrugUseRules(
   newOrder: (DrugRef & { medication_order_id?: string | null }) | null,
   patientCodes?: unknown,
   emit?: (input: FireInput) => Promise<void>,
+  alsoOrdered: DrugRef[] = [],
 ): Promise<void> {
   const fire = emit ?? fireAlert;
   try {
@@ -887,12 +905,16 @@ export async function runDrugUseRules(
       .from("medication_orders")
       .select("rxnorm_code, medication_name, drug_name, status")
       .eq("patient_mrn", mrn);
+    if (error && emit) throw new Error(error.message);
     if (error) console.warn("[safety-alerts] active meds lookup failed", error.message);
-    const meds = ((medRows ?? []) as DbRow[]).map((m) => ({
-      code: String(m?.rxnorm_code ?? "").trim(),
-      name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
-      status: m?.status ?? null,
-    }));
+    const meds = [
+      ...((medRows ?? []) as DbRow[]).map((m) => ({
+        code: String(m?.rxnorm_code ?? "").trim(),
+        name: String(m?.medication_name ?? m?.drug_name ?? "").trim(),
+        status: m?.status ?? null,
+      })),
+      ...alsoOrdered.map((d) => ({ ...d, status: null })),
+    ];
     const order = newOrder ? { code: newOrder.code, name: newOrder.name } : null;
     const pairDrafts = evaluateDrugPairAlerts({ rules: pairRules, sets, meds, newOrder: order });
     let condDrafts: ReturnType<typeof evaluateDrugConditionAlerts> = [];

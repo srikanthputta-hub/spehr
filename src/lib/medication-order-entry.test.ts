@@ -154,7 +154,7 @@ describe("placeMedicationOrder", () => {
 
     expect(
       await placeMedicationOrder(P, MED, { ...opts, alerts, overrideReason: "Desensitised" }),
-    ).toBe(true);
+    ).toMatchObject({ status: "Ordered", detailsSaved: true });
     const [o] = h.db!.tables.medication_orders;
     expect(o).toMatchObject({ rxnorm_code: "723", dose: "500 mg", route: "PO", frequency: "TID" });
     expect(h.db!.tables.clinical_safety_alerts).toMatchObject([
