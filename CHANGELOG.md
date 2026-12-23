@@ -19,11 +19,27 @@ Earlier project history predates this changelog and is not reconstructed here â€
 - Printable medication administration record and results (`/print/<mrn>?doc=mar|results`). These and the discharge
   summary repeat the letterhead, patient identifiers and synthetic-data line on every page.
 - `npm run a11y`: axe-core over the main screens with invented data.
+- Application shell (`src/components/shell`). A left rail lists the pages of the signed-in role, the last ten patients
+  opened in this browser and every other page; it collapses to icons, and on a phone it becomes a bottom bar and a
+  drawer. Ctrl/Cmd+K or `/` opens a search over patients (name, MRN, date of birth or part of it, diagnosis), pages
+  and role or facility switches. Charts and sub-pages have breadcrumbs. The nursing and physician boards filter by
+  department, acuity and status, and keep named filters, with their facility, in the browser. Facility, role and
+  sign-out are in one menu in the top bar, beside the UTC time. A new page is added in `shell/nav-config.ts`.
+- Clinical worklists at `/worklists`. Critical results (laboratory and imaging) are acknowledged with a read-back that
+  must repeat the value, within 30 minutes, and read OVERDUE after that; the nursing and physician boards show the
+  count. The medication list times first and repeat doses and marks them given in bulk, never a held, rejected, home or
+  unverified order. There is a pharmacy waiting list, a nursing task list and a printable SBAR handoff per unit.
+  A discharge from either board needs four attributed checks, no unacknowledged critical result, and a reason.
+  Migration `20261223100000_clinical_worklists.sql`; until it is applied the worklists say they cannot be read and
+  discharge from the boards stays blocked.
 
 ### Changed
 
 - Counts on the lab, pharmacy, radiology, nursing, finance, ancillary and site manager screens show a placeholder while
   they load and a dash when they could not be read, never "0". A read that times out says so and offers a retry.
+- The tab rows of the Command Center and the Admissions Desk are gone: the rail links to each section. Admissions Desk
+  sections have addresses (`/admissions-board?tab=admit|roster|scheduling|beds`). Switching role now also switches the
+  role that permission checks use; the old header menu only changed the page.
 - Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,
   saved views and share links. Information (the default) holds every figure, list and table: sortable columns, a row
   filter on long tables, CSV of the rows on show, and new per-facility tables for flow, alerts, receivables and

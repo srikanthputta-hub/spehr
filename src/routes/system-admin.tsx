@@ -235,13 +235,14 @@ function getFeatureIcon(featureKey: string): IconComponent {
   return ToggleRight;
 }
 
+/** The sections of this page. The navigation rail links to each one through `?tab=`. */
 const TABS = [
-  { id: "feature_controls" as const, label: "🎛️ UI & Feature Controls", icon: ToggleRight },
-  { id: "users" as const, label: "👥 Users", icon: Users },
-  { id: "audit" as const, label: "📜 Audit Log", icon: Activity },
-  { id: "analytics" as const, label: "📊 Network Analytics", icon: BarChart3 },
-  { id: "dictionary" as const, label: "📚 Medical Dictionary", icon: BookMarked },
-  { id: "fhir_interop" as const, label: "🔗 FHIR Interoperability", icon: Network },
+  { id: "feature_controls" as const, label: "Feature Controls" },
+  { id: "users" as const, label: "Users" },
+  { id: "audit" as const, label: "Audit Log" },
+  { id: "analytics" as const, label: "Network Analytics" },
+  { id: "dictionary" as const, label: "Medical Dictionary" },
+  { id: "fhir_interop" as const, label: "FHIR Interoperability" },
 ];
 
 // Keyed on the live `role_permissions.target_role` values actually used by
@@ -737,33 +738,9 @@ function SystemAdminPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title="Command Center · System Administration"
-        subtitle="Command Center · System Administration"
-        badge="EHR"
-        hideFacilitySwitcher
+        title={`Command Center · ${TABS.find((t) => t.id === tab)?.label}`}
+        subtitle="System administration for the hospital network"
       />
-      <div className="bg-navy text-white">
-        <nav className="max-w-6xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={`inline-flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-xs font-semibold rounded-t-md transition cursor-pointer focus-visible:-outline-offset-2 ${
-                  active
-                    ? "bg-slate-50 text-navy-ink"
-                    : "text-slate-300 hover:text-white hover:bg-white/5"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
 
       {/* Nothing in here belongs to the analytics tab, which has its own spacing below. */}
       <section className={tab === "analytics" ? "hidden" : "max-w-6xl mx-auto px-6 py-8"}>

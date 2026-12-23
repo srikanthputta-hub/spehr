@@ -1,5 +1,7 @@
 import { AlertOctagon } from "lucide-react";
-import type { OrderSafety } from "@/hooks/useOrderSafety";
+import type { FireInput } from "@/lib/safety-alerts-engine";
+
+export type OrderSafety = { state: "checking" | "checked" | "failed"; alerts: FireInput[] };
 
 /** The interruptive alert at drug selection, and the reason needed to order past it. */
 export function OrderSafetyPanel({

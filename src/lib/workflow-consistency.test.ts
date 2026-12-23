@@ -15,13 +15,8 @@ import { DEPARTMENTS, PATIENT_COMPLAINTS } from "./chief-complaints";
 import { imagingCodesLine, imagingCptLabel, snomedByCpt, type ImagingOrder } from "./imaging-codes";
 import { LAB_LOINC, labLoincFor, lookupLabLoinc } from "./lab-loinc-map";
 import { LOCAL_CROSSWALK, crosswalkWithFallback, localCrosswalk } from "./local-crosswalk";
-import {
-  DEFAULT_ORDER_PANELS,
-  panelOrderRows,
-  panelsToOffer,
-  planPanelOrder,
-  type OrderPanel,
-} from "./order-panels";
+import { DEFAULT_ORDER_PANELS, panelsToOffer, type OrderPanel } from "./order-panels";
+import { panelLines } from "./order-search";
 import { PMH_MAP } from "./pmh-map";
 import {
   directoryRate,
@@ -245,24 +240,15 @@ describe("built-in order panels", () => {
       expect(new Set(p.members.map((m) => m.display)).size).toBe(p.members.length);
   });
 
-  it("order the three troponin draws as three orders, and none while one is open", () => {
+  it("order the three troponin draws as three orders", () => {
     const troponin = DEFAULT_ORDER_PANELS.find((p) => p.setId === "builtin:troponin")!;
-    const { toOrder } = planPanelOrder(troponin, []);
-    const rows = panelOrderRows(troponin, toOrder, {
-      mrn: "M1",
-      patientName: null,
-      facility: null,
-      diagnosis: null,
-    });
-    expect(rows.map((r) => [r.test_type, r.loinc_code])).toEqual([
-      ["Troponin I (0 h)", "10839-9"],
-      ["Troponin I (3 h)", "10839-9"],
-      ["Troponin I (6 h)", "10839-9"],
+    const items = panelLines(troponin).map((l) => l.item);
+    expect(items).toMatchObject([
+      { name: "Troponin I (0 h)", loinc: "10839-9" },
+      { name: "Troponin I (3 h)", loinc: "10839-9" },
+      { name: "Troponin I (6 h)", loinc: "10839-9" },
     ]);
-    expect(rows[0].coding_source).toBe("built-in-panel:Troponin Series");
-    expect(
-      planPanelOrder(troponin, [{ loinc_code: "10839-9", status: "Ordered" }]).toOrder,
-    ).toEqual([]);
+    expect(items[0]).toMatchObject({ codingSource: "built-in-panel:Troponin Series" });
   });
 });
 

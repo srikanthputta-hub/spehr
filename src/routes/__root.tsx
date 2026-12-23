@@ -13,6 +13,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
 import { FacilityProvider } from "@/lib/facility-context";
+import { AppShell } from "@/components/shell/AppShell";
 import { PrintFrame } from "@/components/PrintFrame";
 import { SimulationStrip } from "@/components/SimulationStrip";
 import { useAIAutomation } from "@/hooks/useAIAutomation";
@@ -190,21 +191,15 @@ function RootComponent() {
             <ClinicalAutomation />
           </ClientOnly>
         )}
-        <a
-          href="#page-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-foreground focus:shadow-lg print:hidden"
-        >
-          Skip to page content
-        </a>
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
-        <div
-          id="page-content"
-          tabIndex={-1}
-          className={isOfficeRoute ? "outline-none" : "app-screen outline-none"}
-        >
+        {isOfficeRoute ? (
           <Outlet />
-        </div>
+        ) : (
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        )}
         <Toaster />
       </FacilityProvider>
     </QueryClientProvider>

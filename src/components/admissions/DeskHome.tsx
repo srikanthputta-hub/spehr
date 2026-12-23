@@ -162,7 +162,7 @@ export function DeskHome({
   return (
     <div className="space-y-4" data-testid="desk-home">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-lg font-semibold">Today at {facility}</h1>
+        <h2 className="text-lg font-semibold">Today at {facility}</h2>
         <span className="text-xs text-muted-foreground">
           {desk ? `${formatDate(desk.at)}, updated ${formatTime(desk.at)}` : "Loading…"}
         </span>

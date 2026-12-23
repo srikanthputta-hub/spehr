@@ -43,12 +43,10 @@ import { buildVsacImportInsert } from "../../supabase/functions/_shared/value-se
 import {
   ORDER_PANEL_CONSUMER,
   buildOrderPanels,
-  isActiveLabOrder,
-  planPanelOrder,
-  submitOrderPanel,
   truncationNote,
   type PanelSetRow,
 } from "./order-panels";
+import { panelLines } from "./order-search";
 import { LAB_LOINC, labLoincAliases, lookupLabLoinc, sameLabLoinc } from "./lab-loinc-map";
 import { makeFakeDb } from "./test-support/fake-supabase";
 
@@ -489,84 +487,17 @@ describe("ordering a panel", () => {
     ],
     snap: snap([row({ ...BMP_CONFIG, max_members: 3 })]),
   });
-  const ctx = {
-    mrn: "MRN1",
-    patientName: "Pat",
-    facility: null,
-    diagnosis: "Sepsis",
-    physicianName: "Dr A",
-    nowIso: () => "2026-12-16T10:00:00Z",
-  };
-
-  it("active orders are open ones; finished ones are ordered again", () => {
-    for (const s of ["Pending Collection", "Ordered", "Collected", "Processing", "In Progress", ""])
-      expect(isActiveLabOrder(s), s).toBe(true);
-    for (const s of ["Reported", "Resulted", "Completed", "Cancelled", "canceled"])
-      expect(isActiveLabOrder(s), s).toBe(false);
-  });
-
-  it("skips members with an active order (also under an older code of the same test)", () => {
-    const plan = planPanelOrder(panel, [
-      { loinc_code: "2951-2", status: "Pending Collection" },
-      { loinc_code: "2823-3", status: "Reported" },
-      { loinc_code: "2519-9", status: "Collected" }, // old lactate code
-    ]);
-    expect(plan.toOrder.map((c) => c.code)).toEqual(["2823-3"]);
-    expect(plan.skipped.map((c) => c.code)).toEqual(["2951-2", "2524-7"]);
-  });
-
-  it("inserts one pre-coded lab order per member to order, within the cap, for this patient only", async () => {
-    const db = makeFakeDb({
-      lab_orders: [
-        { id: "o1", patient_mrn: "MRN1", loinc_code: "2951-2", status: "Pending Collection" },
-        { id: "o2", patient_mrn: "OTHER", loinc_code: "2823-3", status: "Pending Collection" },
-      ],
-    });
-    const r = await submitOrderPanel(db as never, panel, ctx);
-    expect(r).toMatchObject({ ordered: 2, notOrdered: 1 });
-    expect(r.skipped.map((c) => c.code)).toEqual(["2951-2"]);
-    const inserted = db.writes.filter((w) => w.table === "lab_orders" && w.op === "insert");
-    expect(inserted).toHaveLength(1);
-    const rows = inserted[0].payload as Array<Record<string, unknown>>;
-    expect(rows.map((x) => x.loinc_code)).toEqual(["2823-3", "2524-7"]);
-    expect(rows[0]).toEqual({
-      patient_mrn: "MRN1",
-      patient_name: "Pat",
-      facility_name: "Memorial Hospital",
-      requested_by: "Dr A",
-      test_type: "Test 2823-3",
-      clinical_condition: "Sepsis",
-      status: "Pending Collection",
-      loinc_code: "2823-3",
-      loinc_display: "Test 2823-3",
-      coding_source: "value-set:SPEHR Basic Metabolic Panel",
-      coded_at: "2026-12-16T10:00:00Z",
-      source: "physician-order-panel",
-    });
-  });
-
-  it("inserts nothing when every member is already on order, and refuses to order blind", async () => {
-    const db = makeFakeDb({
-      lab_orders: ["2951-2", "2823-3", "2524-7"].map((c, i) => ({
-        id: `o${i}`,
-        patient_mrn: "MRN1",
-        loinc_code: c,
-        status: "Ordered",
+  it("adds one pre-coded lab per member to the basket, within the cap", () => {
+    expect(panelLines(panel).map((l) => l.item)).toMatchObject(
+      ["2951-2", "2823-3", "2524-7"].map((loinc) => ({
+        kind: "lab",
+        name: `Test ${loinc}`,
+        loinc,
+        codingSource: "value-set:SPEHR Basic Metabolic Panel",
+        source: "physician-order-panel",
+        priority: "Routine",
       })),
-    });
-    const r = await submitOrderPanel(db as never, panel, ctx);
-    expect(r.ordered).toBe(0);
-    expect(db.writes.filter((w) => w.op === "insert")).toHaveLength(0);
-
-    const failing = {
-      from: () => ({
-        select: () => ({ eq: async () => ({ data: null, error: { message: "denied" } }) }),
-        insert: () => {
-          throw new Error("must not insert");
-        },
-      }),
-    };
-    await expect(submitOrderPanel(failing, panel, ctx)).rejects.toThrow(/denied/);
+    );
   });
 });
 

@@ -636,9 +636,8 @@ function AdminDashboard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Admin Workspace: ${admin.name} | ${admin.facility}`}
-        badge="Operations · Admin"
-        subtitle={`${admin.ward} · Floor census, throughput, and staffing`}
+        title="Site Operations"
+        subtitle={`${admin.name} · ${admin.ward} · Floor census, throughput, and staffing`}
       />
 
       <section className="p-6 space-y-6 max-w-7xl mx-auto">

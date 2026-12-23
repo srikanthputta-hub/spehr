@@ -467,22 +467,6 @@
   .dark .recharts-cartesian-axis-tick-value:not(.nd-root *) {
     fill: var(--ink-3);
   }
-  /* The patient chart still names its cream and pale-blue panels as literal hex. */
-  .dark :is([class~="bg-[#f7f5ef]"], [class~="bg-[#e9e7e0]"], [class~="bg-[#f5faff]"]) {
-    background-color: var(--background);
-  }
-  .dark :is([class~="bg-[#fdfbe8]"], [class~="bg-[#eef5ff]"], [class~="bg-[#e6f1ff]"]) {
-    background-color: var(--surface-3);
-  }
-  .dark [class~="bg-[#f0ecdc]"] {
-    background-color: var(--surface-2);
-  }
-  .dark [class~="bg-[#a8c5e3]"] {
-    background-color: var(--navy);
-  }
-  .dark :is([class~="hover:bg-[#fdfbe8]"], [class~="hover:bg-[#7fa9d8]"]):hover {
-    background-color: var(--surface-4);
-  }
   /* Screens not yet moved off the literal brand hex: the same text in the dark theme. */
   .dark .text-\[\#0c2340\] {
     color: var(--navy-ink);

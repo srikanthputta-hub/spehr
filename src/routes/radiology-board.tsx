@@ -1,7 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { formatDateTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Scan, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Loader2, Scan, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { BoardHeader } from "@/components/BoardShell";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
@@ -244,22 +244,13 @@ function RadiologyBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Radiology Workspace: ${radiologist.name} | ${radiologist.facility}`}
+        title="Radiology"
         subtitle={
           countsKnown
-            ? `${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
-            : radiologist.ward
+            ? `${radiologist.name} · ${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
+            : `${radiologist.name} · ${radiologist.ward}`
         }
-        badge="Radiology"
       />
-      <div className="px-6 pt-3">
-        <Link
-          to="/ancillary-services"
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
-        >
-          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
-        </Link>
-      </div>
       <ModuleRibbon
         module="RAD"
         context={`${facility} · Central Radiology`}

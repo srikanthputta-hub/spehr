@@ -720,6 +720,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      clinical_task_events: {
+        Row: {
+          actor: string;
+          actor_role: string | null;
+          category: string;
+          created_at: string;
+          created_by_type: Database["public"]["Enums"]["provenance_origin"];
+          detail: string | null;
+          event: string;
+          facility_name: string | null;
+          id: string;
+          label: string;
+          mrn: string;
+          task_key: string;
+        };
+        Insert: {
+          actor: string;
+          actor_role?: string | null;
+          category: string;
+          created_at?: string;
+          created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          detail?: string | null;
+          event: string;
+          facility_name?: string | null;
+          id?: string;
+          label: string;
+          mrn: string;
+          task_key: string;
+        };
+        Update: {
+          actor?: string;
+          actor_role?: string | null;
+          category?: string;
+          created_at?: string;
+          created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          detail?: string | null;
+          event?: string;
+          facility_name?: string | null;
+          id?: string;
+          label?: string;
+          mrn?: string;
+          task_key?: string;
+        };
+        Relationships: [];
+      };
       conditions: {
         Row: {
           category: string | null;
@@ -786,6 +831,60 @@ export type Database = {
           umls_cui?: string | null;
           updated_at?: string;
           verification_status?: string | null;
+        };
+        Relationships: [];
+      };
+      critical_result_acks: {
+        Row: {
+          acknowledged_at: string;
+          acknowledged_by: string;
+          acknowledged_role: string | null;
+          action: string;
+          action_taken: string | null;
+          created_by_type: Database["public"]["Enums"]["provenance_origin"];
+          facility_name: string | null;
+          id: string;
+          mrn: string;
+          read_back_text: string | null;
+          result_id: string;
+          result_kind: string;
+          result_summary: string;
+          resulted_at: string | null;
+          retracts_id: string | null;
+        };
+        Insert: {
+          acknowledged_at?: string;
+          acknowledged_by: string;
+          acknowledged_role?: string | null;
+          action?: string;
+          action_taken?: string | null;
+          created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          facility_name?: string | null;
+          id?: string;
+          mrn: string;
+          read_back_text?: string | null;
+          result_id: string;
+          result_kind: string;
+          result_summary: string;
+          resulted_at?: string | null;
+          retracts_id?: string | null;
+        };
+        Update: {
+          acknowledged_at?: string;
+          acknowledged_by?: string;
+          acknowledged_role?: string | null;
+          action?: string;
+          action_taken?: string | null;
+          created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          facility_name?: string | null;
+          id?: string;
+          mrn?: string;
+          read_back_text?: string | null;
+          result_id?: string;
+          result_kind?: string;
+          result_summary?: string;
+          resulted_at?: string | null;
+          retracts_id?: string | null;
         };
         Relationships: [];
       };
@@ -1556,6 +1655,8 @@ export type Database = {
       };
       lab_orders: {
         Row: {
+          priority: string | null;
+          specimen: string | null;
           author_id: string | null;
           clinical_condition: string | null;
           coded_at: string | null;
@@ -1583,6 +1684,8 @@ export type Database = {
           updated_at: string | null;
         };
         Insert: {
+          priority?: string | null;
+          specimen?: string | null;
           author_id?: string | null;
           clinical_condition?: string | null;
           coded_at?: string | null;
@@ -1610,6 +1713,8 @@ export type Database = {
           updated_at?: string | null;
         };
         Update: {
+          priority?: string | null;
+          specimen?: string | null;
           author_id?: string | null;
           clinical_condition?: string | null;
           coded_at?: string | null;
@@ -1699,10 +1804,12 @@ export type Database = {
           author_id: string | null;
           created_at: string;
           created_by_type: Database["public"]["Enums"]["provenance_origin"];
+          due_at: string | null;
           given_at: string | null;
           given_by: string | null;
           id: string;
           medication_name: string | null;
+          medication_order_id: string | null;
           mrn: string | null;
           patient_mrn: string | null;
           updated_at: string | null;
@@ -1713,10 +1820,12 @@ export type Database = {
           author_id?: string | null;
           created_at?: string;
           created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          due_at?: string | null;
           given_at?: string | null;
           given_by?: string | null;
           id?: string;
           medication_name?: string | null;
+          medication_order_id?: string | null;
           mrn?: string | null;
           patient_mrn?: string | null;
           updated_at?: string | null;
@@ -1727,10 +1836,12 @@ export type Database = {
           author_id?: string | null;
           created_at?: string;
           created_by_type?: Database["public"]["Enums"]["provenance_origin"];
+          due_at?: string | null;
           given_at?: string | null;
           given_by?: string | null;
           id?: string;
           medication_name?: string | null;
+          medication_order_id?: string | null;
           mrn?: string | null;
           patient_mrn?: string | null;
           updated_at?: string | null;
@@ -1781,6 +1892,8 @@ export type Database = {
       };
       medication_orders: {
         Row: {
+          duration: string | null;
+          indication: string | null;
           administered_at: string | null;
           administered_by: string | null;
           approved_at: string | null;
@@ -1817,6 +1930,8 @@ export type Database = {
           verified_by: string | null;
         };
         Insert: {
+          duration?: string | null;
+          indication?: string | null;
           administered_at?: string | null;
           administered_by?: string | null;
           approved_at?: string | null;
@@ -1853,6 +1968,8 @@ export type Database = {
           verified_by?: string | null;
         };
         Update: {
+          duration?: string | null;
+          indication?: string | null;
           administered_at?: string | null;
           administered_by?: string | null;
           approved_at?: string | null;
@@ -2203,6 +2320,33 @@ export type Database = {
           started_at?: string | null;
           status?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      order_favorites: {
+        Row: {
+          clinician_name: string;
+          created_at: string;
+          id: string;
+          item: Json;
+          item_key: string;
+          label: string;
+        };
+        Insert: {
+          clinician_name: string;
+          created_at?: string;
+          id?: string;
+          item: Json;
+          item_key: string;
+          label: string;
+        };
+        Update: {
+          clinician_name?: string;
+          created_at?: string;
+          id?: string;
+          item?: Json;
+          item_key?: string;
+          label?: string;
         };
         Relationships: [];
       };
@@ -2646,6 +2790,7 @@ export type Database = {
       };
       radiology_orders: {
         Row: {
+          priority: string | null;
           body_part: string | null;
           clinical_indication: string | null;
           contrast: boolean | null;
@@ -2678,6 +2823,7 @@ export type Database = {
           pending_report: string | null;
         };
         Insert: {
+          priority?: string | null;
           body_part?: string | null;
           clinical_indication?: string | null;
           contrast?: boolean | null;
@@ -2710,6 +2856,7 @@ export type Database = {
           pending_report?: string | null;
         };
         Update: {
+          priority?: string | null;
           body_part?: string | null;
           clinical_indication?: string | null;
           contrast?: boolean | null;
@@ -3703,6 +3850,23 @@ export type Database = {
       };
       office_room_tick: { Args: never; Returns: undefined };
       office_room_tick_loop: { Args: never; Returns: undefined };
+      open_critical_results: {
+        Args: { p_facility?: string; p_mrn?: string };
+        Returns: {
+          department: string;
+          facility_name: string;
+          mrn: string;
+          patient_name: string;
+          patient_status: string;
+          reference_range: string;
+          result_id: string;
+          result_kind: string;
+          result_text: string;
+          resulted_at: string;
+          room: string;
+          test_name: string;
+        }[];
+      };
       packet_link_binding: {
         Args: {
           p_actor: string;
