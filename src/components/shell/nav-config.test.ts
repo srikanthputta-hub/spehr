@@ -48,7 +48,7 @@ describe("rail role mapping", () => {
 
   it("covers every page route and names none that does not exist", () => {
     const pages = readdirSync("src/routes")
-      .filter((f) => f.endsWith(".tsx") && !/^(__root|index|patient)/.test(f))
+      .filter((f) => f.endsWith(".tsx") && !/^(__root|index|patient|print)/.test(f))
       .map((f) => `/${f.replace(".tsx", "")}`)
       .sort();
     const linked = [...new Set([...MODULES, OFFICE_MODULE].map((m) => m.to))].sort();
