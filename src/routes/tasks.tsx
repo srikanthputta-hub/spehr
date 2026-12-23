@@ -121,11 +121,7 @@ function TasksPage() {
 
   return (
     <main className="min-h-screen bg-slate-50">
-      <BoardHeader
-        title={`Active Task List — ${facility}`}
-        badge="Nursing"
-        subtitle={`Pending administrations · ${facility}`}
-      />
+      <BoardHeader title="Active Task List" subtitle={`Pending administrations · ${facility}`} />
       <section className="max-w-7xl mx-auto px-6 py-6">
         <div className="rounded-md border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">

@@ -66,11 +66,7 @@ function WorklistsPage() {
   return (
     <main className="min-h-screen bg-background">
       <div className="print:hidden">
-        <BoardHeader
-          title="Clinical worklists"
-          badge="Worklists"
-          subtitle={`Work that is due at ${facility}`}
-        />
+        <BoardHeader title="Clinical worklists" subtitle={`Work that is due at ${facility}`} />
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 pt-3 md:px-5">
           <nav aria-label="Worklists" className="flex flex-wrap gap-1">
             {(Object.keys(TABS) as Tab[]).map((t) => (

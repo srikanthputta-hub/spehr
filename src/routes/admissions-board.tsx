@@ -50,15 +50,22 @@ import {
 
 export const Route = createFileRoute("/admissions-board")({
   head: titleHead("Admissions Desk"),
+  // ?tab=admit|roster|scheduling|beds, which the navigation rail links to. Anything else is the desk's home.
+  validateSearch: (search: Record<string, unknown>): { tab?: DeskTab } => ({
+    tab: DESK_TABS.find((t) => t === search.tab),
+  }),
   component: AdmissionsBoard,
 });
 
-type TabKey = "home" | "admit" | "roster" | "scheduling" | "beds";
+const DESK_TABS = ["admit", "roster", "scheduling", "beds"] as const;
+type DeskTab = (typeof DESK_TABS)[number];
 
 function AdmissionsBoard() {
   const { facility } = useFacility();
   const staff = useActiveStaff("Reception");
-  const [tab, setTab] = useState<TabKey>("home");
+  const { tab } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setTab = (next: DeskTab) => void navigate({ search: { tab: next } });
   const [bedCounts, setBedCounts] = useState({ available: 0, total: 0 });
 
   useEffect(() => {
@@ -116,56 +123,15 @@ function AdmissionsBoard() {
     return true;
   };
 
-  const tabs: { key: TabKey; label: string; icon: LucideIcon }[] = [
-    { key: "home", label: "Home", icon: ClipboardList },
-    { key: "admit", label: "Admit Patient", icon: UserPlus },
-    { key: "roster", label: "Patient Census", icon: Users },
-    { key: "scheduling", label: "Scheduling", icon: CalendarClock },
-    { key: "beds", label: "Bed Management", icon: BedDouble },
-  ];
-
   return (
     <main className="min-h-screen bg-background">
       <BoardHeader
         title="Admissions Desk"
-        subtitle={`${staff.name} · ${staff.facility} — ${staff.ward}`}
-        badge="Reception"
+        subtitle={`${staff.name} · ${staff.ward} · ${bedCounts.available} of ${bedCounts.total} beds open`}
       />
 
-      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-[var(--navy)] text-white">
-        <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-2">
-          <div className="flex-1 min-w-0 overflow-x-auto snap-x snap-mandatory board-tabs-scroll">
-            <div className="flex items-center gap-1 w-max">
-              {tabs.map((t) => {
-                const Icon = t.icon;
-                const active = tab === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    onClick={() => setTab(t.key)}
-                    className={`snap-start shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-semibold transition ${
-                      active
-                        ? "bg-[var(--teal)] text-white shadow"
-                        : "text-white/80 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" /> {t.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="hidden sm:inline-flex shrink-0 text-[11px] text-white/80 items-center gap-1">
-            {bedCounts.available} / {bedCounts.total} beds open
-            <InfoHint
-              text={`Beds where bed_management.status = "Available" at ${facility}. Beds in "Cleaning" or "Disinfecting" are not counted as open — they roll back to Available automatically when the cleaning cycle finishes.`}
-            />
-          </div>
-        </div>
-      </div>
-
       <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-4 md:px-5 md:py-6">
-        {tab === "home" && <DeskHome facility={facility} onOpen={setTab} />}
+        {!tab && <DeskHome facility={facility} onOpen={setTab} />}
         {/* Keep roster mounted to preserve state and avoid remount flash on tab switch */}
         <div style={{ display: tab === "roster" ? "block" : "none" }}>
           <RosterTab facility={facility} />

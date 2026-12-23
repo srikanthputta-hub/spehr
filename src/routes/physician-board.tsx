@@ -12,6 +12,18 @@ import {
   ArrowRightLeft,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
+import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
+import {
+  NO_FILTER,
+  departmentOptions,
+  matchesCensusFilter,
+  type CensusFilter,
+} from "@/components/shell/census-filters";
+import { computeClinicalAlert } from "@/lib/clinical-alert";
+import {
+  loadBoardExtras,
+  type BoardExtras,
+} from "../../supabase/functions/_shared/operations-uses";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
@@ -89,10 +101,13 @@ type Patient = {
   environmental_allergies: string | null;
   facility_name: string | null;
   status: string | null;
+  assigned_department: string | null;
+  unread_labs_alert: boolean | null;
+  snomed_codes: string[] | null;
 };
 
 const PATIENT_COLUMNS =
-  "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, admission_time, allergies, environmental_allergies, facility_name, status";
+  "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, admission_time, allergies, environmental_allergies, facility_name, status, assigned_department, unread_labs_alert, snomed_codes";
 
 const CENSUS_VITALS: VitalKey[] = ["hr", "bp", "spo2"];
 
@@ -278,6 +293,43 @@ function PhysicianBoard() {
   const allPatients = patients;
   const filteredPatients = allPatients.filter((p) => p.facility_name === activeFacilityName);
 
+  // Coded alerts, read again only when the patients or their codes change, as on the nursing board.
+  const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
+  const codeKey = patients.map((p) => `${p.mrn}:${(p.snomed_codes ?? []).join(",")}`).join("|");
+  useEffect(() => {
+    let cancelled = false;
+    void loadBoardExtras(supabase, patients).then((m) => {
+      if (!cancelled) setBoardExtras(m);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codeKey]);
+
+  // Filters narrow the list only. The patient being ordered for stays selected even when filtered out of view.
+  const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
+  const listedPatients = filteredPatients.filter((p) =>
+    matchesCensusFilter(
+      {
+        department: p.assigned_department,
+        acuity: alertMrns.has(p.mrn)
+          ? "critical"
+          : computeClinicalAlert({
+              dx: presentingComplaint(p.chief_complaint),
+              vitals: currentVitals(p, vitalsNow),
+              coded: boardExtras.get(p.mrn)?.alert ?? null,
+            }).severity,
+        safetyAlert: alertMrns.has(p.mrn),
+        unreadLabs: p.unread_labs_alert,
+        admittedAt: p.admission_time,
+        codeStatus: p.code_status,
+      },
+      censusFilter,
+      vitalsNow,
+    ),
+  );
+
   const selected = useMemo(
     () => filteredPatients.find((p) => p.mrn === selectedMrn) ?? null,
     [filteredPatients, selectedMrn],
@@ -339,9 +391,8 @@ function PhysicianBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Physician Workspace: ${md.name} | ${md.facility}`}
-        badge="Provider · MD"
-        subtitle={`${md.ward} · Computerized Provider Order Entry`}
+        title="Physician Workspace"
+        subtitle={`${md.name} · ${md.ward} · Computerized Provider Order Entry`}
       />
       <ModuleRibbon
         module="EDM"
@@ -384,13 +435,25 @@ function PhysicianBoard() {
           <CriticalResultsBadge facility={facility} />
           <CohortCountsStrip facilityName={facility} />
         </div>
+        <div className="lg:col-span-3 overflow-hidden rounded-lg border border-border">
+          <CensusFilterBar
+            value={censusFilter}
+            onChange={setCensusFilter}
+            departments={departmentOptions(
+              filteredPatients.map((p) => ({ department: p.assigned_department })),
+              censusFilter.department,
+            )}
+            shown={listedPatients.length}
+            total={filteredPatients.length}
+          />
+        </div>
         {/* Patient list */}
         <aside className="lg:col-span-1">
           <div className="rounded-sm border border-slate-300 bg-white shadow-sm overflow-hidden">
             <SectionHeader
               title="Active Census"
               subtitle={`${facility}`}
-              right={<span className="font-mono">{filteredPatients.length}</span>}
+              right={<span className="font-mono">{listedPatients.length}</span>}
             />
             <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-100">
               {loading && (
@@ -405,7 +468,15 @@ function PhysicianBoard() {
                   description={`No patients are currently admitted to ${facility}. Patients appear here once they're admitted and assigned a bed.`}
                 />
               )}
-              {filteredPatients.map((p) => {
+              {!loading && filteredPatients.length > 0 && listedPatients.length === 0 && (
+                <EmptyState
+                  className="border-0 py-8"
+                  title="No matches"
+                  description="No patient in this census matches the filters."
+                  action={{ label: "Clear filters", onClick: () => setCensusFilter(NO_FILTER) }}
+                />
+              )}
+              {listedPatients.map((p) => {
                 const active = p.mrn === selectedMrn;
                 const reading = currentVitals(p, vitalsNow);
                 const alert = CENSUS_VITALS.some((k) =>
@@ -1117,10 +1188,10 @@ function BannerStat({
   accent?: "default" | "amber";
 }) {
   return (
-    <div className={wide ? "min-w-0 flex-1" : ""}>
+    <div className={wide ? "min-w-40 flex-1" : ""}>
       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">{label}</div>
       <div
-        className={`text-sm font-medium truncate ${
+        className={`text-sm font-medium ${wide ? "break-words" : "truncate"} ${
           accent === "amber" ? "text-amber-700" : "text-slate-900"
         }`}
       >
