@@ -572,6 +572,8 @@ async function upsertMedicationOrderCode(args: {
       .select("id")
       .eq("patient_mrn", args.mrn)
       .eq("medication_name", args.drugName)
+      // Only the record of what is taken at home: an inpatient order of the drug keeps its dose and prescriber.
+      .eq("status", HOME_MEDICATION_STATUS)
       .maybeSingle();
     const row: Database["public"]["Tables"]["medication_orders"]["Insert"] = {
       mrn: args.mrn,

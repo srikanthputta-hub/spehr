@@ -59,15 +59,6 @@ export function Warnings({
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking allergies and interactions
         </p>
       )}
-      {line.check === "failed" && (
-        <p
-          role="alert"
-          className="rounded border border-amber-400 bg-amber-50 px-2 py-1 text-[12px] text-amber-950"
-        >
-          The allergy and interaction check could not run. Check the chart yourself. A conflicting
-          order will still be held for review.
-        </p>
-      )}
       {stops.length > 0 && (
         <div role="alert" className="space-y-1.5 rounded border-2 border-red-500 bg-red-50 p-2">
           {stops.map((w) => (

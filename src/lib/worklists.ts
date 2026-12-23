@@ -101,6 +101,8 @@ export interface MedOrder {
   status: string | null;
   created_at: string;
   administered_at: string | null;
+  duration?: string | null;
+  stopped_at?: string | null;
 }
 export interface OrderAlert {
   mrn: string;
@@ -144,6 +146,19 @@ export function parseFrequency(raw: string | null | undefined): Schedule | null 
   // An infusion is started once; its running rate is not a list of doses.
   if (/^(ONCE|STAT|BOLUS|INFUSION|CONTINUOUS|ONE TIME|X1)$/.test(f)) return { kind: "once" };
   return null;
+}
+
+/** Has a course ("3 days", "24 hours") that began with the first dose run out? "2 doses" is counted elsewhere. Pure. */
+export function courseEnded(
+  duration: string | null | undefined,
+  first: string | null | undefined,
+  at: number,
+): boolean {
+  const m = /(\d+)\s*(hour|day|week)/i.exec(duration ?? "");
+  const start = first ? Date.parse(first) : NaN;
+  if (!m || Number.isNaN(start)) return false;
+  const hours = { hour: 1, day: 24, week: 168 }[m[2].toLowerCase() as "hour" | "day" | "week"];
+  return at >= start + Number(m[1]) * hours * HOUR;
 }
 
 /** The first dose is due this long after the order. */
@@ -219,7 +234,9 @@ export function buildDoses(
     };
 
     if (stage === "given") {
-      if (schedule && schedule.kind !== "interval") continue;
+      if (o.stopped_at || (schedule && schedule.kind !== "interval")) continue;
+      const doses = Number(/(\d+)\s*dose/i.exec(o.duration ?? "")?.[1] ?? Infinity);
+      if (1 + given.filter((g) => g.medication_order_id === o.id).length >= doses) continue;
       const first = o.administered_at ? Date.parse(o.administered_at) : NaN;
       const last = Math.max(Number.isNaN(first) ? 0 : first, lastGiven.get(o.id) ?? 0);
       if (!schedule || !last) {
@@ -236,6 +253,7 @@ export function buildDoses(
         continue;
       }
       const dueAt = last + schedule.hours * HOUR;
+      if (courseEnded(o.duration, o.administered_at, dueAt)) continue;
       rows.push({
         ...base,
         key: `${o.id}:${dueAt}`,

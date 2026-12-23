@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   asTemplate,
@@ -38,6 +38,11 @@ export function useFavorites(clinician: string, signed: unknown): Favorites {
     };
   }, [clinician]);
 
+  // Someone else's orders must not be offered while this clinician's are read.
+  useEffect(() => setRecent([]), [clinician]);
+  const current = useRef(clinician);
+  current.current = clinician;
+
   useEffect(() => {
     let cancelled = false;
     loadRecentOrders(clinician)
@@ -57,7 +62,9 @@ export function useFavorites(clinician: string, signed: unknown): Favorites {
       const without = (l: OrderItem[]) => l.filter((x) => favoriteKey(x) !== key);
       setItems((l) => (on ? without(l) : [...without(l), asTemplate(i)]));
       (on ? removeFavorite : saveFavorite)(clinician, i).catch(() => {
-        setItems((l) => (on ? [...without(l), asTemplate(i)] : without(l)));
+        // Answered after the clinician changed: the list on screen is another person's.
+        if (current.current === clinician)
+          setItems((l) => (on ? [...without(l), asTemplate(i)] : without(l)));
         toast.error(on ? "The favourite could not be removed" : "The favourite could not be saved");
       });
     },

@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { dataOrderSetsFrom } from "@/lib/cds-order-sets";
 import { useActiveStaff } from "@/lib/facility-context";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
-import { itemFromOrderSet, type SignResult } from "@/lib/order-basket";
+import { isReason, itemFromOrderSet, type SignResult } from "@/lib/order-basket";
 import { alertWarning } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import { drugNameOf, ordersForLine } from "@/lib/order-set-lines";
@@ -90,13 +90,13 @@ export function CdsProtocolModal({
   const blocked = picked.some(
     (i) =>
       safety[i]?.state === "checking" ||
-      ((safety[i]?.alerts.length ?? 0) > 0 && !(reasons[i] ?? "").trim()),
+      ((safety[i]?.alerts.length ?? 0) > 0 && !isReason(reasons[i])),
   );
 
   const refOf = (i: number) => `${suggestion.id}#${i}`;
 
   const log = async (ordered: string[], tasks: string[]) => {
-    await supabase.from("auto_doc_logs").insert({
+    const { error } = await supabase.from("auto_doc_logs").insert({
       mrn: patient.mrn,
       stage: "cds-order-set",
       level: "info",
@@ -104,6 +104,10 @@ export function CdsProtocolModal({
       meta: { suggestion_id: suggestion.suggestion_id, ordered, tasks, by: md.name },
       created_by_type: "human",
     });
+    if (error)
+      toast.error("The care tasks could not be recorded. Tell the nurse yourself.", {
+        description: error.message,
+      });
   };
 
   /** The ticked orders go to the basket, with any reason already given here, and are signed from there. */

@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   /** What the database does to an insert: the safety gate's status, or an error. */
   onInsert: null as
     null | ((table: string, row: Record<string, unknown>) => { code: string } | void),
+  rpc: null as null | ((fn: string) => unknown),
 }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -21,7 +22,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       };
       return q;
     },
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn: string) => ({ data: h.rpc?.(fn) ?? null, error: null }),
     functions: { invoke: async () => ({ data: null, error: { message: "offline" } }) },
   },
 }));
@@ -51,6 +52,7 @@ const WHO = { clinician: "Dr. Real", medStatus: "Ordered" as const };
 
 const seed = (over: Record<string, Row[]> = {}) => {
   h.onInsert = null;
+  h.rpc = null;
   h.db = makeFakeDb({
     custom_value_sets: [
       set("Penicillin Class Drugs", [["723", "amoxicillin"]]),
@@ -225,7 +227,7 @@ describe("warnings", () => {
       item: m.medItem("Aspirin"),
       check: "checked" as const,
       safety: [],
-      override: { reason: "ok", ids: ["a"] },
+      override: { reason: "Tolerated before", ids: ["a"] },
     };
     expect(m.lineProblems(line, [w("a")])).toEqual([]);
     expect(m.lineProblems(line, [w("a"), w("b")])).toEqual(["Override reason is missing"]);
@@ -303,6 +305,9 @@ describe("warnings", () => {
       ["contrast-renal", "passive"],
     ]);
     expect(m.chartWarnings(m.imagingItem(ct), chart)).toEqual([]);
+    expect(m.chartWarnings(m.imagingItem(ct, { contrast: null }), chart)).toMatchObject([
+      { id: "contrast-allergy", message: expect.stringContaining("not ruled out") },
+    ]);
   });
 
   it("computes eGFR as CKD-EPI 2021 does", async () => {
@@ -381,8 +386,14 @@ describe("sign all", () => {
         created_at: new Date().toISOString(),
       },
     ];
-    expect(await m.signBasket(P, WHO)).toMatchObject([{ outcome: "failed" }]);
+    await expect(m.signBasket(P, WHO)).rejects.toThrow("the chart has changed. Sodium: Resulted");
     expect(h.db!.tables.lab_orders).toHaveLength(1);
+    expect(m.getBasket("P")).toMatchObject({
+      signing: false,
+      lines: [{ item: { name: "Sodium" } }],
+    });
+    // seen now: signing again is the orderer's own decision
+    expect(await m.signBasket(P, WHO)).toMatchObject([{ outcome: "placed" }]);
   });
 
   it("ignores a second signature while the first is running", async () => {
@@ -446,8 +457,164 @@ describe("changing an order", () => {
     h.db!.tables.medication_orders[0].status = "Dispensed";
     await expect(c.discontinueOrder(o, P, "D", "x")).rejects.toThrow("moved on");
     expect(h.db!.tables.cds_overrides ?? []).toEqual([]);
-    expect(c.canDiscontinue({ ...o, status: "Administered" })).toBe(false);
+    expect(c.canDiscontinue({ ...o, status: "Administered", frequency: "Once" })).toBe(false);
     expect(c.canModify({ ...o, status: "Dispensed" })).toBe(false);
+  });
+});
+
+/** Findings of docs/review/order-safety-review.md. */
+describe("safety review", () => {
+  it("M9: an allergy charted while the review is open stops the signature", async () => {
+    const m = await load();
+    await m.addLines("P", [{ item: m.medItem("Amoxicillin") }]);
+    await checked(() => m.getBasket("P"));
+    expect(m.openProblems(m.getBasket("P"))).toEqual([]);
+    h.db!.tables.patients[0].allergies = "Penicillin (Anaphylaxis)";
+    await expect(m.signBasket(P, WHO)).rejects.toThrow("the chart has changed. Amoxicillin");
+    expect(h.db!.tables.medication_orders ?? []).toEqual([]);
+    expect(m.openProblems(m.getBasket("P"))).toHaveLength(1);
+  });
+
+  it("B1: shows the database's allergy conflict where no value set has one", async () => {
+    h.rpc = (fn) =>
+      fn === "medication_allergy_conflict"
+        ? [{ allergy: "Cefazolin", drug_set: "built-in class list: cefazolin", set_size: 5 }]
+        : null;
+    const m = await load();
+    await m.addLines("P", [{ item: m.medItem("Ancef", { dose: "2 g", route: "IV" }) }]);
+    await checked(() => m.getBasket("P"));
+    const b = m.getBasket("P");
+    expect(m.warningsOf(b, b.lines[0])).toMatchObject([{ tier: "interruptive", title: "Allergy" }]);
+  });
+
+  it("M10: a check that could not run needs an answer, and an unread chart cannot be signed on", async () => {
+    const m = await load();
+    await m.addLines("P", [{ item: m.medItem("Aspirin") }]);
+    await checked(() => m.getBasket("P"));
+    h.rpc = () => {
+      throw new Error("offline");
+    };
+    await m.recheck("P");
+    const b = m.getBasket("P");
+    expect(b.lines[0].check).toBe("failed");
+    expect(m.lineProblems(b.lines[0], m.warningsOf(b, b.lines[0]))).toEqual([
+      "Override reason is missing",
+    ]);
+    h.db!.tables.patients = [];
+    m.setOverride("P", b.lines[0].id, "Chart checked by me");
+    await expect(m.signBasket(P, WHO)).rejects.toThrow("Nothing was signed. Patient P");
+    expect(h.db!.tables.medication_orders ?? []).toEqual([]);
+  });
+
+  it("M11: sees the same drug twice in a basket, also inside a combination", async () => {
+    const m = await load();
+    await m.addLines("P", [
+      { item: m.medItem("Acetaminophen") },
+      { item: m.medItem("Hydrocodone / Acetaminophen") },
+      { item: m.medItem("Sodium chloride 0.9%") },
+    ]);
+    await checked(() => m.getBasket("P"));
+    const b = m.getBasket("P");
+    expect(b.lines.map((l) => m.warningsOf(b, l).map((w) => w.title))).toEqual([
+      ["Twice in the basket"],
+      ["Twice in the basket"],
+      [],
+    ]);
+  });
+
+  it("M2: a drug still being given is a duplicate to answer for, and can be stopped", async () => {
+    const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+    seed({
+      medication_orders: [
+        {
+          id: "1",
+          patient_mrn: "P",
+          medication_name: "Heparin",
+          dose: "5000 units",
+          frequency: "Q8H",
+          status: "Administered",
+          administered_at: hoursAgo(48),
+        },
+      ],
+    });
+    const m = await load();
+    const c = await import("./order-changes");
+    const [o] = (await m.loadOrderChart("P")).orders;
+    expect(m.isActive(o)).toBe(true);
+    const warn = async () =>
+      m.chartWarnings(m.medItem("heparin sodium"), await m.loadOrderChart("P"));
+    expect(await warn()).toMatchObject([{ id: "duplicate-ongoing", tier: "interruptive" }]);
+    await c.discontinueOrder(o, P, "Dr. Real", "Platelets falling");
+    expect(h.db!.tables.medication_orders[0]).toMatchObject({
+      status: "Administered",
+      stopped_by: "Dr. Real",
+    });
+    expect(await warn()).toEqual([]);
+    const running = { ...o, duration: "3 days" };
+    expect(m.isOngoing(running)).toBe(true);
+    expect(m.isOngoing(running, Date.now() + 25 * 3_600_000)).toBe(false);
+  });
+
+  it("M12: says when an adult dose for normal kidneys, or a dose per kg, does not fit", async () => {
+    const m = await load();
+    const chart = { ...(await m.loadOrderChart("P")), renal: { creatinine: 4, egfr: 16, at: "" } };
+    const ids = (item: ReturnType<typeof m.medItem>, over = {}) =>
+      m.chartWarnings(item, { ...chart, ...over }).map((w) => [w.id, w.tier]);
+    expect(ids(m.medItem("Metformin"))).toEqual([["dose-renal", "interruptive"]]);
+    expect(ids(m.medItem("Gabapentin"))).toEqual([["dose-renal", "passive"]]);
+    expect(ids(m.medItem("Metformin"), { renal: null })).toEqual([]);
+    expect(ids(m.medItem("Metoprolol", { dose: "0.1 mg/kg" }))).toEqual([
+      ["dose-weight", "interruptive"],
+    ]);
+    expect(ids(m.medItem("Metoprolol"), { age: 6 })).toEqual([["dose-child", "interruptive"]]);
+    expect(ids(m.medItem("Ceftriaxone"), { allergies: "Penicillin (Hives)" })).toEqual([
+      ["allergy-cross", "passive"],
+    ]);
+  });
+
+  it("M12: takes no dose from the plain drug for a combination or a long-acting form", async () => {
+    const { drugDefaults } = await import("./drug-defaults");
+    expect(drugDefaults("Amoxicillin-Clavulanate").dose).toBe("875 mg");
+    expect(drugDefaults("Piperacillin / Tazobactam").dose).toBe("4.5 g");
+    expect(drugDefaults("Metoprolol Tartrate").dose).toBe("25 mg");
+    for (const n of [
+      "Acetaminophen / codeine",
+      "Ampicillin-Sulbactam",
+      "Metoprolol succinate",
+      "Morphine sulfate ER",
+      "Methotrexate",
+    ])
+      expect(drugDefaults(n), n).toMatchObject({ dose: "", frequency: "" });
+    const { doseProblem } = await import("./order-basket");
+    expect(["5 mg", "0.5 mg", "5000 units", "4.5 g", "per protocol"].map(doseProblem)).toEqual(
+      Array(5).fill(null),
+    );
+    for (const d of ["", "500", ".5 mg", "5.0 mg", "0 mg", "10 U"])
+      expect(doseProblem(d), d).not.toBeNull();
+  });
+
+  it("m: a home medication does not stop a first inpatient order, nor accept a duplicate", async () => {
+    seed({
+      medication_orders: [
+        {
+          id: "h",
+          patient_mrn: "P",
+          medication_name: "Lisinopril",
+          status: "Home Medication",
+          created_at: new Date().toISOString(),
+        },
+      ],
+    });
+    const m = await load();
+    h.onInsert = (_t, row) => void (row.created_at = new Date().toISOString());
+    const item = m.medItem("Lisinopril");
+    const place = (warnings: Array<{ id: string }>) =>
+      m.signAll([{ id: "1", item, check: "checked", safety: [] }], P, {
+        ...WHO,
+        warningsOf: () => warnings as never,
+      });
+    expect(await place([{ id: "duplicate-home" }])).toMatchObject([{ outcome: "placed" }]);
+    expect(await place([{ id: "duplicate-home" }])).toMatchObject([{ outcome: "failed" }]);
   });
 });
 

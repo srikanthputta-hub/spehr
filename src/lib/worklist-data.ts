@@ -360,9 +360,8 @@ export async function loadUnitData(facility: string): Promise<UnitData> {
       "Medication orders",
       supabase
         .from("medication_orders")
-        .select(
-          "id, mrn, patient_mrn, medication_name, drug_name, dose, route, frequency, status, created_at, administered_at",
-        )
+        // "*": duration and stopped_at exist only once their migrations are applied.
+        .select("*")
         .in("patient_mrn", mrns),
     ),
     rows<OpenAlert>(

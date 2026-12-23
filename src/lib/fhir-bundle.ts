@@ -6,6 +6,12 @@
  * interoperability with external FHIR servers.
  */
 
+import {
+  labObservationStatus,
+  medicationRequestStatus,
+  serviceRequestStatus,
+} from "../../supabase/functions/_shared/order-fhir-status";
+
 export const FHIR_SYSTEM_URI: Record<string, string> = {
   "ICD-10": "http://hl7.org/fhir/sid/icd-10-cm",
   "SNOMED CT": "http://snomed.info/sct",
@@ -289,6 +295,7 @@ export const stableIds = {
 export type RadiologyOrderRow = {
   id?: string | null;
   patient_mrn: string;
+  status?: string | null;
   exam_type: string;
   modality?: string | null;
   body_part?: string | null;
@@ -328,7 +335,7 @@ export function buildRadiologyServiceRequest(mrn: string, r: RadiologyOrderRow) 
   return withSpehrSource({
     resourceType: "ServiceRequest",
     id,
-    status: hasReport ? "completed" : "active",
+    status: serviceRequestStatus(r.status, hasReport),
     intent: "order",
     category: [
       {
@@ -1011,8 +1018,7 @@ function labObservation(mrn: string, l: EncounterLab) {
   return {
     resourceType: "Observation",
     id,
-    status:
-      (l.status ?? "").toLowerCase() === "resulted" || l.result_value ? "final" : "registered",
+    status: labObservationStatus(l.status, !!l.result_value),
     category: [
       {
         coding: [
@@ -1052,7 +1058,7 @@ function labServiceRequest(mrn: string, l: EncounterLab) {
   return {
     resourceType: "ServiceRequest",
     id,
-    status: l.result_value ? "completed" : "active",
+    status: serviceRequestStatus(l.status, !!l.result_value),
     intent: "order",
     category: [
       {
@@ -1076,21 +1082,7 @@ function labServiceRequest(mrn: string, l: EncounterLab) {
 function medRequest(mrn: string, m: EncounterMed) {
   const drug = m.drug_name ?? m.drug ?? m.medication_name ?? "medication";
   const raw = (m.status ?? "").toLowerCase();
-  // FHIR R4 MedicationRequest.status: active|on-hold|cancelled|completed|entered-in-error|stopped|draft|unknown
-  const status =
-    raw === "administered" || raw === "completed" || raw === "given"
-      ? "completed"
-      : raw.includes("rejected")
-        ? "stopped"
-        : raw === "pending verification" || raw === "draft" || raw === "pending"
-          ? "draft"
-          : raw === "cancelled" || raw === "canceled"
-            ? "cancelled"
-            : raw === "on-hold" || raw === "held"
-              ? "on-hold"
-              : raw === "stopped" || raw === "discontinued"
-                ? "stopped"
-                : "active";
+  const status = medicationRequestStatus(m.status);
   // FHIR R4 mandates a coding array for machine-readable interoperability.
   // Use the RxNorm code emitted by AUTO API when available; fall back to
   // text-only when AUTO API hasn't (yet) resolved this drug.
