@@ -4,6 +4,7 @@
  * showed.
  */
 import { useEffect, useState } from "react";
+import { warningText } from "@/components/chart/styles";
 import { supabase } from "@/integrations/supabase/client";
 import { loadValueSetUses } from "@/lib/value-set-uses";
 import {
@@ -32,15 +33,15 @@ export function PreventiveScreeningList({ mrn }: { mrn: string }) {
   }, [mrn]);
   const { source, rows } = screeningRows(gaps);
   return (
-    <ul className="divide-y divide-slate-200 text-[12px]" data-source={source}>
+    <ul className="divide-y divide-border text-[12px]" data-source={source}>
       {rows.map((r) => (
         <li key={r.label} className="px-3 py-2 flex justify-between gap-2" title={r.title}>
           <span>{r.label}</span>
           <span
             className={
               r.tone === "due"
-                ? "text-amber-700 font-semibold whitespace-nowrap"
-                : "text-emerald-700 font-semibold whitespace-nowrap"
+                ? `${warningText} whitespace-nowrap`
+                : "text-muted-foreground font-semibold whitespace-nowrap"
             }
           >
             {r.status}

@@ -38,6 +38,10 @@ export const Route = createFileRoute("/patient/$mrn")({
   component: PatientChart,
 });
 
+/** Paper is light whatever the screen theme: the tokens the chart uses, set to their light values for printing. */
+const PAPER =
+  "print:bg-white print:text-black print:[--background:#fff] print:[--card:#fff] print:[--foreground:#0f172a] print:[--card-foreground:#0f172a] print:[--muted:#f1f5f9] print:[--muted-foreground:#475569] print:[--border:#cbd5e1] print:[--primary:#0f172a] print:[--critical:#b91c1c] print:[--critical-soft:#fee2e2] print:[--warning:#92400e] print:[--warning-soft:#fef3c7] print:[--info-soft:#e0f2fe] print:[--success:#166534] print:[--success-soft:#dcfce7]";
+
 /** Loads the patient; the chart itself is ChartScreen. */
 function PatientChart() {
   const { mrn } = useParams({ from: "/patient/$mrn" });
@@ -54,7 +58,7 @@ function PatientChart() {
       const { data, error } = await supabase
         .from("patients")
         .select(
-          "id, mrn, first_name, last_name, age, dob, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, snomed_codes, icd10_codes, admission_time, facility_name, assigned_department, allergies, environmental_allergies, past_medical_history, past_surgical_history, family_history, current_medications, admission_source, status, discharge_time",
+          "id, mrn, first_name, last_name, age, dob, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, snomed_codes, icd10_codes, admission_time, facility_name, assigned_department, allergies, environmental_allergies, past_medical_history, past_surgical_history, family_history, current_medications, admission_source, status, discharge_time, discharge_summary, insurance_provider, insurance_policy_number, guarantor, primary_care_physician, emergency_contact_name, emergency_contact_relationship, emergency_contact_phone",
         )
         .eq("mrn", mrn)
         .maybeSingle();
@@ -215,7 +219,9 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
 
   return (
-    <main className="scroll-mt-6 min-h-screen bg-background text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] print:bg-white">
+    <main
+      className={`scroll-mt-[var(--sim-strip-h)] min-h-screen bg-background text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] ${PAPER}`}
+    >
       {/* Pinned together: the toolbar, who this chart belongs to, and the tabs. */}
       <header className="sticky top-[var(--sim-strip-h)] z-30">
         <ChartToolbar
@@ -287,15 +293,12 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
           </div>
         ) : (
           <>
-            {/* These components have fixed light colours. */}
-            <div className="text-slate-900">
-              <DischargeConformanceBanner mrn={patient.mrn} />
-              <SafetyAlertBanner mrn={patient.mrn} />
-              <ClinicalTriggersBanner mrn={patient.mrn} />
-            </div>
+            <DischargeConformanceBanner mrn={patient.mrn} />
+            <SafetyAlertBanner mrn={patient.mrn} />
+            <ClinicalTriggersBanner mrn={patient.mrn} />
             <div className="space-y-3 px-2 pb-8 pt-3 md:px-4">
               <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <div className="min-w-0 flex-1 basis-64 text-slate-900 md:max-w-md">
+                <div className="min-w-0 flex-1 basis-64 md:max-w-md">
                   <ChartSearch
                     mrn={patient.mrn}
                     patient={patient}
@@ -343,18 +346,15 @@ function Protocol({
   const suggestion = cds.rows?.[0];
   if (!open || !suggestion) return null;
   return (
-    // This dialog has fixed light colours, so its text must not follow the theme.
-    <div className="text-slate-900">
-      <CdsProtocolModal
-        key={suggestion.id}
-        suggestion={suggestion}
-        patient={patient}
-        onDismissed={() => {
-          onClose();
-          cds.reload();
-        }}
-        onClose={onClose}
-      />
-    </div>
+    <CdsProtocolModal
+      key={suggestion.id}
+      suggestion={suggestion}
+      patient={patient}
+      onDismissed={() => {
+        onClose();
+        cds.reload();
+      }}
+      onClose={onClose}
+    />
   );
 }

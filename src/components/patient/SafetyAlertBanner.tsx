@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { AlertOctagon } from "lucide-react";
+import { criticalText } from "@/components/chart/styles";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 
 function parseValueSets(family: string | null): { names: string[]; rest: string } {
   if (!family) return { names: [], rest: "" };
-  const m = family.match(/^(.*?)\s*·\s*Value Sets:\s*([^\[]+?)\s*(\[.*)?$/);
+  const m = family.match(/^(.*?)\s*·\s*Value Sets:\s*([^[]+?)\s*(\[.*)?$/);
   if (!m) return { names: [], rest: family };
   const names = m[2]!
     .split(",")
@@ -67,10 +69,10 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
         : `Clinical Safety Alert — ${alert.kind}`;
 
   return (
-    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-red-400 bg-red-50 px-3 py-2.5 text-[12.5px] text-red-900 shadow-sm">
-      <AlertOctagon className="mt-0.5 h-4 w-4 flex-none text-red-600 animate-pulse" />
+    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-critical bg-critical-soft px-3 py-2.5 text-[12.5px] text-foreground shadow-sm">
+      <AlertOctagon className="mt-0.5 h-4 w-4 flex-none text-critical animate-pulse" />
       <div className="flex-1">
-        <span className="font-bold uppercase tracking-wide text-red-700 text-[10px]">
+        <span className={cn("text-[11px] uppercase tracking-wide", criticalText)}>
           ⚠ Active Safety Alert{alert.severity ? ` · ${alert.severity.toUpperCase()} SEVERITY` : ""}
         </span>
         <div className="font-semibold mt-0.5">{title}</div>
@@ -79,16 +81,16 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
             const { names, rest } = parseValueSets(alert.family);
             return (
               <>
-                <div className="text-red-800/80 text-[11.5px] mt-0.5">{rest}</div>
+                <div className="mt-0.5 text-[11.5px]">{rest}</div>
                 {names.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-red-800/80">
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                     <span className="font-semibold uppercase tracking-wider">
                       Triggered by value set{names.length > 1 ? "s" : ""}:
                     </span>
                     {names.map((n) => (
                       <span
                         key={n}
-                        className="rounded border border-red-300 bg-white px-1.5 py-0.5 font-mono"
+                        className="rounded border border-critical/50 bg-card px-1.5 py-0.5 font-mono"
                       >
                         {n}
                       </span>
@@ -98,7 +100,7 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
               </>
             );
           })()}
-        <div className="text-[10px] text-red-700/70 mt-1">
+        <div className="mt-1 text-[10px]">
           Pending clinical review — see Medical Dictionary → Safety Alerts to override or reject.
         </div>
       </div>

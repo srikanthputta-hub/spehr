@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, MapPin } from "lucide-react";
+import { criticalText, warningText } from "@/components/chart/styles";
 import { formatDate } from "@/lib/format";
 import { bannerAgeSex, bannerAllergies, bannerCodeStatus } from "@/lib/patient-banner";
 import { cn } from "@/lib/utils";
@@ -30,8 +31,10 @@ function Item({
 }) {
   return (
     <div className={cn("min-w-0 leading-tight", className)}>
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
-      <dd className="truncate text-[13px] font-medium text-slate-900">{children}</dd>
+      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="truncate text-[13px] font-medium text-foreground">{children}</dd>
     </div>
   );
 }
@@ -46,18 +49,18 @@ export function PatientBanner(p: PatientBannerProps) {
   const ageSex = bannerAgeSex(p.age, p.gender);
   const allergyTone =
     allergy.tone === "alert"
-      ? "font-bold text-red-700"
+      ? criticalText
       : allergy.tone === "unknown"
-        ? "font-semibold text-amber-800"
-        : "text-slate-900";
-  const codeTone = code.limited ? "font-bold text-red-700" : "text-slate-900";
+        ? warningText
+        : "text-foreground";
+  const codeTone = code.limited ? criticalText : "text-foreground";
   const room = p.room?.trim() || "No bed";
 
   return (
     <section
       aria-label="Patient banner"
       data-testid="patient-banner"
-      className="border-b-2 border-[#0c2340] bg-white text-slate-900 shadow-sm"
+      className="border-b-2 border-primary bg-card text-foreground shadow-sm"
     >
       <div className="px-3 py-1.5 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">
@@ -81,7 +84,10 @@ export function PatientBanner(p: PatientBannerProps) {
             {code.text === "Not recorded" ? "Code status —" : code.text}
           </span>
           <span className="shrink-0 font-semibold">
-            <MapPin className="mr-0.5 inline h-3 w-3 align-[-1px] text-slate-500" aria-hidden />
+            <MapPin
+              className="mr-0.5 inline h-3 w-3 align-[-1px] text-muted-foreground"
+              aria-hidden
+            />
             <span className="sr-only">Location: </span>
             {room}
           </span>
@@ -94,8 +100,9 @@ export function PatientBanner(p: PatientBannerProps) {
             <span className="sr-only">Patient chart: </span>
             {p.name}
           </h1>
-          <div className="truncate text-[12px] text-slate-600">
-            <span className="font-semibold text-slate-900">{ageSex}</span> · DOB {formatDate(p.dob)}
+          <div className="truncate text-[12px] text-muted-foreground">
+            <span className="font-semibold text-foreground">{ageSex}</span> · DOB{" "}
+            {formatDate(p.dob)}
           </div>
         </div>
         <dl className="flex min-w-0 flex-1 items-center gap-x-5">
@@ -116,7 +123,10 @@ export function PatientBanner(p: PatientBannerProps) {
           <Item label="Location" className="shrink-0">
             {room}
             {p.department && (
-              <span className="hidden font-normal text-slate-600 xl:inline"> · {p.department}</span>
+              <span className="hidden font-normal text-muted-foreground xl:inline">
+                {" "}
+                · {p.department}
+              </span>
             )}
           </Item>
           {p.facility && (
