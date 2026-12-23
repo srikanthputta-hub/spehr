@@ -14,4 +14,4 @@ export const linkButton =
 export const smallButton =
   "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-50";
 /** Lets an anchor stop below the pinned toolbar, banner and tabs. */
-export const anchorOffset = "scroll-mt-48";
+export const anchorOffset = "scroll-mt-[calc(var(--sim-strip-h)+10.5rem)]";

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
 import { toast } from "sonner";
 import { getBasket } from "@/components/orders/basket-store";
 import { addToBasket, tellAdded } from "@/components/orders/OrderBasket";
+import { ModalDialog } from "@/components/common/ModalDialog";
 import { OrdersDialog } from "@/components/patient/OrdersDialog";
 import { OrderSafetyPanel, type OrderSafety } from "@/components/patient/OrderSafetyPanel";
 import { supabase } from "@/integrations/supabase/client";
@@ -227,102 +227,92 @@ export function CdsProtocolModal({
       />
     );
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
-      <div
-        role="dialog"
-        aria-label={suggestion.label}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-white shadow-2xl border-t-4 border-red-500"
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-          <h3 className="text-[13px] font-bold text-slate-800">{suggestion.label}</h3>
+    <ModalDialog
+      title={suggestion.label}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
           <button
             onClick={onClose}
-            aria-label="Close dialog"
-            className="text-slate-400 hover:text-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="px-4 py-3 space-y-3">
-          {suggestion.trigger_display && (
-            <p className="text-[12px] text-slate-600">
-              <span className="font-semibold">Triggered by:</span> {suggestion.trigger_display}
-              {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
-            </p>
-          )}
-          <ul className="space-y-1.5">
-            {suggestion.items.map((it, i) => (
-              <li key={i} className="text-[12.5px] text-slate-800">
-                <label className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={!!checked[i]}
-                    disabled={done[i] || busy}
-                    onChange={(e) => setChecked((c) => ({ ...c, [i]: e.target.checked }))}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    {it}
-                    {coded && ordersForLine(it, coded).length === 0 && (
-                      <span className="text-slate-500"> · care task</span>
-                    )}
-                    {done[i] && <span className="font-semibold text-emerald-700"> · done</span>}
-                  </span>
-                </label>
-                {safety[i] && !done[i] && (
-                  <div className="ml-6 mt-1">
-                    <OrderSafetyPanel
-                      safety={safety[i]}
-                      reason={reasons[i] ?? ""}
-                      onReason={(v) => setReasons((r) => ({ ...r, [i]: v }))}
-                    />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {dismissing && (
-            <label className="block text-[12px] text-slate-700">
-              Why is this protocol not needed?
-              <input
-                autoFocus
-                value={dismissReason}
-                onChange={(e) => setDismissReason(e.target.value)}
-                list="cds-dismiss-reasons"
-                placeholder="Reason (required)"
-                className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
-              />
-              <datalist id="cds-dismiss-reasons">
-                {DISMISS_REASONS.map((r) => (
-                  <option key={r} value={r} />
-                ))}
-              </datalist>
-            </label>
-          )}
-        </div>
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50">
-          <button
-            onClick={onClose}
-            className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-100`}
+            className={`${btn} border border-border bg-card text-foreground hover:bg-muted`}
           >
             Close
           </button>
           <button
             onClick={dismissing ? dismiss : () => setDismissing(true)}
             disabled={busy || (dismissing && !dismissReason.trim())}
-            className={`${btn} border border-red-300 bg-white text-red-700 hover:bg-red-50`}
+            className={`${btn} border border-critical bg-card text-foreground hover:bg-critical-soft`}
           >
             {dismissing ? "Confirm dismissal" : "Dismiss Protocol"}
           </button>
           <button
             onClick={orderSelected}
             disabled={busy || !coded || picked.length === 0 || blocked}
-            className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}
+            className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`}
           >
             {busy ? "Working…" : `Order selected${picked.length ? ` (${picked.length})` : ""}`}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {suggestion.trigger_display && (
+          <p className="text-[12px] text-muted-foreground">
+            <span className="font-semibold">Triggered by:</span> {suggestion.trigger_display}
+            {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
+          </p>
+        )}
+        <ul className="space-y-1.5">
+          {suggestion.items.map((it, i) => (
+            <li key={i} className="text-[12.5px] text-foreground">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={!!checked[i]}
+                  disabled={done[i] || busy}
+                  onChange={(e) => setChecked((c) => ({ ...c, [i]: e.target.checked }))}
+                  className="mt-0.5"
+                />
+                <span>
+                  {it}
+                  {coded && ordersForLine(it, coded).length === 0 && (
+                    <span className="text-muted-foreground"> · care task</span>
+                  )}
+                  {done[i] && <span className="font-semibold text-success"> · done</span>}
+                </span>
+              </label>
+              {safety[i] && !done[i] && (
+                <div className="ml-6 mt-1">
+                  <OrderSafetyPanel
+                    safety={safety[i]}
+                    reason={reasons[i] ?? ""}
+                    onReason={(v) => setReasons((r) => ({ ...r, [i]: v }))}
+                  />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {dismissing && (
+          <label className="block text-[12px] text-foreground">
+            Why is this protocol not needed?
+            <input
+              autoFocus
+              value={dismissReason}
+              onChange={(e) => setDismissReason(e.target.value)}
+              list="cds-dismiss-reasons"
+              placeholder="Reason (required)"
+              className="mt-1 w-full rounded border border-input bg-background px-2 py-1.5"
+            />
+            <datalist id="cds-dismiss-reasons">
+              {DISMISS_REASONS.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          </label>
+        )}
       </div>
-    </div>
+    </ModalDialog>
   );
 }

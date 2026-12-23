@@ -30,6 +30,14 @@ export interface PatientRecord {
   admission_source: string | null;
   status?: string | null;
   discharge_time?: string | null;
+  discharge_summary?: string | null;
+  insurance_provider?: string | null;
+  insurance_policy_number?: string | null;
+  guarantor?: string | null;
+  primary_care_physician?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_relationship?: string | null;
+  emergency_contact_phone?: string | null;
 }
 
 export interface LabRow {
