@@ -42,7 +42,7 @@ export function ChartToolbar({
   onHelp,
 }: {
   workloadCount: number;
-  automationEnabled: boolean;
+  automationEnabled: boolean | null;
   goTo: (anchor: string) => void;
   onOrders: () => void;
   onDischarge: () => void;
@@ -171,7 +171,7 @@ export function ChartToolbar({
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-            Automation: {automationEnabled ? "on" : "off"}
+            Automation: {automationEnabled === null ? "checking" : automationEnabled ? "on" : "off"}
           </DropdownMenuLabel>
         </DropdownMenuContent>
       </DropdownMenu>

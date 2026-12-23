@@ -51,8 +51,10 @@ export async function forceSeedGhostPatients(target = 5, gapMs = 2_000) {
   }
 }
 
-async function runWatchdogCycle() {
+export async function runWatchdogCycle() {
   const automationOn = await getAutomationEnabled();
+  // The setting could not be read: neither heal nor log a state nobody knows.
+  if (automationOn === null) return;
 
   // First-cycle seed: if engines are on but the active census is < 3,
   // fire the randomizer 5x with 2s gaps to populate facilities.

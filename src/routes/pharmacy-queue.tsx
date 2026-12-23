@@ -618,10 +618,18 @@ function PharmacyQueue() {
             tone: countsState !== "ready" ? "default" : rejectedCount > 0 ? "bad" : "good",
           },
           { label: "Pharmacist", value: pharm.name },
-          { label: "Mode", value: automationEnabled ? "Verification" : "Manual Approval" },
+          {
+            label: "Mode",
+            value:
+              automationEnabled === null
+                ? "Checking"
+                : automationEnabled
+                  ? "Verification"
+                  : "Manual Approval",
+          },
         ]}
       />
-      {!automationEnabled && (
+      {automationEnabled === false && (
         <div className="mx-4 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
           <span className="font-bold uppercase tracking-wider">Manual Approval Mode</span> — AI
           engines are OFF. Medication orders will NOT auto-verify. Every order must be reviewed and

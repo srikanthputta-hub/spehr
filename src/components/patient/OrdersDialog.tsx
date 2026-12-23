@@ -12,7 +12,8 @@ export function OrdersDialog({
   onSigned,
 }: {
   patient: OrderPatient;
-  automationEnabled: boolean;
+  /** null while the setting is not known yet */
+  automationEnabled: boolean | null;
   medStatus?: SignOptions["medStatus"];
   onClose: () => void;
   onSigned?: (results: SignResult[]) => void;
@@ -21,9 +22,11 @@ export function OrdersDialog({
     <ModalDialog
       title={`Orders: ${patient.name}`}
       description={
-        automationEnabled
-          ? "Automation is on: signed orders move on by themselves unless the safety check holds them. Unsigned orders are kept when you close this window."
-          : "Automation is off: signed orders wait in their department's queue. Unsigned orders are kept when you close this window."
+        automationEnabled === null
+          ? "Unsigned orders are kept when you close this window."
+          : automationEnabled
+            ? "Automation is on: signed orders move on by themselves unless the safety check holds them. Unsigned orders are kept when you close this window."
+            : "Automation is off: signed orders wait in their department's queue. Unsigned orders are kept when you close this window."
       }
       size="4xl"
       onClose={onClose}

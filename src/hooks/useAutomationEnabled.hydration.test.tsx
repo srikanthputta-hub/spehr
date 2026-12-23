@@ -14,7 +14,7 @@ function Probe() {
 it("hydrates with the server's value even when this browser has saved another one", () => {
   // The first client render uses the same server snapshot renderToString does.
   vi.stubGlobal("window", { localStorage: { getItem: () => "false" } });
-  expect(renderToString(<Probe />)).toBe("true true");
+  expect(renderToString(<Probe />)).toBe("null true"); // null: automation is not known yet, so nothing runs
 });
 
 it("renders the clock without a time, which the server and browser could never agree on", () => {

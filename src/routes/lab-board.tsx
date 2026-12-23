@@ -602,10 +602,18 @@ function LabBoard() {
             tone: countsKnown ? "good" : "default",
           },
           { label: "Tech", value: tech.name },
-          { label: "Mode", value: automationEnabled ? "Auto-Result" : "Manual Approval" },
+          {
+            label: "Mode",
+            value:
+              automationEnabled === null
+                ? "Checking"
+                : automationEnabled
+                  ? "Auto-Result"
+                  : "Manual Approval",
+          },
         ]}
       />
-      {!automationEnabled && (
+      {automationEnabled === false && (
         <div className="mx-6 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
           <span className="font-bold uppercase tracking-wider">Manual Approval Mode</span> — AI
           engines are OFF. Lab specimens will NOT auto-process. A tech must manually collect, run,

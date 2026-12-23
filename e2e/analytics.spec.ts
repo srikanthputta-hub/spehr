@@ -75,12 +75,37 @@ test("the wall display opens, turns pages and closes on Esc", async ({ page }) =
   await d.getByRole("button", { name: "Next page" }).click();
   await expect(d.getByText(/2 of 7/)).toBeVisible();
   await d.getByRole("button", { name: "Pause" }).click();
-  // More than one press may be needed: WallBar replaces its key listener on every render, and a key that arrives just
-  // then is lost. Once the listener stays in place, a single press should do.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(d.getByRole("button", { name: "Wall display" })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
+  await page.keyboard.press("ArrowRight");
+  await expect(d.getByText(/3 of 7/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(d.getByRole("button", { name: "Wall display" })).toBeVisible();
+});
+
+test("the wall display keeps one key listener while it renders again", async ({ page }) => {
+  await page.addInitScript(() => {
+    const remove = document.removeEventListener.bind(document);
+    const w = window as unknown as { keyListenersRemoved: number };
+    w.keyListenersRemoved = 0;
+    // Only the display's own listener: charts and toasts come and go with theirs.
+    document.removeEventListener = ((type: string, ...rest: [EventListener]) => {
+      if (type === "keydown" && String(rest[0]).includes("ArrowRight")) w.keyListenersRemoved++;
+      remove(type, ...rest);
+    }) as typeof document.removeEventListener;
+  });
+  const removed = () =>
+    page.evaluate(() => (window as unknown as { keyListenersRemoved: number }).keyListenersRemoved);
+  const d = await openDashboard(page);
+  await d.getByRole("button", { name: "Wall display" }).click();
+  await expect(d.getByText(/1 of 7/)).toBeVisible();
+  const before = await removed();
+  await d.getByRole("button", { name: "Next page" }).click();
+  await expect(d.getByText(/2 of 7/)).toBeVisible();
+  await d.getByRole("button", { name: "Pause" }).click();
+  await expect(d.getByRole("button", { name: "Resume" })).toBeVisible();
+  expect(await removed()).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(d.getByRole("button", { name: "Wall display" })).toBeVisible();
+  expect(await removed()).toBe(before + 1);
 });
 
 test("a saved view survives a reload and restores its filters", async ({ page }) => {

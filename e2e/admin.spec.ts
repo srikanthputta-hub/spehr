@@ -52,10 +52,9 @@ test("every Medical Dictionary section loads", async ({ page }) => {
   }
 });
 
-/* Automation switched off for the whole network. Neither works on main; see the bugs in the pull request. */
+/* Automation: nothing may run on a setting that has not been read. */
 
-// Not on main yet: useAutomationEnabled starting from the same value on the server and in the browser.
-test.fixme("a browser that remembers automation is off loads without a hydration error", async ({
+test("a browser that remembers automation is off loads without a hydration error", async ({
   page,
   backend,
 }) => {
@@ -65,12 +64,36 @@ test.fixme("a browser that remembers automation is off loads without a hydration
   await expect(page.getByText("Manual Mode")).toBeVisible();
 });
 
-// Not on main yet: the simulation waiting for the automation setting before its first run.
-test.fixme("with automation off, a new browser changes no orders", async ({ page, backend }) => {
+test("with automation off, a new browser changes no orders", async ({ page, backend }) => {
   backend.tables.system_settings[0].automation_enabled = false;
   for (const o of backend.tables.lab_orders) o.created_at = "2026-12-21T12:00:00.000Z";
   await open(page, "/nursing-board");
   await expect(page.getByText("Manual Mode")).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(backend.writes.filter((w) => w.table === "lab_orders")).toEqual([]);
+});
+
+test("the simulation waits until the automation setting is read, then runs when it is on", async ({
+  page,
+  backend,
+}) => {
+  for (const o of backend.tables.lab_orders) o.created_at = "2026-12-21T12:00:00.000Z";
+  // A remembered "on" may be out of date, so it must not start anything either.
+  await page.addInitScript(() => localStorage.setItem("spehr_automation_enabled", "true"));
+  const release = backend.hold("system_settings");
+  const labWrites = () => backend.writes.filter((w) => w.table === "lab_orders").length;
+  await open(page, "/nursing-board");
+  await expect(page.getByRole("cell", { name: /^MRN-/ }).first()).toBeVisible();
+  await expect(page.getByText("Checking mode")).toBeVisible();
+  expect(labWrites()).toBe(0);
+  release();
+  await expect(page.getByText("AI Engines")).toBeVisible();
+  await expect.poll(labWrites).toBeGreaterThan(0);
+});
+
+test("Site Operations loads when the browser's clock is not the server's", async ({ page }) => {
+  // The next 12-hour shift, so both the hours and the relief names differ from the server's.
+  await page.clock.setSystemTime("2026-12-22T03:10:00.000Z");
+  await open(page, "/admin-dashboard");
+  await expect(page.getByTitle("Hours worked this shift").first()).toHaveText(/3\.2|3h/);
 });

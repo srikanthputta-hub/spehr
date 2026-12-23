@@ -1,4 +1,4 @@
-import { Hand, Zap } from "lucide-react";
+import { CircleDashed, Hand, Zap } from "lucide-react";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 
 /** The heading of a page. Facility, role, sign-out and navigation are in the shell (components/shell). */
@@ -12,20 +12,34 @@ export function BoardHeader({ title, subtitle }: { title: string; subtitle?: str
       </div>
       <span
         title={
-          automationEnabled
-            ? "AI engines are running across the hospital network"
-            : "All AI engines paused — every action must be performed manually"
+          automationEnabled === null
+            ? "Reading the automation setting; no AI engine runs until it is known"
+            : automationEnabled
+              ? "AI engines are running across the hospital network"
+              : "All AI engines paused — every action must be performed manually"
         }
         className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold ${
-          automationEnabled ? "bg-success-soft text-success" : "bg-warning-soft text-warning"
+          automationEnabled === null
+            ? "bg-muted text-muted-foreground"
+            : automationEnabled
+              ? "bg-success-soft text-success"
+              : "bg-warning-soft text-warning"
         }`}
       >
-        {automationEnabled ? (
+        {automationEnabled === null ? (
+          <CircleDashed className="h-3 w-3" aria-hidden />
+        ) : automationEnabled ? (
           <Zap className="h-3 w-3" aria-hidden />
         ) : (
           <Hand className="h-3 w-3" aria-hidden />
         )}
-        <span className="max-sm:sr-only">{automationEnabled ? "AI Engines" : "Manual Mode"}</span>
+        <span className="max-sm:sr-only">
+          {automationEnabled === null
+            ? "Checking mode"
+            : automationEnabled
+              ? "AI Engines"
+              : "Manual Mode"}
+        </span>
       </span>
     </header>
   );

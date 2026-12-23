@@ -49,6 +49,10 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- A new browser no longer closes waiting lab orders without a result, or gives waiting medications, while automation is
+  off. The switch is unknown until it has been read, and no engine runs on an unknown switch; boards say "Checking
+  mode" for that moment. When it can not be read, it is tried again every 15 seconds.
+- The wall display no longer loses a key (Esc, arrows) pressed while the dashboard renders.
 - React error #418 on the boards: the automation switch was read from the browser while the page was still taking over
   the server's markup.
 - The discharge summary built on screen no longer says "NKDA" for a patient whose allergies are only on the patient

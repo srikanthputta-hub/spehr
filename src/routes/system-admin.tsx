@@ -154,7 +154,6 @@ import { AutoApiManualBanner } from "@/components/admin/AutoApiManualBanner";
 import { ShieldCheck, CheckCircle2 } from "lucide-react";
 import {
   AUTOMATION_STORAGE_KEY,
-  getAutomationEnabled,
   setLocalAutomationEnabled,
   useAutomationEnabled,
   useVitalsSimulationEnabled,
@@ -450,7 +449,7 @@ function SystemAdminPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<Facility>("Memorial Hospital");
-  const [automation, setAutomation] = useState<boolean | null>(true);
+  const automation = useAutomationEnabled();
   const [automationSaving, setAutomationSaving] = useState(false);
   const vitalsSim = useVitalsSimulationEnabled();
   const [vitalsSimSaving, setVitalsSimSaving] = useState(false);
@@ -476,28 +475,9 @@ function SystemAdminPage() {
   // After mount, so the server's (locked) markup matches the first client render.
   useEffect(() => setAdminUnlocked(readAdminUnlocked()), []);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const next = await getAutomationEnabled();
-      if (!active) return;
-      setAutomation(next);
-    })();
-    const handler = (e: Event) => {
-      if (!active) return;
-      setAutomation(Boolean((e as CustomEvent<{ enabled: boolean }>).detail?.enabled));
-    };
-    window.addEventListener("automation-toggle", handler as EventListener);
-    return () => {
-      active = false;
-      window.removeEventListener("automation-toggle", handler as EventListener);
-    };
-  }, []);
-
   const toggleAutomation = async () => {
     if (automation === null || automationSaving) return;
     const next = !automation;
-    setAutomation(next);
     setLocalAutomationEnabled(next);
     setAutomationSaving(true);
     const { ok } = await fetchWithTimeout(

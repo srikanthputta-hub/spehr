@@ -4,7 +4,6 @@ import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
 
 export const AUTOMATION_STORAGE_KEY = "spehr_automation_enabled";
-const AUTOMATION_EVENT = "automation-toggle";
 
 function readStoredAutomation(): boolean | null {
   if (typeof window === "undefined") return null;
@@ -34,6 +33,9 @@ function persistStoredAutomation(v: boolean) {
  * When OFF → entire hospital network is in MANUAL mode. Clinicians
  *            drive admissions, lab ordering, pharmacy and discharge by
  *            hand. No simulated fluctuations, no auto seeding.
+ * null     → not read yet, or it could not be read. Nothing may act on
+ *            this: an engine that starts now changes orders in a hospital
+ *            that may have automation off.
  *
  * The hook subscribes to realtime updates so flipping the master switch
  * in /system-admin instantly propagates across every open dashboard.
@@ -41,9 +43,12 @@ function persistStoredAutomation(v: boolean) {
 let cached: boolean | null = null;
 const listeners = new Set<() => void>();
 let channelStarted = false;
+let reading: Promise<boolean | null> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+const RETRY_MS = 15_000;
 
-async function fetchFlag(): Promise<boolean> {
-  const fallback = readStoredAutomation() ?? true;
+/** The saved setting, or null when it could not be read. */
+async function fetchFlag(): Promise<boolean | null> {
   const { data, error } = await fetchWithTimeout(
     async () => {
       const res = await supabase
@@ -55,9 +60,7 @@ async function fetchFlag(): Promise<boolean> {
     },
     { data: null, error: new Error("system_settings timeout") },
   );
-  if (error) return fallback;
-  const v = data?.automation_enabled;
-  return v === false ? false : true;
+  return error ? null : (data?.automation_enabled ?? null);
 }
 
 function broadcast(v: boolean) {
@@ -68,9 +71,6 @@ function broadcast(v: boolean) {
 
 export function setLocalAutomationEnabled(v: boolean) {
   broadcast(v);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(AUTOMATION_EVENT, { detail: { enabled: v } }));
-  }
 }
 
 function ensureChannel() {
@@ -91,6 +91,27 @@ function ensureChannel() {
     .subscribe();
 }
 
+/** One-shot read (no subscription) — useful inside event handlers. Null means unknown: do not act on it. */
+export async function getAutomationEnabled(): Promise<boolean | null> {
+  if (cached !== null) return cached;
+  reading ??= fetchFlag()
+    .catch(() => null)
+    .finally(() => {
+      reading = null;
+    });
+  const v = await reading;
+  // The switch may have been flipped while the read was under way; that is newer.
+  if (cached === null && v !== null) broadcast(v);
+  return cached;
+}
+
+/** Reads the setting, and again every 15 seconds while it cannot be read and someone is waiting for it. */
+async function readUntilKnown() {
+  if ((await getAutomationEnabled()) !== null || listeners.size === 0) return;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void readUntilKnown(), RETRY_MS);
+}
+
 /** Adds a re-render callback to one flag's listeners. */
 const subscribeTo = (set: Set<() => void>) => (fn: () => void) => {
   set.add(fn);
@@ -103,32 +124,19 @@ const subscribeTo = (set: Set<() => void>) => (fn: () => void) => {
 // storage, or from a request another component made). The server's value has to be used for that first render, or the
 // markup differs from the server's and React throws the page away (error #418).
 const subscribeAutomation = subscribeTo(listeners);
-// Default to true so first paint doesn't disable engines for a flicker.
-const readAutomation = () => cached ?? readStoredAutomation() ?? true;
+/**
+ * Until the setting is read, a browser that remembers "off" may already show it: off starts nothing. A remembered
+ * "on" may be out of date, so it stays unknown.
+ */
+const readAutomation = () => cached ?? (readStoredAutomation() === false ? false : null);
 
-export function useAutomationEnabled(): boolean {
-  const enabled = useSyncExternalStore(subscribeAutomation, readAutomation, () => true);
+/** True only when automation is known to be on; null while unknown, and always in the server's markup. */
+export function useAutomationEnabled(): boolean | null {
+  const enabled = useSyncExternalStore(subscribeAutomation, readAutomation, () => null);
 
   useEffect(() => {
-    let mounted = true;
     ensureChannel();
-    const eventHandler = (e: Event) => {
-      const next = Boolean((e as CustomEvent<{ enabled: boolean }>).detail?.enabled);
-      broadcast(next);
-    };
-    window.addEventListener(AUTOMATION_EVENT, eventHandler as EventListener);
-    if (cached === null) {
-      fetchFlag()
-        .then((v) => {
-          if (!mounted) return;
-          broadcast(v);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      mounted = false;
-      window.removeEventListener(AUTOMATION_EVENT, eventHandler as EventListener);
-    };
+    void readUntilKnown();
   }, []);
 
   return enabled;
@@ -241,14 +249,6 @@ export async function setVitalsSimulationEnabled(v: boolean): Promise<boolean> {
     vitalsSimListeners.forEach((cb) => cb());
   }
   return ok;
-}
-
-/** One-shot read (no subscription) — useful inside event handlers. */
-export async function getAutomationEnabled(): Promise<boolean> {
-  if (cached !== null) return cached;
-  const v = await fetchFlag();
-  cached = v;
-  return v;
 }
 
 /* ----------------------------------------------------------------
