@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useHydrated } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { BoardHeader } from "@/components/BoardShell";
@@ -23,7 +23,7 @@ import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { KpiTile } from "@/components/common/KpiTile";
 import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
 import {
@@ -259,6 +259,8 @@ function AdminDashboard() {
   // like a real hospital handoff.
   const roster = useMemo(() => buildRoster(facility), [facility]);
   const [shiftTick, setShiftTick] = useState(() => shiftStateNow());
+  // The roster shows minutes of the current shift, which the server and the browser cannot agree on.
+  const hydrated = useHydrated();
 
   // Pay rates come from the staff directory, the table System Admin > Users shows.
   const [staff, setStaff] = useState<DirectoryStaff[]>([]);
@@ -668,7 +670,7 @@ function AdminDashboard() {
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Inbox className="h-4 w-4 text-[#0c2340]" />
+              <Inbox className="h-4 w-4 text-navy-ink" />
               📥 Pending Network Transfer Requests
             </h2>
             <span className="text-xs text-slate-500">
@@ -733,7 +735,7 @@ function AdminDashboard() {
                                 ? undefined
                                 : "Action disabled — contact admin to activate"
                             }
-                            className="bg-emerald-600 hover:bg-emerald-700"
+                            className="bg-teal-fill hover:bg-teal-fill/90 text-white"
                           >
                             {busy ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -878,7 +880,7 @@ function AdminDashboard() {
           {/* Roster cards */}
           <div className="p-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {rosterCards.map((s) => {
+              {(hydrated ? rosterCards : []).map((s) => {
                 const pct = s.load && s.cap > 0 ? Math.round((s.load.assigned / s.cap) * 100) : 0;
                 const onDuty = s.status === "On Duty";
                 const hoursRemaining = MAX_SHIFT_HOURS - s.hours;
@@ -949,7 +951,12 @@ function AdminDashboard() {
                             {onDuty && <span>{pct}%</span>}
                           </span>
                         </div>
-                        {onDuty && <Progress value={pct} />}
+                        {onDuty && (
+                          <Progress
+                            value={pct}
+                            aria-label={`${s.name}: patient load against the limit of ${s.cap}`}
+                          />
+                        )}
                         {s.load && s.load.beyond > 0 && (
                           <div className="mt-1 text-[11px] text-amber-700">
                             {s.load.beyond} more need cover: this census takes {s.load.needed}{" "}
@@ -1012,12 +1019,25 @@ function FacilityAnalytics({
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiTile
-          value={totals.admissions.toLocaleString()}
+          value={
+            <LoadingValue loading={loading}>
+              {totals.admissions.toLocaleString("en-US")}
+            </LoadingValue>
+          }
           label={`Admissions, last ${DATA_WINDOW_HOURS} h`}
         />
-        <KpiTile value={totals.admitted.toLocaleString()} label="Currently Admitted" />
         <KpiTile
-          value={totals.discharges.toLocaleString()}
+          value={
+            <LoadingValue loading={loading}>{totals.admitted.toLocaleString("en-US")}</LoadingValue>
+          }
+          label="Currently Admitted"
+        />
+        <KpiTile
+          value={
+            <LoadingValue loading={loading}>
+              {totals.discharges.toLocaleString("en-US")}
+            </LoadingValue>
+          }
           label={`Discharges, last ${DATA_WINDOW_HOURS} h`}
         />
       </div>

@@ -10,14 +10,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
 import { SlaCountdown } from "@/components/patient/SlaCountdown";
 import { autoDecisionFor, SAFETY_AUTO_REJECT_THRESHOLD } from "@/lib/safety-alert-resolution";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { titleHead } from "@/lib/page-title";
 import { formatDateTime, formatTime } from "@/lib/format";
@@ -100,6 +101,54 @@ interface DispensedFeedRow {
   pharmacist: string;
 }
 
+const isAdministered = (m: DispensedFeedRow) => (m.status ?? "").toUpperCase() === "ADMINISTERED";
+const dispensedStatus = (m: DispensedFeedRow) =>
+  isAdministered(m)
+    ? "Administered"
+    : (m.status ?? "").toUpperCase() === "REJECTED_SAFETY_ALERT"
+      ? "Rejected (Safety Alert)"
+      : "Rejected";
+
+const DISPENSED_COLUMNS: DataTableColumn<DispensedFeedRow>[] = [
+  {
+    id: "time",
+    header: "Timestamp",
+    value: (m) => m.timestamp,
+    text: (m) => formatDateTime(m.timestamp, { seconds: true, empty: "Just now" }),
+    cell: (m) => formatDateTime(m.timestamp, { seconds: true, empty: "Just now" }),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "patient",
+    header: "Patient",
+    value: (m) => m.patient_name,
+    hideable: false,
+    className: "font-medium text-ink",
+  },
+  {
+    id: "mrn",
+    header: "MRN",
+    value: (m) => m.patient_mrn,
+    hideable: false,
+    className: "whitespace-nowrap font-mono",
+  },
+  {
+    id: "order",
+    header: "Medication Order",
+    value: (m) =>
+      [m.drug_name, m.dose, m.route, m.frequency].filter(Boolean).join(" ") || "Unknown",
+  },
+  {
+    id: "status",
+    header: "Status",
+    value: dispensedStatus,
+    cell: (m) => (
+      <StatusBadge status={isAdministered(m) ? "success" : "critical"} label={dispensedStatus(m)} />
+    ),
+  },
+  { id: "pharmacist", header: "Verifying PharmD", value: (m) => m.pharmacist },
+];
+
 function PharmacyQueue() {
   const { facility } = useFacility();
   const pharm = useActiveStaff("PharmD");
@@ -110,6 +159,9 @@ function PharmacyQueue() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dispensed, setDispensed] = useState<DispensedRow[]>([]);
+  const [dispensedState, setDispensedState] = useState<"loading" | "ready" | "failed">("loading");
+  const [dispensedAttempt, setDispensedAttempt] = useState(0);
+  const [countsState, setCountsState] = useState<"loading" | "ready" | "failed">("loading");
   const [boardPatients, setBoardPatients] = useState<BoardPatient[]>([]);
   const [heldAlerts, setHeldAlerts] = useState<HeldAlert[]>([]);
   const [nowTs, setNowTs] = useState<number>(Date.now());
@@ -271,7 +323,7 @@ function PharmacyQueue() {
             .limit(200);
           return { data: res.data, error: res.error };
         },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
       if (!active) return;
       if (error) setError(error.message);
@@ -325,7 +377,7 @@ function PharmacyQueue() {
   useEffect(() => {
     let active = true;
     const loadDispensed = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("medication_orders")
         .select(
           "id, mrn, patient_mrn, patient_name, drug_name, medication_name, dose, route, frequency, status, updated_at, administered_at, created_at, ordering_physician, facility_name, verified_by",
@@ -336,7 +388,8 @@ function PharmacyQueue() {
         .order("created_at", { ascending: false, nullsFirst: false })
         .limit(150);
       if (!active) return;
-      setDispensed(data ?? []);
+      setDispensedState(error ? "failed" : "ready");
+      if (!error) setDispensed(data ?? []);
     };
     // Real counts for the KPI tiles — exact head counts against the full
     // table, not the length of the 150-row capped feed array above, and
@@ -355,6 +408,10 @@ function PharmacyQueue() {
           .eq("facility_name", facility)
           .in("status", ["REJECTED", "REJECTED_SAFETY_ALERT"]),
       ]);
+      if (!active) return;
+      const failed = administered.error ?? rejected.error;
+      setCountsState(failed ? "failed" : "ready");
+      if (failed) return;
       setAdministeredCount(administered.count ?? 0);
       setRejectedCount(rejected.count ?? 0);
     };
@@ -395,7 +452,7 @@ function PharmacyQueue() {
       if (dispensedTimer) clearTimeout(dispensedTimer);
       supabase.removeChannel(channel);
     };
-  }, [facility]);
+  }, [facility, dispensedAttempt]);
 
   // For each patient currently on the Nursing Board, surface their exact
   // administered medications — mirroring the patient chart's MAR.
@@ -544,11 +601,31 @@ function PharmacyQueue() {
         stats={[
           {
             label: "Pending",
-            value: visibleOrders.length,
-            tone: visibleOrders.length > 0 ? "warn" : "good",
+            value: (
+              <LoadingValue loading={loading} failed={!!error}>
+                {visibleOrders.length}
+              </LoadingValue>
+            ),
+            tone: loading || error ? "default" : visibleOrders.length > 0 ? "warn" : "good",
           },
-          { label: "Dispensed", value: administeredCount, tone: "good" },
-          { label: "Rejected", value: rejectedCount, tone: rejectedCount > 0 ? "bad" : "good" },
+          {
+            label: "Dispensed",
+            value: (
+              <LoadingValue loading={countsState === "loading"} failed={countsState === "failed"}>
+                {administeredCount}
+              </LoadingValue>
+            ),
+            tone: countsState === "ready" ? "good" : "default",
+          },
+          {
+            label: "Rejected",
+            value: (
+              <LoadingValue loading={countsState === "loading"} failed={countsState === "failed"}>
+                {rejectedCount}
+              </LoadingValue>
+            ),
+            tone: countsState !== "ready" ? "default" : rejectedCount > 0 ? "bad" : "good",
+          },
           { label: "Pharmacist", value: pharm.name },
           { label: "Mode", value: automationEnabled ? "Verification" : "Manual Approval" },
         ]}
@@ -599,7 +676,7 @@ function PharmacyQueue() {
                       isHeld
                         ? "bg-slate-100 text-slate-500 cursor-not-allowed"
                         : active
-                          ? "bg-[#0c2340] text-white"
+                          ? "bg-navy text-white"
                           : "hover:bg-slate-50",
                     )}
                   >
@@ -753,7 +830,7 @@ function PharmacyQueue() {
                           ? undefined
                           : "Action disabled — contact admin to activate"
                       }
-                      className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded-md bg-teal-fill px-4 py-2 text-sm font-medium text-white hover:bg-teal-fill/90 disabled:opacity-60"
                     >
                       {acting ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -799,87 +876,26 @@ function PharmacyQueue() {
                 subtitle="Auto-Updating · Newest first"
                 right={<span className="font-mono">LIVE</span>}
               />
-              <div className="scroll-feed">
-                <table className="w-full text-xs">
-                  <thead className="bg-[#0c2340] text-slate-100 sticky top-0 z-10">
-                    <tr>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        Timestamp
-                      </th>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        Patient
-                      </th>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        MRN
-                      </th>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        Medication Order
-                      </th>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        Status
-                      </th>
-                      <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                        Verifying PharmD
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(() => {
-                      const rows = recentDispensed;
-                      if (rows.length === 0) {
-                        return (
-                          <tr>
-                            <td colSpan={6} className="p-0">
-                              <EmptyState
-                                className="border-0 rounded-none"
-                                description={`No dispensed or rejected medications yet for patients at ${facility}.`}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      }
-                      return rows.map((m, i) => (
-                        <tr
-                          key={m.key}
-                          className={`border-t border-slate-200 ${i % 2 === 0 ? "bg-white" : "bg-slate-50/70"} hover:bg-cyan-50/50 transition-colors`}
-                        >
-                          <td className="px-3 py-2 tabular-nums text-slate-700 whitespace-nowrap">
-                            {(() => {
-                              const ts = m?.timestamp;
-                              return ts ? formatDateTime(ts, { seconds: true }) : "Just now";
-                            })()}
-                          </td>
-                          <td className="px-3 py-2 font-medium text-slate-900">
-                            {m?.patient_name ?? "Unknown"}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-slate-600">
-                            {m?.patient_mrn ?? "—"}
-                          </td>
-                          <td className="px-3 py-2 text-slate-800">
-                            {[m?.drug_name, m?.dose, m?.route, m?.frequency]
-                              .filter(Boolean)
-                              .join(" ") || "Unknown"}
-                          </td>
-                          <td className="px-3 py-2">
-                            {(() => {
-                              const s = (m.status ?? "").toUpperCase();
-                              if (s === "ADMINISTERED") {
-                                return <StatusBadge status="success" label="Administered" />;
-                              }
-                              const label =
-                                s === "REJECTED_SAFETY_ALERT"
-                                  ? "Rejected (Safety Alert)"
-                                  : "Rejected";
-                              return <StatusBadge status="critical" label={label} />;
-                            })()}
-                          </td>
-                          <td className="px-3 py-2 text-slate-700">{m.pharmacist}</td>
-                        </tr>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                id="pharmacy-dispatched"
+                label="Recent dispatched medications"
+                columns={DISPENSED_COLUMNS}
+                rows={recentDispensed}
+                rowKey={(m) => m.key}
+                loading={dispensedState === "loading"}
+                error={
+                  dispensedState === "failed" ? "Could not load the dispatched medications." : null
+                }
+                onRetry={() => setDispensedAttempt((n) => n + 1)}
+                filter="Filter by patient, MRN, drug…"
+                csvName="dispatched-medications"
+                empty={
+                  <EmptyState
+                    className="border-0 rounded-none"
+                    description={`No dispensed or rejected medications yet for patients at ${facility}.`}
+                  />
+                }
+              />
             </div>
           </div>
         </section>

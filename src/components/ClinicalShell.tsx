@@ -90,7 +90,7 @@ export function SectionHeader({
         : "from-[#0c2340] to-[#163b6b]";
   return (
     <div
-      className={`flex items-center justify-between bg-gradient-to-r ${bg} px-4 py-2 border-b-2 border-[#2d8a9e]`}
+      className={`flex items-center justify-between bg-gradient-to-r ${bg} px-4 py-2 border-b-2 border-teal`}
     >
       <div className="flex items-center gap-2 min-w-0">
         {icon && <span className="text-slate-100">{icon}</span>}

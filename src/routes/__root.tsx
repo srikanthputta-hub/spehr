@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  ClientOnly,
   Outlet,
   Link,
   createRootRouteWithContext,
@@ -25,6 +26,7 @@ import { useCdsSuggestionsWatcher } from "@/hooks/useCdsSuggestionsWatcher";
 import { startLocalGcSweeper } from "@/lib/local-gc";
 import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { THEME_SCRIPT } from "@/lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -135,8 +137,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The head script adds the theme class before React runs, so this one attribute may differ from the server's.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -180,10 +184,25 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <FacilityProvider>
-        {!isOfficeRoute && <ClinicalAutomation />}
+        {/* After hydration only: the engines must start from the saved automation switch, never from the server's default. */}
+        {!isOfficeRoute && (
+          <ClientOnly>
+            <ClinicalAutomation />
+          </ClientOnly>
+        )}
+        <a
+          href="#page-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-foreground focus:shadow-lg print:hidden"
+        >
+          Skip to page content
+        </a>
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
-        <div className={isOfficeRoute ? undefined : "app-screen"}>
+        <div
+          id="page-content"
+          tabIndex={-1}
+          className={isOfficeRoute ? "outline-none" : "app-screen outline-none"}
+        >
           <Outlet />
         </div>
         <Toaster />

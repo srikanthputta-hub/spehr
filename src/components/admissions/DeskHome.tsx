@@ -201,7 +201,7 @@ export function DeskHome({
         <button
           type="button"
           onClick={() => onOpen("admit")}
-          className="rounded-md bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+          className="rounded-md bg-navy px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
         >
           Admit patient
         </button>

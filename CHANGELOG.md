@@ -8,8 +8,22 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ## [Unreleased]
 
+### Added
+
+- One data table (`components/ui/data-table.tsx`): sticky header, sorting, filter, column hide and resize, compact or
+  comfortable rows, keyboard row navigation, CSV, and loading, empty and error states with retry. The layout is
+  remembered per table in the browser. Used by the census, patient flow log, completed labs, dispatched medications,
+  completed imaging, invoices, coverage gaps, users, audit log and value set library.
+- Dark theme on every screen: follows the device, or the switch in the simulation strip. Colour tokens are checked for
+  WCAG AA contrast in both themes by `theme-tokens.test.ts`. Paper is always printed light.
+- Printable medication administration record and results (`/print/<mrn>?doc=mar|results`). These and the discharge
+  summary repeat the letterhead, patient identifiers and synthetic-data line on every page.
+- `npm run a11y`: axe-core over the main screens with invented data.
+
 ### Changed
 
+- Counts on the lab, pharmacy, radiology, nursing, finance, ancillary and site manager screens show a placeholder while
+  they load and a dash when they could not be read, never "0". A read that times out says so and offers a retry.
 - Network Analytics is now two dashboards behind one switch, `?view=info|visuals`, over the same seven pages, filters,
   saved views and share links. Information (the default) holds every figure, list and table: sortable columns, a row
   filter on long tables, CSV of the rows on show, and new per-facility tables for flow, alerts, receivables and
@@ -19,6 +33,10 @@ Earlier project history predates this changelog and is not reconstructed here â€
 
 ### Fixed
 
+- React error #418 on the boards: the automation switch was read from the browser while the page was still taking over
+  the server's markup.
+- The discharge summary built on screen no longer says "NKDA" for a patient whose allergies are only on the patient
+  record (320 of 995 patients on 2026-12-23).
 - Invoices are filed under the principal diagnosis the chart supports instead of the first coded condition, which was
   R69 (illness, unspecified) on about half of them. The order is: documented diagnosis, a disease or injury recorded
   for the encounter, the symptom in the presenting complaint, a chronic condition, then R69. Charge and

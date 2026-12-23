@@ -40,7 +40,7 @@ export async function copyText(text: string): Promise<boolean> {
 export const btnBase =
   "inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50";
 export const btnNeutral = `${btnBase} border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-export const btnPrimary = `${btnBase} border-[#0c2340] bg-[#0c2340] text-white hover:bg-[#12335c]`;
+export const btnPrimary = `${btnBase} border-navy-ink bg-navy text-white hover:bg-navy/90`;
 export const btnDanger = `${btnBase} border-red-300 bg-white text-red-700 hover:bg-red-50`;
 export const inputCls =
   "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500";

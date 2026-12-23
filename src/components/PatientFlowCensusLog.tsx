@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDateTime } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
+import { withRecordedAllergies } from "@/lib/allergies";
 import { useFacility } from "@/lib/facility-context";
 import { presentingComplaint, scenarioForPatient } from "@/lib/clinical-scenarios";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PrintDocument } from "@/components/print/PrintDocument";
+import { PrintMenu } from "@/components/print/PrintMenu";
 import { Printer, FileText, Brain } from "lucide-react";
 import {
   buildDischargeMarkdown,
@@ -16,6 +19,10 @@ import {
   type NarrativeVitals,
 } from "@/lib/discharge-narrative";
 import { InfoHint } from "@/components/ui/info-hint";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { CardSkeleton, LoadingValue } from "@/components/common/LoadingSkeleton";
+import { EmptyState } from "@/components/common/EmptyState";
+import { StatusBadge } from "@/components/common/StatusBadge";
 import {
   followUpDaysFor,
   loadDischargeExtras,
@@ -34,6 +41,9 @@ interface PatientRow {
   admission_time: string | null;
   discharge_time: string | null;
   discharge_summary: string | null;
+  dob: string | null;
+  allergies: string | null;
+  environmental_allergies: string | null;
   age: number | null;
   gender: string | null;
   icd10_codes: string[] | null;
@@ -365,6 +375,8 @@ function DischargeSummaryModal({
     ? "Clinician-Authored + AI-Compiled Chart Data"
     : "AI-Generated Draft";
   const los = durationHrs(patient.admission_time, patient.discharge_time);
+  // The header and the narrative name the same allergies, from the allergy rows and the patient record together.
+  const allAllergies: AllergyRow[] = withRecordedAllergies(allergies, patient);
   const isDischarged = !!patient.discharge_time;
 
   // The document only earns "official"/discharge framing once the patient
@@ -388,6 +400,7 @@ function DischargeSummaryModal({
             size="sm"
             variant="outline"
             onClick={handlePrint}
+            disabled={loading || chartLoading}
             className="gap-1.5"
             title={
               isDischarged
@@ -401,114 +414,79 @@ function DischargeSummaryModal({
         </div>
 
         <div
-          className="px-10 py-8 text-slate-800 print:px-12 print:py-10"
+          className="px-4 py-6 text-slate-800 sm:px-10 sm:py-8 print:p-0"
           style={{ fontFamily: '"Times New Roman", Times, serif' }}
         >
-          {/* Letterhead */}
-          <div className="text-center border-b-2 border-slate-900 pb-5 mb-6 print:break-inside-avoid">
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">{facility}</h1>
-            {isDischarged ? (
-              <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.3em] text-slate-600">
-                Official Clinical Discharge Summary
-              </p>
-            ) : (
-              <>
-                <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.3em] text-amber-700">
-                  Draft Clinical Summary — Patient Still Admitted
-                </p>
-                <p className="mt-1 text-[11px] text-amber-600">
-                  Not an official discharge document. Generated from the chart as it stands now and
-                  will change before discharge.
-                </p>
-              </>
-            )}
-          </div>
-
-          {/* Demographics */}
-          <section className="mb-6">
-            <h2 className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">
-              Patient Demographics
-            </h2>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3 border border-slate-300 rounded-sm p-4 bg-white text-[14px]">
-              <Field label="Patient Name" value={fullName(patient)} />
-              <Field label="MRN" value={patient.mrn ?? "—"} mono />
-              <Field label="Status" value={patient.status ?? "—"} />
-              <Field label="Chief Complaint" value={patient.chief_complaint ?? "—"} wide />
-              <Field label="Admission" value={fmtTs(patient.admission_time)} mono />
-              <Field
-                label="Discharge"
-                value={
-                  patient.discharge_time ? fmtTs(patient.discharge_time) : "Currently Admitted"
-                }
-                mono
-              />
-            </div>
-          </section>
-
-          {/* AI Discharge Summary */}
-          <section className="mb-6">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
-                {isDischarged ? "Clinical Discharge Summary" : "Draft Clinical Summary"}
-              </h2>
-              {summaryAuthor && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-purple-700 ring-1 ring-purple-300">
-                  <Brain className="h-2.5 w-2.5" />
-                  {summaryAuthor}
-                </span>
+          <PrintDocument
+            title={
+              isDischarged
+                ? "Clinical Discharge Summary"
+                : "Draft Clinical Summary — Patient Still Admitted"
+            }
+            patient={{
+              ...patient,
+              name: fullName(patient),
+              facility_name: facility,
+              allergies: allAllergies.length
+                ? allAllergies
+                    .map((a) => (a.reaction ? `${a.substance} (${a.reaction})` : a.substance))
+                    .join("; ")
+                : patient.allergies,
+              environmental_allergies: null,
+            }}
+            notice={
+              isDischarged
+                ? undefined
+                : "Not an official discharge document. Generated from the chart as it stands now and will change before discharge."
+            }
+          >
+            <p className="mb-4 text-sm">
+              <span className="text-ink-3">Chief complaint:</span> {patient.chief_complaint ?? "—"}
+            </p>
+            {/* AI Discharge Summary */}
+            <section className="mb-6">
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
+                  {isDischarged ? "Clinical Discharge Summary" : "Draft Clinical Summary"}
+                </h2>
+                {summaryAuthor && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-purple-700 ring-1 ring-purple-300">
+                    <Brain className="h-2.5 w-2.5" />
+                    {summaryAuthor}
+                  </span>
+                )}
+              </div>
+              {loading || chartLoading ? (
+                <CardSkeleton lines={8} className="border-0 p-0" />
+              ) : (
+                <ClinicalNarrative
+                  patient={patient}
+                  meds={meds}
+                  labs={labs}
+                  allergies={allAllergies}
+                  imaging={imaging}
+                  procedures={procedures}
+                  vitals={vitals}
+                  valueSets={valueSets}
+                  extras={extras}
+                  clinicianNote={clinicianNote}
+                  isDischarged={isDischarged}
+                  los={los}
+                />
               )}
-            </div>
-            {loading || chartLoading ? (
-              <p className="text-sm text-slate-400 italic">Loading discharge summary…</p>
-            ) : (
-              <ClinicalNarrative
-                patient={patient}
-                meds={meds}
-                labs={labs}
-                allergies={allergies}
-                imaging={imaging}
-                procedures={procedures}
-                vitals={vitals}
-                valueSets={valueSets}
-                extras={extras}
-                clinicianNote={clinicianNote}
-                isDischarged={isDischarged}
-                los={los}
-              />
-            )}
-          </section>
+            </section>
 
-          {/* Footer */}
-          <div className="mt-10 pt-4 border-t border-slate-300 text-center text-[11px] text-slate-500">
-            {/* C4 fix: nobody actually verifies this document today — it must
+            {/* Footer */}
+            <div className="mt-10 pt-4 border-t border-slate-300 text-center text-[11px] text-slate-500">
+              {/* C4 fix: nobody actually verifies this document today — it must
                 never claim otherwise. */}
-            <p className="font-medium">AI-generated draft — pending clinician verification</p>
-            <p className="font-mono mt-1">Compiled {fmtTs(new Date().toISOString())}</p>
-          </div>
+              <p className="font-medium">AI-generated draft — pending clinician verification</p>
+              <p className="font-mono mt-1">Compiled {fmtTs(new Date().toISOString())}</p>
+            </div>
+          </PrintDocument>
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Field({
-  label,
-  value,
-  mono,
-  wide,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  wide?: boolean;
-}) {
-  return (
-    <div className={wide ? "col-span-2 md:col-span-3" : ""}>
-      <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
-      <div className={`text-slate-900 font-medium ${mono ? "font-mono text-[12.5px]" : "text-sm"}`}>
-        {value}
-      </div>
-    </div>
   );
 }
 
@@ -706,7 +684,7 @@ function ClinicalNarrative({
     null;
   return (
     <div
-      className="rounded-sm border border-slate-300 bg-white px-10 py-8"
+      className="rounded-sm border border-slate-300 bg-white px-4 py-6 sm:px-10 sm:py-8 print:border-0 print:p-0"
       style={{ fontFamily: '"Times New Roman", Times, serif' }}
     >
       <MarkdownBlock md={md} />
@@ -720,7 +698,10 @@ function ClinicalNarrative({
           <>Active inpatient — disposition pending clinical reassessment.</>
         )}
       </div>
-      <div className="mt-8 grid grid-cols-2 gap-8 text-[12.5px] text-slate-700">
+      <div
+        data-keep-together=""
+        className="mt-8 grid grid-cols-2 gap-8 text-[12.5px] text-slate-700"
+      >
         <div>
           <div className="pt-1">{physicianOfRecord ?? "Attending physician not on file"}</div>
           <div className="border-t border-slate-400 pt-1 mt-10">
@@ -738,11 +719,90 @@ function ClinicalNarrative({
   );
 }
 
+const flowColumns = (openSummary: (p: PatientRow) => void): DataTableColumn<PatientRow>[] => [
+  {
+    id: "mrn",
+    header: "MRN",
+    value: (p) => p.mrn,
+    hideable: false,
+    className: "whitespace-nowrap font-mono",
+  },
+  {
+    id: "name",
+    header: "Patient Name",
+    value: fullName,
+    hideable: false,
+    className: "font-medium text-ink",
+  },
+  {
+    id: "complaint",
+    header: "Chief Complaint",
+    value: (p) => presentingComplaint(p.chief_complaint) || null,
+    cell: (p) => (
+      <div className="flex flex-col items-start gap-0.5">
+        <span>{presentingComplaint(p.chief_complaint) || "—"}</span>
+        <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
+          <Brain className="h-3 w-3" aria-hidden />
+          {scenarioForPatient(p) ? "Differential available" : "No differential on file"}
+        </span>
+      </div>
+    ),
+  },
+  {
+    id: "status",
+    header: "Status",
+    value: (p) => (p.status === "Admitted" ? "Active" : "Discharged"),
+    cell: (p) =>
+      p.status === "Admitted" ? (
+        <StatusBadge status="success" label="Active" />
+      ) : (
+        <StatusBadge status="neutral" label="Discharged" />
+      ),
+  },
+  {
+    id: "admitted",
+    header: "Admission Time",
+    value: (p) => p.admission_time,
+    text: (p) => fmtTs(p.admission_time),
+    cell: (p) => fmtTs(p.admission_time),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "discharged",
+    header: "Discharge Time",
+    value: (p) => p.discharge_time,
+    text: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : "Active"),
+    cell: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : "Active"),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "documents",
+    header: "Documentation",
+    cell: (p) => (
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1 px-2"
+          onClick={() => openSummary(p)}
+          aria-label={`View summary for ${fullName(p)}`}
+        >
+          <FileText /> View Summary
+        </Button>
+        {p.mrn && <PrintMenu mrn={p.mrn} name={fullName(p)} />}
+      </div>
+    ),
+  },
+];
+
 export function PatientFlowCensusLog() {
   const { facility } = useFacility();
   const [rows, setRows] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<PatientRow | null>(null);
+  const columns = useMemo(() => flowColumns(setSelected), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -750,13 +810,16 @@ export function PatientFlowCensusLog() {
       const { data, error } = await supabase
         .from("patients")
         .select(
-          "id, mrn, first_name, last_name, name, chief_complaint, status, admission_time, discharge_time, discharge_summary, age, gender, icd10_codes, snomed_codes, diagnosis, past_medical_history, past_surgical_history, primary_care_physician",
+          "id, mrn, first_name, last_name, name, chief_complaint, status, admission_time, discharge_time, discharge_summary, dob, allergies, environmental_allergies, age, gender, icd10_codes, snomed_codes, diagnosis, past_medical_history, past_surgical_history, primary_care_physician",
         )
         .eq("facility_name", facility)
         .order("admission_time", { ascending: false })
         .limit(150);
       if (!cancelled && !error && data) setRows(data as PatientRow[]);
-      if (!cancelled) setLoading(false);
+      if (!cancelled) {
+        setLoadError(error ? `Could not load the census: ${error.message}` : null);
+        setLoading(false);
+      }
     };
     setLoading(true);
     load();
@@ -768,7 +831,7 @@ export function PatientFlowCensusLog() {
       cancelled = true;
       supabase.removeChannel(ch);
     };
-  }, [facility]);
+  }, [facility, attempt]);
 
   const admittedCount = rows.filter((r) => r.status === "Admitted").length;
   const dischargedCount = rows.filter((r) => r.status === "Discharged").length;
@@ -791,122 +854,38 @@ export function PatientFlowCensusLog() {
         <div className="flex items-center gap-2 text-[11px]">
           <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-700 font-medium">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            {admittedCount} Active
+            <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
+              {admittedCount}
+            </LoadingValue>{" "}
+            Active
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600 font-medium">
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-            {dischargedCount} Discharged
+            <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
+              {dischargedCount}
+            </LoadingValue>{" "}
+            Discharged
           </span>
         </div>
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="scroll-feed">
-          <table className="w-full text-[12px] font-mono">
-            <thead className="bg-slate-100 text-slate-600 sticky top-0 z-10">
-              <tr className="border-b border-slate-200">
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  MRN
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Patient Name
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Chief Complaint
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Status
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Admission Time
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Discharge Time
-                </th>
-                <th className="text-left px-3 py-2 font-semibold uppercase tracking-wider text-[10px]">
-                  Documentation
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
-                    Loading census…
-                  </td>
-                </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
-                    No patient records for {facility}.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((p, i) => {
-                  const active = p.status === "Admitted";
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`border-b border-slate-100 hover:bg-slate-50 ${
-                        i % 2 === 1 ? "bg-slate-50/40" : ""
-                      }`}
-                    >
-                      <td className="px-3 py-1.5 text-slate-900">{p.mrn ?? "—"}</td>
-                      <td className="px-3 py-1.5 text-slate-900 font-sans font-medium">
-                        {fullName(p)}
-                      </td>
-                      <td className="px-3 py-1.5 text-slate-700 font-sans">
-                        <div className="flex flex-col gap-0.5">
-                          <span>{presentingComplaint(p.chief_complaint) || "—"}</span>
-                          {scenarioForPatient(p) ? (
-                            <span className="inline-flex items-center gap-1 self-start rounded-full bg-purple-100 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-purple-700 ring-1 ring-purple-300">
-                              <Brain className="h-2.5 w-2.5" />
-                              Differential available
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 self-start rounded-full bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
-                              <Brain className="h-2.5 w-2.5" />
-                              No differential on file
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-1.5">
-                        {active ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-300 font-sans">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            🟢 Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 ring-1 ring-slate-200 font-sans">
-                            ⚪ Discharged
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-1.5 text-slate-700">{fmtTs(p.admission_time)}</td>
-                      <td className="px-3 py-1.5 text-slate-700">
-                        {p.discharge_time ? (
-                          fmtTs(p.discharge_time)
-                        ) : (
-                          <span className="text-emerald-600/80 italic font-sans">-- Active --</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-1.5">
-                        <button
-                          onClick={() => setSelected(p)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 font-sans shadow-sm hover:bg-slate-900 hover:text-white hover:border-slate-900 transition-colors"
-                        >
-                          <FileText className="h-3 w-3" />
-                          View Summary
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          id="patient-flow"
+          label="Patient flow and census log"
+          columns={columns}
+          rows={rows}
+          rowKey={(p) => p.id}
+          loading={loading}
+          error={loadError}
+          onRetry={() => setAttempt((n) => n + 1)}
+          filter="Filter by name, MRN, complaint…"
+          csvName="patient-flow"
+          defaultDensity="compact"
+          empty={
+            <EmptyState className="border-0" description={`No patient records for ${facility}.`} />
+          }
+        />
       </div>
 
       {selected && (

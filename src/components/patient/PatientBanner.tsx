@@ -57,7 +57,7 @@ export function PatientBanner(p: PatientBannerProps) {
     <section
       aria-label="Patient banner"
       data-testid="patient-banner"
-      className="border-b-2 border-[#0c2340] bg-white text-slate-900 shadow-sm"
+      className="border-b-2 border-navy-ink bg-white text-slate-900 shadow-sm"
     >
       <div className="px-3 py-1.5 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">

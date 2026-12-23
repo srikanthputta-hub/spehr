@@ -9,11 +9,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
+import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { InlineError } from "@/components/common/InlineError";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { pageTitle } from "@/lib/page-title";
 
 import { imagingCodesLine } from "@/lib/imaging-codes";
@@ -67,11 +70,12 @@ function RadiologyBoard() {
   const [draftImpression, setDraftImpression] = useState<Record<string, string>>({});
   const [draftReport, setDraftReport] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(true);
 
   const load = async () => {
     if (initialLoadRef.current) setLoading(true);
-    const { data } = await fetchWithTimeout(
+    const { data, error } = await fetchWithTimeout(
       async () => {
         const res = await supabase
           .from("radiology_orders")
@@ -83,8 +87,13 @@ function RadiologyBoard() {
           .limit(300);
         return { data: res.data, error: res.error };
       },
-      { data: [], error: null },
+      { data: null, error: DATABASE_TIMEOUT },
     );
+    setLoadError(error ? `Could not load the imaging orders: ${error.message}.` : null);
+    if (error) {
+      setLoading(false);
+      return;
+    }
     setOrders((data as RadRow[]) ?? []);
     setLoading(false);
     initialLoadRef.current = false;
@@ -135,6 +144,59 @@ function RadiologyBoard() {
     [visible],
   );
 
+  const reportedColumns = useMemo((): DataTableColumn<RadRow>[] => {
+    const at = (o: RadRow) => o.resulted_at ?? o.created_at;
+    const atText = (o: RadRow) => formatDateTime(at(o), { seconds: true, empty: "Just now" });
+    return [
+      {
+        id: "time",
+        header: "Timestamp",
+        value: at,
+        text: atText,
+        cell: atText,
+        className: "whitespace-nowrap",
+      },
+      {
+        id: "patient",
+        header: "Patient",
+        value: (o) => o.patient_name ?? "Unknown",
+        hideable: false,
+        className: "font-medium text-ink",
+      },
+      {
+        id: "mrn",
+        header: "MRN",
+        value: (o) => o.patient_mrn,
+        hideable: false,
+        className: "whitespace-nowrap font-mono",
+      },
+      {
+        id: "exam",
+        header: "Exam",
+        value: (o) => o.exam_type,
+        text: (o) => [o.exam_type, o.impression].filter(Boolean).join(" — "),
+        cell: (o) => (
+          <>
+            <div className="font-medium text-ink">{o.exam_type}</div>
+            <div className="mt-0.5 font-mono text-[11px] text-ink-3">{imagingCodesLine(o)}</div>
+            {o.impression && (
+              <div className="mt-0.5 line-clamp-2 text-xs text-ink-3">{o.impression}</div>
+            )}
+          </>
+        ),
+      },
+      { id: "modality", header: "Modality", value: (o) => o.modality },
+      { id: "site", header: "Body Site", value: (o) => o.body_part },
+      {
+        id: "status",
+        header: "Status",
+        value: () => "Reported",
+        cell: () => <StatusBadge status="success" label="Reported" />,
+      },
+      { id: "radiologist", header: "Radiologist", value: () => radiologist.name },
+    ];
+  }, [radiologist.name]);
+
   const selected = pending.find((o) => o.id === selectedId) ?? pending[0] ?? null;
 
   const submitManualReport = async (order: RadRow) => {
@@ -176,11 +238,18 @@ function RadiologyBoard() {
     }
   };
 
+  // Until a read has succeeded, "0 pending" would be a guess.
+  const countsKnown = !loading && !(loadError && orders.length === 0);
+
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
         title={`Radiology Workspace: ${radiologist.name} | ${radiologist.facility}`}
-        subtitle={`${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`}
+        subtitle={
+          countsKnown
+            ? `${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
+            : radiologist.ward
+        }
         badge="Radiology"
       />
       <div className="px-6 pt-3">
@@ -195,8 +264,24 @@ function RadiologyBoard() {
         module="RAD"
         context={`${facility} · Central Radiology`}
         stats={[
-          { label: "Pending", value: pending.length, tone: pending.length > 0 ? "warn" : "good" },
-          { label: "Reported", value: reported.length, tone: "good" },
+          {
+            label: "Pending",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {pending.length}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? (pending.length > 0 ? "warn" : "good") : "default",
+          },
+          {
+            label: "Reported",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {reported.length}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? "good" : "default",
+          },
           { label: "Radiologist", value: radiologist.name },
           { label: "Mode", value: automationEnabled ? "Auto-Report" : "Verification" },
         ]}
@@ -214,11 +299,22 @@ function RadiologyBoard() {
               icon={<Scan className="h-3.5 w-3.5" />}
               title={`Pending Imaging Orders — ${facility}`}
               subtitle="Live"
-              right={<span className="font-mono">{pending.length} OPEN</span>}
+              right={
+                <span className="font-mono">
+                  <LoadingValue loading={loading} failed={!countsKnown}>
+                    {pending.length}
+                  </LoadingValue>{" "}
+                  OPEN
+                </span>
+              }
             />
             {loading ? (
               <div className="p-4">
                 <TableSkeleton rows={4} columns={3} />
+              </div>
+            ) : !countsKnown ? (
+              <div className="p-4">
+                <InlineError message={loadError!} onRetry={load} />
               </div>
             ) : pending.length === 0 ? (
               <EmptyState
@@ -243,7 +339,7 @@ function RadiologyBoard() {
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-slate-600">
-                            <span className="font-medium text-[#0c2340]">{o.exam_type}</span>
+                            <span className="font-medium text-navy-ink">{o.exam_type}</span>
                             {o.modality && <> · {o.modality}</>}
                             {o.body_part && <> · {o.body_part}</>}
                           </div>
@@ -271,10 +367,16 @@ function RadiologyBoard() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                              Impression <span className="text-red-500">*</span>
-                            </label>
+                            <Label
+                              htmlFor={`impression-${o.id}`}
+                              required
+                              className="mb-1 block text-[11px] font-semibold text-slate-600"
+                            >
+                              Impression
+                            </Label>
                             <input
+                              id={`impression-${o.id}`}
+                              required
                               type="text"
                               value={draftImpression[o.id] ?? ""}
                               onChange={(e) =>
@@ -285,10 +387,14 @@ function RadiologyBoard() {
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            <Label
+                              htmlFor={`report-${o.id}`}
+                              className="mb-1 block text-[11px] font-semibold text-slate-600"
+                            >
                               Full Report (optional — defaults to impression)
-                            </label>
+                            </Label>
                             <textarea
+                              id={`report-${o.id}`}
                               value={draftReport[o.id] ?? ""}
                               onChange={(e) =>
                                 setDraftReport((d) => ({ ...d, [o.id]: e.target.value }))
@@ -306,7 +412,7 @@ function RadiologyBoard() {
                                 !can("btn_submit_radiology_report") ||
                                 !(draftImpression[o.id] ?? "").trim()
                               }
-                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
                             >
                               {submitting === o.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -333,88 +439,27 @@ function RadiologyBoard() {
               tone="teal"
               icon={<span>🖼️</span>}
               title={`Recent Completed Studies — ${facility}`}
-              subtitle={`Auto-Updating · Newest first · ${reported.length} entries`}
+              subtitle={`Auto-Updating · Newest first`}
               right={<span className="font-mono">LIVE</span>}
             />
-            <div className="scroll-feed">
-              <table className="w-full text-xs">
-                <thead className="bg-[#0c2340] text-slate-100 sticky top-0 z-10">
-                  <tr>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Timestamp
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Patient
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      MRN
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Exam
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Modality
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Body Site
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Status
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Radiologist
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reported.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="p-0">
-                        <EmptyState
-                          className="border-0 rounded-none"
-                          description={`No reported imaging studies yet at ${facility}.`}
-                        />
-                      </td>
-                    </tr>
-                  ) : (
-                    reported.map((o, i) => {
-                      const ts = o.resulted_at ?? o.created_at;
-                      return (
-                        <tr
-                          key={o.id}
-                          className={`border-t border-slate-200 ${i % 2 === 0 ? "bg-white" : "bg-slate-50/70"} hover:bg-amber-50/40 transition-colors`}
-                        >
-                          <td className="px-3 py-2 tabular-nums text-slate-700 whitespace-nowrap">
-                            {formatDateTime(ts, { seconds: true, empty: "Just now" })}
-                          </td>
-                          <td className="px-3 py-2 font-medium text-slate-900">
-                            {o.patient_name ?? "Unknown"}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-slate-600">{o.patient_mrn}</td>
-                          <td className="px-3 py-2 text-slate-800">
-                            <div className="font-medium">{o.exam_type}</div>
-                            <div className="mt-0.5 text-[10px] font-mono text-slate-500">
-                              {imagingCodesLine(o)}
-                            </div>
-                            {o.impression && (
-                              <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                                {o.impression}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-slate-700">{o.modality ?? "—"}</td>
-                          <td className="px-3 py-2 text-slate-700">{o.body_part ?? "—"}</td>
-                          <td className="px-3 py-2">
-                            <StatusBadge status="success" label="Reported" />
-                          </td>
-                          <td className="px-3 py-2 text-slate-700">{radiologist.name}</td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="radiology-reported"
+              label="Recent completed studies"
+              columns={reportedColumns}
+              rows={reported}
+              rowKey={(o) => o.id}
+              loading={loading}
+              error={loadError}
+              onRetry={load}
+              filter="Filter by patient, MRN, exam…"
+              csvName="reported-studies"
+              empty={
+                <EmptyState
+                  className="border-0 rounded-none"
+                  description={`No reported imaging studies yet at ${facility}.`}
+                />
+              }
+            />
           </div>
         </div>
       </section>

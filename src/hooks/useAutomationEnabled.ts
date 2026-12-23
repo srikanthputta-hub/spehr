@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
@@ -39,7 +39,7 @@ function persistStoredAutomation(v: boolean) {
  * in /system-admin instantly propagates across every open dashboard.
  */
 let cached: boolean | null = null;
-const listeners = new Set<(v: boolean) => void>();
+const listeners = new Set<() => void>();
 let channelStarted = false;
 
 async function fetchFlag(): Promise<boolean> {
@@ -63,7 +63,7 @@ async function fetchFlag(): Promise<boolean> {
 function broadcast(v: boolean) {
   cached = v;
   persistStoredAutomation(v);
-  listeners.forEach((cb) => cb(v));
+  listeners.forEach((cb) => cb());
 }
 
 export function setLocalAutomationEnabled(v: boolean) {
@@ -91,9 +91,23 @@ function ensureChannel() {
     .subscribe();
 }
 
+/** Adds a re-render callback to one flag's listeners. */
+const subscribeTo = (set: Set<() => void>) => (fn: () => void) => {
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+  };
+};
+
+// The three flags below are read with useSyncExternalStore because a page can hydrate after the flag is known (from
+// storage, or from a request another component made). The server's value has to be used for that first render, or the
+// markup differs from the server's and React throws the page away (error #418).
+const subscribeAutomation = subscribeTo(listeners);
+// Default to true so first paint doesn't disable engines for a flicker.
+const readAutomation = () => cached ?? readStoredAutomation() ?? true;
+
 export function useAutomationEnabled(): boolean {
-  // Default to true so first paint doesn't disable engines for a flicker.
-  const [enabled, setEnabled] = useState<boolean>(cached ?? readStoredAutomation() ?? true);
+  const enabled = useSyncExternalStore(subscribeAutomation, readAutomation, () => true);
 
   useEffect(() => {
     let mounted = true;
@@ -111,14 +125,9 @@ export function useAutomationEnabled(): boolean {
         })
         .catch(() => {});
     }
-    const cb = (v: boolean) => {
-      if (mounted) setEnabled(v);
-    };
-    listeners.add(cb);
     return () => {
       mounted = false;
       window.removeEventListener(AUTOMATION_EVENT, eventHandler as EventListener);
-      listeners.delete(cb);
     };
   }, []);
 
@@ -141,7 +150,7 @@ export function useAutomationEnabled(): boolean {
  * fetched the flag yet never assumes simulation is running.
  * ---------------------------------------------------------------- */
 let cachedVitalsSim: boolean | null = null;
-const vitalsSimListeners = new Set<(v: boolean) => void>();
+const vitalsSimListeners = new Set<() => void>();
 let vitalsSimChannelStarted = false;
 
 async function fetchVitalsSimFlag(): Promise<boolean> {
@@ -158,7 +167,9 @@ async function fetchVitalsSimFlag(): Promise<boolean> {
   );
   // Default false if the column is missing/unreadable — never assume the
   // server-side simulation is running when we can't confirm it.
-  return Boolean((data as { vitals_simulation_enabled?: boolean } | null)?.vitals_simulation_enabled);
+  return Boolean(
+    (data as { vitals_simulation_enabled?: boolean } | null)?.vitals_simulation_enabled,
+  );
 }
 
 function ensureVitalsSimChannel() {
@@ -175,17 +186,20 @@ function ensureVitalsSimChannel() {
             ?.vitals_simulation_enabled,
         );
         cachedVitalsSim = next;
-        vitalsSimListeners.forEach((cb) => cb(next));
+        vitalsSimListeners.forEach((cb) => cb());
       },
     )
     .subscribe();
 }
 
+const subscribeVitalsSim = subscribeTo(vitalsSimListeners);
+const readVitalsSim = () => cachedVitalsSim ?? false;
+
 export function useVitalsSimulationEnabled(): boolean {
   // Default to false (unlike automation/auto-api) — this flag's column
   // default is false, and first paint should never imply the server-side
   // simulation is already running before we've confirmed it.
-  const [enabled, setEnabled] = useState<boolean>(cachedVitalsSim ?? false);
+  const enabled = useSyncExternalStore(subscribeVitalsSim, readVitalsSim, () => false);
 
   useEffect(() => {
     let mounted = true;
@@ -195,17 +209,12 @@ export function useVitalsSimulationEnabled(): boolean {
         .then((v) => {
           if (!mounted) return;
           cachedVitalsSim = v;
-          vitalsSimListeners.forEach((cb) => cb(v));
+          vitalsSimListeners.forEach((cb) => cb());
         })
         .catch(() => {});
     }
-    const cb = (v: boolean) => {
-      if (mounted) setEnabled(v);
-    };
-    vitalsSimListeners.add(cb);
     return () => {
       mounted = false;
-      vitalsSimListeners.delete(cb);
     };
   }, []);
 
@@ -229,7 +238,7 @@ export async function setVitalsSimulationEnabled(v: boolean): Promise<boolean> {
   );
   if (ok) {
     cachedVitalsSim = v;
-    vitalsSimListeners.forEach((cb) => cb(v));
+    vitalsSimListeners.forEach((cb) => cb());
   }
   return ok;
 }
@@ -260,7 +269,7 @@ export async function getAutomationEnabled(): Promise<boolean> {
  * ever needs to be fully removed.
  * ---------------------------------------------------------------- */
 let cachedApi: boolean | null = null;
-const apiListeners = new Set<(v: boolean) => void>();
+const apiListeners = new Set<() => void>();
 let apiChannelStarted = false;
 
 async function fetchApiFlag(): Promise<boolean> {
@@ -292,14 +301,17 @@ function ensureApiChannel() {
         const v = (payload.new as { auto_api_enabled?: boolean } | null)?.auto_api_enabled;
         const next = v === false ? false : true;
         cachedApi = next;
-        apiListeners.forEach((cb) => cb(next));
+        apiListeners.forEach((cb) => cb());
       },
     )
     .subscribe();
 }
 
+const subscribeApi = subscribeTo(apiListeners);
+const readApi = () => cachedApi ?? true;
+
 export function useAutoApiEnabled(): boolean {
-  const [enabled, setEnabled] = useState<boolean>(cachedApi ?? true);
+  const enabled = useSyncExternalStore(subscribeApi, readApi, () => true);
   useEffect(() => {
     let mounted = true;
     ensureApiChannel();
@@ -308,17 +320,12 @@ export function useAutoApiEnabled(): boolean {
         .then((v) => {
           if (!mounted) return;
           cachedApi = v;
-          apiListeners.forEach((cb) => cb(v));
+          apiListeners.forEach((cb) => cb());
         })
         .catch(() => {});
     }
-    const cb = (v: boolean) => {
-      if (mounted) setEnabled(v);
-    };
-    apiListeners.add(cb);
     return () => {
       mounted = false;
-      apiListeners.delete(cb);
     };
   }, []);
   return enabled;

@@ -74,7 +74,7 @@ export function BoardSection({
         >
           ▶
         </span>
-        <h2 className="text-base font-semibold text-[#0c2340]">{title}</h2>
+        <h2 className="text-base font-semibold text-navy-ink">{title}</h2>
         <CountPill n={count} tone={tone} />
         <span className="min-w-[12rem] flex-1 text-xs text-slate-500">{hint}</span>
       </summary>

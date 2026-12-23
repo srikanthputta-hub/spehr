@@ -14,12 +14,14 @@ import { resultForSex, sexSpecificRange } from "@/lib/sex-specific-labs";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { InfoHint } from "@/components/ui/info-hint";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { InlineError } from "@/components/common/InlineError";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { labLoincFor } from "@/lib/lab-loinc-map";
 import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
@@ -201,13 +203,14 @@ function LabBoard() {
   // facility's queue outgrows the cap).
   const [pendingCount, setPendingCount] = useState(0);
   const [resultedCount, setResultedCount] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(true);
 
   const load = async () => {
     if (initialLoadRef.current) setLoading(true);
     const [
-      { data: labData },
-      { data: completedData },
+      { data: labData, error: labError },
+      { data: completedData, error: completedError },
       { data: patientData },
       { count: pendingTotal },
       { count: resultedTotal },
@@ -274,12 +277,18 @@ function LabBoard() {
         { count: resultedCountRes.count, error: resultedCountRes.error },
       ];
     }, [
-      { data: [], error: null },
-      { data: [], error: null },
-      { data: [], error: null },
-      { count: 0, error: null },
-      { count: 0, error: null },
+      { data: null, error: DATABASE_TIMEOUT },
+      { data: null, error: DATABASE_TIMEOUT },
+      { data: null, error: DATABASE_TIMEOUT },
+      { count: null, error: DATABASE_TIMEOUT },
+      { count: null, error: DATABASE_TIMEOUT },
     ]);
+    const failed = labError ?? completedError;
+    setLoadError(failed ? `Could not load the lab orders: ${failed.message}.` : null);
+    if (failed) {
+      setLoading(false);
+      return;
+    }
     setOrders((labData as LabOrderRow[]) ?? []);
     setCompletedOrders((completedData as LabOrderRow[]) ?? []);
     setPendingCount(pendingTotal ?? 0);
@@ -413,6 +422,59 @@ function LabBoard() {
     return rows.slice(0, 150);
   }, [completedOrders, facility]);
 
+  const feedColumns = useMemo((): DataTableColumn<FeedRow>[] => {
+    const genderOf = new Map(boardPatients.map((p) => [p.mrn, p.gender]));
+    const resultOf = (o: FeedRow) =>
+      o.result_value && resultForSex(o.test_type, o.result_value, genderOf.get(o.patient_mrn));
+    return [
+      {
+        id: "time",
+        header: "Timestamp",
+        value: (o) => o.timestamp,
+        text: (o) => formatDateTime(o.timestamp, { seconds: true, empty: "Just now" }),
+        cell: (o) => formatDateTime(o.timestamp, { seconds: true, empty: "Just now" }),
+        className: "whitespace-nowrap",
+      },
+      {
+        id: "patient",
+        header: "Patient",
+        value: (o) => o.patient_name,
+        hideable: false,
+        className: "font-medium text-ink",
+      },
+      {
+        id: "mrn",
+        header: "MRN",
+        value: (o) => o.patient_mrn,
+        hideable: false,
+        className: "whitespace-nowrap font-mono",
+      },
+      {
+        id: "test",
+        header: "Test",
+        value: (o) => o.test_type,
+        text: (o) => [o.test_type, resultOf(o)].filter(Boolean).join(" — "),
+        cell: (o) => (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-ink">{o.test_type ?? "Unknown"}</span>
+              {o.hasCritical && <StatusBadge status="critical" label="CRITICAL" />}
+            </div>
+            <LoincLine loinc={o.loinc} />
+            {o.result_value && <div className="mt-0.5 text-xs text-ink-3">{resultOf(o)}</div>}
+          </>
+        ),
+      },
+      {
+        id: "status",
+        header: "Status",
+        value: (o) => o.status,
+        cell: (o) => <StatusBadge status="success" label={o.status ?? "Reported"} />,
+      },
+      { id: "physician", header: "Physician", value: (o) => o.physician },
+    ];
+  }, [boardPatients]);
+
   const runSample = async (order: LabOrderRow) => {
     setProcessing(order.id);
     await new Promise((r) => setTimeout(r, 900));
@@ -505,11 +567,18 @@ function LabBoard() {
     }
   };
 
+  // Until a read has succeeded, "0 pending" would be a guess.
+  const countsKnown = !loading && !(loadError && orders.length === 0);
+
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
         title={`Laboratory Workspace: ${tech.name} | ${tech.facility}`}
-        subtitle={`${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`}
+        subtitle={
+          countsKnown
+            ? `${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
+            : tech.ward
+        }
         badge="Lab Tech"
       />
       <div className="px-6 pt-3">
@@ -524,8 +593,24 @@ function LabBoard() {
         module="LAB"
         context={`${facility} · Central Lab`}
         stats={[
-          { label: "Pending", value: pendingCount, tone: pendingCount > 0 ? "warn" : "good" },
-          { label: "Resulted", value: resultedCount, tone: "good" },
+          {
+            label: "Pending",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {pendingCount}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? (pendingCount > 0 ? "warn" : "good") : "default",
+          },
+          {
+            label: "Resulted",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {resultedCount}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? "good" : "default",
+          },
           { label: "Tech", value: tech.name },
           { label: "Mode", value: automationEnabled ? "Auto-Result" : "Manual Approval" },
         ]}
@@ -546,7 +631,10 @@ function LabBoard() {
               subtitle="Ring-fenced queue · Live"
               right={
                 <span className="font-mono">
-                  {pending.length} OPEN
+                  <LoadingValue loading={loading} failed={!countsKnown}>
+                    {pending.length}
+                  </LoadingValue>{" "}
+                  OPEN
                   {pendingCount > pending.length && ` (+${pendingCount - pending.length} more)`}
                 </span>
               }
@@ -554,6 +642,10 @@ function LabBoard() {
             {loading ? (
               <div className="p-4">
                 <TableSkeleton rows={4} columns={3} />
+              </div>
+            ) : !countsKnown ? (
+              <div className="p-4">
+                <InlineError message={loadError!} onRetry={load} />
               </div>
             ) : pending.length === 0 ? (
               <EmptyState description={`Queue clear — no pending lab orders for ${facility}.`} />
@@ -579,7 +671,7 @@ function LabBoard() {
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-slate-600">
-                            <span className="font-medium text-[#0c2340]">{o.test_type}</span>
+                            <span className="font-medium text-navy-ink">{o.test_type}</span>
                             {o.clinical_condition && <> · Dx: {o.clinical_condition}</>}
                           </div>
                           <LoincLine loinc={labLoincFor(o)} />
@@ -602,7 +694,7 @@ function LabBoard() {
                             <button
                               {...gate("btn_run_lab_sample", () => runSample(o))}
                               disabled={processing === o.id || !can("btn_run_lab_sample")}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-[#2d8a9e] hover:bg-[#34a0b6] disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
                             >
                               {processing === o.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -617,7 +709,7 @@ function LabBoard() {
                               <button
                                 {...gate("btn_submit_report", () => submitReport(o))}
                                 disabled={submitting === o.id || !can("btn_submit_report")}
-                                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
                               >
                                 {submitting === o.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -702,94 +794,25 @@ function LabBoard() {
               subtitle={`Auto-Updating · Newest first · ${recentResulted.length} entries${resultedCount > recentResulted.length ? ` (+${resultedCount - recentResulted.length} more)` : ""}`}
               right={<span className="font-mono">LIVE</span>}
             />
-            <div className="scroll-feed">
-              <table className="w-full text-xs">
-                <thead className="bg-[#0c2340] text-slate-100 sticky top-0 z-10">
-                  <tr>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Timestamp
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Patient
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      MRN
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Test
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Status
-                    </th>
-                    <th className="text-left px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-                      Physician
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentResulted.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-0">
-                        <EmptyState
-                          className="border-0 rounded-none"
-                          description={`No completed labs yet for patients currently on the Nursing Board at ${facility}.`}
-                        />
-                      </td>
-                    </tr>
-                  ) : (
-                    recentResulted.map((o, i) => (
-                      <tr
-                        key={o.key}
-                        className={`border-t border-slate-200 ${i % 2 === 0 ? "bg-white" : "bg-slate-50/70"} hover:bg-cyan-50/50 transition-colors`}
-                      >
-                        {/*
-                          Per the CSS table-rendering spec, a border set on a
-                          <tr> is never painted under border-collapse:
-                          separate — only td/th borders render. So the
-                          critical accent stripe (same treatment as the
-                          pending-queue table above) goes on the first <td>,
-                          matching finance-board.tsx's Coverage Gaps table.
-                        */}
-                        <td
-                          className={cn(
-                            severityRowVariants({ severity: o.hasCritical ? "critical" : "none" }),
-                            "pr-3 py-2 tabular-nums text-slate-700 whitespace-nowrap",
-                          )}
-                        >
-                          {formatDateTime(o.timestamp, { seconds: true, empty: "Just now" })}
-                        </td>
-                        <td className="px-3 py-2 font-medium text-slate-900">
-                          {o?.patient_name ?? "Unknown"}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-slate-600">
-                          {o?.patient_mrn ?? "—"}
-                        </td>
-                        <td className="px-3 py-2 text-slate-800">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-medium">{o?.test_type ?? "Unknown"}</span>
-                            {o.hasCritical && <StatusBadge status="critical" label="CRITICAL" />}
-                          </div>
-                          <LoincLine loinc={o.loinc} />
-                          {o.result_value && (
-                            <div className="text-[11px] text-slate-500 mt-0.5">
-                              {resultForSex(
-                                o.test_type,
-                                o.result_value,
-                                boardPatients.find((p) => p.mrn === o.patient_mrn)?.gender,
-                              )}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <StatusBadge status="success" label={o?.status ?? "Reported"} />
-                        </td>
-                        <td className="px-3 py-2 text-slate-700">{o.physician}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              id="lab-completed"
+              label="Recent completed labs"
+              columns={feedColumns}
+              rows={recentResulted}
+              rowKey={(o) => o.key}
+              severity={(o) => (o.hasCritical ? "critical" : "none")}
+              loading={loading}
+              error={loadError}
+              onRetry={load}
+              filter="Filter by patient, MRN, test…"
+              csvName="completed-labs"
+              empty={
+                <EmptyState
+                  className="border-0 rounded-none"
+                  description={`No completed labs yet for patients currently on the Nursing Board at ${facility}.`}
+                />
+              }
+            />
           </div>
         </div>
       </section>

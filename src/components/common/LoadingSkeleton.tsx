@@ -46,7 +46,8 @@ export interface TableSkeletonProps extends React.HTMLAttributes<HTMLDivElement>
 
 function TableSkeleton({ className, rows = 5, columns = 4, ...props }: TableSkeletonProps) {
   return (
-    <div className={cn("flex flex-col gap-2", className)} {...props}>
+    <div role="status" className={cn("flex flex-col gap-2", className)} {...props}>
+      <span className="sr-only">Loading…</span>
       {Array.from({ length: rows }).map((_, r) => (
         <div key={r} className="flex items-center gap-4 border-b border-border py-2 last:border-0">
           {Array.from({ length: columns }).map((_, c) => (
@@ -79,4 +80,36 @@ function CardSkeleton({ className, lines = 3, ...props }: CardSkeletonProps) {
   );
 }
 
-export { KpiRowSkeleton, TableSkeleton, CardSkeleton };
+/**
+ * A number that is not known yet or could not be read. "0" is a claim about the hospital, so it is only shown once the
+ * count has been read: a grey bar stands in while loading, a dash after a failure.
+ */
+function LoadingValue({
+  loading,
+  failed = false,
+  children,
+}: {
+  loading: boolean;
+  failed?: boolean;
+  children: React.ReactNode;
+}) {
+  if (loading)
+    return (
+      <span className="inline-block align-middle">
+        <span
+          aria-hidden
+          className="block h-[0.8em] w-8 animate-pulse rounded bg-current opacity-25"
+        />
+        <span className="sr-only">Loading</span>
+      </span>
+    );
+  if (failed)
+    return (
+      <span title="This number could not be read">
+        —<span className="sr-only"> could not be read</span>
+      </span>
+    );
+  return <>{children}</>;
+}
+
+export { KpiRowSkeleton, TableSkeleton, CardSkeleton, LoadingValue };

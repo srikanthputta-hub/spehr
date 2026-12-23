@@ -195,7 +195,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
         ))}
       </div>
 
-      <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+      <h2 id="packet-title" className="break-words text-xl font-semibold text-navy-ink">
         <PacketKindChip p={p} />
         {p.title}
       </h2>
@@ -753,7 +753,7 @@ function HumanPage({
       </nav>
 
       <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 id="packet-title" className="break-words text-xl font-semibold text-[#0c2340]">
+        <h2 id="packet-title" className="break-words text-xl font-semibold text-navy-ink">
           <PacketKindChip p={p} />
           {p.title}
         </h2>

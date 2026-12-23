@@ -72,7 +72,7 @@ export function TerminologyMetricsStrip() {
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-3">
       <div className="flex items-center gap-2 mb-2">
-        <Sparkles className="h-4 w-4 text-[#0c2340]" />
+        <Sparkles className="h-4 w-4 text-navy-ink" />
         <h3 className="text-sm font-semibold text-slate-900">
           Terminology Intelligence · AUTO API
         </h3>
@@ -147,7 +147,7 @@ export function UmlsResolutionTrail() {
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-[#0c2340]" /> UMLS Resolution Trail
+          <Sparkles className="h-4 w-4 text-navy-ink" /> UMLS Resolution Trail
         </h3>
         <span className="text-[10px] uppercase tracking-wider text-slate-500">
           Last 10 · live · written by `terminology-resolver`
@@ -479,7 +479,7 @@ export function AutoApiEventsFeed() {
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <Activity className="h-4 w-4 text-[#0c2340]" /> AUTO API · Event Stream
+          <Activity className="h-4 w-4 text-navy-ink" /> AUTO API · Event Stream
         </h3>
         <span className="text-[10px] uppercase tracking-wider text-slate-500">
           Last 150 · live · cross-loop telemetry

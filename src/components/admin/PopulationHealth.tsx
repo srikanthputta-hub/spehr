@@ -164,7 +164,7 @@ export function PopulationHealth() {
     <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
         <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-[#0c2340]" />
+          <Activity className="h-4 w-4 text-navy-ink" />
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
               AUTO ADMIN · Population Health
@@ -279,7 +279,7 @@ export function PopulationHealth() {
                 type="button"
                 onClick={() => toggleFac(f)}
                 title={facilityOptionLabel(f)}
-                className={`text-[11px] px-2 py-1 rounded border ${facilities.includes(f) ? "bg-[#0c2340] text-white border-[#0c2340]" : "bg-white text-slate-700 border-slate-300"}`}
+                className={`text-[11px] px-2 py-1 rounded border ${facilities.includes(f) ? "bg-navy text-white border-navy-ink" : "bg-white text-slate-700 border-slate-300"}`}
               >
                 {f}
               </button>
@@ -300,7 +300,7 @@ export function PopulationHealth() {
                   setFromDate("");
                   setToDate("");
                 }}
-                className={`text-[11px] px-2 py-1 rounded border ${!fromDate && !toDate && windowHours === w.hours ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300"}`}
+                className={`text-[11px] px-2 py-1 rounded border ${!fromDate && !toDate && windowHours === w.hours ? "bg-teal-fill text-white border-teal-fill" : "bg-white text-slate-700 border-slate-300"}`}
               >
                 {w.label}
               </button>
@@ -343,7 +343,7 @@ export function PopulationHealth() {
             type="button"
             disabled={loading}
             onClick={submit}
-            className="inline-flex items-center gap-2 rounded-md bg-[#0c2340] px-4 py-2 text-sm text-white disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md bg-navy px-4 py-2 text-sm text-white disabled:opacity-60"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />

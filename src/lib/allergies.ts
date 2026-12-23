@@ -55,3 +55,25 @@ export function allergySummary(p: AllergySource): string {
     ? "NKDA"
     : list.map((a) => (a.reaction ? `${a.name} (${a.reaction})` : a.name)).join(", ");
 }
+
+/**
+ * The allergy rows of a chart plus every allergy written only on the patient record. Many patients have the second and
+ * no rows, and a document built from the rows alone would call them NKDA.
+ */
+export function withRecordedAllergies<T extends { substance: string | null }>(
+  rows: T[],
+  patient: AllergySource,
+): (T | { substance: string; reaction: string | null; severity: null; status: string })[] {
+  const listed = new Set(rows.map((r) => r.substance?.trim().toLowerCase()));
+  return [
+    ...rows,
+    ...allergyList(patient)
+      .filter((a) => !listed.has(a.name.toLowerCase()))
+      .map((a) => ({
+        substance: a.name,
+        reaction: a.reaction,
+        severity: null,
+        status: "active",
+      })),
+  ];
+}

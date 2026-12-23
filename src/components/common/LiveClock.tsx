@@ -13,14 +13,16 @@ type Props = {
  * enclosing dashboard tree (patient tables, bed boards, etc.).
  */
 function LiveClockImpl({ className, dateClassName, showDate = true, intervalMs = 1000 }: Props) {
-  const [now, setNow] = useState(() => new Date());
+  // Empty until mounted: the server's second is never the browser's.
+  const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
+    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), intervalMs);
     return () => clearInterval(id);
   }, [intervalMs]);
 
-  const clock = formatTime(now, { seconds: true });
-  const dateStr = formatDate(now);
+  const clock = formatTime(now, { seconds: true, empty: "--:--:--" });
+  const dateStr = formatDate(now, { empty: "\u00a0" });
 
   if (!showDate) return <span className={className}>{clock}</span>;
   return (

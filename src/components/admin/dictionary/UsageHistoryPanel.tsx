@@ -128,7 +128,7 @@ export function UsageHistoryPanel() {
   return (
     <div className="space-y-6" data-testid="usage-history">
       <section className="space-y-2" aria-labelledby="where-used-heading">
-        <h3 id="where-used-heading" className="text-base font-semibold text-[#0c2340]">
+        <h3 id="where-used-heading" className="text-base font-semibold text-navy-ink">
           Where each value set is used{" "}
           <span className="text-sm font-normal text-slate-500">({places.length} published)</span>
         </h3>
@@ -173,7 +173,7 @@ export function UsageHistoryPanel() {
       </section>
 
       <section className="space-y-2" aria-labelledby="usage-log-heading">
-        <h3 id="usage-log-heading" className="text-base font-semibold text-[#0c2340]">
+        <h3 id="usage-log-heading" className="text-base font-semibold text-navy-ink">
           Usage log{" "}
           <span className="text-sm font-normal text-slate-500">
             ({shown.length} of {events.length})

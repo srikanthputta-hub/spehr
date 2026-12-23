@@ -114,7 +114,7 @@ export function PatientCommsInbox({
     <section className="rounded-xl border border-border bg-card overflow-hidden">
       <div className="flex items-center justify-between px-5 h-11 border-b border-border bg-secondary/40">
         <div className="flex items-center gap-2">
-          <Inbox className="h-4 w-4 text-[var(--teal)]" />
+          <Inbox className="h-4 w-4 text-teal" />
           <h3 className="text-sm font-semibold">Patient Communications</h3>
           {unreadCount > 0 && (
             <span className="inline-flex items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-bold h-4 min-w-4 px-1.5">
@@ -122,7 +122,7 @@ export function PatientCommsInbox({
             </span>
           )}
         </div>
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--teal)]">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-teal">
           FHIR Communication · Live
         </span>
       </div>
@@ -170,7 +170,7 @@ export function PatientCommsInbox({
           type="button"
           onClick={send}
           disabled={sending || !reply.trim()}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[var(--teal)] hover:bg-[var(--teal)]/90 text-white px-3 h-9 text-xs font-semibold shadow-sm disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-9 text-xs font-semibold shadow-sm disabled:opacity-60"
         >
           {sending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

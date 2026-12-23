@@ -135,11 +135,11 @@ export function PatientReportedVitals({ mrn }: { mrn: string }) {
     <section className="rounded-xl border border-border bg-card overflow-hidden">
       <div className="flex items-center justify-between px-5 h-11 border-b border-border bg-secondary/40">
         <div className="flex items-center gap-2">
-          <Smartphone className="h-4 w-4 text-[var(--teal)]" />
+          <Smartphone className="h-4 w-4 text-teal" />
           <h3 className="text-sm font-semibold">Home Vitals · Patient Reported</h3>
         </div>
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--teal)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--teal)]" /> Live · FHIR Observation
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-teal">
+          <span className="h-1.5 w-1.5 rounded-full bg-teal-fill" /> Live · FHIR Observation
         </span>
       </div>
       {loading ? (
@@ -158,7 +158,7 @@ export function PatientReportedVitals({ mrn }: { mrn: string }) {
               <li key={r.id} className="flex items-center justify-between px-5 py-2.5">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-[var(--teal)]" /> {label}
+                    <Activity className="h-3.5 w-3.5 text-teal" /> {label}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono">
                     {when ? formatDateTime(when) : ""}

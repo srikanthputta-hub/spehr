@@ -164,6 +164,7 @@ import { fetchWithTimeout } from "@/lib/async-timeout";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
 import { titleHead } from "@/lib/page-title";
 import { InlineError } from "@/components/common/InlineError";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 
 export const Route = createFileRoute("/system-admin")({
   head: titleHead("Command Center"),
@@ -470,7 +471,9 @@ function SystemAdminPage() {
   // exists (see the SECURITY note above `isAdmin`). Deliberately NOT a
   // replacement for `isAdmin` — just ORed alongside it everywhere this tab
   // gates content, so a future real-auth fix keeps working automatically.
-  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(readAdminUnlocked);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  // After mount, so the server's (locked) markup matches the first client render.
+  useEffect(() => setAdminUnlocked(readAdminUnlocked()), []);
 
   useEffect(() => {
     let active = true;
@@ -739,7 +742,7 @@ function SystemAdminPage() {
         badge="EHR"
         hideFacilitySwitcher
       />
-      <div className="bg-[#0c2340] text-white">
+      <div className="bg-navy text-white">
         <nav className="max-w-6xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto">
           {TABS.map((t) => {
             const Icon = t.icon;
@@ -750,7 +753,7 @@ function SystemAdminPage() {
                 onClick={() => setTab(t.id)}
                 className={`inline-flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-xs font-semibold rounded-t-md transition cursor-pointer focus-visible:-outline-offset-2 ${
                   active
-                    ? "bg-slate-50 text-[#0c2340]"
+                    ? "bg-slate-50 text-navy-ink"
                     : "text-slate-300 hover:text-white hover:bg-white/5"
                 }`}
               >
@@ -917,13 +920,13 @@ function SystemAdminPage() {
         {tab === "feature_controls" && (adminUnlocked || isAdmin) && (
           <div className="space-y-6">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
+              <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
                 🎛️ UI &amp; Feature Controls
                 <InfoHint
                   className="ml-1.5"
                   text="Master switches for in-app actions, scoped per facility. Toggling a switch instantly changes button visibility for every user with that clinical role at the selected facility — no redeploy required."
                 />
-              </h1>
+              </h2>
               {(adminUnlocked || isAdmin) && (
                 <Button
                   size="sm"
@@ -946,7 +949,7 @@ function SystemAdminPage() {
               <select
                 value={selectedFacility}
                 onChange={(e) => setSelectedFacility(e.target.value as Facility)}
-                className="w-full md:w-96 h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-[#2d8a9e] focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30 cursor-pointer"
+                className="w-full md:w-96 h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-teal focus:border-teal focus:ring-2 focus:ring-teal/30 cursor-pointer"
               >
                 {FACILITIES.map((f) => (
                   <option key={f} value={f}>
@@ -1219,10 +1222,105 @@ function formatHourlyRate(rate: number | null): string {
   return `${formatMoney(rate)}/hr`;
 }
 
+const staffColumns = (edit: (s: StaffMember) => void): DataTableColumn<StaffMember>[] => [
+  {
+    id: "name",
+    header: "Staff Name",
+    value: (s) => s.name,
+    hideable: false,
+    cell: (s) => (
+      <div className="flex items-center gap-2.5">
+        <Avatar className="h-8 w-8 border border-slate-200">
+          {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt="" />}
+          <AvatarFallback className="bg-slate-100 text-[11px] font-semibold text-slate-600">
+            {staffInitials(s.name)}
+          </AvatarFallback>
+        </Avatar>
+        <span className="font-medium text-ink">{s.name}</span>
+      </div>
+    ),
+  },
+  { id: "role", header: "Clinical Role", value: (s) => s.role },
+  { id: "facility", header: "Primary Facility", value: (s) => s.facility },
+  {
+    id: "workload",
+    header: "Workload",
+    value: (s) => (s.maxCapacity ? (s.assignedPatients ?? 0) / s.maxCapacity : null),
+    text: (s) =>
+      s.maxCapacity ? `${s.assignedPatients ?? 0}/${s.maxCapacity} patients` : "Not tracked",
+    cell: (s) => <StaffWorkload staff={s} />,
+  },
+  {
+    id: "rate",
+    header: "Rate",
+    value: (s) => s.hourlyRate,
+    text: (s) => formatHourlyRate(s.hourlyRate),
+    cell: (s) => formatHourlyRate(s.hourlyRate),
+  },
+  {
+    id: "joined",
+    header: "Joined",
+    value: (s) => s.createdAt,
+    text: (s) => formatJoined(s.createdAt),
+    cell: (s) => formatJoined(s.createdAt),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "status",
+    header: "Status",
+    value: (s) => s.status,
+    cell: (s) => (
+      <StatusBadge status={s.status === "Active" ? "success" : "critical"} label={s.status} />
+    ),
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    align: "right",
+    cell: (s) => (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => edit(s)}
+        aria-label={`Edit Access for ${s.name}`}
+      >
+        <Pencil className="h-3 w-3" />
+        Edit Access
+      </Button>
+    ),
+  },
+];
+
+function StaffWorkload({ staff }: { staff: StaffMember }) {
+  if (!staff.maxCapacity) {
+    // L12: `assigned_patients` and `max_capacity` are NULL on every row, and nothing in the schema links patients to
+    // hospital_staff, so there is no caseload to show. Say that, rather than a dash that reads like missing data.
+    return (
+      <span
+        className="text-xs italic text-ink-3"
+        title="No per-staff patient assignment is tracked anywhere in the system yet — this isn't wired up, not missing data for this one person"
+      >
+        Not tracked
+      </span>
+    );
+  }
+  const assigned = staff.assignedPatients ?? 0;
+  const pct = Math.min(100, Math.round((assigned / staff.maxCapacity) * 100));
+  const bar = pct >= 90 ? "bg-critical" : pct >= 70 ? "bg-warning" : "bg-success";
+  return (
+    <div className="w-28 text-xs">
+      {assigned}/{staff.maxCapacity} patients
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-4">
+        <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function UserDirectory() {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StaffMember | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -1234,8 +1332,8 @@ function UserDirectory() {
         "id, name, role, facility_name, status, avatar_url, hourly_rate, assigned_patients, max_capacity, created_at",
       )
       .order("name");
+    setLoadError(error ? `Failed to load the staff directory: ${error.message}` : null);
     if (error) {
-      toast.error("Failed to load staff directory", { description: error.message });
       setLoading(false);
       return;
     }
@@ -1260,18 +1358,12 @@ function UserDirectory() {
     load();
   }, []);
 
-  const openEdit = (idx: number) => {
-    setEditingIndex(idx);
-    setDraft({ ...staff[idx] });
-  };
+  const columns = useMemo(() => staffColumns((s) => setDraft({ ...s })), []);
 
-  const closeEdit = () => {
-    setEditingIndex(null);
-    setDraft(null);
-  };
+  const closeEdit = () => setDraft(null);
 
   const saveEdit = async () => {
-    if (editingIndex === null || !draft) return;
+    if (!draft) return;
     setSaving(true);
     const { error } = await supabase
       .from("hospital_staff")
@@ -1282,7 +1374,7 @@ function UserDirectory() {
       toast.error("Could not update staff access", { description: error.message });
       return;
     }
-    setStaff((rows) => rows.map((r, i) => (i === editingIndex ? draft : r)));
+    setStaff((rows) => rows.map((r) => (r.id === draft.id ? draft : r)));
     closeEdit();
     toast.success("Staff access updated successfully.");
   };
@@ -1290,141 +1382,31 @@ function UserDirectory() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
+        <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
           👥 User Directory
           <InfoHint
             className="ml-1.5"
             text="Network-wide staff directory with each person's clinical role, primary facility, current patient workload, hourly rate, tenure, and access status. Use Edit Access to suspend or reinstate an account."
           />
-        </h1>
+        </h2>
       </div>
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-900 text-slate-100">
-            <tr>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Staff Name
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Clinical Role
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Primary Facility
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Workload
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Rate
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Joined
-              </th>
-              <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Status
-              </th>
-              <th className="text-right font-semibold uppercase tracking-wider text-[10px] px-5 py-3">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading && staff.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-4 py-3">
-                  <TableSkeleton rows={6} columns={8} />
-                </td>
-              </tr>
-            )}
-            {!loading && staff.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-4 py-10">
-                  <EmptyState description="No staff on record yet." />
-                </td>
-              </tr>
-            )}
-            {staff.map((s, idx) => {
-              const hasCapacity = typeof s.maxCapacity === "number" && s.maxCapacity > 0;
-              const assigned = s.assignedPatients ?? 0;
-              const pct = hasCapacity
-                ? Math.min(100, Math.round((assigned / (s.maxCapacity as number)) * 100))
-                : 0;
-              const loadCls =
-                pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-emerald-500";
-              return (
-                <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-5 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar className="h-8 w-8 border border-slate-200">
-                        {s.avatarUrl && <AvatarImage src={s.avatarUrl} alt={s.name} />}
-                        <AvatarFallback className="bg-slate-100 text-[11px] font-semibold text-slate-600">
-                          {staffInitials(s.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="font-medium text-slate-900">{s.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-3 text-slate-700">{s.role}</td>
-                  <td className="px-5 py-3 text-slate-700">{s.facility}</td>
-                  <td className="px-5 py-3">
-                    {hasCapacity ? (
-                      <div className="w-28">
-                        <div className="text-[11px] font-mono text-slate-600">
-                          {assigned}/{s.maxCapacity} patients
-                        </div>
-                        <div className="mt-1 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${loadCls}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      // L12: this always read "—" for every staff member —
-                      // not a display bug, `assigned_patients`/
-                      // `max_capacity` are NULL on every row. There's no
-                      // FK-based link from `patients` to `hospital_staff`
-                      // anywhere in the schema to compute a real live
-                      // caseload, so rather than fabricate numbers for a
-                      // metric that's supposed to be live, say plainly
-                      // that it isn't tracked yet instead of a bare dash
-                      // that reads like missing/broken data.
-                      <span
-                        className="text-[11px] text-slate-400 italic"
-                        title="No per-staff patient assignment is tracked anywhere in the system yet — this isn't wired up, not missing data for this one person"
-                      >
-                        Not tracked
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-slate-700 font-mono text-xs">
-                    {formatHourlyRate(s.hourlyRate)}
-                  </td>
-                  <td className="px-5 py-3 text-slate-500 text-xs">{formatJoined(s.createdAt)}</td>
-                  <td className="px-5 py-3">
-                    <StatusBadge
-                      status={s.status === "Active" ? "success" : "critical"}
-                      label={s.status}
-                    />
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(idx)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#2d8a9e] hover:text-[#0c2340] hover:bg-slate-50 cursor-pointer transition"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      Edit Access
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <DataTable
+          id="users"
+          label="Staff directory"
+          columns={columns}
+          rows={staff}
+          rowKey={(s) => s.id}
+          loading={loading}
+          error={loadError}
+          onRetry={load}
+          filter="Filter by name, role, facility…"
+          csvName="staff-directory"
+          empty={<EmptyState className="border-0" description="No staff on record yet." />}
+        />
       </div>
 
-      <Dialog open={editingIndex !== null} onOpenChange={(o) => !o && closeEdit()}>
+      <Dialog open={draft !== null} onOpenChange={(o) => !o && closeEdit()}>
         <DialogContent className="sm:max-w-md">
           {draft && (
             <>
@@ -2047,7 +2029,7 @@ function SafetyQueue({ facility }: { facility: string }) {
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
-                        className="h-7 bg-amber-600 hover:bg-amber-700"
+                        className="h-7 bg-navy hover:bg-navy/90 text-white"
                         onClick={() => act(c, "Overridden")}
                       >
                         <Check className="h-3 w-3" /> Override
@@ -2138,7 +2120,7 @@ function SafetyFhirContext({ alert }: { alert: DbSafetyAlert }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0c2340] hover:underline"
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy-ink hover:underline"
       >
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         Why flagged — FHIR CodeableConcept context
@@ -2253,7 +2235,7 @@ function CustomRulesCard() {
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex items-center gap-2">
-        <ListChecks className="h-4 w-4 text-[#0c2340]" />
+        <ListChecks className="h-4 w-4 text-navy-ink" />
         <div>
           <div className="text-sm font-semibold text-slate-900">
             NLP Custom Rules & Banned Shorthand
@@ -2282,7 +2264,7 @@ function CustomRulesCard() {
               value={newRule.canonical}
               onChange={(e) => setNewRule({ ...newRule, canonical: e.target.value })}
             />
-            <Button onClick={addRule} className="bg-[#0c2340] hover:bg-[#0c2340]/90">
+            <Button onClick={addRule} className="bg-navy hover:bg-navy/90 text-white">
               <Plus className="h-3.5 w-3.5" /> Add
             </Button>
           </div>
@@ -2943,7 +2925,7 @@ function NlpAuditCard({ audit }: { audit: NlpAudit }) {
           <div className="mt-3 flex items-center gap-1.5">
             <Button
               size="sm"
-              className="h-7 bg-emerald-600 hover:bg-emerald-700"
+              className="h-7 bg-teal-fill hover:bg-teal-fill/90 text-white"
               disabled={decision !== "pending"}
               onClick={handleApprove}
             >
@@ -3275,7 +3257,7 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-            <Grid3x3 className="h-4 w-4 text-[#0c2340]" /> Live Terminology Matrix
+            <Grid3x3 className="h-4 w-4 text-navy-ink" /> Live Terminology Matrix
             <InfoHint
               className="ml-1.5"
               text="Last 15 admissions mapped to SNOMED CT, ICD-10, LOINC, and RxNorm — click any pill for its canonical display and value-set category. (The CPT column is reserved for future procedure-coding support; Auto Doc doesn't assign CPT codes yet, so it will always read empty today.)"
@@ -3562,7 +3544,7 @@ const FhirEncounterTableRow = memo(function FhirEncounterTableRow({
         <button
           type="button"
           onClick={() => onOpen(row)}
-          className="ml-3 inline-flex items-center gap-1 rounded border border-[#0c2340] bg-white px-2 py-1 text-[10px] font-semibold text-[#0c2340] hover:bg-slate-50"
+          className="ml-3 inline-flex items-center gap-1 rounded border border-navy-ink bg-white px-2 py-1 text-[10px] font-semibold text-navy-ink hover:bg-slate-50"
           title="View / export the full FHIR R4 encounter Bundle"
         >
           <FileJson className="h-3 w-3" /> View / Export JSON
@@ -3996,7 +3978,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-            <FileJson className="h-5 w-5 text-[#0c2340]" />
+            <FileJson className="h-5 w-5 text-navy-ink" />
             FHIR Interoperability
             <InfoHint
               className="ml-1.5"
@@ -4077,7 +4059,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <FileJson className="h-4 w-4 text-[#0c2340]" />
+              <FileJson className="h-4 w-4 text-navy-ink" />
               FHIR R4 Encounter Bundle · {activeRow?.name ?? activeRow?.mrn}
             </DialogTitle>
             <DialogDescription>
@@ -4114,7 +4096,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
                 onClick={() => setDrawerTab(t.id)}
                 className={`px-3 py-1.5 text-[11px] font-semibold border-b-2 -mb-px ${
                   drawerTab === t.id
-                    ? "border-[#0c2340] text-[#0c2340]"
+                    ? "border-navy-ink text-navy-ink"
                     : "border-transparent text-slate-500 hover:text-slate-700"
                 }`}
               >
@@ -4309,7 +4291,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
               Copy JSON
             </Button>
             <Button
-              className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+              className="bg-navy hover:bg-navy/90 text-white"
               disabled={!bundle}
               onClick={() => {
                 if (!bundle || !activeRow) return;
@@ -4319,7 +4301,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
               <Download className="h-3.5 w-3.5" /> Download .json
             </Button>
             <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-teal-fill hover:bg-teal-fill/90 text-white"
               disabled={!bundle || pushing}
               onClick={pushBundle}
             >
@@ -4375,6 +4357,38 @@ function mrnLabel(mrn: string | null | undefined): string {
   if (!s) return "?";
   return /^MRN-/i.test(s) ? s : `MRN-${s}`;
 }
+
+const AUDIT_COLUMNS: DataTableColumn<AuditEvent>[] = [
+  {
+    id: "time",
+    header: "Timestamp",
+    value: (e) => e.tsMs,
+    text: (e) => e.ts,
+    cell: (e) => e.ts,
+    hideable: false,
+    className: "whitespace-nowrap font-mono text-xs",
+  },
+  {
+    id: "category",
+    header: "Category",
+    value: (e) => e.category,
+    cell: (e) => (
+      <span
+        className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold tracking-wider ${CATEGORY_STYLES[e.category]}`}
+      >
+        [{e.category}]
+      </span>
+    ),
+  },
+  { id: "actor", header: "Actor", value: (e) => e.actor, className: "whitespace-nowrap text-ink" },
+  {
+    id: "facility",
+    header: "Facility Scoped",
+    value: (e) => e.facility,
+    className: "whitespace-nowrap",
+  },
+  { id: "details", header: "Action Details", value: (e) => e.details, hideable: false },
+];
 
 function AuditLog() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
@@ -4791,25 +4805,6 @@ function AuditLog() {
     };
   }, []);
 
-  const downloadCsv = () => {
-    const header = ["Timestamp", "Category", "Actor", "Facility", "Details"];
-    const source = filteredEvents.length ? filteredEvents : events;
-    const rows = source.map((e) =>
-      [e.ts, e.category, e.actor, e.facility, e.details]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-        .join(","),
-    );
-    const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Audit log exported", { description: `${source.length} events · CSV` });
-  };
-
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return events;
@@ -4827,94 +4822,47 @@ function AuditLog() {
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
+          <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-1.5">
             📜 Enterprise Event Ledger
             <InfoHint
               className="ml-1.5"
-              text="Immutable, append-only log of clinical, automation, security, and system events across the entire network, newest first. Use Download CSV for compliance review."
+              text="Immutable, append-only log of clinical, automation, security, and system events across the entire network, newest first. Use the CSV button for compliance review."
             />
-          </h1>
+          </h2>
         </div>
-        <button
-          type="button"
-          onClick={downloadCsv}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-[#2d8a9e] hover:text-[#0c2340] hover:bg-slate-50 cursor-pointer transition shrink-0"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Download CSV
-        </button>
       </div>
 
-      <Input
-        placeholder="Filter by timestamp, category, actor, facility, details…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        className="max-w-md h-8 text-xs"
-      />
-
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="scroll-feed">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-900 text-slate-100 sticky top-0">
-              <tr>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-4 py-3">
-                  Timestamp
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-4 py-3">
-                  Category
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-4 py-3">
-                  Actor
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-4 py-3">
-                  Facility Scoped
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-4 py-3">
-                  Action Details
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && filteredEvents.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-3">
-                    <TableSkeleton rows={6} columns={5} />
-                  </td>
-                </tr>
-              )}
-              {!loading && filteredEvents.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-10">
-                    <EmptyState
-                      description={
-                        events.length === 0
-                          ? "No system events yet. Activity will stream in as it happens."
-                          : "No matches for your search."
-                      }
-                    />
-                  </td>
-                </tr>
-              )}
-              {filteredEvents.map((e) => (
-                <tr key={e.key} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-4 py-2.5 font-mono text-[12px] text-slate-700 whitespace-nowrap">
-                    {e.ts}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider ${CATEGORY_STYLES[e.category]}`}
-                    >
-                      [{e.category}]
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-800 whitespace-nowrap">{e.actor}</td>
-                  <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap">{e.facility}</td>
-                  <td className="px-4 py-2.5 text-slate-700">{e.details}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          id="audit-log"
+          label="Audit log"
+          columns={AUDIT_COLUMNS}
+          rows={filteredEvents}
+          rowKey={(e) => e.key}
+          loading={loading}
+          csvName="audit-log"
+          defaultDensity="compact"
+          toolbar={
+            <Input
+              type="search"
+              placeholder="Filter by timestamp, category, actor, facility, details…"
+              aria-label="Filter the audit log by timestamp, category, actor, facility or details"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-8 w-full text-xs sm:w-96"
+            />
+          }
+          empty={
+            <EmptyState
+              className="border-0"
+              description={
+                events.length === 0
+                  ? "No system events yet. Activity will stream in as it happens."
+                  : "No matches for your search."
+              }
+            />
+          }
+        />
       </div>
     </div>
   );
@@ -5004,7 +4952,7 @@ function TaxonomyTree({
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 px-5 py-3 border-b border-slate-100 bg-slate-50/60">
-        <FolderTree className="h-4 w-4 text-[#0c2340]" />
+        <FolderTree className="h-4 w-4 text-navy-ink" />
         <div className="text-sm font-semibold text-slate-900">Taxonomy Tree</div>
         <span className="text-[11px] text-slate-500">
           Hierarchical view · auto-populated from codes used in the last 48 h
@@ -5020,7 +4968,7 @@ function TaxonomyTree({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter codes…"
-              className="h-8 w-56 rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+              className="h-8 w-56 rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
             />
           </div>
         </div>
@@ -5683,13 +5631,13 @@ function MedicalDictionary({
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
+            <h2 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               📚 Medical Dictionary
               <InfoHint
                 className="ml-1.5"
                 text="VSAC-aligned terminology library powering every clinical, safety, and billing workflow in SPEHR — browse SNOMED CT, ICD-10, LOINC, and RxNorm value sets, or extend the dictionary with site-specific codes."
               />
-            </h1>
+            </h2>
             <label className="inline-flex max-w-full flex-wrap items-center gap-1.5">
               <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                 🏥 Select Facility Network
@@ -5728,6 +5676,7 @@ function MedicalDictionary({
                 value={activeSystem}
                 onChange={(e) => setActiveSystem(e.target.value)}
                 title="Code system to export"
+                aria-label="Code system to export"
                 className="h-8 max-w-full rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none hover:bg-slate-50 focus:border-slate-400 transition cursor-pointer"
               >
                 {CODE_SYSTEMS.map((s) => (
@@ -5748,7 +5697,7 @@ function MedicalDictionary({
           {/* Search Terminology is available across every sub-tab so any
               workflow (Catalog, NLP Audits, Live Matrix, Safety Alerts)
               can resolve a code via the UMLS API and view its full record. */}
-          <Button onClick={openAdd} className="bg-[#0c2340] hover:bg-[#0c2340]/90">
+          <Button onClick={openAdd} className="bg-navy hover:bg-navy/90 text-white">
             <Search className="h-4 w-4" /> Search Terminology
           </Button>
         </div>
@@ -5792,7 +5741,7 @@ function MedicalDictionary({
               title={label}
               className={`flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg transition cursor-pointer text-center ${
                 active
-                  ? "bg-white text-[#0c2340] shadow-sm ring-1 ring-slate-200"
+                  ? "bg-white text-navy-ink shadow-sm ring-1 ring-slate-200"
                   : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
               }`}
             >
@@ -5872,7 +5821,7 @@ function MedicalDictionary({
                     : "VSAC is manual-entry only"
                 }
                 disabled={!umlsVocab(form.code_system)}
-                className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30 disabled:bg-slate-100 disabled:cursor-not-allowed"
+                className="h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-teal focus:ring-2 focus:ring-teal/30 disabled:bg-slate-100 disabled:cursor-not-allowed"
               />
               {umlsError && <div className="text-[11px] text-amber-700">{umlsError}</div>}
               {umlsResults.length > 0 && (
@@ -5912,7 +5861,7 @@ function MedicalDictionary({
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value })}
                   placeholder="e.g. R07.9"
-                  className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+                  className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
                 />
                 {lookupNote && (
                   <div
@@ -5928,7 +5877,7 @@ function MedicalDictionary({
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                   placeholder="e.g. Chief Complaint"
-                  className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+                  className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
                 />
               </div>
             </div>
@@ -5938,7 +5887,7 @@ function MedicalDictionary({
                 value={form.display}
                 onChange={(e) => setForm({ ...form, display: e.target.value })}
                 placeholder="e.g. Chest pain, unspecified"
-                className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+                className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
               />
             </div>
             <div>
@@ -5948,7 +5897,7 @@ function MedicalDictionary({
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="How is this code used in the EHR?"
                 rows={2}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
               />
             </div>
           </div>
@@ -5959,7 +5908,7 @@ function MedicalDictionary({
             <Button
               onClick={submit}
               disabled={saving}
-              className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+              className="bg-navy hover:bg-navy/90 text-white"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               Save to Dictionary
