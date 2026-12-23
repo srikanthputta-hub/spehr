@@ -142,7 +142,7 @@ export function LookupCard() {
       </div>
       <Button
         size="sm"
-        className="w-full bg-[#0c2340] hover:bg-[#0c2340]/90 mt-2"
+        className="w-full bg-navy hover:bg-navy/90 mt-2 text-white"
         onClick={run}
         disabled={loading}
       >
@@ -296,7 +296,7 @@ export function ExpandCard() {
       </div>
       <Button
         size="sm"
-        className="w-full bg-[#0c2340] hover:bg-[#0c2340]/90 mt-2"
+        className="w-full bg-navy hover:bg-navy/90 mt-2 text-white"
         onClick={run}
         disabled={loading || !vs}
       >
@@ -437,7 +437,7 @@ export function TranslateCard() {
       </div>
       <Button
         size="sm"
-        className="w-full bg-[#0c2340] hover:bg-[#0c2340]/90 mt-2"
+        className="w-full bg-navy hover:bg-navy/90 mt-2 text-white"
         onClick={run}
         disabled={loading}
       >

@@ -26,6 +26,7 @@ import { Route as SystemAdminRouteImport } from './routes/system-admin'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as WorklistsRouteImport } from './routes/worklists'
 import { Route as PatientMrnRouteImport } from './routes/patient.$mrn'
+import { Route as PrintMrnRouteImport } from './routes/print.$mrn'
 import { Route as ApiPublicDirectoryRouteImport } from './routes/api/public/directory'
 import { Route as ApiPublicUmlsSearchRouteImport } from './routes/api/public/umls-search'
 import { Route as ApiPublicUmlsValidateCodeRouteImport } from './routes/api/public/umls-validate-code'
@@ -118,6 +119,11 @@ const PatientMrnRoute = PatientMrnRouteImport.update({
   path: '/patient/$mrn',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrintMrnRoute = PrintMrnRouteImport.update({
+  id: '/print/$mrn',
+  path: '/print/$mrn',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicDirectoryRoute = ApiPublicDirectoryRouteImport.update({
   id: '/api/public/directory',
   path: '/api/public/directory',
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof TasksRoute
   '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
+  '/print/$mrn': typeof PrintMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
   '/api/public/umls-validate-code': typeof ApiPublicUmlsValidateCodeRoute
@@ -195,6 +202,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof TasksRoute
   '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
+  '/print/$mrn': typeof PrintMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
   '/api/public/umls-validate-code': typeof ApiPublicUmlsValidateCodeRoute
@@ -221,6 +229,7 @@ export interface FileRoutesById {
   '/tasks': typeof TasksRoute
   '/worklists': typeof WorklistsRoute
   '/patient/$mrn': typeof PatientMrnRoute
+  '/print/$mrn': typeof PrintMrnRoute
   '/api/public/directory': typeof ApiPublicDirectoryRoute
   '/api/public/umls-search': typeof ApiPublicUmlsSearchRoute
   '/api/public/umls-validate-code': typeof ApiPublicUmlsValidateCodeRoute
@@ -248,6 +257,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/worklists'
     | '/patient/$mrn'
+    | '/print/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
     | '/api/public/umls-validate-code'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/worklists'
     | '/patient/$mrn'
+    | '/print/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
     | '/api/public/umls-validate-code'
@@ -298,6 +309,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/worklists'
     | '/patient/$mrn'
+    | '/print/$mrn'
     | '/api/public/directory'
     | '/api/public/umls-search'
     | '/api/public/umls-validate-code'
@@ -324,6 +336,7 @@ export interface RootRouteChildren {
   TasksRoute: typeof TasksRoute
   WorklistsRoute: typeof WorklistsRoute
   PatientMrnRoute: typeof PatientMrnRoute
+  PrintMrnRoute: typeof PrintMrnRoute
   ApiPublicDirectoryRoute: typeof ApiPublicDirectoryRoute
   ApiPublicUmlsSearchRoute: typeof ApiPublicUmlsSearchRoute
   ApiPublicUmlsValidateCodeRoute: typeof ApiPublicUmlsValidateCodeRoute
@@ -453,6 +466,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PatientMrnRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/print/$mrn': {
+      id: '/print/$mrn'
+      path: '/print/$mrn'
+      fullPath: '/print/$mrn'
+      preLoaderRoute: typeof PrintMrnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/directory': {
       id: '/api/public/directory'
       path: '/api/public/directory'
@@ -516,6 +536,7 @@ const rootRouteChildren: RootRouteChildren = {
   TasksRoute: TasksRoute,
   WorklistsRoute: WorklistsRoute,
   PatientMrnRoute: PatientMrnRoute,
+  PrintMrnRoute: PrintMrnRoute,
   ApiPublicDirectoryRoute: ApiPublicDirectoryRoute,
   ApiPublicUmlsSearchRoute: ApiPublicUmlsSearchRoute,
   ApiPublicUmlsValidateCodeRoute: ApiPublicUmlsValidateCodeRoute,

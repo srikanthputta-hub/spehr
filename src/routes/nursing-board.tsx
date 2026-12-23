@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
@@ -33,7 +33,7 @@ import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
@@ -179,10 +179,7 @@ function Dashboard() {
   const [discharging, setDischarging] = useState<PatientRow | null>(null);
   const [showOnlyMedsDue, setShowOnlyMedsDue] = useState(false);
   const [bedBoardOpen, setBedBoardOpen] = useState(false);
-  const [bedCounts, setBedCounts] = useState<{ available: number; total: number }>({
-    available: 0,
-    total: 0,
-  });
+  const [bedCounts, setBedCounts] = useState<{ available: number; total: number } | null>(null);
   const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
   const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
   // Codes per admitted patient (patients.snomed_codes; conditions are read by
@@ -553,7 +550,7 @@ function Dashboard() {
   if (!ready) {
     return (
       <div className="min-h-screen grid place-items-center">
-        <Loader2 className="h-5 w-5 animate-spin text-[var(--teal)]" />
+        <Loader2 className="h-5 w-5 animate-spin text-teal" />
       </div>
     );
   }
@@ -598,14 +595,22 @@ function Dashboard() {
           <StatCard
             icon={Users}
             label="Total Patients"
-            value={`${admittedFacilityCount}`}
+            value={
+              <LoadingValue loading={loading} failed={!!fetchError}>
+                {admittedFacilityCount}
+              </LoadingValue>
+            }
             tone="navy"
             info={`Live count of rows in the patients table where facility_name = "${facility}" AND status = "Admitted" — the same query the physician board uses, refreshed via realtime.`}
           />
           <StatCard
             icon={AlertTriangle}
             label="Critical Alerts"
-            value={loading ? "—" : `${criticalAlertCount}`}
+            value={
+              <LoadingValue loading={loading} failed={!!fetchError}>
+                {criticalAlertCount}
+              </LoadingValue>
+            }
             tone={!loading && criticalAlertCount > 0 ? "red" : "navy"}
             sub={
               loading
@@ -618,14 +623,16 @@ function Dashboard() {
           <StatCard
             icon={BedDouble}
             label="Available Beds"
-            value={`${bedCounts.available}`}
+            value={<LoadingValue loading={!bedCounts}>{bedCounts?.available}</LoadingValue>}
             tone="teal"
             sub={
-              bedCounts.available === 0 && bedCounts.total > 0
-                ? `⚠ No empty beds available · 0 of ${bedCounts.total} open · click to manage`
-                : `${bedCounts.available} of ${bedCounts.total} beds open · click to manage`
+              !bedCounts
+                ? "Counting beds · click to manage"
+                : bedCounts.available === 0 && bedCounts.total > 0
+                  ? `⚠ No empty beds available · 0 of ${bedCounts.total} open · click to manage`
+                  : `${bedCounts.available} of ${bedCounts.total} beds open · click to manage`
             }
-            warn={bedCounts.available === 0 && bedCounts.total > 0}
+            warn={!!bedCounts && bedCounts.available === 0 && bedCounts.total > 0}
             interactive
             active={bedBoardOpen}
             onClick={() => setBedBoardOpen(true)}
@@ -636,7 +643,7 @@ function Dashboard() {
         <section className="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_0_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[var(--teal)]" />
+              <Activity className="h-4 w-4 text-teal" />
               <h2 className="text-sm font-semibold tracking-tight">
                 Floor Overview -&nbsp;{nurse.ward.split(" - ").pop()}
               </h2>
@@ -696,7 +703,7 @@ function Dashboard() {
                 {!loading && fetchError && (
                   <tr>
                     <td colSpan={9} className="px-5 py-10 text-center text-sm">
-                      <div className="inline-flex items-center gap-2 text-critical">
+                      <div role="alert" className="inline-flex items-center gap-2 text-critical">
                         <AlertTriangle className="h-4 w-4" />
                         Unable to load patients — {fetchError}
                       </div>
@@ -814,7 +821,7 @@ function Dashboard() {
                             <Link
                               to="/patient/$mrn"
                               params={{ mrn: p.mrn }}
-                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-[var(--navy)] hover:text-white hover:border-[var(--navy)] transition"
+                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
                             >
                               Open Chart
                               <ChevronRight className="h-3 w-3" />
@@ -874,7 +881,7 @@ function StatCard({
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
-  value: string;
+  value: ReactNode;
   sub?: string;
   tone: "navy" | "teal" | "red";
   interactive?: boolean;
@@ -884,34 +891,42 @@ function StatCard({
   info?: string;
 }) {
   const tones = {
-    navy: "bg-[var(--navy)] text-white",
-    teal: "bg-[var(--teal)] text-white",
+    navy: "bg-navy text-white",
+    teal: "bg-teal-fill text-white",
     red: "bg-red-600 text-white",
   } as const;
   const interactiveCls = interactive
-    ? "cursor-pointer transition-all duration-200 hover:scale-[1.02] hover:shadow-md active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--teal)]/50"
+    ? "cursor-pointer transition-shadow duration-200 hover:shadow-md"
     : "";
   const activeCls = active
-    ? "ring-2 ring-[var(--teal)] border-[var(--teal)] bg-[var(--teal-soft)]/40 shadow-[0_0_0_4px_rgba(20,184,166,0.12)]"
+    ? "ring-2 ring-[var(--teal)] border-teal bg-[var(--teal-soft)]/40 shadow-[0_0_0_4px_rgba(20,184,166,0.12)]"
     : "";
-  const Comp = interactive ? "button" : "div";
   return (
-    <Comp
-      type={interactive ? "button" : undefined}
-      onClick={onClick}
-      aria-pressed={interactive ? !!active : undefined}
-      className={`w-full text-left rounded-xl border border-border bg-card p-4 flex items-center gap-4 ${interactiveCls} ${activeCls}`}
+    <div
+      className={`relative w-full text-left rounded-xl border border-border bg-card p-4 flex items-center gap-4 ${interactiveCls} ${activeCls}`}
     >
       <div className={`h-11 w-11 rounded-lg grid place-items-center ${tones[tone]}`}>
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0">
         <div className="text-xs uppercase tracking-wider text-muted-foreground">
-          {label}
-          {info && <InfoHint className="ml-1.5" text={info} />}
+          {interactive ? (
+            // The button's click area is the whole card; the hint beside it stays a control of its own.
+            <button
+              type="button"
+              onClick={onClick}
+              aria-pressed={!!active}
+              className="static min-h-0 uppercase tracking-wider before:absolute before:inset-0 before:rounded-xl focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-ring"
+            >
+              {label}
+            </button>
+          ) : (
+            label
+          )}
+          {info && <InfoHint className="relative ml-1.5" text={info} />}
           {interactive && (
             <span
-              className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-wider ${active ? "bg-[var(--teal)] text-white" : "bg-secondary text-muted-foreground"}`}
+              className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-wider ${active ? "bg-teal-fill text-white" : "bg-secondary text-muted-foreground"}`}
             >
               {active ? "FILTER ON" : "FILTER"}
             </span>
@@ -930,6 +945,6 @@ function StatCard({
           )}
         </div>
       </div>
-    </Comp>
+    </div>
   );
 }

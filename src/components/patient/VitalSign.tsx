@@ -52,7 +52,7 @@ export function VitalSign({
       data-flag={flag ?? undefined}
     >
       {vitalValue(reading, vital)}
-      {unit && <span className="text-[0.8em] font-normal opacity-70"> {info.unit}</span>}
+      {unit && <span className="text-[0.8em] font-normal"> {info.unit}</span>}
       {text && <span className="text-[0.8em]"> {text}</span>}
     </span>
   );

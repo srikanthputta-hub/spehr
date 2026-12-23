@@ -6,6 +6,7 @@ import { ModuleRibbon } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility } from "@/lib/facility-context";
 import { KpiTile } from "@/components/common/KpiTile";
+import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { pageTitle } from "@/lib/page-title";
 
 export const Route = createFileRoute("/ancillary-services")({
@@ -43,6 +44,7 @@ const EMPTY: Counts = {
 function AncillaryHub() {
   const { facility } = useFacility();
   const [counts, setCounts] = useState<Counts>(EMPTY);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     let active = true;
@@ -97,6 +99,12 @@ function AncillaryHub() {
           .in("status", ["Reported", "REPORTED", "reported", "Completed"]),
       ]);
       if (!active) return;
+      // A count that could not be read is not zero.
+      const failed = [pharmPending, pharmDisp, labPend, labRes, radPend, radRep].some(
+        (r) => r.error,
+      );
+      setState(failed ? "failed" : "ready");
+      if (failed) return;
       setCounts({
         pharmacyPending: pharmPending.count ?? 0,
         pharmacyDispensed: pharmDisp.count ?? 0,
@@ -121,6 +129,12 @@ function AncillaryHub() {
     };
   }, [facility]);
 
+  const count = (n: number) => (
+    <LoadingValue loading={state === "loading"} failed={state === "failed"}>
+      {n}
+    </LoadingValue>
+  );
+
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader title="Ancillary Services" subtitle="Pharmacy · Laboratory · Radiology" />
@@ -130,18 +144,18 @@ function AncillaryHub() {
         stats={[
           {
             label: "Rx Pending",
-            value: counts.pharmacyPending,
-            tone: counts.pharmacyPending > 0 ? "warn" : "good",
+            value: count(counts.pharmacyPending),
+            tone: state !== "ready" ? "default" : counts.pharmacyPending > 0 ? "warn" : "good",
           },
           {
             label: "Lab Pending",
-            value: counts.labPending,
-            tone: counts.labPending > 0 ? "warn" : "good",
+            value: count(counts.labPending),
+            tone: state !== "ready" ? "default" : counts.labPending > 0 ? "warn" : "good",
           },
           {
             label: "Rad Pending",
-            value: counts.radPending,
-            tone: counts.radPending > 0 ? "warn" : "good",
+            value: count(counts.radPending),
+            tone: state !== "ready" ? "default" : counts.radPending > 0 ? "warn" : "good",
           },
           { label: "Mode", value: "Unified" },
         ]}
@@ -154,8 +168,8 @@ function AncillaryHub() {
             subtitle="Order verification & dispensing"
             icon={<Pill className="h-6 w-6" />}
             accent="teal"
-            pending={counts.pharmacyPending}
-            done={counts.pharmacyDispensed}
+            pending={count(counts.pharmacyPending)}
+            done={count(counts.pharmacyDispensed)}
             doneLabel="Dispensed"
           />
           <TileCard
@@ -164,8 +178,8 @@ function AncillaryHub() {
             subtitle="Specimen results & verification"
             icon={<FlaskConical className="h-6 w-6" />}
             accent="blue"
-            pending={counts.labPending}
-            done={counts.labResulted}
+            pending={count(counts.labPending)}
+            done={count(counts.labResulted)}
             doneLabel="Resulted"
           />
           <TileCard
@@ -174,8 +188,8 @@ function AncillaryHub() {
             subtitle="Imaging orders & reports"
             icon={<Scan className="h-6 w-6" />}
             accent="amber"
-            pending={counts.radPending}
-            done={counts.radReported}
+            pending={count(counts.radPending)}
+            done={count(counts.radReported)}
             doneLabel="Reported"
           />
         </div>
@@ -196,11 +210,11 @@ const ACCENT: Record<
   { iconBg: string; iconFg: string; ring: string; border: string; badge: string }
 > = {
   teal: {
-    iconBg: "bg-[#2d8a9e]/15",
-    iconFg: "text-[#2d8a9e]",
-    ring: "hover:ring-[#2d8a9e]/40",
-    border: "border-l-4 border-l-[#2d8a9e]",
-    badge: "bg-[#2d8a9e]/10 text-[#0f5766] ring-1 ring-[#2d8a9e]/25",
+    iconBg: "bg-teal/15",
+    iconFg: "text-teal",
+    ring: "hover:ring-teal/40",
+    border: "border-l-4 border-l-teal",
+    badge: "bg-teal/10 text-teal ring-1 ring-teal/25",
   },
   blue: {
     iconBg: "bg-indigo-100",
@@ -233,8 +247,8 @@ function TileCard({
   subtitle: string;
   icon: React.ReactNode;
   accent: Accent;
-  pending: number;
-  done: number;
+  pending: React.ReactNode;
+  done: React.ReactNode;
   doneLabel: string;
 }) {
   const a = ACCENT[accent];

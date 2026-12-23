@@ -59,7 +59,7 @@ export function ValueSetUsagePanel() {
   const sum = usageSummary(rows);
   return (
     <section className="space-y-2" data-testid="value-set-usage" aria-labelledby="usage-heading">
-      <h2 id="usage-heading" className="text-lg font-semibold text-[#0c2340]">
+      <h2 id="usage-heading" className="text-lg font-semibold text-navy-ink">
         Value set usage{" "}
         <span className="text-sm font-normal text-slate-500">
           ({sum.inUse} in use, {sum.idle} idle of {sum.total})

@@ -410,7 +410,7 @@ function PhysicianBoard() {
                 onClick={() => setChartView("workspace")}
                 className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
                   chartView === "workspace"
-                    ? "bg-cyan-500 text-slate-900"
+                    ? "bg-cyan-500 text-black"
                     : "bg-transparent text-cyan-100 hover:bg-cyan-900/40"
                 }`}
               >
@@ -420,7 +420,7 @@ function PhysicianBoard() {
                 onClick={() => setChartView("chart")}
                 className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
                   chartView === "chart"
-                    ? "bg-cyan-500 text-slate-900"
+                    ? "bg-cyan-500 text-black"
                     : "bg-transparent text-cyan-100 hover:bg-cyan-900/40"
                 }`}
               >
@@ -461,7 +461,11 @@ function PhysicianBoard() {
                   <TableSkeleton rows={4} columns={3} />
                 </div>
               )}
-              {error && <div className="p-4 text-xs text-critical">Unable to load — {error}</div>}
+              {error && (
+                <div role="alert" className="p-4 text-xs text-critical">
+                  Unable to load — {error}
+                </div>
+              )}
               {!loading && filteredPatients.length === 0 && !error && (
                 <EmptyState
                   className="border-0 py-8"
@@ -489,11 +493,9 @@ function PhysicianBoard() {
                       setSelectedMrn(p.mrn);
                       setActionsMrn(p.mrn);
                     }}
-                    aria-label={`Select patient ${p.first_name ?? ""} ${p.last_name ?? ""}, room ${p.room ?? "unassigned"}, ${p.diagnosis || p.chief_complaint || "no diagnosis listed"}`}
+                    aria-pressed={active}
                     className={`w-full text-left px-3 py-2.5 transition cursor-pointer ${
-                      active
-                        ? "bg-[#0c2340] text-white hover:bg-[#0c2340]/95"
-                        : "hover:bg-slate-100"
+                      active ? "bg-navy text-white hover:bg-navy/95" : "hover:bg-slate-100"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -589,7 +591,7 @@ function PhysicianBoard() {
               <div className="rounded-lg border border-slate-200 bg-white">
                 <div className="flex flex-wrap items-center gap-6 px-5 py-4">
                   <div className="flex items-center gap-3">
-                    <div className="grid place-items-center h-10 w-10 rounded-md bg-[#0c2340] text-white">
+                    <div className="grid place-items-center h-10 w-10 rounded-md bg-navy text-white">
                       <User className="h-5 w-5" />
                     </div>
                     <div>
@@ -629,7 +631,7 @@ function PhysicianBoard() {
                   <button
                     type="button"
                     {...gate("btn_refer_patient", () => setTransferOpen(true))}
-                    className="ml-auto inline-flex items-center gap-2 rounded-md bg-amber-500 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="ml-auto inline-flex items-center gap-2 rounded-md bg-navy px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <ArrowRightLeft className="h-4 w-4" />
                     🔄 Refer / Transfer Patient
@@ -641,7 +643,7 @@ function PhysicianBoard() {
               <div className="rounded-lg border border-slate-200 bg-white">
                 <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
                   <div className="flex items-center gap-2">
-                    <ClipboardList className="h-4 w-4 text-[#0c2340]" />
+                    <ClipboardList className="h-4 w-4 text-navy-ink" />
                     <h2 className="text-sm font-semibold text-slate-900">CPOE: Write New Orders</h2>
                   </div>
                   <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
@@ -763,7 +765,7 @@ function PhysicianBoard() {
                 <select
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-ink/30"
                 >
                   {TRANSFER_DESTINATIONS.map((d) => (
                     <option key={d} value={d} disabled={d === md.facility}>
@@ -798,7 +800,7 @@ function PhysicianBoard() {
             <Button
               onClick={submitTransfer}
               disabled={transferring || !selected || destination === md.facility}
-              className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+              className="bg-navy hover:bg-navy/90 text-white"
             >
               {transferring ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -909,7 +911,7 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">💊</span>
                         <span className="text-center leading-tight">Order Medication</span>
@@ -920,7 +922,7 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">🧪</span>
                         <span className="text-center leading-tight">
@@ -930,7 +932,7 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_esign_note", () => setActionsView("note"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">✍️</span>
                         <span className="text-center leading-tight">
@@ -940,7 +942,7 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_discharge_patient", () => setActionsView("discharge"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-[#0c2340] px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0c2340]/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-xl">🚪</span>
                         <span className="text-center leading-tight">
@@ -1044,7 +1046,7 @@ function PhysicianBoard() {
                       <select
                         value={disposition}
                         onChange={(e) => setDisposition(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0c2340]/30"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-ink/30"
                       >
                         <option>Discharge to Home</option>
                         <option>Transfer to ICU</option>

@@ -159,7 +159,7 @@ export function AdmitPatientModal({
   return (
     <ModalDialog
       title="Admission Case History: New Patient"
-      icon={<UserPlus className="h-4 w-4 text-[var(--teal)]" />}
+      icon={<UserPlus className="h-4 w-4 text-teal" />}
       size="4xl"
       onClose={onClose}
       onSubmit={handle}
@@ -184,7 +184,7 @@ export function AdmitPatientModal({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--teal)] hover:bg-[var(--teal)]/90 text-white px-4 h-9 text-xs font-semibold shadow-sm transition disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-4 h-9 text-xs font-semibold shadow-sm transition disabled:opacity-60"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -239,7 +239,7 @@ export function AdmitPatientModal({
                 const dob = e.target.value;
                 patch({ dob, age: ageFromDob(dob) ?? intake.age });
               }}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)]"
+              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal"
             />
           </Field>
           <Field label="Biological Sex" required className="col-span-6 sm:col-span-3">
@@ -584,7 +584,7 @@ export function AdmitPatientModal({
                     drugAllergies: [...intake.drugAllergies, { name: "", reaction: "" }],
                   })
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--teal)] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add drug allergy
               </button>
@@ -687,7 +687,7 @@ export function AdmitPatientModal({
                     currentMeds: [...intake.currentMeds, { name: "", dose: "", freq: "" }],
                   })
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--teal)] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add medication
               </button>
@@ -778,7 +778,7 @@ function Input({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)] transition placeholder:italic placeholder:text-slate-400"
+      className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition placeholder:italic placeholder:text-slate-400"
     />
   );
 }
@@ -798,7 +798,7 @@ function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-[var(--teal)] transition"
+      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition"
     >
       {options.map((o) => (
         <option key={o} value={o}>
@@ -827,7 +827,7 @@ function ChipGroup({
             key={o}
             type="button"
             onClick={() => onToggle(o)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${on ? "bg-[var(--teal)] text-white border-[var(--teal)]" : "bg-background text-slate-700 border-border hover:border-[var(--teal)]/60"}`}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${on ? "bg-teal-fill text-white border-teal" : "bg-background text-slate-700 border-border hover:border-teal/60"}`}
           >
             {o}
           </button>

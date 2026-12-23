@@ -14,6 +14,8 @@ const ADDRESSES: Record<string, string> = {
 
 export const SYNTHETIC_FOOTER = "SIMULATION · SYNTHETIC DATA — not a medical record or a bill";
 
+export const facilityAddress = (facility: string) => ADDRESSES[facility] ?? "Patient Care Services";
+
 export function PrintFrame() {
   const { facility } = useFacility();
   return (
@@ -23,9 +25,7 @@ export function PrintFrame() {
         data-testid="print-letterhead"
       >
         <div className="text-lg font-bold text-slate-900">{facility}</div>
-        <div className="text-[11px] text-slate-600">
-          {ADDRESSES[facility] ?? "Patient Care Services"}
-        </div>
+        <div className="text-[11px] text-slate-600">{facilityAddress(facility)}</div>
       </div>
       <div
         className="hidden print:block fixed bottom-1 left-0 right-0 text-center text-[9px] text-slate-500"

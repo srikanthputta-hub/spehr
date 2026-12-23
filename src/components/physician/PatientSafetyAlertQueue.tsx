@@ -204,7 +204,7 @@ export function PatientSafetyAlertQueue({
                   <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
-                      className="h-7 bg-amber-600 hover:bg-amber-700"
+                      className="h-7 bg-navy hover:bg-navy/90 text-white"
                       onClick={() => act(c, "Overridden")}
                     >
                       <Check className="h-3 w-3" /> Override

@@ -12,14 +12,13 @@ import { toast } from "sonner";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { useServerFn } from "@tanstack/react-start";
 import { backfillInvoices, generateInvoiceForMrn } from "@/lib/auto-doc.functions";
-import { fetchWithTimeout, DEFAULT_FETCH_TIMEOUT_MS } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout } from "@/lib/async-timeout";
 import { MyspehrPortalActivity } from "@/components/finance/MyspehrPortalActivity";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { KpiTile } from "@/components/common/KpiTile";
 import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
-import { severityRowVariants } from "@/components/common/SeverityRow";
-import { cn } from "@/lib/utils";
+import { LoadingValue } from "@/components/common/LoadingSkeleton";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { snomedByCpt, type ImagingOrder } from "@/lib/imaging-codes";
 import { titleHead } from "@/lib/page-title";
 
@@ -102,6 +101,7 @@ function FinanceBoard() {
     Record<string, { admission_time: string | null; discharge_time: string | null }>
   >({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -137,9 +137,14 @@ function FinanceBoard() {
           .order("issued_at", { ascending: false });
         return { data: res.data, error: res.error };
       },
-      { data: [], error: null },
+      // The first read is tried once more below, so only a later one is reported.
+      {
+        data: null,
+        error: isInitialLoad && !opts?.isRetry ? null : DATABASE_TIMEOUT,
+      },
       longTimeout ? 12_000 : DEFAULT_FETCH_TIMEOUT_MS,
     );
+    setLoadError(error ? `Unable to load invoices: ${error.message}` : null);
     if (error) toast.error(`Unable to load invoices: ${error.message}`);
     else {
       const rows = (data ?? []) as InvoiceRow[];
@@ -197,9 +202,12 @@ function FinanceBoard() {
       // "fix the connection" half of H15, as opposed to re-running the
       // whole sync pipeline redundantly on every page load.
       if (isInitialLoad && rows.length === 0 && !opts?.isRetry) {
+        initialLoadRef.current = false;
         setTimeout(() => {
           refresh({ longTimeout: true, isRetry: true });
         }, 1200);
+        // Still loading: an empty list and zero totals are not known to be true until the second read.
+        return;
       }
     }
     setLoading(false);
@@ -275,27 +283,6 @@ function FinanceBoard() {
     );
   }, [issued, balanced, search, tab]);
 
-  // L16: this table used to hard-cap at `filtered.slice(0, 150)` with no
-  // paging and no indication that a facility with more than 150
-  // issued/balanced invoices was missing rows entirely — a facility doing
-  // steady volume crosses that within days. Real pagination instead of a
-  // silent cutoff.
-  const INVOICE_PAGE_SIZE = 50;
-  const [invoicePage, setInvoicePage] = useState(1);
-  useEffect(() => {
-    setInvoicePage(1);
-  }, [tab, search]);
-  const invoiceTotalPages = Math.max(1, Math.ceil(filtered.length / INVOICE_PAGE_SIZE));
-  const invoicePageClamped = Math.min(invoicePage, invoiceTotalPages);
-  const pagedInvoices = useMemo(
-    () =>
-      filtered.slice(
-        (invoicePageClamped - 1) * INVOICE_PAGE_SIZE,
-        invoicePageClamped * INVOICE_PAGE_SIZE,
-      ),
-    [filtered, invoicePageClamped],
-  );
-
   const totalRevenue = useMemo(
     () => facilityInvoices.reduce((s, i) => s + Number(i.total ?? 0), 0),
     [facilityInvoices],
@@ -342,6 +329,90 @@ function FinanceBoard() {
     }
   };
 
+  const invoiceColumns: DataTableColumn<InvoiceRow>[] = [
+    {
+      id: "invoice",
+      header: "Invoice #",
+      value: (i) => i.invoice_no,
+      hideable: false,
+      className: "whitespace-nowrap font-mono text-xs",
+    },
+    {
+      id: "mrn",
+      header: "MRN",
+      value: (i) => i.mrn,
+      className: "whitespace-nowrap font-mono text-xs",
+    },
+    {
+      id: "patient",
+      header: "Patient",
+      value: (i) => i.patient_name,
+      hideable: false,
+      className: "font-medium text-ink",
+    },
+    {
+      id: "diagnosis",
+      header: "Primary diagnosis",
+      value: (i) => i.primary_diagnosis_icd10,
+      text: (i) =>
+        [i.primary_diagnosis_icd10, i.primary_diagnosis_display].filter(Boolean).join(" ") ||
+        "Not coded",
+      cell: (i) => <PrimaryDiagnosis invoice={i} />,
+      className: "text-xs",
+    },
+    ...(
+      [
+        ["issued", "Issued", (i) => i.issued_at],
+        ["admitted", "Admitted", (i) => patientTimes[i.mrn]?.admission_time ?? null],
+        ["discharged", "Discharged", (i) => patientTimes[i.mrn]?.discharge_time ?? null],
+      ] as [string, string, (i: InvoiceRow) => string | null][]
+    ).map(([id, header, at]) => ({
+      id,
+      header,
+      value: at,
+      text: (i: InvoiceRow) => formatDateTime(at(i)),
+      cell: (i: InvoiceRow) => formatDateTime(at(i)),
+      className: "whitespace-nowrap text-xs",
+    })),
+    {
+      id: "status",
+      header: "Status",
+      value: (i) => (i.status === "balanced" ? "Paid" : "Issued"),
+      cell: (i) => <InvoiceStatus invoice={i} />,
+    },
+    {
+      id: "total",
+      header: "Total",
+      align: "right",
+      value: (i) => Number(i.total),
+      cell: (i) => formatMoney(Number(i.total)),
+      className: "font-semibold text-ink",
+    },
+    {
+      id: "action",
+      header: "Action",
+      align: "right",
+      cell: (i) => (
+        <div className="inline-flex gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => handleRegen(i.mrn)}
+            title="Re-run charge capture for this encounter"
+            aria-label={`Re-run charge capture for invoice ${i.invoice_no}`}
+          >
+            <RefreshCw className="h-3 w-3" />
+          </Button>
+          <Button size="sm" onClick={() => setSelected(i)} className="gap-1.5">
+            <Receipt className="h-3.5 w-3.5" />
+            View Invoice
+          </Button>
+        </div>
+      ),
+    },
+  ];
+  const unknown = { loading, failed: !!loadError && invoices.length === 0 };
+
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
@@ -351,8 +422,14 @@ function FinanceBoard() {
 
       {/* KPI strip */}
       <section className="grid grid-cols-1 md:grid-cols-4 gap-4 p-6 pb-2">
-        <KpiTile value={issued.length} label="Issued Invoices · Awaiting Payment" />
-        <KpiTile value={balanced.length} label="Balanced (Paid) Invoices" />
+        <KpiTile
+          value={<LoadingValue {...unknown}>{issued.length}</LoadingValue>}
+          label="Issued Invoices · Awaiting Payment"
+        />
+        <KpiTile
+          value={<LoadingValue {...unknown}>{balanced.length}</LoadingValue>}
+          label="Balanced (Paid) Invoices"
+        />
         <div className="relative">
           {/*
             pr-10 reserves a gutter the full height of the tile for the
@@ -362,7 +439,7 @@ function FinanceBoard() {
             text under the icon instead of wrapping clear of it.
           */}
           <KpiTile
-            value={formatMoney(totalRevenue)}
+            value={<LoadingValue {...unknown}>{formatMoney(totalRevenue)}</LoadingValue>}
             label="Total Billed Revenue"
             className="pr-10"
           />
@@ -372,7 +449,11 @@ function FinanceBoard() {
           />
         </div>
         <div className="relative">
-          <KpiTile value={formatMoney(collected)} label="Collected (Paid)" className="pr-10" />
+          <KpiTile
+            value={<LoadingValue {...unknown}>{formatMoney(collected)}</LoadingValue>}
+            label="Collected (Paid)"
+            className="pr-10"
+          />
           <InfoHint
             className="absolute top-4 right-4"
             text="Sum of only FHIR Invoices with status = balanced at this facility — money actually collected, either paid by the patient via the MySPEHR portal, or settled on file after a 3-hour no-response timeout (no payment method is captured for those; they are settled by status)."
@@ -407,23 +488,26 @@ function FinanceBoard() {
               <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-xs font-semibold">
                 <button
                   type="button"
+                  aria-pressed={tab === "active"}
                   onClick={() => setTab("active")}
-                  className={`px-3 h-8 ${tab === "active" ? "bg-emerald-700 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                  className={`px-3 h-8 ${tab === "active" ? "bg-teal-fill text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
                 >
-                  Active · {issued.length}
+                  Active · <LoadingValue {...unknown}>{issued.length}</LoadingValue>
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tab === "settled"}
                   onClick={() => setTab("settled")}
-                  className={`px-3 h-8 border-l border-slate-200 ${tab === "settled" ? "bg-emerald-700 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                  className={`px-3 h-8 border-l border-slate-200 ${tab === "settled" ? "bg-teal-fill text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
                 >
-                  Settled · {balanced.length}
+                  Settled · <LoadingValue {...unknown}>{balanced.length}</LoadingValue>
                 </button>
               </div>
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
                   placeholder="Search MRN / name / invoice # / ICD-10…"
+                  aria-label="Search invoices by MRN, name, invoice number or ICD-10 code"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-8 sm:w-72"
@@ -446,138 +530,32 @@ function FinanceBoard() {
             </div>
           </div>
 
-          {loading ? (
-            <div className="p-5">
-              <TableSkeleton rows={6} columns={10} />
-            </div>
-          ) : filtered.length === 0 ? (
-            <EmptyState
-              icon={Receipt}
-              description="No invoices in this facility yet. They appear automatically once a FHIR Invoice is generated for a discharged encounter."
-            />
-          ) : (
-            <div className="scroll-feed max-h-[640px]">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 sticky top-0 z-10 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                  <tr>
-                    <th className="text-left px-4 py-2.5">Invoice #</th>
-                    <th className="text-left px-4 py-2.5">MRN</th>
-                    <th className="text-left px-4 py-2.5">Patient</th>
-                    <th className="text-left px-4 py-2.5">Primary diagnosis</th>
-                    <th className="text-left px-4 py-2.5">Issued</th>
-                    <th className="text-left px-4 py-2.5">Admitted</th>
-                    <th className="text-left px-4 py-2.5">Discharged</th>
-                    <th className="text-left px-4 py-2.5">Status</th>
-                    <th className="text-right px-4 py-2.5">Total</th>
-                    <th className="text-right px-4 py-2.5">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {pagedInvoices.map((i) => (
-                    <tr key={i.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">{i.invoice_no}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-700">{i.mrn}</td>
-                      <td className="px-4 py-3 font-medium text-slate-900">
-                        {i.patient_name ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-700">
-                        <PrimaryDiagnosis invoice={i} />
-                      </td>
-                      <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTime(i.issued_at)}
-                      </td>
-                      <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTime(patientTimes[i.mrn]?.admission_time ?? null)}
-                      </td>
-                      <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                        {formatDateTime(patientTimes[i.mrn]?.discharge_time ?? null)}
-                      </td>
-                      <td className="px-4 py-3">
-                        {i.status === "balanced" ? (
-                          <div className="inline-flex items-center gap-1">
-                            <StatusBadge
-                              status="success"
-                              label="Paid"
-                              icon={<CheckCircle2 className="h-3 w-3" />}
-                            />
-                            {i.payment_origin === "auto-pay-timeout" ? (
-                              <StatusBadge
-                                status="warning"
-                                label="Auto-paid"
-                                title="Settled on file — no portal payment within 3h of discharge, so the invoice was settled automatically; no payment method was captured."
-                              />
-                            ) : i.payment_origin === "patient-portal" ? (
-                              <StatusBadge status="info" label="Portal" />
-                            ) : i.payment_origin === "staff" ? (
-                              <StatusBadge status="neutral" label="Staff" />
-                            ) : null}
-                          </div>
-                        ) : (
-                          <StatusBadge status="warning" label="Issued" />
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900">
-                        {formatMoney(Number(i.total))}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleRegen(i.mrn)}
-                            className="gap-1"
-                            title="Re-run charge capture for this encounter"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => setSelected(i)}
-                            className="bg-emerald-700 hover:bg-emerald-800 gap-1.5"
-                          >
-                            <Receipt className="h-3.5 w-3.5" />
-                            View Invoice
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {!loading && filtered.length > 0 && (
-            <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-4 py-2 text-xs text-slate-600">
-              <span>
-                Showing {(invoicePageClamped - 1) * INVOICE_PAGE_SIZE + 1}–
-                {Math.min(invoicePageClamped * INVOICE_PAGE_SIZE, filtered.length)} of{" "}
-                {filtered.length}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 px-2 text-xs"
-                  disabled={invoicePageClamped <= 1}
-                  onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <span className="font-mono">
-                  {invoicePageClamped} / {invoiceTotalPages}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 px-2 text-xs"
-                  disabled={invoicePageClamped >= invoiceTotalPages}
-                  onClick={() => setInvoicePage((p) => Math.min(invoiceTotalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <DataTable
+            // A new list starts on its first page.
+            key={tab}
+            id="invoices"
+            label={tab === "settled" ? "Settled invoices" : "Active invoices"}
+            columns={invoiceColumns}
+            rows={filtered}
+            rowKey={(i) => i.id}
+            loading={loading}
+            error={loadError}
+            onRetry={() => void refresh({ longTimeout: true })}
+            pageSize={50}
+            csvName={`invoices-${tab}`}
+            scrollClassName="max-h-[640px]"
+            empty={
+              <EmptyState
+                className="border-0"
+                icon={Receipt}
+                description={
+                  search.trim()
+                    ? `No invoice in this list matches “${search.trim()}”.`
+                    : "No invoices in this facility yet. They appear automatically once a FHIR Invoice is generated for a discharged encounter."
+                }
+              />
+            }
+          />
         </div>
       </section>
 
@@ -602,8 +580,33 @@ function FinanceBoard() {
 
 const CHRONIC_RE = /diabet|heart failure|chf|copd|renal|chronic kidney|dialysis/i;
 
+interface CoverageGap {
+  mrn: string;
+  name: string;
+  diagnosis: string;
+}
+
+const GAP_COLUMNS: DataTableColumn<CoverageGap>[] = [
+  {
+    id: "mrn",
+    header: "MRN",
+    value: (g) => g.mrn,
+    hideable: false,
+    className: "whitespace-nowrap font-mono text-xs",
+  },
+  { id: "patient", header: "Patient", value: (g) => g.name, className: "font-medium text-ink" },
+  { id: "diagnosis", header: "Diagnosis", value: (g) => g.diagnosis },
+  {
+    id: "status",
+    header: "Status",
+    align: "right",
+    value: () => "Not Captured",
+    cell: () => <StatusBadge status="critical" label="Not Captured" />,
+  },
+];
+
 function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices: InvoiceRow[] }) {
-  const [gaps, setGaps] = useState<Array<{ mrn: string; name: string; diagnosis: string }>>([]);
+  const [gaps, setGaps] = useState<CoverageGap[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -644,7 +647,7 @@ function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices
       for (const r of ciRes?.data ?? []) {
         if (String(r.code_system) === "ICD-10") riskByInvoice.add(String(r.invoice_id));
       }
-      const rows: Array<{ mrn: string; name: string; diagnosis: string }> = [];
+      const rows: CoverageGap[] = [];
       for (const p of patRes?.data ?? []) {
         const dx = String(p.diagnosis ?? p.chief_complaint ?? "");
         if (!CHRONIC_RE.test(dx)) continue;
@@ -677,69 +680,34 @@ function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices
             />
           </h2>
         </div>
-        {loading ? (
-          <div className="p-5">
-            <TableSkeleton rows={3} columns={4} />
-          </div>
-        ) : gaps.length === 0 ? (
-          // L18: this check is narrow and correct for what it actually
-          // measures (discharged, chronic-diagnosis patients at this
-          // facility whose CURRENT invoice has no ICD-10 risk-adjustment
-          // line) — it was never wrong about that. The wording was: "No
-          // coverage gaps" reads as a system-wide, unqualified claim, and
-          // the Auto Terminologist review queue can simultaneously have a
-          // real, large backlog of open terminology gaps for entirely
-          // different consumers (Safety Alerts, HRRP, Drug-Allergy pairs,
-          // ...) that this panel never touches. Scope the message
-          // explicitly so it can't be read as "the system has no open
-          // terminology work" when it's really "this one invoice-level
-          // check passed."
-          <EmptyState description="No risk-adjustment coverage gaps on currently-displayed invoices in this facility. This checks only ICD-10-vs-published-Billing-value-set coverage on these invoices — it is not a count of all open Auto Terminologist requests system-wide (see Medical Dictionary → Auto Terminologist Activity for those)." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                <tr>
-                  <th className="text-left px-4 py-2.5">MRN</th>
-                  <th className="text-left px-4 py-2.5">Patient</th>
-                  <th className="text-left px-4 py-2.5">Diagnosis</th>
-                  <th className="text-right px-4 py-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {gaps.map((g) => (
-                  <tr key={g.mrn} className="hover:bg-slate-50">
-                    {/*
-                      Per the CSS table-rendering spec, a border set directly
-                      on a <tr> is never painted under border-collapse:
-                      separate (this table's default — it never sets
-                      border-collapse) — only td/th borders render. So the
-                      critical accent stripe goes on the first <td> instead.
-                      `-ml-px` from severityRowVariants is a margin, which
-                      also has no effect on table cells, but is harmless;
-                      `border-l-4`/`pl-3` are what actually render it. `pl-3`
-                      (not `px-4`) matches this table's other cells' 16px
-                      left inset exactly: 4px border + 12px padding = 16px.
-                    */}
-                    <td
-                      className={cn(
-                        severityRowVariants({ severity: "critical" }),
-                        "py-3 pr-4 font-mono text-xs text-slate-700",
-                      )}
-                    >
-                      {g.mrn}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-slate-900">{g.name}</td>
-                    <td className="px-4 py-3 text-slate-700">{g.diagnosis}</td>
-                    <td className="px-4 py-3 text-right">
-                      <StatusBadge status="critical" label="Not Captured" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable
+          id="coverage-gaps"
+          label="Risk adjustment coverage gaps"
+          columns={GAP_COLUMNS}
+          rows={gaps}
+          rowKey={(g) => g.mrn}
+          severity={() => "critical"}
+          loading={loading}
+          csvName="coverage-gaps"
+          empty={
+            // L18: this check is narrow and correct for what it actually
+            // measures (discharged, chronic-diagnosis patients at this
+            // facility whose CURRENT invoice has no ICD-10 risk-adjustment
+            // line) — it was never wrong about that. The wording was: "No
+            // coverage gaps" reads as a system-wide, unqualified claim, and
+            // the Auto Terminologist review queue can simultaneously have a
+            // real, large backlog of open terminology gaps for entirely
+            // different consumers (Safety Alerts, HRRP, Drug-Allergy pairs,
+            // ...) that this panel never touches. Scope the message
+            // explicitly so it can't be read as "the system has no open
+            // terminology work" when it's really "this one invoice-level
+            // check passed."
+            <EmptyState
+              className="border-0"
+              description="No risk-adjustment coverage gaps on currently-displayed invoices in this facility. This checks only ICD-10-vs-published-Billing-value-set coverage on these invoices — it is not a count of all open Auto Terminologist requests system-wide (see Medical Dictionary → Auto Terminologist Activity for those)."
+            />
+          }
+        />
       </div>
     </section>
   );
@@ -756,6 +724,26 @@ function PrimaryDiagnosis({ invoice }: { invoice: InvoiceRow }) {
       <span className="font-mono font-semibold">{invoice.primary_diagnosis_icd10}</span>{" "}
       {invoice.primary_diagnosis_display}
     </>
+  );
+}
+
+function InvoiceStatus({ invoice }: { invoice: InvoiceRow }) {
+  if (invoice.status !== "balanced") return <StatusBadge status="warning" label="Issued" />;
+  return (
+    <div className="inline-flex items-center gap-1">
+      <StatusBadge status="success" label="Paid" icon={<CheckCircle2 className="h-3 w-3" />} />
+      {invoice.payment_origin === "auto-pay-timeout" ? (
+        <StatusBadge
+          status="warning"
+          label="Auto-paid"
+          title="Settled on file — no portal payment within 3h of discharge, so the invoice was settled automatically; no payment method was captured."
+        />
+      ) : invoice.payment_origin === "patient-portal" ? (
+        <StatusBadge status="info" label="Portal" />
+      ) : invoice.payment_origin === "staff" ? (
+        <StatusBadge status="neutral" label="Staff" />
+      ) : null}
+    </div>
   );
 }
 
@@ -874,9 +862,9 @@ function BillModal({
           {/* Letterhead */}
           <div className="flex items-start justify-between border-b-2 border-slate-900 pb-5 mb-6 print:break-inside-avoid">
             <div>
-              <h1 className="font-serif text-3xl font-bold tracking-tight text-slate-900">
+              <h2 className="font-serif text-3xl font-bold tracking-tight text-slate-900">
                 {facility}
-              </h1>
+              </h2>
               <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.3em] text-slate-600">
                 Hospital Invoice · Corporate Finance & Accounts
               </p>

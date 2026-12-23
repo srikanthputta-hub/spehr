@@ -41,7 +41,7 @@ export function AdminPasscodeGate({
               if (e.key === "Enter") unlock();
             }}
             placeholder="Passcode"
-            className="w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-[#2d8a9e] focus:border-[#2d8a9e] focus:ring-2 focus:ring-[#2d8a9e]/30"
+            className="w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-teal focus:border-teal focus:ring-2 focus:ring-teal/30"
           />
           {wrong && <p className="text-[11px] font-medium text-red-600">Incorrect passcode.</p>}
         </div>

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -15,7 +15,6 @@ import {
   Wand2,
   UserPlus,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,11 +27,11 @@ import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
 import { DeskHome } from "@/components/admissions/DeskHome";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { matchesCensus } from "@/lib/census-search";
-import { fetchWithTimeout } from "@/lib/async-timeout";
-import { InfoHint } from "@/components/ui/info-hint";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { titleHead } from "@/lib/page-title";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -127,7 +126,7 @@ function AdmissionsBoard() {
     <main className="min-h-screen bg-background">
       <BoardHeader
         title="Admissions Desk"
-        subtitle={`${staff.name} · ${staff.ward} · ${bedCounts.available} of ${bedCounts.total} beds open`}
+        subtitle={`${staff.name} · ${staff.ward} · ${bedCounts.total ? `${bedCounts.available} of ${bedCounts.total} beds open` : "counting beds"}`}
       />
 
       <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-4 md:px-5 md:py-6">
@@ -136,7 +135,11 @@ function AdmissionsBoard() {
         <div style={{ display: tab === "roster" ? "block" : "none" }}>
           <RosterTab facility={facility} />
         </div>
-        {tab === "scheduling" && <SchedulingTab facility={facility} />}
+        {tab === "scheduling" && (
+          <ClientOnly>
+            <SchedulingTab facility={facility} />
+          </ClientOnly>
+        )}
         {(tab === "admit" || tab === "beds") && (
           <div className="rounded-xl border border-dashed border-border bg-card/40 p-10 text-center text-sm text-muted-foreground">
             Opening {tab === "admit" ? "admission form" : "bed board"}…
@@ -171,9 +174,75 @@ interface EncounterRow {
   diagnosis: string | null;
 }
 
+type RosterPatient = Pick<
+  Database["public"]["Tables"]["patients"]["Row"],
+  | "mrn"
+  | "first_name"
+  | "last_name"
+  | "dob"
+  | "address"
+  | "status"
+  | "admission_time"
+  | "discharge_time"
+  | "room"
+  | "chief_complaint"
+  | "diagnosis"
+>;
+
+const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
+  {
+    id: "mrn",
+    header: "MRN",
+    value: (r) => r.mrn,
+    hideable: false,
+    className: "whitespace-nowrap font-mono",
+  },
+  {
+    id: "name",
+    header: "Patient",
+    value: (r) => r.name || null,
+    hideable: false,
+    className: "font-semibold text-ink",
+  },
+  { id: "room", header: "Room", value: (r) => r.room, className: "whitespace-nowrap font-mono" },
+  {
+    id: "diagnosis",
+    header: "Diagnosis / Complaint",
+    value: (r) => r.diagnosis ?? r.complaint,
+    className: "max-w-[260px] truncate",
+    cell: (r) => <span title={r.complaint ?? undefined}>{r.diagnosis ?? r.complaint ?? "—"}</span>,
+  },
+  {
+    id: "dob",
+    header: "Date of Birth",
+    value: (r) => r.dob,
+    text: (r) => formatDate(r.dob),
+    cell: (r) => formatDate(r.dob),
+    className: "whitespace-nowrap",
+  },
+  { id: "address", header: "Address", value: (r) => r.address },
+  {
+    id: "admitted",
+    header: "Admitted",
+    value: (r) => r.start,
+    text: (r) => formatDateTime(r.start),
+    cell: (r) => formatDateTime(r.start),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "discharged",
+    header: "Discharged",
+    value: (r) => r.end,
+    text: (r) => formatDateTime(r.end),
+    cell: (r) => formatDateTime(r.end),
+    className: "whitespace-nowrap",
+  },
+];
+
 function RosterTab({ facility }: { facility: string }) {
   const [rows, setRows] = useState<EncounterRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const initialLoadRef = useRef(true);
 
@@ -182,7 +251,10 @@ function RosterTab({ facility }: { facility: string }) {
     // status = 'Admitted' → FHIR Encounter.status = in-progress
     // status = 'Discharged' → FHIR Encounter.status = finished
     if (initialLoadRef.current) setLoading(true);
-    const { data } = await fetchWithTimeout(
+    const { data, error } = await fetchWithTimeout<{
+      data: RosterPatient[] | null;
+      error: { message: string } | null;
+    }>(
       async () => {
         const res = await supabase
           .from("patients")
@@ -194,26 +266,13 @@ function RosterTab({ facility }: { facility: string }) {
           .limit(150);
         return { data: res.data, error: res.error };
       },
-      {
-        data: [] as Array<
-          Pick<
-            Database["public"]["Tables"]["patients"]["Row"],
-            | "mrn"
-            | "first_name"
-            | "last_name"
-            | "dob"
-            | "address"
-            | "status"
-            | "admission_time"
-            | "discharge_time"
-            | "room"
-            | "chief_complaint"
-            | "diagnosis"
-          >
-        >,
-        error: null,
-      },
+      { data: null, error: DATABASE_TIMEOUT },
     );
+    setLoadError(error ? `Could not load the census: ${error.message}.` : null);
+    if (error) {
+      setLoading(false);
+      return;
+    }
     const mapped: EncounterRow[] = (data ?? []).map((p) => ({
       mrn: p.mrn,
       name: `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim(),
@@ -269,7 +328,7 @@ function RosterTab({ facility }: { facility: string }) {
     <section className="rounded-xl border border-border bg-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 min-h-12 border-b border-border bg-secondary/40 md:px-5">
         <div className="flex items-center gap-2">
-          <ClipboardList className="h-4 w-4 text-[var(--teal)]" />
+          <ClipboardList className="h-4 w-4 text-teal" />
           <h2 className="text-sm font-semibold">Patient Census</h2>
         </div>
         <div className="flex items-center gap-2">
@@ -287,76 +346,33 @@ function RosterTab({ facility }: { facility: string }) {
             onClick={load}
             className="ml-2 inline-grid place-items-center h-8 w-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
             title="Refresh"
+            aria-label="Refresh the census"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-      <div className="scroll-feed">
-        <table className="w-full text-[12.5px]">
-          <thead className="sticky top-0 z-10">
-            <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300">
-              <th className="px-3 py-2 font-bold">MRN</th>
-              <th className="px-3 py-2 font-bold">Patient</th>
-              <th className="px-3 py-2 font-bold">Room</th>
-              <th className="px-3 py-2 font-bold">Diagnosis / Complaint</th>
-              <th className="px-3 py-2 font-bold">Date of Birth</th>
-              <th className="px-3 py-2 font-bold">Address</th>
-              <th className="px-3 py-2 font-bold">Admitted</th>
-              <th className="px-3 py-2 font-bold">Discharged</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && (
-              <tr>
-                <td colSpan={8} className="px-5 py-4">
-                  <TableSkeleton rows={5} columns={8} />
-                </td>
-              </tr>
-            )}
-            {!loading && filtered.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-5 py-10">
-                  <EmptyState
-                    description={
-                      rows.length === 0
-                        ? "No patients on the census. New admissions appear here automatically."
-                        : `No matches for “${query.trim()}”.`
-                    }
-                  />
-                </td>
-              </tr>
-            )}
-            {!loading &&
-              filtered.map((r, i) => (
-                <tr
-                  key={r.mrn + r.status}
-                  className={`border-b border-slate-200 hover:bg-[var(--teal-soft)]/40 transition ${i % 2 === 1 ? "bg-slate-50/60" : "bg-white"}`}
-                >
-                  <td className="px-3 py-2 font-mono text-slate-700">{r.mrn}</td>
-                  <td className="px-3 py-2 font-semibold text-slate-900">{r.name || "—"}</td>
-                  <td className="px-3 py-2 font-mono text-slate-700">{r.room ?? "—"}</td>
-                  <td
-                    className="max-w-[260px] truncate px-3 py-2 text-slate-700"
-                    title={r.complaint ?? undefined}
-                  >
-                    {r.diagnosis ?? r.complaint ?? "—"}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
-                    {formatDate(r.dob)}
-                  </td>
-                  <td className="px-3 py-2 text-slate-700">{r.address ?? "—"}</td>
-                  <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {formatDateTime(r.start)}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {formatDateTime(r.end)}
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        id="census"
+        label="Patient census"
+        columns={ROSTER_COLUMNS}
+        rows={filtered}
+        rowKey={(r) => r.mrn + r.status}
+        loading={loading}
+        error={loadError}
+        onRetry={load}
+        csvName="patient-census"
+        empty={
+          <EmptyState
+            className="border-0"
+            description={
+              rows.length === 0
+                ? "No patients on the census. New admissions appear here automatically."
+                : `No matches for “${query.trim()}”.`
+            }
+          />
+        }
+      />
     </section>
   );
 }
@@ -579,7 +595,7 @@ function SchedulingTab({ facility }: { facility: string }) {
       <section className="rounded-xl border border-border bg-card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
           <div className="flex items-center gap-2">
-            <CalendarClock className="h-4 w-4 text-[var(--teal)]" />
+            <CalendarClock className="h-4 w-4 text-teal" />
             <h2 className="text-sm font-semibold">Upcoming Appointments</h2>
           </div>
           <div className="flex items-center gap-2">
@@ -588,7 +604,7 @@ function SchedulingTab({ facility }: { facility: string }) {
                 onClick={() => setScheduleView("list")}
                 className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-7 text-[11px] font-semibold transition ${
                   scheduleView === "list"
-                    ? "bg-[var(--teal)] text-white"
+                    ? "bg-teal-fill text-white"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
@@ -598,7 +614,7 @@ function SchedulingTab({ facility }: { facility: string }) {
                 onClick={() => setScheduleView("calendar")}
                 className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-7 text-[11px] font-semibold transition ${
                   scheduleView === "calendar"
-                    ? "bg-[var(--teal)] text-white"
+                    ? "bg-teal-fill text-white"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
@@ -607,7 +623,7 @@ function SchedulingTab({ facility }: { facility: string }) {
             </div>
             <button
               onClick={() => setOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--teal)] hover:bg-[var(--teal)]/90 text-white px-3 h-8 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-8 text-xs font-semibold"
             >
               <Plus className="h-3.5 w-3.5" /> Book Appointment
             </button>
@@ -656,7 +672,7 @@ function SchedulingTab({ facility }: { facility: string }) {
                   <div className="relative h-full w-full">
                     <CalendarDayButton {...dayButtonProps} />
                     {dayButtonProps.modifiers.hasAppt && (
-                      <span className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-[var(--teal)]" />
+                      <span className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-teal-fill" />
                     )}
                   </div>
                 ),
@@ -779,7 +795,12 @@ function AppointmentTable({
     return d.toISOString().slice(0, 16);
   };
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label="Appointments, scrolls sideways"
+      tabIndex={0}
+      className="overflow-x-auto"
+    >
       <table className="w-full text-[12.5px]">
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300">
@@ -871,7 +892,7 @@ function AppointmentTable({
                           <>
                             <button
                               onClick={() => onUpdateStatus(r.id, "booked")}
-                              className="rounded-md bg-emerald-600 hover:bg-emerald-700 text-white px-2 h-7 text-[11px] font-semibold"
+                              className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-2 h-7 text-[11px] font-semibold"
                               title="Confirm patient-requested appointment"
                             >
                               Confirm
@@ -944,7 +965,7 @@ function AppointmentTable({
                             await onReschedule(r.id, editStart, editEnd);
                             setEditing(null);
                           }}
-                          className="rounded-md bg-[var(--teal)] hover:bg-[var(--teal)]/90 text-white px-3 h-8 text-xs font-semibold"
+                          className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-8 text-xs font-semibold"
                         >
                           Save & Confirm
                         </button>
@@ -1200,7 +1221,7 @@ function BookAppointmentModal({
   return (
     <ModalDialog
       title="Book Appointment"
-      icon={<CalendarClock className="h-4 w-4 text-[var(--teal)]" />}
+      icon={<CalendarClock className="h-4 w-4 text-teal" />}
       description={`${facility}. Times are in your browser's time zone.`}
       size="xl"
       onClose={onClose}
@@ -1218,7 +1239,7 @@ function BookAppointmentModal({
             type="button"
             onClick={() => void autoFillFromExistingPatient()}
             disabled={looking}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--teal)]/40 bg-[var(--teal-soft)] text-[var(--teal)] hover:bg-[var(--teal)]/10 px-3 h-9 text-xs font-semibold disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md border border-teal/40 bg-[var(--teal-soft)] text-teal hover:bg-[var(--teal)]/10 px-3 h-9 text-xs font-semibold disabled:opacity-60"
             title="Pick a random existing patient at this facility and fill realistic details"
           >
             {looking ? (
@@ -1231,7 +1252,7 @@ function BookAppointmentModal({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--teal)] hover:bg-[var(--teal)]/90 text-white px-4 h-9 text-xs font-semibold shadow-sm disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-4 h-9 text-xs font-semibold shadow-sm disabled:opacity-60"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

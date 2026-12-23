@@ -158,7 +158,7 @@ export function QaGovernanceQueue({ onCountChange }: { onCountChange?: (count: n
                     <div className="flex gap-1.5">
                       <Button
                         size="sm"
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="bg-teal-fill hover:bg-teal-fill/90 text-white"
                         disabled={busy === it.id}
                         onClick={() => approve(it.id)}
                       >

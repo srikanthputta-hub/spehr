@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  ClientOnly,
   Outlet,
   Link,
   createRootRouteWithContext,
@@ -26,6 +27,7 @@ import { useCdsSuggestionsWatcher } from "@/hooks/useCdsSuggestionsWatcher";
 import { startLocalGcSweeper } from "@/lib/local-gc";
 import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { THEME_SCRIPT } from "@/lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -136,8 +138,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The head script adds the theme class before React runs, so this one attribute may differ from the server's.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -181,7 +185,12 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <FacilityProvider>
-        {!isOfficeRoute && <ClinicalAutomation />}
+        {/* After hydration only: the engines must start from the saved automation switch, never from the server's default. */}
+        {!isOfficeRoute && (
+          <ClientOnly>
+            <ClinicalAutomation />
+          </ClientOnly>
+        )}
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
         {isOfficeRoute ? (

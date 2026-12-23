@@ -479,7 +479,7 @@ export function CrossMapStudio() {
             </Select>
           </div>
           <Button
-            className="h-9 bg-[#0c2340] hover:bg-[#0c2340]/90"
+            className="h-9 bg-navy hover:bg-navy/90 text-white"
             onClick={translate}
             disabled={running}
           >
@@ -580,7 +580,7 @@ export function CrossMapStudio() {
             size="sm"
             onClick={runBatch}
             disabled={batchRunning}
-            className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+            className="bg-navy hover:bg-navy/90 text-white"
           >
             {batchRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "▶"} Run Batch
             Crosswalk

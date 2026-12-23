@@ -261,7 +261,7 @@ export function BedManagementBoard({
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogFullScreen>
-        <div className="on-dark relative flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-slate-700 bg-[#0c2340] px-4 py-2 pr-24 text-white md:px-6 md:pr-28">
+        <div className="on-dark relative flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-slate-700 bg-navy px-4 py-2 pr-24 text-white md:px-6 md:pr-28">
           <div>
             <DialogDescription className="text-[11px] text-white/75">
               Unit bed allocation

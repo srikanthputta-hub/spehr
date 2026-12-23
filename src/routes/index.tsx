@@ -146,7 +146,7 @@ function LoginScreen() {
                 onClick={() => setView("clinical")}
                 className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] px-5 py-4 text-left shadow-lg shadow-black/30 hover:border-[#5cbdb9]/40 hover:bg-white/[0.06] transition cursor-pointer group"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#2d8a9e]/15 text-[#5cbdb9]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal/15 text-[#5cbdb9]">
                   <Stethoscope className="h-5 w-5" />
                 </span>
                 <span className="flex-1">
@@ -189,7 +189,7 @@ function LoginScreen() {
                     <SelectItem
                       key={r.value}
                       value={r.value}
-                      className="focus:bg-[#2d8a9e]/20 focus:text-slate-50"
+                      className="focus:bg-teal/20 focus:text-slate-50"
                     >
                       <span className="font-medium">{r.label}</span>
                       <span className="ml-2 text-[11px] text-[#5cbdb9]">{r.abbrev}</span>
@@ -235,7 +235,7 @@ function LoginScreen() {
               type="button"
               onClick={handleLaunch}
               disabled={!role}
-              className="mt-5 w-full inline-flex items-center justify-center gap-2 h-11 rounded-md bg-[#2d8a9e] text-white font-semibold text-sm shadow-lg shadow-[#2d8a9e]/20 hover:bg-[#34a0b6] transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5cbdb9]/60"
+              className="mt-5 w-full inline-flex items-center justify-center gap-2 h-11 rounded-md bg-teal-fill text-white font-semibold text-sm shadow-lg shadow-teal/20 hover:bg-teal-fill/90 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5cbdb9]/60"
             >
               Launch Clinical Workspace
               <ArrowRight className="h-4 w-4" />

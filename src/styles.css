@@ -2,7 +2,14 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/* Dark is a screen theme only: paper is always printed light. */
+@custom-variant dark {
+  @media not print {
+    &:is(.dark *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -45,6 +52,233 @@
   --color-neutral: var(--neutral);
   --color-neutral-soft: var(--neutral-soft);
 
+  /* Brand fills (dark in both themes, white text) and brand-coloured text. */
+  --color-navy-ink: var(--navy-ink);
+  --color-teal-fill: var(--teal-fill);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  /* Tailwind's own palette names resolve to the tokens too, so a screen that says bg-white or text-slate-600 follows
+     the theme. The mapping is per use: "slate-900" as text is ink, but as a fill it stays a dark bar with white text.
+     Shades that are not listed (text-slate-100, bg-slate-700, bg-emerald-500 ...) keep Tailwind's value. */
+  --background-color-white: var(--surface);
+  --background-color-slate-50: var(--surface-2);
+  --background-color-slate-100: var(--surface-3);
+  --background-color-slate-200: var(--surface-4);
+  --text-color-slate-950: var(--ink);
+  --text-color-slate-900: var(--ink);
+  --text-color-slate-800: var(--ink);
+  --text-color-slate-700: var(--ink-2);
+  --text-color-slate-600: var(--ink-2);
+  --text-color-slate-500: var(--ink-3);
+  --text-color-slate-400: var(--ink-3);
+  --border-color-slate-100: var(--line);
+  --border-color-slate-200: var(--line);
+  --border-color-slate-300: var(--line-strong);
+  --border-color-slate-400: var(--line-strong);
+  --ring-color-slate-200: var(--line);
+  --ring-color-slate-300: var(--line-strong);
+  --text-color-emerald-500: var(--success);
+  --text-color-emerald-600: var(--success);
+  --text-color-emerald-700: var(--success);
+  --text-color-emerald-800: var(--success);
+  --text-color-emerald-900: var(--success);
+  --text-color-emerald-950: var(--success);
+  --background-color-emerald-50: var(--success-soft);
+  --background-color-emerald-100: var(--success-soft);
+  --border-color-emerald-100: var(--success-line);
+  --border-color-emerald-200: var(--success-line);
+  --border-color-emerald-300: var(--success-line);
+  --text-color-green-500: var(--success);
+  --text-color-green-600: var(--success);
+  --text-color-green-700: var(--success);
+  --text-color-green-800: var(--success);
+  --text-color-green-900: var(--success);
+  --text-color-green-950: var(--success);
+  --background-color-green-50: var(--success-soft);
+  --background-color-green-100: var(--success-soft);
+  --border-color-green-100: var(--success-line);
+  --border-color-green-200: var(--success-line);
+  --border-color-green-300: var(--success-line);
+  --text-color-lime-500: var(--success);
+  --text-color-lime-600: var(--success);
+  --text-color-lime-700: var(--success);
+  --text-color-lime-800: var(--success);
+  --text-color-lime-900: var(--success);
+  --text-color-lime-950: var(--success);
+  --background-color-lime-50: var(--success-soft);
+  --background-color-lime-100: var(--success-soft);
+  --border-color-lime-100: var(--success-line);
+  --border-color-lime-200: var(--success-line);
+  --border-color-lime-300: var(--success-line);
+  --text-color-amber-500: var(--warning);
+  --text-color-amber-600: var(--warning);
+  --text-color-amber-700: var(--warning);
+  --text-color-amber-800: var(--warning);
+  --text-color-amber-900: var(--warning);
+  --text-color-amber-950: var(--warning);
+  --background-color-amber-50: var(--warning-soft);
+  --background-color-amber-100: var(--warning-soft);
+  --border-color-amber-100: var(--warning-line);
+  --border-color-amber-200: var(--warning-line);
+  --border-color-amber-300: var(--warning-line);
+  --text-color-yellow-500: var(--warning);
+  --text-color-yellow-600: var(--warning);
+  --text-color-yellow-700: var(--warning);
+  --text-color-yellow-800: var(--warning);
+  --text-color-yellow-900: var(--warning);
+  --text-color-yellow-950: var(--warning);
+  --background-color-yellow-50: var(--warning-soft);
+  --background-color-yellow-100: var(--warning-soft);
+  --border-color-yellow-100: var(--warning-line);
+  --border-color-yellow-200: var(--warning-line);
+  --border-color-yellow-300: var(--warning-line);
+  --text-color-orange-500: var(--warning);
+  --text-color-orange-600: var(--warning);
+  --text-color-orange-700: var(--warning);
+  --text-color-orange-800: var(--warning);
+  --text-color-orange-900: var(--warning);
+  --text-color-orange-950: var(--warning);
+  --background-color-orange-50: var(--warning-soft);
+  --background-color-orange-100: var(--warning-soft);
+  --border-color-orange-100: var(--warning-line);
+  --border-color-orange-200: var(--warning-line);
+  --border-color-orange-300: var(--warning-line);
+  --text-color-red-500: var(--critical);
+  --text-color-red-600: var(--critical);
+  --text-color-red-700: var(--critical);
+  --text-color-red-800: var(--critical);
+  --text-color-red-900: var(--critical);
+  --text-color-red-950: var(--critical);
+  --background-color-red-50: var(--critical-soft);
+  --background-color-red-100: var(--critical-soft);
+  --border-color-red-100: var(--critical-line);
+  --border-color-red-200: var(--critical-line);
+  --border-color-red-300: var(--critical-line);
+  --text-color-rose-500: var(--critical);
+  --text-color-rose-600: var(--critical);
+  --text-color-rose-700: var(--critical);
+  --text-color-rose-800: var(--critical);
+  --text-color-rose-900: var(--critical);
+  --text-color-rose-950: var(--critical);
+  --background-color-rose-50: var(--critical-soft);
+  --background-color-rose-100: var(--critical-soft);
+  --border-color-rose-100: var(--critical-line);
+  --border-color-rose-200: var(--critical-line);
+  --border-color-rose-300: var(--critical-line);
+  --text-color-sky-500: var(--info);
+  --text-color-sky-600: var(--info);
+  --text-color-sky-700: var(--info);
+  --text-color-sky-800: var(--info);
+  --text-color-sky-900: var(--info);
+  --text-color-sky-950: var(--info);
+  --background-color-sky-50: var(--info-soft);
+  --background-color-sky-100: var(--info-soft);
+  --border-color-sky-100: var(--info-line);
+  --border-color-sky-200: var(--info-line);
+  --border-color-sky-300: var(--info-line);
+  --text-color-blue-500: var(--info);
+  --text-color-blue-600: var(--info);
+  --text-color-blue-700: var(--info);
+  --text-color-blue-800: var(--info);
+  --text-color-blue-900: var(--info);
+  --text-color-blue-950: var(--info);
+  --background-color-blue-50: var(--info-soft);
+  --background-color-blue-100: var(--info-soft);
+  --border-color-blue-100: var(--info-line);
+  --border-color-blue-200: var(--info-line);
+  --border-color-blue-300: var(--info-line);
+  --text-color-cyan-500: var(--info);
+  --text-color-cyan-600: var(--info);
+  --text-color-cyan-700: var(--info);
+  --text-color-cyan-800: var(--info);
+  --text-color-cyan-900: var(--info);
+  --text-color-cyan-950: var(--info);
+  --background-color-cyan-50: var(--info-soft);
+  --background-color-cyan-100: var(--info-soft);
+  --border-color-cyan-100: var(--info-line);
+  --border-color-cyan-200: var(--info-line);
+  --border-color-cyan-300: var(--info-line);
+  --text-color-violet-500: var(--violet-ink);
+  --text-color-violet-600: var(--violet-ink);
+  --text-color-violet-700: var(--violet-ink);
+  --text-color-violet-800: var(--violet-ink);
+  --text-color-violet-900: var(--violet-ink);
+  --text-color-violet-950: var(--violet-ink);
+  --background-color-violet-50: var(--violet-soft);
+  --background-color-violet-100: var(--violet-soft);
+  --border-color-violet-100: var(--violet-line);
+  --border-color-violet-200: var(--violet-line);
+  --border-color-violet-300: var(--violet-line);
+  --text-color-purple-500: var(--violet-ink);
+  --text-color-purple-600: var(--violet-ink);
+  --text-color-purple-700: var(--violet-ink);
+  --text-color-purple-800: var(--violet-ink);
+  --text-color-purple-900: var(--violet-ink);
+  --text-color-purple-950: var(--violet-ink);
+  --background-color-purple-50: var(--violet-soft);
+  --background-color-purple-100: var(--violet-soft);
+  --border-color-purple-100: var(--violet-line);
+  --border-color-purple-200: var(--violet-line);
+  --border-color-purple-300: var(--violet-line);
+  --text-color-indigo-500: var(--violet-ink);
+  --text-color-indigo-600: var(--violet-ink);
+  --text-color-indigo-700: var(--violet-ink);
+  --text-color-indigo-800: var(--violet-ink);
+  --text-color-indigo-900: var(--violet-ink);
+  --text-color-indigo-950: var(--violet-ink);
+  --background-color-indigo-50: var(--violet-soft);
+  --background-color-indigo-100: var(--violet-soft);
+  --border-color-indigo-100: var(--violet-line);
+  --border-color-indigo-200: var(--violet-line);
+  --border-color-indigo-300: var(--violet-line);
+  --text-color-fuchsia-500: var(--violet-ink);
+  --text-color-fuchsia-600: var(--violet-ink);
+  --text-color-fuchsia-700: var(--violet-ink);
+  --text-color-fuchsia-800: var(--violet-ink);
+  --text-color-fuchsia-900: var(--violet-ink);
+  --text-color-fuchsia-950: var(--violet-ink);
+  --background-color-fuchsia-50: var(--violet-soft);
+  --background-color-fuchsia-100: var(--violet-soft);
+  --border-color-fuchsia-100: var(--violet-line);
+  --border-color-fuchsia-200: var(--violet-line);
+  --border-color-fuchsia-300: var(--violet-line);
+  --text-color-pink-500: var(--violet-ink);
+  --text-color-pink-600: var(--violet-ink);
+  --text-color-pink-700: var(--violet-ink);
+  --text-color-pink-800: var(--violet-ink);
+  --text-color-pink-900: var(--violet-ink);
+  --text-color-pink-950: var(--violet-ink);
+  --background-color-pink-50: var(--violet-soft);
+  --background-color-pink-100: var(--violet-soft);
+  --border-color-pink-100: var(--violet-line);
+  --border-color-pink-200: var(--violet-line);
+  --border-color-pink-300: var(--violet-line);
+  --text-color-teal-500: var(--teal);
+  --text-color-teal-600: var(--teal);
+  --text-color-teal-700: var(--teal);
+  --text-color-teal-800: var(--teal);
+  --text-color-teal-900: var(--teal);
+  --text-color-teal-950: var(--teal);
+  --background-color-teal-50: var(--teal-soft);
+  --background-color-teal-100: var(--teal-soft);
+  --border-color-teal-100: var(--teal-line);
+  --border-color-teal-200: var(--teal-line);
+  --border-color-teal-300: var(--teal-line);
+  /* White text on these fills stays above 4.5:1. */
+  --background-color-emerald-600: var(--color-emerald-700);
+  --background-color-amber-600: var(--color-amber-700);
+  --background-color-red-600: var(--color-red-700);
+  --background-color-rose-600: var(--color-rose-700);
+  --background-color-sky-600: var(--color-sky-700);
+
+
   /* Network dashboard. Defined under .nd-root only (see below). */
   --color-nd-bg: var(--nd-bg);
   --color-nd-card: var(--nd-card);
@@ -65,93 +299,181 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", monospace;
 }
 
+/* Layout values, the same in both themes. */
 :root {
   /* Height of the simulation notice (SimulationStrip). Sticky headers and dialogs sit below it. */
   --sim-strip-h: 1.5rem;
   --radius: 0.625rem;
-  /* Clinical light mode */
-  --background: oklch(0.99 0.003 240);
+}
+/* On a phone the strip is as tall as a finger, because it holds the theme switch. */
+@media (max-width: 767px) and (pointer: coarse) {
+  :root {
+    --sim-strip-h: 2.75rem;
+  }
+}
+
+/*
+ * Colour tokens. Every text/background pair in src/lib/theme-tokens.ts is checked for WCAG AA in both themes by
+ * theme-tokens.test.ts, which reads the values from this file, so keep them as plain oklch() or #hex.
+ *
+ * success / warning / critical / info carry clinical severity and nothing else. Buttons, links and selection use the
+ * brand tokens (navy, teal). The network dashboard has its own theme switch, so it restates the light values.
+ */
+:root,
+.nd-root {
+  color-scheme: light;
+  --background: oklch(0.985 0.003 240);
   --foreground: oklch(0.22 0.04 260);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.22 0.04 260);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.22 0.04 260);
 
-  /* Deep navy #0F172A */
-  --navy: oklch(0.24 0.04 260);
-  --primary: oklch(0.24 0.04 260);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.984 0.003 248);
+  --surface-3: oklch(0.965 0.006 248);
+  --surface-4: oklch(0.925 0.012 256);
+  --ink: oklch(0.22 0.04 260);
+  --ink-2: oklch(0.4 0.035 258);
+  --ink-3: oklch(0.5 0.03 258);
+  --line: oklch(0.925 0.012 256);
+  --line-strong: oklch(0.86 0.02 254);
+
+  /* Brand. navy and teal-fill are fills under white text in both themes; navy-ink and teal are their text forms. */
+  --navy: oklch(0.255 0.066 256);
+  --navy-ink: oklch(0.255 0.066 256);
+  --teal: oklch(0.5 0.088 195);
+  --teal-fill: oklch(0.5 0.088 195);
+  --teal-soft: oklch(0.94 0.03 195);
+  --teal-line: oklch(0.84 0.06 195);
+  --violet-ink: oklch(0.45 0.18 290);
+  --violet-soft: oklch(0.95 0.025 295);
+  --violet-line: oklch(0.86 0.06 295);
+
+  --primary: oklch(0.255 0.066 256);
   --primary-foreground: oklch(0.99 0.003 240);
-
-  /* Medical teal #0D9488 */
-  --teal: oklch(0.62 0.11 190);
-  --teal-soft: oklch(0.92 0.04 190);
-  --accent: oklch(0.62 0.11 190);
-  --accent-foreground: oklch(1 0 0);
-
+  --accent: oklch(0.94 0.03 195);
+  --accent-foreground: oklch(0.255 0.066 256);
   --secondary: oklch(0.96 0.01 240);
   --secondary-foreground: oklch(0.24 0.04 260);
   --muted: oklch(0.96 0.01 240);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --destructive: oklch(0.58 0.22 27);
+  --muted-foreground: oklch(0.5 0.03 258);
+  --destructive: oklch(0.52 0.2 27);
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.92 0.01 240);
-  --input: oklch(0.92 0.01 240);
-  --ring: oklch(0.62 0.11 190);
+  --input: oklch(0.86 0.02 254);
+  --ring: oklch(0.5 0.088 195);
 
-  /* Semantic/status tier — light mode. Distinct hues from brand (navy 260 / teal 190). */
-  --success: oklch(0.52 0.14 145);
-  --success-soft: oklch(0.94 0.045 145);
-  --warning: oklch(0.6 0.16 70);
-  --warning-soft: oklch(0.95 0.06 70);
-  /* Critical shares the destructive hue/lightness so status badges and
-     destructive actions read as the same "danger" color across the app. */
-  --critical: oklch(0.58 0.22 27);
-  --critical-soft: oklch(0.94 0.06 27);
-  --info: oklch(0.58 0.13 240);
-  --info-soft: oklch(0.94 0.04 240);
-  --neutral: oklch(0.5 0.02 260);
-  --neutral-soft: oklch(0.94 0.01 260);
+  /* Clinical severity. */
+  --success: oklch(0.46 0.12 148);
+  --success-soft: oklch(0.95 0.035 150);
+  --success-line: oklch(0.86 0.07 150);
+  --warning: oklch(0.49 0.115 60);
+  --warning-soft: oklch(0.965 0.04 80);
+  --warning-line: oklch(0.86 0.09 78);
+  --critical: oklch(0.5 0.19 27);
+  --critical-soft: oklch(0.955 0.025 25);
+  --critical-line: oklch(0.86 0.07 25);
+  --info: oklch(0.47 0.11 240);
+  --info-soft: oklch(0.955 0.022 235);
+  --info-line: oklch(0.85 0.06 235);
+  --neutral: oklch(0.46 0.03 258);
+  --neutral-soft: oklch(0.95 0.008 258);
 }
 
-.dark {
-  /* Clinical dark mode — same token names, different OKLCH lightness only. */
-  --background: oklch(0.17 0.02 260);
-  --foreground: oklch(0.95 0.005 240);
-  --card: oklch(0.21 0.025 260);
-  --card-foreground: oklch(0.95 0.005 240);
-  --popover: oklch(0.21 0.025 260);
-  --popover-foreground: oklch(0.95 0.005 240);
+@media screen {
+  .dark {
+    color-scheme: dark;
+    --background: oklch(0.17 0.02 260);
+    --foreground: oklch(0.94 0.008 250);
+    --card: oklch(0.215 0.024 260);
+    --card-foreground: oklch(0.94 0.008 250);
+    --popover: oklch(0.235 0.026 260);
+    --popover-foreground: oklch(0.94 0.008 250);
 
-  --navy: oklch(0.82 0.03 260);
-  --primary: oklch(0.82 0.03 260);
-  --primary-foreground: oklch(0.17 0.02 260);
+    --surface: oklch(0.215 0.024 260);
+    --surface-2: oklch(0.24 0.025 260);
+    --surface-3: oklch(0.275 0.027 260);
+    --surface-4: oklch(0.34 0.028 260);
+    --ink: oklch(0.94 0.008 250);
+    --ink-2: oklch(0.84 0.015 252);
+    --ink-3: oklch(0.74 0.02 254);
+    --line: oklch(0.32 0.025 260);
+    --line-strong: oklch(0.42 0.028 260);
 
-  --teal: oklch(0.72 0.11 190);
-  --teal-soft: oklch(0.3 0.06 190);
-  --accent: oklch(0.72 0.11 190);
-  --accent-foreground: oklch(0.12 0.02 260);
+    --navy: oklch(0.31 0.06 256);
+    --navy-ink: oklch(0.84 0.06 250);
+    --teal: oklch(0.78 0.1 195);
+    --teal-fill: oklch(0.49 0.085 195);
+    --teal-soft: oklch(0.3 0.045 195);
+    --teal-line: oklch(0.42 0.06 195);
+    --violet-ink: oklch(0.8 0.1 295);
+    --violet-soft: oklch(0.29 0.06 292);
+    --violet-line: oklch(0.42 0.08 292);
 
-  --secondary: oklch(0.26 0.02 260);
-  --secondary-foreground: oklch(0.95 0.005 240);
-  --muted: oklch(0.26 0.02 260);
-  --muted-foreground: oklch(0.68 0.02 260);
-  --destructive: oklch(0.65 0.2 27);
-  --destructive-foreground: oklch(0.12 0.02 260);
-  --border: oklch(0.32 0.02 260);
-  --input: oklch(0.32 0.02 260);
-  --ring: oklch(0.72 0.11 190);
+    --primary: oklch(0.84 0.06 250);
+    --primary-foreground: oklch(0.19 0.03 260);
+    --accent: oklch(0.32 0.045 200);
+    --accent-foreground: oklch(0.94 0.008 250);
+    --secondary: oklch(0.275 0.027 260);
+    --secondary-foreground: oklch(0.94 0.008 250);
+    --muted: oklch(0.265 0.025 260);
+    --muted-foreground: oklch(0.74 0.02 254);
+    --destructive: oklch(0.53 0.19 27);
+    --destructive-foreground: oklch(1 0 0);
+    --border: oklch(0.32 0.025 260);
+    --input: oklch(0.42 0.028 260);
+    --ring: oklch(0.78 0.1 195);
 
-  /* Semantic/status tier — dark mode. */
-  --success: oklch(0.72 0.14 145);
-  --success-soft: oklch(0.3 0.05 145);
-  --warning: oklch(0.78 0.15 70);
-  --warning-soft: oklch(0.32 0.06 70);
-  --critical: oklch(0.65 0.2 27);
-  --critical-soft: oklch(0.32 0.07 27);
-  --info: oklch(0.74 0.12 240);
-  --info-soft: oklch(0.3 0.05 240);
-  --neutral: oklch(0.68 0.02 260);
-  --neutral-soft: oklch(0.28 0.01 260);
+    --success: oklch(0.8 0.13 150);
+    --success-soft: oklch(0.29 0.045 152);
+    --success-line: oklch(0.42 0.07 152);
+    --warning: oklch(0.83 0.12 78);
+    --warning-soft: oklch(0.31 0.045 72);
+    --warning-line: oklch(0.45 0.07 74);
+    --critical: oklch(0.77 0.13 24);
+    --critical-soft: oklch(0.3 0.065 22);
+    --critical-line: oklch(0.45 0.11 24);
+    --info: oklch(0.8 0.09 236);
+    --info-soft: oklch(0.29 0.045 242);
+    --info-line: oklch(0.42 0.065 242);
+    --neutral: oklch(0.8 0.015 256);
+    --neutral-soft: oklch(0.3 0.02 258);
+  }
+}
+
+/* A bar that is dark in both themes. Palette names keep Tailwind's own values inside it. */
+.on-dark {
+  --surface: #ffffff;
+  --surface-2: var(--color-slate-50);
+  --surface-3: var(--color-slate-100);
+  --surface-4: var(--color-slate-200);
+  --ink: oklch(0.22 0.04 260);
+  --ink-2: oklch(0.4 0.035 258);
+  --ink-3: var(--color-slate-400);
+  --line: var(--color-slate-200);
+  --line-strong: var(--color-slate-300);
+}
+/* A light panel inside such a bar (a white search box) goes back to dark text. */
+.on-dark .bg-white {
+  --ink-3: oklch(0.5 0.03 258);
+}
+
+@media screen {
+  /* As a page background, slate-50 is the lowest level in the dark theme; as a panel it stays above the card. */
+  .dark main.bg-slate-50 {
+    background-color: var(--background);
+  }
+  .dark .recharts-cartesian-axis-tick-value:not(.nd-root *) {
+    fill: var(--ink-3);
+  }
+  /* Screens not yet moved off the literal brand hex: the same text in the dark theme. */
+  .dark .text-\[\#0c2340\] {
+    color: var(--navy-ink);
+  }
+  .dark .text-\[\#2d8a9e\] {
+    color: var(--teal);
+  }
 }
 
 /* Network dashboard tokens. Dark mode is <div class="nd-root dark">, so the app's own .dark tokens apply inside it
@@ -179,24 +501,26 @@
   --nd-watch: color-mix(in oklab, var(--warning) 62%, var(--nd-ink));
   --nd-act: color-mix(in oklab, var(--critical) 80%, var(--nd-ink));
 }
-.nd-root.dark {
-  color-scheme: dark;
-  --nd-bg: #0d121c;
-  --nd-card: #161d2b;
-  --nd-ink: #eaeef6;
-  --nd-ink-2: #a3aec3;
-  --nd-line: #263044;
-  --nd-line-2: #3b475f;
-  --nd-hover: #1e2738;
-  --nd-mark: #86a3d0;
-  --nd-mark-soft: #26334a;
-  --nd-out: #4a6390;
-  --nd-accent: #4cc9bc;
-  --nd-memorial: #14a89a;
-  --nd-city: #4f8ae8;
-  --nd-jude: #d07a28;
-  --nd-county: #9580e8;
-  --nd-srik: #d85c95;
+@media screen {
+  .nd-root.dark {
+    color-scheme: dark;
+    --nd-bg: #0d121c;
+    --nd-card: #161d2b;
+    --nd-ink: #eaeef6;
+    --nd-ink-2: #a3aec3;
+    --nd-line: #263044;
+    --nd-line-2: #3b475f;
+    --nd-hover: #1e2738;
+    --nd-mark: #86a3d0;
+    --nd-mark-soft: #26334a;
+    --nd-out: #4a6390;
+    --nd-accent: #4cc9bc;
+    --nd-memorial: #14a89a;
+    --nd-city: #4f8ae8;
+    --nd-jude: #d07a28;
+    --nd-county: #9580e8;
+    --nd-srik: #d85c95;
+  }
 }
 /* Wall display: no controls inside the cards, and a line that shows when the next screen comes. */
 .nd-wall { top: var(--sim-strip-h) !important; }
@@ -233,17 +557,75 @@
   min-height: calc(100vh - var(--sim-strip-h));
 }
 
-/* Keyboard focus is always visible. Dark bars get a light ring; everything else the brand ring. */
-:where(a, button, select, summary, [role="tab"], [role="button"], [tabindex="0"]):focus-visible {
+/* Keyboard focus is always visible. Dark bars get a light ring; everything else the brand ring. This sits outside the
+   layers on purpose: a control styled with outline-none still shows it. */
+:where(
+    a,
+    button,
+    select,
+    input,
+    textarea,
+    summary,
+    tr,
+    [contenteditable="true"],
+    [role="tab"],
+    [role="button"],
+    [role="option"],
+    [tabindex="0"]
+  ):focus-visible {
   outline: 2px solid var(--focus-ring, var(--ring));
   outline-offset: 2px;
+}
+tr:focus-visible {
+  outline-offset: -2px;
 }
 .on-dark {
   --focus-ring: #7dd3fc;
 }
-.on-dark :where(a, button, select, [role="tab"]):focus-visible {
+.on-dark :where(a, button, select, input, [role="tab"]):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -3px;
+}
+
+/* Touch: a control is at least 44 px in both directions on a phone. Small round controls keep their size on screen and
+   take the touch in a larger invisible square. The network dashboard sets its own sizes. */
+/* In the base layer, so a class on one control (min-h-0, absolute) can still say otherwise. */
+@layer base {
+  @media (max-width: 767px) and (pointer: coarse) {
+    :where(button, select, [role="tab"], input:not([type="checkbox"], [type="radio"], [type="range"])):where(
+        :not(.nd-root *, [data-sonner-toaster] *, [role="switch"], [role="checkbox"], [role="radio"], [data-hit-area])
+      ) {
+      min-height: 44px;
+    }
+    :where(button, [role="tab"]):where(
+        :not(.nd-root *, [data-sonner-toaster] *, [role="switch"], [role="checkbox"], [role="radio"], [data-hit-area])
+      ) {
+      min-width: 44px;
+    }
+    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(:not(.nd-root *)) {
+      position: relative;
+    }
+    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(:not(.nd-root *))::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {
@@ -253,6 +635,33 @@
   }
   /* With a document open (invoice, discharge summary) only the document prints, not the board behind it. */
   body:has([role="dialog"][data-state="open"]) .app-screen { display: none; }
+  /* A clinical document brings its own letterhead, and the chart around it stays off the paper. */
+  body:has([data-print-document]) :is(
+      [data-testid="print-letterhead"],
+      [data-testid="print-footer"],
+      [data-testid="simulation-strip"]
+    ) {
+    display: none;
+  }
+  [data-print-hide],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  [data-print-body] tr,
+  [data-print-document] [data-keep-together] {
+    break-inside: avoid;
+  }
+  [data-print-document] :is(h2, h3) {
+    break-after: avoid;
+  }
+  /* A table that scrolls on screen prints whole. */
+  .scroll-feed {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  @page {
+    margin: 12mm 12mm 14mm;
+  }
 }
 
 @layer base {

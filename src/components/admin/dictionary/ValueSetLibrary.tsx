@@ -54,8 +54,7 @@ import {
   isSpehrLocalOid,
 } from "@/lib/value-set-registry";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { InlineError } from "@/components/common/InlineError";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 
 type ValueSet = {
   id: string;
@@ -687,6 +686,171 @@ export function ValueSetLibrary() {
   // A count is shown only once the rows have been read: "0 published" is a claim, not a placeholder.
   const countsReady = !loading && (rows.length > 0 || !loadError);
 
+  const columns: DataTableColumn<ValueSet>[] = [
+    {
+      id: "name",
+      header: "Value Set Name",
+      value: (r) => r.name,
+      hideable: false,
+      // L14: the width cap and two-line clamp keep a long name from wrapping over five or six lines. The full name is
+      // in the title.
+      className: "max-w-[260px] font-semibold text-ink",
+      cell: (r) => (
+        <>
+          <span className="line-clamp-2 break-words" title={r.name}>
+            {r.name}
+          </span>
+          {r.steward && (
+            <span
+              className="ml-1.5 inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 align-middle"
+              title={
+                isSpehrLocalOid(r.oid)
+                  ? "Steward of record — locally authored by spehr under its own self-assigned OID root, not sourced from VSAC"
+                  : "Steward of record, per VSAC's own publisher metadata"
+              }
+            >
+              Steward: {r.steward}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      id: "oid",
+      header: "OID / Identifier",
+      value: (r) => r.oid,
+      className: "font-mono text-[11px]",
+    },
+    { id: "vocabulary", header: "Vocabulary", value: (r) => r.vocabulary },
+    {
+      id: "type",
+      header: "Type",
+      value: (r) => r.type,
+      cell: (r) => (
+        <span
+          className={`inline-block px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${TYPE_STYLES[r.type] ?? ""}`}
+        >
+          {r.type}
+        </span>
+      ),
+    },
+    {
+      id: "codes",
+      header: "Codes",
+      align: "right",
+      value: (r) => (Array.isArray(r.codes) ? r.codes.length : 0),
+    },
+    {
+      id: "status",
+      header: "Status",
+      className: "whitespace-nowrap",
+      value: (r) => r.status,
+      cell: (r) => (
+        <StatusBadge
+          row={r}
+          onSubmit={() =>
+            transitionStatus(r, "review", `Submit "${r.name}" for review?`, "Submitted for review")
+          }
+          onOpenPublish={() => setPublishTarget(r)}
+          onOpenDeprecate={() => setDeprecateTarget(r)}
+        />
+      ),
+    },
+    {
+      id: "updated",
+      header: "Last Updated",
+      value: (r) => r.updated_at,
+      text: (r) => formatDate(r.updated_at),
+      cell: (r) => formatDate(r.updated_at),
+      className: "whitespace-nowrap",
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      className: "whitespace-nowrap",
+      align: "right",
+      cell: (r) => (
+        <div className="inline-flex items-center gap-1">
+          {r.status === "published" &&
+            (r.fhir_published_at ? (
+              <span
+                title={`On FHIR server since ${formatDateTime(r.fhir_published_at)}`}
+                className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+              >
+                <Check className="h-3 w-3" /> On FHIR · {formatDate(r.fhir_published_at)}
+              </span>
+            ) : (
+              <span
+                title="Local placeholder only — not pushed to real FHIR server"
+                className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+              >
+                Not on FHIR
+              </span>
+            ))}
+          {r.status === "published" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={fhirPublishing === r.id}
+              title="Publish to FHIR server"
+              aria-label={`Publish ${r.name} to the FHIR server`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void publishToFhirServer(r);
+              }}
+            >
+              {fhirPublishing === r.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          )}
+          {isRealVsacOid(r.oid) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              {...stewardGate("dictionary.steward_approve", (e) => {
+                e.stopPropagation();
+                void openResync(r);
+              })}
+              aria-label={`Re-sync ${r.name} from VSAC`}
+              title={
+                stewardAllowed
+                  ? "Re-sync from VSAC — re-fetch this OID and preview what changed"
+                  : DISABLED_MESSAGE
+              }
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelected(r);
+            }}
+          >
+            Open
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Delete ${r.name}`}
+            className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDeleteTarget(r);
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="rounded-md border border-slate-200 bg-white p-5">
@@ -736,7 +900,7 @@ export function ValueSetLibrary() {
                 onClick={() => setStatusFilter(chip.key)}
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
                   active
-                    ? "border-[#0c2340] bg-[#0c2340] text-white"
+                    ? "border-navy-ink bg-navy text-white"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -765,191 +929,24 @@ export function ValueSetLibrary() {
           )}
         </div>
 
-        {loadError && (
-          <div className="mb-3">
-            <InlineError
-              message={`Could not load the value sets: ${loadError}`}
-              onRetry={() => {
-                setLoading(rows.length === 0);
-                void refreshRows();
-              }}
-            />
-          </div>
-        )}
-
-        <div className="scroll-feed rounded border border-slate-200">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 sticky top-0">
-              <tr>
-                <th className="text-left px-3 py-2 font-semibold">Value Set Name</th>
-                <th className="text-left px-3 py-2 font-semibold">OID / Identifier</th>
-                <th className="text-left px-3 py-2 font-semibold">Vocabulary</th>
-                <th className="text-left px-3 py-2 font-semibold">Type</th>
-                <th className="text-right px-3 py-2 font-semibold">Codes</th>
-                <th className="text-left px-3 py-2 font-semibold">Status</th>
-                <th className="text-left px-3 py-2 font-semibold">Last Updated</th>
-                <th className="text-right px-3 py-2 font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 bg-white">
-              {loading && (
-                <tr>
-                  <td colSpan={8} className="p-3">
-                    <TableSkeleton rows={6} columns={8} />
-                  </td>
-                </tr>
-              )}
-              {countsReady && filtered.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
-                    No value sets match.
-                  </td>
-                </tr>
-              )}
-              {filtered.map((r) => (
-                <tr
-                  key={r.id}
-                  className="hover:bg-slate-50 cursor-pointer"
-                  onClick={() => setSelected(r)}
-                >
-                  <td className="px-3 py-2 font-semibold text-slate-900 max-w-[260px]">
-                    {/*
-                      L14: with no width/overflow constraint here, a long
-                      value set name wrapped across whatever width the
-                      browser's table auto-layout happened to leave this
-                      column once the other 7 (mostly narrow, monospace or
-                      badge) columns claimed their share — 5-6 lines for a
-                      genuinely long name, blowing out every row's height.
-                      Clamp to 2 lines with the full name always available
-                      via `title` on hover, instead of letting it wrap
-                      indefinitely.
-                    */}
-                    <span className="line-clamp-2 break-words" title={r.name}>
-                      {r.name}
-                    </span>
-                    {r.steward && (
-                      <span
-                        className="ml-1.5 inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 align-middle"
-                        title={
-                          isSpehrLocalOid(r.oid)
-                            ? "Steward of record — locally authored by spehr under its own self-assigned OID root, not sourced from VSAC"
-                            : "Steward of record, per VSAC's own publisher metadata"
-                        }
-                      >
-                        Steward: {r.steward}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[10px] text-slate-600">{r.oid ?? "—"}</td>
-                  <td className="px-3 py-2 text-slate-700">{r.vocabulary ?? "—"}</td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${TYPE_STYLES[r.type] ?? ""}`}
-                    >
-                      {r.type}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono">
-                    {Array.isArray(r.codes) ? r.codes.length : 0}
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusBadge
-                      row={r}
-                      onSubmit={() =>
-                        transitionStatus(
-                          r,
-                          "review",
-                          `Submit "${r.name}" for review?`,
-                          "Submitted for review",
-                        )
-                      }
-                      onOpenPublish={() => setPublishTarget(r)}
-                      onOpenDeprecate={() => setDeprecateTarget(r)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-slate-500">{formatDate(r.updated_at)}</td>
-                  <td className="px-3 py-2 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      {r.status === "published" &&
-                        (r.fhir_published_at ? (
-                          <span
-                            title={`On FHIR server since ${formatDateTime(r.fhir_published_at)}`}
-                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
-                          >
-                            <Check className="h-3 w-3" /> On FHIR ·{" "}
-                            {formatDate(r.fhir_published_at)}
-                          </span>
-                        ) : (
-                          <span
-                            title="Local placeholder only — not pushed to real FHIR server"
-                            className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
-                          >
-                            Not on FHIR
-                          </span>
-                        ))}
-                      {r.status === "published" && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={fhirPublishing === r.id}
-                          title="Publish to FHIR server"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void publishToFhirServer(r);
-                          }}
-                        >
-                          {fhirPublishing === r.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <CloudUpload className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                      )}
-                      {isRealVsacOid(r.oid) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          {...stewardGate("dictionary.steward_approve", (e) => {
-                            e.stopPropagation();
-                            void openResync(r);
-                          })}
-                          title={
-                            stewardAllowed
-                              ? "Re-sync from VSAC — re-fetch this OID and preview what changed"
-                              : DISABLED_MESSAGE
-                          }
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelected(r);
-                        }}
-                      >
-                        Open
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteTarget(r);
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          id="value-sets"
+          label="Value sets"
+          className="overflow-hidden rounded border border-line"
+          columns={columns}
+          rows={filtered}
+          rowKey={(r) => r.id}
+          loading={loading}
+          error={loadError && `Could not load the value sets: ${loadError}`}
+          onRetry={() => {
+            setLoading(rows.length === 0);
+            void refreshRows();
+          }}
+          onRowActivate={setSelected}
+          csvName="value-sets"
+          defaultDensity="compact"
+          empty={<p className="px-3 py-6 text-center text-sm text-ink-3">No value sets match.</p>}
+        />
       </div>
 
       <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[10px]">
@@ -1018,7 +1015,7 @@ export function ValueSetLibrary() {
               Request Changes
             </Button>
             <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-teal-fill hover:bg-teal-fill/90 text-white"
               {...stewardGate("dictionary.steward_approve", async () => {
                 const t = publishTarget;
                 if (!t) return;
@@ -1189,7 +1186,7 @@ export function ValueSetLibrary() {
                   </Button>
                   <Button
                     size="sm"
-                    className="h-7 text-[11px] bg-amber-700 hover:bg-amber-800 text-white"
+                    className="h-7 text-[11px] bg-navy hover:bg-navy/90 text-white"
                     onClick={() => void handleVsacImport(true)}
                     disabled={vsacImporting}
                   >
@@ -1271,7 +1268,7 @@ export function ValueSetLibrary() {
               Cancel
             </Button>
             <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-teal-fill hover:bg-teal-fill/90 text-white"
               // Explicit no-arg call: a bare `onClick={handleVsacImport}`
               // would pass the click SyntheticEvent as `force`, which is
               // truthy and would silently skip the H16 duplicate-OID check
@@ -1831,7 +1828,7 @@ function ValueSetDrawer({
                   In Review
                 </span>
                 <button
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-teal-fill text-white hover:bg-teal-fill/90"
                   onClick={() => onApprove(vs)}
                 >
                   Approve & Publish
@@ -2012,7 +2009,7 @@ function ValueSetDrawer({
               </Button>
               <Button
                 size="sm"
-                className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+                className="bg-navy hover:bg-navy/90 text-white"
                 onClick={saveRule}
                 disabled={savingRule}
               >
@@ -2109,7 +2106,7 @@ function ValueSetDrawer({
             </div>
             <Button
               size="sm"
-              className="bg-[#0c2340] hover:bg-[#0c2340]/90"
+              className="bg-navy hover:bg-navy/90 text-white"
               onClick={saveMetadata}
               disabled={savingMeta}
             >

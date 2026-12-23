@@ -162,7 +162,7 @@ export function DeskHome({
   return (
     <div className="space-y-4" data-testid="desk-home">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-lg font-semibold">Today at {facility}</h1>
+        <h2 className="text-lg font-semibold">Today at {facility}</h2>
         <span className="text-xs text-muted-foreground">
           {desk ? `${formatDate(desk.at)}, updated ${formatTime(desk.at)}` : "Loading…"}
         </span>
@@ -201,7 +201,7 @@ export function DeskHome({
         <button
           type="button"
           onClick={() => onOpen("admit")}
-          className="rounded-md bg-[var(--navy)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+          className="rounded-md bg-navy px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
         >
           Admit patient
         </button>
