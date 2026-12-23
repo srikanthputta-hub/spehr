@@ -150,7 +150,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   return (
     <div className="space-y-1.5 px-3 pt-2">
       {consultHits.length > 0 && !consult.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-[12px] text-sky-900">
+        <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
           <Stethoscope className="h-4 w-4 mt-0.5 shrink-0" />
           <div className="flex-1">
             {consultHits.map((c) => (
@@ -162,7 +162,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
           </div>
           <button
             onClick={consult.dismissWithUndo}
-            className="text-sky-700 hover:text-sky-900"
+            className="text-muted-foreground hover:text-foreground"
             aria-label="Dismiss"
           >
             <X className="h-3.5 w-3.5" />
@@ -170,12 +170,12 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
         </div>
       )}
       {isolationHits.length > 0 && !iso.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+        <div className="flex items-start gap-2 rounded-md border border-warning/60 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
           <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0" />
           <div className="flex-1">
             {isolationHits.map((c) => (
               <div key={c.code} className="flex items-center gap-2">
-                <span className="inline-flex items-center rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center rounded-full border border-warning/60 bg-card px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                   {c.precaution_type ?? "Contact"} precautions
                 </span>
                 <span>{c.display}</span>
@@ -184,7 +184,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
           </div>
           <button
             onClick={iso.dismiss}
-            className="text-amber-700 hover:text-amber-900"
+            className="text-muted-foreground hover:text-foreground"
             aria-label="Dismiss"
           >
             <X className="h-3.5 w-3.5" />
@@ -192,7 +192,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
         </div>
       )}
       {inpatientHits.length > 0 && !inp.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-2 text-[12px] text-indigo-900">
+        <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <div className="flex-1">
             {inpatientHits.map((c) => (
@@ -204,7 +204,7 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
           </div>
           <button
             onClick={inp.dismissWithUndo}
-            className="text-indigo-700 hover:text-indigo-900"
+            className="text-muted-foreground hover:text-foreground"
             aria-label="Dismiss"
           >
             <X className="h-3.5 w-3.5" />

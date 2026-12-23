@@ -20,7 +20,13 @@ import {
   type DoseState,
   type MarGrid as Grid,
 } from "@/components/chart/logic/mar";
-import { criticalText, smallButton, thClass, warningText } from "@/components/chart/styles";
+import {
+  anchorOffset,
+  criticalText,
+  smallButton,
+  thClass,
+  warningText,
+} from "@/components/chart/styles";
 import type { MedOrderRow } from "@/components/chart/types";
 import { Card } from "@/components/chart/WidgetHeader";
 import { InlineError } from "@/components/common/InlineError";
@@ -151,7 +157,7 @@ function Group({
 }) {
   if (rows.length === 0) return null;
   return (
-    <tbody id={id} className="scroll-mt-48">
+    <tbody id={id} className={anchorOffset}>
       <tr>
         <th
           colSpan={COLUMNS + 1}

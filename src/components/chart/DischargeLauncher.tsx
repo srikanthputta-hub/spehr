@@ -4,18 +4,24 @@ import { useChart } from "@/components/chart/chart-context";
 import { EmptyLine } from "@/components/chart/DataGate";
 import { smallButton } from "@/components/chart/styles";
 
-/**
- * Integration slot: the Orders tab's discharge section. Takes no props; the patient comes from useChart().
- * To put the discharge checklist here, render it in place of this body. Today it opens the existing dialog.
- */
+/** The Orders tab's discharge section: opens the checklist, or shows the filed summary once the patient has left. */
 export function DischargeLauncher() {
-  const { dischargedAt, openDischarge } = useChart();
+  const { patient, dischargedAt, openDischarge } = useChart();
   if (dischargedAt !== null)
-    return <EmptyLine>Discharged {formatDateTime(dischargedAt)}.</EmptyLine>;
+    return (
+      <div>
+        <EmptyLine>Discharged {formatDateTime(dischargedAt)}.</EmptyLine>
+        {patient.discharge_summary?.trim() && (
+          <p className="whitespace-pre-wrap border-t border-border px-3 py-2 text-[13px]">
+            {patient.discharge_summary}
+          </p>
+        )}
+      </div>
+    );
   return (
     <div>
       <EmptyLine>
-        Pending results must be reviewed and medications reconciled before discharge.
+        Opens the discharge checklist. A critical result that nobody has acknowledged blocks it.
       </EmptyLine>
       <div className="px-3 pb-3">
         <button type="button" className={smallButton} onClick={openDischarge}>
