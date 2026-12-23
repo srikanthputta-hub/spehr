@@ -50,19 +50,22 @@ export async function findRecentDuplicateOrder(
     const sinceIso = new Date(Date.now() - windowMinutes * 60_000).toISOString();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table name is a runtime union across three distinct generated row types
     let query = (supabase.from(table) as any)
-      .select("id, created_at")
+      .select("id, created_at, status")
       .eq("patient_mrn", mrn)
       .gte("created_at", sinceIso)
       .order("created_at", { ascending: false })
-      .limit(1);
+      .limit(5);
     for (const [col, val] of Object.entries(matchColumns)) {
       const v = (val ?? "").toString().trim();
       if (!v) continue;
       query = query.eq(col, v);
     }
     const { data, error } = await query;
-    if (error || !data || data.length === 0) return { isDuplicate: false };
-    const row = data[0] as { id: string; created_at: string };
+    // An order that was discontinued or rejected is not in the way of a new one.
+    const row = ((data ?? []) as { id: string; created_at: string; status?: string | null }[]).find(
+      (r) => !/^(cancel|discontinu|reject)/i.test(r.status ?? ""),
+    );
+    if (error || !row) return { isDuplicate: false };
     const ageSeconds = Math.max(
       0,
       Math.round((Date.now() - new Date(row.created_at).getTime()) / 1000),

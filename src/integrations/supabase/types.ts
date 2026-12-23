@@ -1655,6 +1655,8 @@ export type Database = {
       };
       lab_orders: {
         Row: {
+          priority: string | null;
+          specimen: string | null;
           author_id: string | null;
           clinical_condition: string | null;
           coded_at: string | null;
@@ -1682,6 +1684,8 @@ export type Database = {
           updated_at: string | null;
         };
         Insert: {
+          priority?: string | null;
+          specimen?: string | null;
           author_id?: string | null;
           clinical_condition?: string | null;
           coded_at?: string | null;
@@ -1709,6 +1713,8 @@ export type Database = {
           updated_at?: string | null;
         };
         Update: {
+          priority?: string | null;
+          specimen?: string | null;
           author_id?: string | null;
           clinical_condition?: string | null;
           coded_at?: string | null;
@@ -1886,6 +1892,8 @@ export type Database = {
       };
       medication_orders: {
         Row: {
+          duration: string | null;
+          indication: string | null;
           administered_at: string | null;
           administered_by: string | null;
           approved_at: string | null;
@@ -1922,6 +1930,8 @@ export type Database = {
           verified_by: string | null;
         };
         Insert: {
+          duration?: string | null;
+          indication?: string | null;
           administered_at?: string | null;
           administered_by?: string | null;
           approved_at?: string | null;
@@ -1958,6 +1968,8 @@ export type Database = {
           verified_by?: string | null;
         };
         Update: {
+          duration?: string | null;
+          indication?: string | null;
           administered_at?: string | null;
           administered_by?: string | null;
           approved_at?: string | null;
@@ -2308,6 +2320,33 @@ export type Database = {
           started_at?: string | null;
           status?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      order_favorites: {
+        Row: {
+          clinician_name: string;
+          created_at: string;
+          id: string;
+          item: Json;
+          item_key: string;
+          label: string;
+        };
+        Insert: {
+          clinician_name: string;
+          created_at?: string;
+          id?: string;
+          item: Json;
+          item_key: string;
+          label: string;
+        };
+        Update: {
+          clinician_name?: string;
+          created_at?: string;
+          id?: string;
+          item?: Json;
+          item_key?: string;
+          label?: string;
         };
         Relationships: [];
       };
@@ -2751,6 +2790,7 @@ export type Database = {
       };
       radiology_orders: {
         Row: {
+          priority: string | null;
           body_part: string | null;
           clinical_indication: string | null;
           contrast: boolean | null;
@@ -2783,6 +2823,7 @@ export type Database = {
           pending_report: string | null;
         };
         Insert: {
+          priority?: string | null;
           body_part?: string | null;
           clinical_indication?: string | null;
           contrast?: boolean | null;
@@ -2815,6 +2856,7 @@ export type Database = {
           pending_report?: string | null;
         };
         Update: {
+          priority?: string | null;
           body_part?: string | null;
           clinical_indication?: string | null;
           contrast?: boolean | null;

@@ -11,11 +11,9 @@
  * carries a `care_gap` row (a test list for a gap, not a panel). When the uses table
  * cannot be read, every set is listed as "library" (today's behaviour).
  *
- * Ordering a panel inserts one PENDING lab order per member, pre-coded with its LOINC code, for at most `maxMembers`
- * members (the picker shows "showing first N of M"), and skips members the patient already has an active (not yet
- * resulted or cancelled) order for.
- *
- * Pure apart from `submitOrderPanel` (two calls on a structural client).
+ * A panel adds one lab per member to the order basket (panelLines in order-search.ts), pre-coded with its LOINC code,
+ * for at most `maxMembers` members (the picker shows "showing first N of M"). Members the patient already has an active
+ * order for are left out there. Pure.
  */
 import {
   ORDER_PANEL_DEFAULT_MAX_MEMBERS,
@@ -24,7 +22,7 @@ import {
   usesKey,
   type UsesSnapshot,
 } from "../../supabase/functions/_shared/value-set-uses";
-import { labLoincAliases, lookupLabLoinc } from "./lab-loinc-map";
+import { lookupLabLoinc } from "./lab-loinc-map";
 
 export const ORDER_PANEL_CONSUMER = "Physician Order Panels";
 export const ORDER_PANEL_CONSUMER_FILE = "src/components/physician/OrderPanelPicker.tsx";
@@ -282,108 +280,6 @@ export function truncationNote(panel: Pick<OrderPanel, "truncated" | "members" |
   return panel.truncated
     ? `Showing first ${panel.members.length} of ${panel.codes.length} codes: only these are ordered.`
     : null;
-}
-
-/** Lab order statuses that are finished: a member with only such orders is ordered again. */
-export const FINISHED_LAB_STATUSES = [
-  "reported",
-  "resulted",
-  "completed",
-  "final",
-  "cancelled",
-  "canceled",
-  "rejected",
-];
-
-/** Is this lab order still open (ordered, pending collection, collected, processing ...)? Pure. */
-export function isActiveLabOrder(status: unknown): boolean {
-  const s = String(status ?? "")
-    .trim()
-    .toLowerCase();
-  return !FINISHED_LAB_STATUSES.includes(s);
-}
-
-/** Which members to order and which to skip because an active order for the code exists. Pure. */
-export function planPanelOrder(
-  panel: Pick<OrderPanel, "members">,
-  existing: Array<{ loinc_code?: unknown; status?: unknown }>,
-): { toOrder: PanelCode[]; skipped: PanelCode[] } {
-  const active = new Set(
-    existing
-      .filter((o) => isActiveLabOrder(o.status))
-      // an active order under an older code of the same test (lab-loinc-map aliases) counts too
-      .flatMap((o) => labLoincAliases(String(o.loinc_code ?? "").trim())),
-  );
-  const toOrder: PanelCode[] = [];
-  const skipped: PanelCode[] = [];
-  for (const m of panel.members) (active.has(m.code) ? skipped : toOrder).push(m);
-  return { toOrder, skipped };
-}
-
-export type PanelOrderContext = {
-  mrn: string;
-  patientName: string | null;
-  facility: string | null;
-  diagnosis: string | null;
-  physicianName?: string;
-  nowIso?: () => string;
-};
-
-/** The lab_orders rows for the members to order (same shape the picker always inserted). Pure. */
-export function panelOrderRows(
-  panel: Pick<OrderPanel, "setName"> & Partial<Pick<OrderPanel, "source">>,
-  codes: PanelCode[],
-  ctx: PanelOrderContext,
-) {
-  const now = (ctx.nowIso ?? (() => new Date().toISOString()))();
-  return codes.map((c) => ({
-    patient_mrn: ctx.mrn,
-    patient_name: ctx.patientName ?? "Unknown",
-    facility_name: ctx.facility ?? "Memorial Hospital",
-    requested_by: ctx.physicianName ?? "Physician",
-    test_type: c.display,
-    clinical_condition: ctx.diagnosis,
-    status: "Pending Collection",
-    loinc_code: c.code,
-    loinc_display: c.display,
-    coding_source: `${panel.source === "builtin" ? "built-in-panel" : "value-set"}:${panel.setName}`,
-    coded_at: now,
-    source: "physician-order-panel",
-  }));
-}
-
-/** The part of a Supabase client ordering needs. */
-export type PanelOrderClient = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  from: (table: string) => any;
-};
-
-export type PanelOrderResult = { ordered: number; skipped: PanelCode[]; notOrdered: number };
-
-/**
- * Orders a panel for a patient: reads the patient's lab orders, skips members with an active order, inserts the rest.
- * Throws when the patient's orders cannot be read (ordering blind could duplicate) or the insert fails.
- */
-export async function submitOrderPanel(
-  client: PanelOrderClient,
-  panel: OrderPanel,
-  ctx: PanelOrderContext,
-): Promise<PanelOrderResult> {
-  const notOrdered = panel.codes.length - panel.members.length;
-  const read = await client
-    .from("lab_orders")
-    .select("loinc_code, status")
-    .eq("patient_mrn", ctx.mrn);
-  if (read?.error)
-    throw new Error(`Could not read the patient's lab orders: ${read.error.message}`);
-  const { toOrder, skipped } = planPanelOrder(panel, Array.isArray(read?.data) ? read.data : []);
-  if (toOrder.length === 0) return { ordered: 0, skipped, notOrdered };
-  const { data, error } = await client
-    .from("lab_orders")
-    .insert(panelOrderRows(panel, toOrder, ctx))
-    .select("id");
-  if (error) throw error;
-  return { ordered: Array.isArray(data) ? data.length : 0, skipped, notOrdered };
 }
 
 /** Key of an order_panel row for the consumer (for tests and callers). */
