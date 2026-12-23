@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minimize2, Pause, Play } from "lucide-react";
 import { toolbarButton } from "./tokens";
 import { utcTime } from "./format";
@@ -83,8 +83,15 @@ export function WallBar({
     return () => clearInterval(t);
   }, []);
 
+  // One listener for as long as the display is open: replacing it on a render loses a key pressed in between. The
+  // handlers are updated in the commit itself, so two quick arrow presses count from the page then shown.
+  const handlers = useRef({ go, onExit });
+  useLayoutEffect(() => {
+    handlers.current = { go, onExit };
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const { go, onExit } = handlers.current;
       if (e.key === "Escape") onExit();
       const control = (e.target as HTMLElement).closest?.("button, select, input, a");
       if (e.key === "ArrowRight" && !control?.matches("select")) go(1);
@@ -97,7 +104,7 @@ export function WallBar({
     // Escape in real full screen never reaches the page as a key; the browser leaves full screen instead.
     let was = !!document.fullscreenElement;
     const onFull = () => {
-      if (was && !document.fullscreenElement) onExit();
+      if (was && !document.fullscreenElement) handlers.current.onExit();
       was = !!document.fullscreenElement;
     };
     document.addEventListener("keydown", onKey);
@@ -106,7 +113,7 @@ export function WallBar({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("fullscreenchange", onFull);
     };
-  }, [go, onExit]);
+  }, []);
 
   // The rest of the app stays behind the display: out of reach of the keyboard, and not scrolling.
   useEffect(() => {
