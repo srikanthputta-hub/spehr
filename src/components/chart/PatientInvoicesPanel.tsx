@@ -28,7 +28,7 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
       .select("id,invoice_no,status,total,currency,issued_at,paid_at")
       .eq("mrn", mrn)
       .order("issued_at", { ascending: false });
-    setRows((data ?? []) as any);
+    setRows(data ?? []);
     setLoading(false);
   };
   useEffect(() => {
@@ -62,17 +62,17 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
           },
           created: nowIso,
         },
-      } as any);
+      });
       if (pnErr) throw pnErr;
       const { error: upErr } = await supabase
         .from("fhir_invoices")
-        .update({ status: "balanced", paid_at: nowIso } as any)
+        .update({ status: "balanced", paid_at: nowIso })
         .eq("id", invId);
       if (upErr) throw upErr;
       toast.success("Payment recorded");
       await load();
-    } catch (e: any) {
-      toast.error(`Payment failed: ${e?.message ?? String(e)}`);
+    } catch (e) {
+      toast.error(`Payment failed: ${(e as { message?: string } | null)?.message ?? String(e)}`);
     } finally {
       setPayingId(null);
     }
@@ -87,8 +87,8 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
   if (rows.length === 0)
     return <EmptyState description="No invoices have been generated for this patient yet." />;
   return (
-    <table className="w-full text-[12px]">
-      <thead className="bg-slate-50 text-slate-600">
+    <table className="w-full text-[13px]">
+      <thead className="bg-muted text-muted-foreground">
         <tr>
           <th className="text-left px-3 py-1.5">Invoice #</th>
           <th className="text-left px-3 py-1.5">Status</th>
@@ -101,7 +101,7 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
           const amount = Number(r.total ?? 0);
           const currency = r.currency ?? "USD";
           return (
-            <tr key={r.id} className="border-t border-slate-100">
+            <tr key={r.id} className="border-t border-border">
               <td className="px-3 py-1.5 font-mono">{r.invoice_no}</td>
               <td className="px-3 py-1.5">
                 <StatusBadge

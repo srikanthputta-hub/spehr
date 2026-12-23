@@ -26,13 +26,13 @@ export function ToolbarBtn({
         "relative min-w-0 flex-1 flex-col items-center justify-center px-1 py-1.5 transition hover:bg-white/10 md:min-w-[60px] md:flex-none md:px-2 xl:min-w-[72px]",
         wideOnly ? "hidden md:flex" : "flex",
         side === "right" ? "border-l border-white/10" : "border-r border-white/10",
-        active && "bg-white/10",
+        active && "bg-card/10",
       )}
     >
       {icon}
-      <span className="mt-0.5 text-[10px] tracking-wide">{label}</span>
+      <span className="mt-0.5 text-[11px] tracking-wide">{label}</span>
       {badge && badge > 0 ? (
-        <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-sky-300 px-1 text-[9px] font-bold text-slate-900">
+        <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-sky-300 px-1 text-[11px] font-bold text-foreground">
           {badge}
         </span>
       ) : null}

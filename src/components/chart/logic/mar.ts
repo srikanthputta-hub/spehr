@@ -1,0 +1,191 @@
+/**
+ * Medication administration record: one row per order, with what was given and what the ordered frequency makes due.
+ *
+ * The database keeps one administration time per order and no dose schedule, so due times are CALCULATED from the
+ * frequency, counted from the dose that was given. A calculated time that has passed with nothing charted is "not
+ * charted", which is not the same as missed. As-needed, single and continuous orders have no calculated times.
+ */
+import type { AlertRow, MedOrderRow } from "../types";
+
+export type MedState = "active" | "awaiting" | "held" | "rejected" | "stopped" | "home";
+
+const norm = (s: string | null) =>
+  (s ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+
+export function medState(status: string | null): MedState {
+  const s = norm(status);
+  if (s === "HOME_MEDICATION") return "home";
+  if (s === "ADMINISTERED") return "active";
+  if (s.startsWith("HELD")) return "held";
+  if (/^(REJECT|DENIED|REFUSED)/.test(s)) return "rejected";
+  if (/^(CANCEL|DISCONTINU|STOPPED|VOID|ENTERED_IN_ERROR|EXPIRED)/.test(s)) return "stopped";
+  return "awaiting";
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  HELD_SAFETY_REVIEW: "Held for safety review",
+  REJECTED_SAFETY_ALERT: "Rejected: safety alert",
+  PENDING_VERIFICATION: "Awaiting pharmacist verification",
+  PENDING_PHARMACY: "Awaiting pharmacy",
+  HOME_MEDICATION: "Home medication",
+  APPROVED: "Verified, ready to give",
+  DISPENSED: "Dispensed, not yet given",
+  ORDERED: "Ordered, not yet verified",
+};
+export const statusText = (status: string | null) =>
+  STATUS_TEXT[norm(status)] ?? (status?.trim() || "Status not recorded");
+
+export const medName = (m: {
+  medication_name: string | null;
+  drug_name: string | null;
+  medication: string | null;
+}) => m.medication_name ?? m.drug_name ?? m.medication ?? "Unnamed medication";
+
+export type Frequency =
+  | { kind: "every"; hours: number }
+  | { kind: "once" }
+  | { kind: "prn" }
+  | { kind: "continuous" }
+  | { kind: "unknown" };
+
+const EVERY: Record<string, number> = {
+  DAILY: 24,
+  QD: 24,
+  QAM: 24,
+  QPM: 24,
+  QHS: 24,
+  NIGHTLY: 24,
+  BID: 12,
+  TID: 8,
+  QID: 6,
+  WEEKLY: 168,
+};
+
+export function parseFrequency(raw: string | null): Frequency {
+  const f = (raw ?? "").trim().toUpperCase();
+  if (!f) return { kind: "unknown" };
+  if (/\bPRN\b|AS NEEDED/.test(f)) return { kind: "prn" };
+  if (/^(ONCE|X1|STAT|BOLUS|ONE TIME|SINGLE DOSE)\b/.test(f)) return { kind: "once" };
+  if (/INFUSION|CONTINUOUS/.test(f)) return { kind: "continuous" };
+  const q = f.match(/^(?:Q|EVERY)\s*(\d+)\s*(?:H|HR|HRS|HOURS?)\b/);
+  if (q && Number(q[1]) > 0) return { kind: "every", hours: Number(q[1]) };
+  const word = f.replace(/^(ONCE|EVERY) (DAY|DAILY)$/, "DAILY").match(/^[A-Z]+/)?.[0] ?? "";
+  return EVERY[word] ? { kind: "every", hours: EVERY[word] } : { kind: "unknown" };
+}
+
+export type DoseState =
+  "given" | "due" | "not-charted" | "awaiting" | "held" | "rejected" | "stopped";
+export interface Dose {
+  t: number;
+  state: DoseState;
+}
+
+const HOUR = 3_600_000;
+/** How long after a calculated time a dose still counts as due rather than not charted. */
+export const GRACE_MS = HOUR;
+/** Upper bound on calculated doses, whatever the frequency and window. */
+const MAX_DOSES = 400;
+
+const ms = (s: string | null | undefined) => {
+  const t = s ? Date.parse(s) : NaN;
+  return Number.isNaN(t) ? null : t;
+};
+
+/** Every dose event of an order up to `until`. No dose is due after `stop` (discharge). */
+export function dosesFor(
+  m: MedOrderRow,
+  now: number,
+  until: number,
+  stop: number | null = null,
+): Dose[] {
+  const state = medState(m.status);
+  const ordered = ms(m.created_at);
+  if (state === "home") return [];
+  if (state !== "active") return ordered === null ? [] : [{ t: ordered, state }];
+  const given = ms(m.administered_at);
+  if (given === null) return [];
+  const out: Dose[] = [{ t: given, state: "given" }];
+  const f = parseFrequency(m.frequency);
+  if (f.kind !== "every") return out;
+  const end = stop === null ? until : Math.min(until, stop);
+  for (let i = 1; i < MAX_DOSES; i++) {
+    const t = given + i * f.hours * HOUR;
+    if (t > end) break;
+    out.push({ t, state: t + GRACE_MS < now ? "not-charted" : "due" });
+  }
+  return out;
+}
+
+export interface MarGrid {
+  /** Start of each column. */
+  slots: number[];
+  colMs: number;
+  end: number;
+}
+
+/** `columns` columns of `colHours`, on the clock, the one holding `now` three quarters across; `page` steps by half. */
+export function marGrid(now: number, colHours: number, columns: number, page = 0): MarGrid {
+  const colMs = colHours * HOUR;
+  const nowCol = Math.floor(now / colMs) * colMs;
+  const start = nowCol - Math.floor(columns * 0.7) * colMs + page * Math.floor(columns / 2) * colMs;
+  const slots = Array.from({ length: columns }, (_, i) => start + i * colMs);
+  return { slots, colMs, end: start + columns * colMs };
+}
+
+/** The doses of each column; anything outside the grid is left out. */
+export function slotDoses(doses: Dose[], grid: MarGrid): Dose[][] {
+  const out: Dose[][] = grid.slots.map(() => []);
+  for (const d of doses) {
+    const i = Math.floor((d.t - grid.slots[0]) / grid.colMs);
+    if (i >= 0 && i < out.length) out[i].push(d);
+  }
+  return out;
+}
+
+/** The next calculated dose at or after `now` less the grace hour; null when none can be calculated. */
+export function nextDue(m: MedOrderRow, now: number, stop: number | null = null): number | null {
+  const f = parseFrequency(m.frequency);
+  if (f.kind !== "every") return null;
+  const horizon = now + f.hours * HOUR;
+  return dosesFor(m, now, horizon, stop).find((d) => d.state === "due")?.t ?? null;
+}
+
+/** The safety alert behind a held or rejected order: linked by order, else the newest that names the drug. */
+export function alertFor(m: MedOrderRow, alerts: AlertRow[]): AlertRow | null {
+  const linked = alerts.find((a) => a.medication_order_id === m.id);
+  if (linked) return linked;
+  const name = medName(m).toLowerCase();
+  return (
+    alerts.find(
+      (a) =>
+        !a.medication_order_id && [a.drug, a.drug_b].some((d) => (d ?? "").toLowerCase() === name),
+    ) ?? null
+  );
+}
+
+/** The sentence a person needs from an alert, without the rule and value-set references appended for audit. */
+export function alertReason(a: Pick<AlertRow, "family" | "kind">): string {
+  const text = (a.family ?? "")
+    .replace(/\s*·\s*Value Sets:[\s\S]*$/, "")
+    .replace(/\s*\[[\w-]+:[^\]]*\]\s*(\([^)]*\))?\s*$/, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .trim();
+  return text || a.kind;
+}
+
+/** Orders a nurse acts on first, then the ones that will not be given; home medications are listed on their own. */
+export function marSections(meds: MedOrderRow[]): {
+  stopped: MedOrderRow[];
+  current: MedOrderRow[];
+  home: MedOrderRow[];
+} {
+  const of = (...s: MedState[]) => meds.filter((m) => s.includes(medState(m.status)));
+  return {
+    current: [...of("held"), ...of("awaiting"), ...of("active")],
+    stopped: of("rejected", "stopped"),
+    home: of("home"),
+  };
+}

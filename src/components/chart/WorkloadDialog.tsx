@@ -50,14 +50,14 @@ export function WorkloadDialog({
       ]);
       if (cancelled) return;
       setLabs(
-        ((labsRes.data ?? []) as any[]).map((r) => ({
+        (labsRes.data ?? []).map((r) => ({
           id: r.id,
           test_type: r.test_type ?? null,
           status: r.status ?? null,
         })),
       );
       setMeds(
-        ((medsRes.data ?? []) as any[]).map((r) => ({
+        (medsRes.data ?? []).map((r) => ({
           id: r.id,
           name: r.medication_name ?? r.drug_name ?? r.drug ?? r.name ?? null,
           dose: r.dose ?? null,
@@ -82,7 +82,7 @@ export function WorkloadDialog({
         <>
           <button
             onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 bg-white hover:bg-slate-100"
+            className="px-3 py-1.5 text-xs rounded border border-border bg-card hover:bg-muted"
           >
             Close
           </button>
@@ -97,19 +97,19 @@ export function WorkloadDialog({
         ) : (
           <>
             <section>
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
+              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5">
                 Pending Labs · {labs.length}
               </div>
               {labs.length === 0 ? (
-                <div className="text-xs text-slate-400 italic px-1">None</div>
+                <div className="text-xs text-muted-foreground italic px-1">None</div>
               ) : (
-                <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
+                <ul className="divide-y divide-border border border-border rounded">
                   {labs.map((l) => (
                     <li
                       key={l.id}
                       className="px-3 py-1.5 flex items-center justify-between text-xs"
                     >
-                      <span className="text-slate-800">{l.test_type ?? "—"}</span>
+                      <span className="text-foreground">{l.test_type ?? "—"}</span>
                       <StatusBadge status="warning" label={l.status ?? "—"} />
                     </li>
                   ))}
@@ -117,21 +117,23 @@ export function WorkloadDialog({
               )}
             </section>
             <section>
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1.5">
+              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5">
                 Pending Medications · {meds.length}
               </div>
               {meds.length === 0 ? (
-                <div className="text-xs text-slate-400 italic px-1">None</div>
+                <div className="text-xs text-muted-foreground italic px-1">None</div>
               ) : (
-                <ul className="divide-y divide-slate-200 border border-slate-200 rounded">
+                <ul className="divide-y divide-border border border-border rounded">
                   {meds.map((m) => (
                     <li
                       key={m.id}
                       className="px-3 py-1.5 flex items-center justify-between text-xs"
                     >
-                      <span className="text-slate-800">
+                      <span className="text-foreground">
                         <span className="font-medium">{m.name ?? "—"}</span>
-                        {m.dose ? <span className="text-slate-500 ml-1">· {m.dose}</span> : null}
+                        {m.dose ? (
+                          <span className="text-muted-foreground ml-1">· {m.dose}</span>
+                        ) : null}
                       </span>
                       <StatusBadge status="warning" label={m.status ?? "—"} />
                     </li>

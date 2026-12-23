@@ -1,65 +1,76 @@
-import { CheckCircle2 } from "lucide-react";
 import { StatusBadge, type StatusBadgeProps } from "@/components/common/StatusBadge";
+import {
+  isCriticalFlag,
+  RESULT_FLAG_TEXT,
+  type ParsedResult,
+  type ResultFlag,
+} from "@/components/chart/logic/results";
+import { medState, statusText } from "@/components/chart/logic/mar";
+import { criticalText, warningText } from "@/components/chart/styles";
+import { cn } from "@/lib/utils";
 
-// ============= badges ==================================================
 export function LabStatusBadge({ status }: { status: string | null }) {
   const s = (status ?? "").toLowerCase();
-  const badgeStatus: StatusBadgeProps["status"] =
-    s === "resulted" || s === "reported" || s === "completed"
-      ? "success"
-      : s.includes("processing")
-        ? "info"
-        : "neutral";
+  const badgeStatus: StatusBadgeProps["status"] = /^(resulted|reported|completed|final)$/.test(s)
+    ? "success"
+    : s.includes("process") || s.includes("progress")
+      ? "info"
+      : "neutral";
   return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
 }
-export function MedStatusBadge({ status }: { status: string | null }) {
-  const s = (status ?? "").toLowerCase();
-  if (s === "administered") {
-    return (
-      <StatusBadge
-        status="success"
-        icon={<CheckCircle2 className="h-3 w-3" />}
-        label="Administered"
-      />
-    );
-  }
-  if (s.includes("approved")) {
-    return <StatusBadge status="warning" label="⚠ Approved" />;
-  }
-  if (s.includes("pending")) {
-    return <StatusBadge status="neutral" label={`⚠ ${status}`} />;
-  }
-  return <StatusBadge status="neutral" label={status ?? "—"} />;
-}
 
-export function ResultValueCell({ value }: { value: string | null }) {
-  if (!value) return <span className="text-slate-400">—</span>;
-  if (/\[CRITICAL[^\]]*\]/i.test(value)) {
-    const parts = value.split(/(\[CRITICAL[^\]]*\])/i);
-    return (
-      <span className="font-mono text-[11.5px]">
-        {parts.map((p, i) =>
-          /\[CRITICAL/i.test(p) ? (
-            <span key={i} className="font-extrabold text-critical animate-pulse">
-              {p}
-            </span>
-          ) : (
-            <span key={i}>{p}</span>
-          ),
-        )}
-      </span>
-    );
-  }
-  return <span className="font-mono text-[11.5px]">{value}</span>;
+export function MedStatusBadge({ status }: { status: string | null }) {
+  const state = medState(status);
+  const tone: StatusBadgeProps["status"] =
+    state === "active"
+      ? "success"
+      : state === "held" || state === "rejected"
+        ? "critical"
+        : state === "awaiting"
+          ? "warning"
+          : "neutral";
+  return <StatusBadge status={tone} label={statusText(status)} />;
 }
 
 export function RadStatusBadge({ status }: { status: string | null }) {
   const s = (status ?? "").toLowerCase();
-  const badgeStatus: StatusBadgeProps["status"] =
-    s === "resulted" || s === "reported" || s === "completed" || s === "final"
-      ? "success"
-      : s === "in-progress" || s.includes("progress") || s.includes("read")
-        ? "info"
-        : "warning";
+  const badgeStatus: StatusBadgeProps["status"] = /^(resulted|reported|completed|final)$/.test(s)
+    ? "success"
+    : s.includes("progress") || s.includes("read")
+      ? "info"
+      : "warning";
   return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
 }
+
+/** H, L or CRITICAL beside a result, in words. Nothing for a normal one. */
+export function FlagText({ flag }: { flag: ResultFlag | null }) {
+  if (!flag) return null;
+  return isCriticalFlag(flag) ? (
+    <span className="rounded-sm bg-critical px-1 py-px text-[11px] font-bold text-destructive-foreground">
+      {RESULT_FLAG_TEXT[flag]}
+    </span>
+  ) : (
+    <span className={cn("text-[12px]", warningText)}>{RESULT_FLAG_TEXT[flag]}</span>
+  );
+}
+
+/** Value, unit and flag of one result. */
+export function ResultValue({ result }: { result: ParsedResult }) {
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+      <span
+        className={cn(
+          result.value !== null && "font-mono tabular-nums",
+          isCriticalFlag(result.flag) ? criticalText : result.flag ? warningText : "",
+        )}
+      >
+        {result.text}
+      </span>
+      {result.unit && <span className="text-[11px] text-muted-foreground">{result.unit}</span>}
+      <FlagText flag={result.flag} />
+    </span>
+  );
+}
+
+export const refText = (r: ParsedResult) =>
+  r.ref ? `Ref ${r.ref}${r.unit ? ` ${r.unit}` : ""}` : "No reference range";

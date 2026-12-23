@@ -28,6 +28,8 @@ export interface PatientRecord {
   family_history: string | null;
   current_medications: string | null;
   admission_source: string | null;
+  status?: string | null;
+  discharge_time?: string | null;
 }
 
 export interface LabRow {
@@ -38,7 +40,9 @@ export interface LabRow {
   status: string | null;
   result_value: string | null;
   ordered_by: string | null;
+  /** When it was released, for a released result; otherwise when it was ordered. */
   created_at: string | null;
+  ordered_at?: string | null;
 }
 export interface MedRow {
   id: string;
@@ -76,3 +80,28 @@ export type RadRow = {
   created_at: string | null;
   image_url: string | null;
 };
+
+/** A medication order in any status, with who handled it. */
+export interface MedOrderRow extends MedRow {
+  frequency: string | null;
+  approved_at: string | null;
+  dispensed_at: string | null;
+  administered_by: string | null;
+  verified_by: string | null;
+  ordering_physician: string | null;
+}
+
+export interface AlertRow {
+  id: string;
+  kind: string;
+  drug: string | null;
+  drug_b: string | null;
+  allergy_name: string | null;
+  family: string | null;
+  severity: string | null;
+  status: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  medication_order_id: string | null;
+}

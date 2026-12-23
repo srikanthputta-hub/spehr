@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { formatDateTime } from "@/lib/format";
 import { loadIntakeFor, type IntakeRecord } from "@/lib/intake-record";
+import { EmptyLine } from "@/components/chart/DataGate";
+import { Card } from "@/components/chart/WidgetHeader";
 import type { PatientRecord } from "@/components/chart/types";
 
 /* ============================================================ */
@@ -15,32 +17,37 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
   useEffect(() => {
     setRec(loadIntakeFor(patient));
   }, [patient]);
-  if (!rec) return null;
+  if (!rec)
+    return (
+      <Card title="Admission case history">
+        <EmptyLine>No structured intake record was captured for this admission.</EmptyLine>
+      </Card>
+    );
 
   const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
     <>
-      <dt className="text-slate-600">{k}</dt>
-      <dd className="text-slate-800">{v || "—"}</dd>
+      <dt className="text-muted-foreground">{k}</dt>
+      <dd className="text-foreground">{v || "—"}</dd>
     </>
   );
   const Box = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <section className="rounded border border-slate-300 bg-white">
-      <div className="flex items-center px-2.5 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[12px] font-semibold text-blue-900">
+    <section className="rounded border border-border bg-card">
+      <div className="flex items-center px-2.5 py-1.5 border-b border-border bg-muted text-[13px] font-semibold text-foreground">
         <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block mr-1.5" />
         {title}
       </div>
-      <div className="px-2.5 py-2 text-[12px]">{children}</div>
+      <div className="px-2.5 py-2 text-[13px]">{children}</div>
     </section>
   );
 
   return (
-    <div className="px-2 pb-3">
-      <div className="rounded border border-blue-300 bg-[#f5faff]">
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-blue-300 bg-[#e6f1ff]">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-blue-900">
+    <div>
+      <div className="rounded border border-border bg-muted">
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
-          <span className="text-[10px] font-mono text-blue-700/80">
+          <span className="text-[11px] font-mono text-foreground">
             Captured {formatDateTime(rec.capturedAt)}
           </span>
         </div>
@@ -77,7 +84,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
           </div>
           <div className="col-span-12 lg:col-span-6 space-y-2">
             <Box title="2 · Chief Complaint (Patient's Own Words)">
-              <p className="italic text-slate-800">"{rec.chiefComplaint || "—"}"</p>
+              <p className="italic text-foreground">"{rec.chiefComplaint || "—"}"</p>
             </Box>
             <Box title="3 · History of Present Illness (HPI)">
               <dl className="grid grid-cols-[110px_1fr] gap-y-1">
@@ -104,9 +111,9 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
             <Box title="5 · Allergies & Current Medications">
               <div className="space-y-1.5">
                 <div>
-                  <span className="font-semibold text-slate-700">Drug Allergies: </span>
+                  <span className="font-semibold text-foreground">Drug Allergies: </span>
                   {rec.drugAllergies.length === 0 ? (
-                    <span className="text-slate-600">
+                    <span className="text-muted-foreground">
                       {rec.envAllergies.length === 0 ? "NKDA" : "None recorded"}
                     </span>
                   ) : (
@@ -122,19 +129,20 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
                 </div>
                 {rec.envAllergies.length > 0 && (
                   <div>
-                    <span className="font-semibold text-slate-700">Environmental/Food: </span>
+                    <span className="font-semibold text-foreground">Environmental/Food: </span>
                     {rec.envAllergies.join(", ")}
                   </div>
                 )}
                 <div>
-                  <span className="font-semibold text-slate-700">Current Meds: </span>
+                  <span className="font-semibold text-foreground">Current Meds: </span>
                   {rec.currentMeds.length === 0 ? (
-                    <span className="text-slate-600">None</span>
+                    <span className="text-muted-foreground">None</span>
                   ) : (
-                    <ul className="list-disc list-inside text-slate-800">
+                    <ul className="list-disc list-inside text-foreground">
                       {rec.currentMeds.map((m, i) => (
                         <li key={i}>
-                          {m.name} {m.dose} <span className="text-slate-500">· {m.freq}</span>
+                          {m.name} {m.dose}{" "}
+                          <span className="text-muted-foreground">· {m.freq}</span>
                         </li>
                       ))}
                     </ul>
@@ -146,10 +154,10 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
           <div className="col-span-12">
             <Box title="6 · Family History">
               <div>
-                <span className="font-semibold text-slate-700">Conditions: </span>
+                <span className="font-semibold text-foreground">Conditions: </span>
                 {rec.familyConditions.length ? rec.familyConditions.join(", ") : "None recorded"}
               </div>
-              {rec.familyNotes && <div className="mt-1 text-slate-700">{rec.familyNotes}</div>}
+              {rec.familyNotes && <div className="mt-1 text-foreground">{rec.familyNotes}</div>}
             </Box>
           </div>
         </div>

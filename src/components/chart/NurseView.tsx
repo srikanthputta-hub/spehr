@@ -61,26 +61,26 @@ export function NurseView({ patient }: { patient: PatientRecord }) {
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className={widgetBox}>
         <WidgetHeader title="Nursing Assessment" />
-        <dl className="grid grid-cols-[160px_1fr] gap-y-1 px-3 py-2 text-[12px]">
-          <dt className="text-slate-600">LOC</dt>
+        <dl className="grid grid-cols-[160px_1fr] gap-y-1 px-3 py-2 text-[13px]">
+          <dt className="text-muted-foreground">LOC</dt>
           <dd>{na.loc}</dd>
-          <dt className="text-slate-600">Pain Score</dt>
+          <dt className="text-muted-foreground">Pain Score</dt>
           <dd className="font-mono">{na.pain}/10</dd>
-          <dt className="text-slate-600">Fall Risk</dt>
+          <dt className="text-muted-foreground">Fall Risk</dt>
           <dd>
             {na.fall} (Morse {na.morse})
           </dd>
-          <dt className="text-slate-600">Skin Integrity</dt>
+          <dt className="text-muted-foreground">Skin Integrity</dt>
           <dd>{na.skin}</dd>
-          <dt className="text-slate-600">Mobility</dt>
+          <dt className="text-muted-foreground">Mobility</dt>
           <dd>{na.mobility}</dd>
-          <dt className="text-slate-600">IV Access</dt>
+          <dt className="text-muted-foreground">IV Access</dt>
           <dd>{na.iv} — patent</dd>
         </dl>
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Intake &amp; Output (8 hr)" />
-        <table className="w-full text-[12px]">
+        <table className="w-full text-[13px]">
           <thead>
             <tr>
               <th className={thClass}>Type</th>
@@ -114,7 +114,7 @@ export function NurseView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox + " md:col-span-2"}>
         <WidgetHeader title="Nursing Priorities" />
-        <ul className="divide-y divide-slate-200 text-[12px]" data-testid="nursing-priorities">
+        <ul className="divide-y divide-border text-[13px]" data-testid="nursing-priorities">
           {care.nursing.map((n) => (
             <li key={n} className="px-3 py-2">
               {n}
@@ -124,12 +124,14 @@ export function NurseView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox + " md:col-span-2"}>
         <WidgetHeader title="Allied Health Consults" />
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-border text-[13px]">
           {alliedConsultsFor(patient.assigned_department, care.consults).map(([name, state]) => (
             <li key={name} className="px-3 py-2 flex justify-between">
               <span>{name}</span>
               <span
-                className={state === "Active" ? "text-emerald-700 font-semibold" : "text-slate-500"}
+                className={
+                  state === "Active" ? "text-success font-semibold" : "text-muted-foreground"
+                }
               >
                 {state}
               </span>

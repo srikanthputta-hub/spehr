@@ -52,8 +52,8 @@ export function DischargeDialog({
       if (!result.ok) throw new Error(result.reason ?? "discharge_failed");
       toast.success(`${patient.first_name ?? "Patient"} ${patient.last_name ?? ""} discharged`);
       onDone();
-    } catch (e: any) {
-      toast.error(e.message ?? "Failed to discharge");
+    } catch (e) {
+      toast.error((e as { message?: string } | null)?.message ?? "Failed to discharge");
     } finally {
       setSubmitting(false);
     }
@@ -68,7 +68,7 @@ export function DischargeDialog({
         <>
           <button
             onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded border border-slate-300 bg-white hover:bg-slate-100"
+            className="px-3 py-1.5 text-xs rounded border border-border bg-card hover:bg-muted"
           >
             Cancel
           </button>
@@ -88,14 +88,14 @@ export function DischargeDialog({
       }
     >
       <div className="space-y-3">
-        <div className="text-xs text-slate-700">
+        <div className="text-xs text-foreground">
           <span className="font-semibold">
             {patient.first_name} {patient.last_name}
           </span>{" "}
           · MRN {patient.mrn} · Room {patient.room ?? "—"}
         </div>
         <div>
-          <label className="text-[11px] text-slate-600 uppercase tracking-wider">
+          <label className="text-[11px] text-muted-foreground uppercase tracking-wider">
             Discharge Summary
           </label>
           <textarea
@@ -103,11 +103,11 @@ export function DischargeDialog({
             onChange={(e) => setSummary(e.target.value)}
             rows={5}
             placeholder="Unsigned draft. Condition at discharge, hospital course, follow-up and return precautions."
-            className="w-full mt-1 border border-slate-300 rounded px-2 py-1.5 text-sm"
+            className="w-full mt-1 border border-border rounded px-2 py-1.5 text-sm"
           />
         </div>
-        <fieldset className="space-y-1.5 text-[12px] text-slate-800">
-          <legend className="text-[11px] uppercase tracking-wider text-slate-600">
+        <fieldset className="space-y-1.5 text-[13px] text-foreground">
+          <legend className="text-[11px] uppercase tracking-wider text-muted-foreground">
             Before discharge (required)
           </legend>
           <label className="flex items-start gap-2">
@@ -119,7 +119,7 @@ export function DischargeDialog({
             />
             <span>
               Pending results reviewed and follow-up assigned.{" "}
-              <span className="text-slate-600">
+              <span className="text-muted-foreground">
                 {pendingLabs === null
                   ? "Checking for pending results…"
                   : pendingLabs.length === 0
