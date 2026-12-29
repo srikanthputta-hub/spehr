@@ -16,6 +16,10 @@ import {
   type DeskAppointment,
   type DeskPatient,
 } from "@/lib/desk-summary";
+import { utcDayRange } from "@/lib/utc-day";
+
+/** Rows a panel lists; when there are more, it says how many and where the rest is. */
+const LIST_ROWS = 8;
 
 type Admission = DeskPatient & { room: string | null; complaint: string | null };
 type Arrival = DeskAppointment & {
@@ -34,8 +38,7 @@ interface Desk {
 
 async function loadDesk(facility: string): Promise<Desk> {
   const now = new Date();
-  const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
-  const dayEnd = new Date(new Date(dayStart).getTime() + 86_400_000).toISOString();
+  const { start: dayStart, end: dayEnd } = utcDayRange(now);
   const [beds, patients, appts] = await Promise.all([
     supabase.from("bed_management").select("status").eq("facility_name", facility),
     supabase
@@ -100,6 +103,25 @@ function Panel({
       </div>
       {children}
     </section>
+  );
+}
+
+/** Last row of a shortened list. */
+function More({ total, label, onOpen }: { total: number; label: string; onOpen: () => void }) {
+  if (total <= LIST_ROWS) return null;
+  return (
+    <li className="flex items-center justify-between gap-3 px-4 py-2 text-xs text-muted-foreground">
+      <span>
+        Showing {LIST_ROWS} of {total}
+      </span>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="rounded px-1 font-semibold text-teal-800 hover:underline"
+      >
+        {label}
+      </button>
+    </li>
   );
 }
 
@@ -222,7 +244,7 @@ export function DeskHome({
             <EmptyState className="border-0 py-8" description="No one else is booked for today." />
           ) : (
             <ul className="divide-y divide-border">
-              {desk.arrivals.slice(0, 8).map((a) => (
+              {desk.arrivals.slice(0, LIST_ROWS).map((a) => (
                 <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-sm">
                   <span className="w-[76px] shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
                     {formatTime(a.start_time)}
@@ -236,6 +258,11 @@ export function DeskHome({
                   <StatusBadge status="neutral" label={appointmentStatusLabel(a.status)} />
                 </li>
               ))}
+              <More
+                total={desk.arrivals.length}
+                label="See all appointments"
+                onOpen={() => onOpen("scheduling")}
+              />
             </ul>
           )}
         </Panel>
@@ -246,7 +273,7 @@ export function DeskHome({
             <EmptyState className="border-0 py-8" description="No admissions yet today." />
           ) : (
             <ul className="divide-y divide-border">
-              {desk.admissions.slice(0, 8).map((a) => (
+              {desk.admissions.slice(0, LIST_ROWS).map((a) => (
                 <li key={a.mrn}>
                   <Link
                     to="/patient/$mrn"
@@ -266,6 +293,11 @@ export function DeskHome({
                   </Link>
                 </li>
               ))}
+              <More
+                total={desk.admissions.length}
+                label="See all in the census"
+                onOpen={() => onOpen("roster")}
+              />
             </ul>
           )}
         </Panel>

@@ -14,7 +14,7 @@ import {
 import { FACILITIES, useFacility, type Facility } from "@/lib/facility-context";
 import { facilityShortLabel } from "@/lib/facility-specialties";
 import { formatDate, formatTime } from "@/lib/format";
-import { ROLES, type ShellRole } from "./nav-config";
+import { SIGN_INS, type SignInId } from "./sign-in";
 import { useShell } from "./shell-context";
 
 /** The time in UTC, like every clinical time in the app. Empty until mounted: the server's minute is not the viewer's. */
@@ -47,7 +47,7 @@ const initials = (name: string) =>
     .join("");
 
 function UserMenu() {
-  const { role, staffName, switchRole, signOut } = useShell();
+  const { signIn, role, staffName, switchRole, signOut } = useShell();
   const { facility, setFacility } = useFacility();
   const navigate = useNavigate();
   return (
@@ -90,9 +90,9 @@ function UserMenu() {
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">Role</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={role.role} onValueChange={(v) => switchRole(v as ShellRole)}>
-          {ROLES.map((r) => (
-            <DropdownMenuRadioItem key={r.role} value={r.role} className="cursor-pointer">
+        <DropdownMenuRadioGroup value={signIn.id} onValueChange={(v) => switchRole(v as SignInId)}>
+          {SIGN_INS.map((r) => (
+            <DropdownMenuRadioItem key={r.id} value={r.id} className="cursor-pointer">
               {r.label}
             </DropdownMenuRadioItem>
           ))}

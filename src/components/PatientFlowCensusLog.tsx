@@ -716,6 +716,10 @@ function ClinicalNarrative({
   );
 }
 
+/** The discharge column of a patient without a discharge time: still here, or discharged at a time nobody wrote down. */
+const notDischarged = (p: PatientRow) =>
+  p.status === "Admitted" ? "Still admitted" : "Not recorded";
+
 const flowColumns = (openSummary: (p: PatientRow) => void): DataTableColumn<PatientRow>[] => [
   {
     id: "mrn",
@@ -768,8 +772,8 @@ const flowColumns = (openSummary: (p: PatientRow) => void): DataTableColumn<Pati
     id: "discharged",
     header: "Discharge Time",
     value: (p) => p.discharge_time,
-    text: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : "Active"),
-    cell: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : "Active"),
+    text: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : notDischarged(p)),
+    cell: (p) => (p.discharge_time ? fmtTs(p.discharge_time) : notDischarged(p)),
     className: "whitespace-nowrap",
   },
   {
@@ -841,7 +845,7 @@ export function PatientFlowCensusLog() {
             🛏️ Patient Flow & Census Log
             <InfoHint
               className="ml-1"
-              text="Chronological log of every admission and discharge across the network, newest first — mirrors exactly what drives the Floor Board's live census counts."
+              text={`The last 150 admissions at ${facility}, newest first, with their discharges. Other facilities are not included.`}
             />
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">

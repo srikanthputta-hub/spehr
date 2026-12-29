@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { FACILITIES, useFacility } from "@/lib/facility-context";
 import { formatDate } from "@/lib/format";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
-import { MODULES, OFFICE_MODULE, ROLES } from "./nav-config";
+import { MODULES, OFFICE_MODULE } from "./nav-config";
+import { SIGN_INS } from "./sign-in";
 import { hitName, pagesFirst, rankModules, rankPatients, scoreLabel } from "./palette-search";
 import {
   MAX_RECENT_ACTIONS,
@@ -105,7 +106,7 @@ const Note = ({ children }: { children: ReactNode }) => (
 );
 
 function PaletteBody({ close }: { close: () => void }) {
-  const { own, active, openModule, openPatient, switchRole, role } = useShell();
+  const { own, active, openModule, openPatient, switchRole, role, signIn } = useShell();
   const { facility, setFacility } = useFacility();
   const [text, setText] = useState("");
   const query = text.trim();
@@ -120,11 +121,11 @@ function PaletteBody({ close }: { close: () => void }) {
   const ownIds = own.map((m) => m.id);
 
   const actions: PaletteCommand[] = [
-    ...ROLES.filter((r) => r.role !== role.role).map((r) => ({
-      id: `role:${r.role}`,
+    ...SIGN_INS.filter((r) => r.id !== signIn.id).map((r) => ({
+      id: `role:${r.id}`,
       label: `Switch role to ${r.label}`,
       icon: UserCog,
-      run: () => switchRole(r.role),
+      run: () => switchRole(r.id),
     })),
     ...FACILITIES.filter((f) => f !== facility).map((f) => ({
       id: `facility:${f}`,

@@ -1,15 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { formatDateTime } from "@/lib/format";
-import { attendingFor } from "@/lib/medical-staff";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, FlaskConical, Sparkles, CheckCircle2 } from "lucide-react";
+import { Loader2, FlaskConical, Sparkles, CheckCircle2, TestTube } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
 import { Link } from "@tanstack/react-router";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import { resultForSex, sexSpecificRange } from "@/lib/sex-specific-labs";
+import { resultForSex } from "@/lib/sex-specific-labs";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
@@ -23,21 +22,22 @@ import { InlineError } from "@/components/common/InlineError";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { labLoincFor } from "@/lib/lab-loinc-map";
-import { mentionsHyperglycemicCrisis } from "@/lib/pathway-keywords";
+import {
+  canSimulate,
+  labSummary,
+  releaseProblem,
+  simulateLab,
+  type LabValue,
+} from "@/lib/lab-samples";
+import { LAB_STATUSES, labOrderState } from "@/lib/order-status";
 import { titleHead } from "@/lib/page-title";
+
+const OPEN_STATUSES = [...LAB_STATUSES.waiting, ...LAB_STATUSES.active];
 
 export const Route = createFileRoute("/lab-board")({
   head: titleHead("Laboratory"),
   component: LabBoard,
 });
-
-interface LabValue {
-  test: string;
-  value: string;
-  unit: string;
-  range: string;
-  flag: "H" | "L" | "CRITICAL" | "NORMAL";
-}
 
 interface LabOrderRow {
   id: string;
@@ -75,96 +75,6 @@ interface FeedRow {
   status: string;
   physician: string;
   hasCritical: boolean;
-}
-
-function generateMockResults(
-  testType: string,
-  condition: string | null,
-  sex: string | null,
-): LabValue[] {
-  return mockResults(testType, condition).map((r) => {
-    const range = sexSpecificRange({ name: r.test }, sex);
-    if (!range) return r;
-    const v = Number(r.value);
-    return { ...r, range: range.ref, flag: v < range.lo ? "L" : v > range.hi ? "H" : "NORMAL" };
-  });
-}
-
-function mockResults(testType: string, condition: string | null): LabValue[] {
-  const dx = (condition || "").toLowerCase();
-  const hasSepsis = dx.includes("sepsis") || dx.includes("septic");
-  const hasDKA = mentionsHyperglycemicCrisis(dx);
-  const hasCardiac =
-    dx.includes("chf") ||
-    dx.includes("heart failure") ||
-    dx.includes("mi") ||
-    dx.includes("myocardial") ||
-    dx.includes("infarction");
-
-  if (testType === "CBC Pack") {
-    if (hasSepsis) {
-      return [
-        { test: "WBC", value: "18.5", unit: "k/uL", range: "4.5–11.0", flag: "CRITICAL" },
-        { test: "Hgb", value: "11.8", unit: "g/dL", range: "12–17", flag: "L" },
-        { test: "Platelets", value: "142", unit: "k/uL", range: "150–400", flag: "L" },
-      ];
-    }
-    return [
-      { test: "WBC", value: "7.2", unit: "k/uL", range: "4.5–11.0", flag: "NORMAL" },
-      { test: "Hgb", value: "13.9", unit: "g/dL", range: "12–17", flag: "NORMAL" },
-      { test: "Platelets", value: "245", unit: "k/uL", range: "150–400", flag: "NORMAL" },
-    ];
-  }
-
-  if (testType === "Metabolic Panel CMP") {
-    if (hasDKA) {
-      return [
-        { test: "Glucose", value: "450", unit: "mg/dL", range: "70–110", flag: "CRITICAL" },
-        { test: "Potassium", value: "5.6", unit: "mEq/L", range: "3.5–5.0", flag: "H" },
-        { test: "Bicarbonate", value: "12", unit: "mEq/L", range: "22–28", flag: "L" },
-      ];
-    }
-    return [
-      { test: "Glucose", value: "98", unit: "mg/dL", range: "70–110", flag: "NORMAL" },
-      { test: "Potassium", value: "4.1", unit: "mEq/L", range: "3.5–5.0", flag: "NORMAL" },
-      { test: "Bicarbonate", value: "24", unit: "mEq/L", range: "22–28", flag: "NORMAL" },
-    ];
-  }
-
-  if (testType === "Arterial Blood Gas") {
-    if (hasDKA) {
-      return [
-        { test: "pH", value: "7.15", unit: "", range: "7.35–7.45", flag: "CRITICAL" },
-        { test: "pCO2", value: "22", unit: "mmHg", range: "35–45", flag: "L" },
-        { test: "HCO3", value: "11", unit: "mEq/L", range: "22–26", flag: "L" },
-      ];
-    }
-    return [
-      { test: "pH", value: "7.40", unit: "", range: "7.35–7.45", flag: "NORMAL" },
-      { test: "pCO2", value: "40", unit: "mmHg", range: "35–45", flag: "NORMAL" },
-      { test: "HCO3", value: "24", unit: "mEq/L", range: "22–26", flag: "NORMAL" },
-    ];
-  }
-
-  if (testType === "Cardiac Troponin") {
-    if (hasCardiac) {
-      return [
-        { test: "Troponin I", value: "0.85", unit: "ng/mL", range: "<0.04", flag: "CRITICAL" },
-      ];
-    }
-    return [{ test: "Troponin I", value: "0.02", unit: "ng/mL", range: "<0.04", flag: "NORMAL" }];
-  }
-
-  if (testType === "Serum Lactate") {
-    if (hasSepsis) {
-      return [
-        { test: "Lactate", value: "4.2", unit: "mmol/L", range: "0.5–2.2", flag: "CRITICAL" },
-      ];
-    }
-    return [{ test: "Lactate", value: "1.4", unit: "mmol/L", range: "0.5–2.2", flag: "NORMAL" }];
-  }
-
-  return [];
 }
 
 /** The LOINC code and name under a test, or a plain note when the test name has no code. */
@@ -220,25 +130,14 @@ function LabBoard() {
             .from("lab_orders")
             .select("*")
             .eq("facility_name", facility)
-            .in("status", [
-              "Ordered",
-              "ORDERED",
-              "Pending",
-              "PENDING",
-              "Pending Collection",
-              "Processing",
-              "PROCESSING",
-              "Reported",
-              "Resulted",
-              "Completed",
-            ])
+            .in("status", OPEN_STATUSES)
             .order("created_at", { ascending: false })
             .limit(250),
           supabase
             .from("lab_orders")
             .select("*")
             .eq("facility_name", facility)
-            .in("status", ["Reported", "Resulted", "Completed"])
+            .in("status", [...LAB_STATUSES.resulted])
             .order("resulted_at", { ascending: false, nullsFirst: false })
             .order("created_at", { ascending: false, nullsFirst: false })
             .limit(150),
@@ -253,20 +152,12 @@ function LabBoard() {
             .from("lab_orders")
             .select("id", { count: "exact", head: true })
             .eq("facility_name", facility)
-            .in("status", [
-              "Ordered",
-              "ORDERED",
-              "Pending",
-              "PENDING",
-              "Pending Collection",
-              "Processing",
-              "PROCESSING",
-            ]),
+            .in("status", OPEN_STATUSES),
           supabase
             .from("lab_orders")
             .select("id", { count: "exact", head: true })
             .eq("facility_name", facility)
-            .in("status", ["Reported", "Resulted", "Completed"]),
+            .in("status", [...LAB_STATUSES.resulted]),
         ]);
       return [
         { data: labRes.data, error: labRes.error },
@@ -364,12 +255,7 @@ function LabBoard() {
   const pending = useMemo(
     () =>
       visible
-        .filter((o) => {
-          const s = (o.status ?? "").toUpperCase();
-          return (
-            s === "ORDERED" || s === "PENDING" || s === "PENDING COLLECTION" || s === "PROCESSING"
-          );
-        })
+        .filter((o) => ["waiting", "active"].includes(labOrderState(o.status) ?? ""))
         .sort((a, b) => tsOf(b) - tsOf(a))
         .slice(0, 25),
     [visible],
@@ -382,8 +268,7 @@ function LabBoard() {
     const rows: FeedRow[] = [];
     for (const o of completedOrders) {
       if (o.facility_name !== facility) continue;
-      const s = (o.status ?? "").toUpperCase();
-      if (s !== "RESULTED" && s !== "COMPLETED" && s !== "REPORTED") continue;
+      if (labOrderState(o.status) !== "resulted") continue;
       // Critical-flagged results deserve the same loud severity treatment
       // here that the pending queue above already gives them — check the
       // structured results_data first, and fall back to scanning the
@@ -408,7 +293,7 @@ function LabBoard() {
               })()
             : null),
         status: "Reported",
-        physician: o.requested_by || attendingFor(o.facility_name, o.patient_mrn ?? o.id).name,
+        physician: o.requested_by || "Not recorded",
         hasCritical,
       });
     }
@@ -474,49 +359,73 @@ function LabBoard() {
     ];
   }, [boardPatients]);
 
+  // The specimen is taken: the order moves to Processing, and only then can it be run. A collection time that is
+  // already on the order (automation stamps it before the status) is kept.
+  const collect = async (order: LabOrderRow) => {
+    setProcessing(order.id);
+    const move = (row: { collected_at?: string }) =>
+      supabase
+        .from("lab_orders")
+        .update({ status: "Processing", ...row })
+        .eq("id", order.id)
+        .eq("status", order.status!);
+    let { data, error } = await move({ collected_at: new Date().toISOString() })
+      .is("collected_at", null)
+      .select("id");
+    if (!error && !data?.length) ({ data, error } = await move({}).select("id"));
+    setProcessing(null);
+    if (error) toast.error("Could not record the collection", { description: error.message });
+    else if (!data?.length)
+      toast.error("This order was changed by someone else", {
+        description: "Nothing was written. The list has been read again.",
+      });
+    else toast.success(`Specimen collected for ${order.test_type}.`);
+    await load();
+  };
+
   const runSample = async (order: LabOrderRow) => {
     setProcessing(order.id);
     await new Promise((r) => setTimeout(r, 900));
     const { data: pt } = order.patient_mrn
-      ? await supabase.from("patients").select("gender").eq("mrn", order.patient_mrn).maybeSingle()
+      ? await supabase
+          .from("patients")
+          .select("gender, diagnosis")
+          .eq("mrn", order.patient_mrn)
+          .maybeSingle()
       : { data: null };
-    const results = generateMockResults(
-      order.test_type,
-      order.clinical_condition,
-      pt?.gender ?? null,
-    );
-    setDraft((d) => ({ ...d, [order.id]: results }));
+    const results = simulateLab(order, {
+      diagnosis: order.clinical_condition || pt?.diagnosis,
+      sex: pt?.gender,
+    });
     setProcessing(null);
+    if (!results) {
+      toast.error(`${order.test_type} cannot be simulated`, {
+        description: "Nothing was drafted.",
+      });
+      return;
+    }
+    setDraft((d) => ({ ...d, [order.id]: results }));
     toast.success("AI sample analysis complete — review and submit.");
   };
 
   const submitReport = async (order: LabOrderRow) => {
     const results = draft[order.id];
-    if (!results) return;
+    const problem = releaseProblem(order, results);
+    if (problem) {
+      toast.error("The report cannot be released", { description: problem });
+      return;
+    }
     setSubmitting(order.id);
     try {
-      const summary =
-        Array.isArray(results) && results.length > 0
-          ? results
-              .map(
-                (r) =>
-                  `${r.test}: ${r.value}${r.unit ? ` ${r.unit}` : ""}${r.flag && r.flag !== "NORMAL" ? ` [${r.flag}]` : ""}`,
-              )
-              .join(" | ")
-          : `${order.test_type}: Resulted`;
-      const officialAt = new Date().toISOString();
       // Guard against the stalled-order auto-finalize sweep
       // (sweep_stalled_clinical_orders(), pg_cron) racing this manual
       // submit: that DB function flips any lab_orders row stuck in
       // "Processing" for >90s straight to "Reported" with its own
-      // simulated result, with no concurrency check. Without the
-      // `.eq("status", "Processing")` precondition here, a tech who
-      // submits a hair too late would silently overwrite — or be
-      // silently overwritten by — the cron's result with no error on
-      // either side. `.select("id")` lets us see how many rows the
+      // simulated result. `.select("id")` lets us see how many rows the
       // UPDATE actually touched: 0 means the row had already moved off
-      // "Processing" (most likely auto-finalized) before this write
-      // landed, so we must not report success.
+      // "Processing" before this write landed, so we must not report
+      // success. The collection time was recorded when the specimen was
+      // taken and is not written here.
       const { data: updatedRows, error: e1 } = await supabase
         .from("lab_orders")
         .update({
@@ -526,22 +435,17 @@ function LabBoard() {
           // goes through `unknown` rather than loosening the field to `any`.
           results_data:
             results as unknown as Database["public"]["Tables"]["lab_orders"]["Update"]["results_data"],
-          result_value: summary,
-          collected_at: officialAt,
-          resulted_at: officialAt,
+          result_value: labSummary(results),
+          resulted_at: new Date().toISOString(),
         })
         .eq("id", order.id)
-        .eq("status", "Processing")
+        .in("status", [...LAB_STATUSES.active])
         .select("id");
       if (e1) throw e1;
       if (!updatedRows || updatedRows.length === 0) {
-        toast.error("This order was already finalized", {
+        toast.error("Nothing was released", {
           description:
-            "The auto-finalize sweep (or another tech) resulted this order before your submit landed. Your draft was discarded — refreshing the board.",
-        });
-        setDraft((d) => {
-          const { [order.id]: _, ...rest } = d;
-          return rest;
+            "This order is no longer in processing: it was resulted, cancelled or changed elsewhere. Your draft is kept while the order is open.",
         });
         await load();
         return;
@@ -575,8 +479,8 @@ function LabBoard() {
         title="Laboratory"
         subtitle={
           countsKnown
-            ? `${tech.name} · ${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
-            : `${tech.name} · ${tech.ward}`
+            ? `On duty: ${tech.name} · ${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
+            : `On duty: ${tech.name} · ${tech.ward}`
         }
       />
       <ModuleRibbon
@@ -601,7 +505,7 @@ function LabBoard() {
             ),
             tone: countsKnown ? "good" : "default",
           },
-          { label: "Tech", value: tech.name },
+          { label: "Tech on duty", value: tech.name },
           {
             label: "Mode",
             value:
@@ -651,6 +555,7 @@ function LabBoard() {
               <ul className="divide-y divide-slate-200">
                 {pending.map((o) => {
                   const results = draft[o.id];
+                  const isWaiting = labOrderState(o.status) === "waiting";
                   const hasCritical = (results ?? []).some((r) => r.flag === "CRITICAL");
                   return (
                     <li
@@ -674,21 +579,41 @@ function LabBoard() {
                           </div>
                           <LoincLine loinc={labLoincFor(o)} />
                           <div className="mt-0.5 text-[11px] text-slate-500">
-                            Requested by {o.requested_by} · {formatDateTime(o.created_at)}
+                            Requested by {o.requested_by || "Not recorded"} ·{" "}
+                            {formatDateTime(o.created_at)}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           {(() => {
-                            const s = (o.status ?? "").toUpperCase();
-                            const label = s === "ORDERED" ? "Ordered" : "Processing";
+                            const waiting = labOrderState(o.status) === "waiting";
                             return (
                               <StatusBadge
-                                status={s === "ORDERED" ? "info" : "warning"}
-                                label={label}
+                                status={waiting ? "info" : "warning"}
+                                label={waiting ? "Ordered" : "Processing"}
                               />
                             );
                           })()}
-                          {!results && (
+                          {isWaiting && (
+                            <button
+                              {...gate("btn_run_lab_sample", () => collect(o))}
+                              disabled={processing === o.id || !can("btn_run_lab_sample")}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                            >
+                              {processing === o.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <TestTube className="h-3.5 w-3.5" />
+                              )}
+                              Collect specimen
+                            </button>
+                          )}
+                          {!results && !isWaiting && !canSimulate(o) && (
+                            <span className="text-xs text-slate-600">
+                              This test cannot be simulated here. It stays open until the laboratory
+                              reports it.
+                            </span>
+                          )}
+                          {!results && !isWaiting && canSimulate(o) && (
                             <button
                               {...gate("btn_run_lab_sample", () => runSample(o))}
                               disabled={processing === o.id || !can("btn_run_lab_sample")}
@@ -702,7 +627,7 @@ function LabBoard() {
                               {processing === o.id ? "Analyzing…" : "⚙️ Run Sample (AI Autogen)"}
                             </button>
                           )}
-                          {results && (
+                          {results && !isWaiting && (
                             <span className="inline-flex items-center gap-1">
                               <button
                                 {...gate("btn_submit_report", () => submitReport(o))}

@@ -2,10 +2,16 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   seedAdmission,
   claimBedForAdmission,
+  claimRequestedBed,
   releaseBedForAdmission,
 } from "@/hooks/useAIAutomation";
 import { saveAudit, type NlpResult } from "@/lib/nlp-engine";
-import { intakeToSoap, saveIntake, type IntakeRecord } from "@/lib/intake-record";
+import {
+  intakeDrugAllergies,
+  intakeToSoap,
+  saveIntake,
+  type IntakeRecord,
+} from "@/lib/intake-record";
 import type { CodeStatus } from "@/lib/patients";
 import { dobForAge } from "@/lib/synthetic-person";
 import { fToC, vitalsAt } from "@/lib/vitals";
@@ -36,6 +42,8 @@ export interface AdmitInput {
 export interface AdmitResult {
   ok: boolean;
   error?: string;
+  /** Set when the bed asked for cannot be had: the free ones to choose from. */
+  freeBeds?: string[];
   patient?: Database["public"]["Tables"]["patients"]["Row"];
 }
 
@@ -76,15 +84,7 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
   const familyHistoryText = it
     ? [it.familyConditions?.join(", "), it.familyNotes].filter(Boolean).join(" — ") || null
     : null;
-  const drugAllergiesText =
-    it?.drugAllergies
-      ?.map((a) =>
-        [a.name?.trim(), a.reaction?.trim() ? `(${a.reaction.trim()})` : ""]
-          .filter(Boolean)
-          .join(" "),
-      )
-      .filter(Boolean)
-      .join("; ") || (it?.noDrugAllergies ? "NKDA" : null);
+  const drugAllergiesText = it ? intakeDrugAllergies(it) : null;
   const currentMedicationsText =
     it?.currentMeds
       ?.map((m) => [m.name?.trim(), m.dose?.trim(), m.freq?.trim()].filter(Boolean).join(" "))
@@ -97,7 +97,22 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
   // row is ever created, so the "no empty beds" error below is always
   // true and there is no orphaned admitted-with-no-bed patient left
   // behind. See claimBedForAdmission() in useAIAutomation.ts.
-  const claimedRoom = await claimBedForAdmission(facility, mrn);
+  let claimedRoom: string | null;
+  if (input.room.trim()) {
+    // A bed somebody asked for is that bed or no bed: another one is their choice, not ours.
+    try {
+      const asked = await claimRequestedBed(facility, mrn, input.room);
+      if (asked.room === undefined)
+        return {
+          ok: false,
+          error: `${asked.problem} The patient was not admitted.`,
+          freeBeds: asked.free,
+        };
+      claimedRoom = asked.room;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  } else claimedRoom = await claimBedForAdmission(facility, mrn);
   if (!claimedRoom) {
     return { ok: false, error: "No empty beds — admission was not created." };
   }

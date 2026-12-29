@@ -21,7 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { physiciansFor } from "@/lib/medical-staff";
-import { admitPatient, type AdmitInput } from "@/lib/admit-patient";
+import { admitPatient, type AdmitInput, type AdmitResult } from "@/lib/admit-patient";
 import { AdmitPatientModal } from "@/components/admissions/AdmitPatientModal";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
 import { DeskHome } from "@/components/admissions/DeskHome";
@@ -35,6 +35,7 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { titleHead } from "@/lib/page-title";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { utcDay, utcDayRange } from "@/lib/utc-day";
 
 import {
   APPT_DURATIONS,
@@ -103,23 +104,22 @@ function AdmissionsBoard() {
     };
   }, [facility]);
 
-  const handleAdmit = async (input: AdmitInput): Promise<boolean> => {
+  const handleAdmit = async (input: AdmitInput): Promise<AdmitResult> => {
     if (bedCounts.available === 0) {
-      toast.error("No empty beds available", {
-        description: `${facility} is at full capacity (${bedCounts.total}/${bedCounts.total} occupied). Please direct the patient to the Patient Lounge until a bed is released.`,
-      });
-      return false;
+      const error = `No empty beds: ${facility} is at full capacity (${bedCounts.total}/${bedCounts.total} occupied). Please direct the patient to the Patient Lounge until a bed is released.`;
+      toast.error("No empty beds available", { description: error });
+      return { ok: false, error };
     }
     const res = await admitPatient(facility, input);
     if (!res.ok) {
       toast.error("Could not admit patient", { description: res.error });
-      return false;
+      return res;
     }
     toast.success("Patient admitted", {
       description: `${res.patient?.first_name} ${res.patient?.last_name} · ${res.patient?.mrn}`,
     });
     setTab("roster");
-    return true;
+    return res;
   };
 
   return (
@@ -377,24 +377,16 @@ function RosterTab({ facility }: { facility: string }) {
   );
 }
 
-// Local-calendar-day helpers for the Scheduling tab's date filtering. These
-// intentionally use the *viewer's* local clock (same as the appointment times and the
-// "times are in your browser's timezone" disclaimer already on this tab) —
-// "today" means the viewer's today, not the facility's, since that's the
-// only timezone this page has ever actually used for display.
-function dayKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+// The calendar widget works with local dates, the schedule with UTC days ("2026-12-22", as every count in the app does).
+// These translate the day itself, never a moment.
+function calendarDate(day: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
 }
 
-function startOfLocalDay(d: Date): Date {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-}
-
-function isSameLocalDay(isoOrDate: string | Date, day: Date): boolean {
-  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
-  return dayKey(d) === dayKey(day);
+function dayOfCalendar(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 /* ----------------------------------------------------------------- */
@@ -436,13 +428,14 @@ function SchedulingTab({ facility }: { facility: string }) {
   const [open, setOpen] = useState(false);
   const initialLoadRef = useRef(true);
 
-  // Upcoming Appointments defaults to the viewer's "today" only, instead of
+  // Upcoming Appointments defaults to today (the UTC day) only, instead of
   // every row the query returns. `null` means "show all upcoming" (the old
   // behavior), restored via the "Show all" button below.
-  const [selectedDate, setSelectedDate] = useState<Date | null>(() => startOfLocalDay(new Date()));
+  const today = utcDay(new Date());
+  const [selectedDate, setSelectedDate] = useState<string | null>(today);
   const [scheduleView, setScheduleView] = useState<"list" | "calendar">("list");
 
-  const isToday = selectedDate !== null && isSameLocalDay(selectedDate, new Date());
+  const isToday = selectedDate === today;
 
   // Client-side filter on the already-fetched upcoming rows, same pattern
   // the rest of this component uses (no new fetching paradigm) — the
@@ -452,19 +445,19 @@ function SchedulingTab({ facility }: { facility: string }) {
     () =>
       selectedDate === null
         ? upcomingRows
-        : upcomingRows.filter((r) => isSameLocalDay(r.start_time, selectedDate)),
+        : upcomingRows.filter((r) => utcDay(r.start_time) === selectedDate),
     [upcomingRows, selectedDate],
   );
 
-  // Which local calendar days (within the loaded upcoming rows) have at
+  // Which days (within the loaded upcoming rows) have at
   // least one open appointment, for the calendar view's "has appointments"
   // dot.
   const appointmentDayKeys = useMemo(() => {
     const set = new Set<string>();
-    for (const r of upcomingRows) set.add(dayKey(new Date(r.start_time)));
+    for (const r of upcomingRows) set.add(utcDay(r.start_time));
     return set;
   }, [upcomingRows]);
-  const hasAppointmentsMatcher = (date: Date) => appointmentDayKeys.has(dayKey(date));
+  const hasAppointmentsMatcher = (date: Date) => appointmentDayKeys.has(dayOfCalendar(date));
 
   const load = async () => {
     if (initialLoadRef.current) setLoading(true);
@@ -472,10 +465,12 @@ function SchedulingTab({ facility }: { facility: string }) {
     // query: with a single query, old fulfilled/cancelled rows (which never
     // stop being "in the past") crowd out real upcoming appointments once a
     // facility accumulates more than ~100 total rows. Upcoming looks back
-    // 6h (so a visit that just started/ran slightly over doesn't vanish
-    // mid-visit) and excludes closed statuses; History is the closed
+    // to the start of today, and at least 6h (so a visit that just started/ran
+    // slightly over doesn't vanish mid-visit), and excludes closed statuses; History is the closed
     // statuses, most-recent first.
     const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+    const dayStart = utcDayRange(new Date()).start;
+    const from = sixHoursAgo < dayStart ? sixHoursAgo : dayStart;
     type FhirAppointmentRow = Database["public"]["Tables"]["fhir_appointments"]["Row"];
     const emptyFallback = { data: [] as FhirAppointmentRow[], error: null };
     const [upcomingRes, historyRes] = await Promise.all([
@@ -485,7 +480,7 @@ function SchedulingTab({ facility }: { facility: string }) {
           .select("*")
           .eq("facility_name", facility)
           .not("status", "in", `(${CLOSED_APPT_STATUSES.join(",")})`)
-          .gte("start_time", sixHoursAgo)
+          .gte("start_time", from)
           .order("start_time", { ascending: true })
           .limit(200);
         return { data: res.data, error: res.error };
@@ -569,15 +564,8 @@ function SchedulingTab({ facility }: { facility: string }) {
     toast.success("Appointment rescheduled");
   };
 
-  // L16: nothing on this tab ever said what timezone Start/End actually
-  // are — every time here is rendered via the browser's own local clock
-  // (new Date(iso).toLocaleTimeString()-style formatting, implicitly
-  // local), with no per-facility timezone stored anywhere to compare
-  // against. For a multi-facility app, two staff viewing the same
-  // appointment from different timezones would see different clock times
-  // with nothing telling either of them that's happening. Name the one
-  // timezone that's actually in play (the viewer's own) rather than
-  // leaving it unstated.
+  // The lists and "today" are UTC, like the desk's counts. The booking and rescheduling forms use the browser's own
+  // date and time fields, so the note names that zone.
   const viewerTz = (() => {
     try {
       return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -589,8 +577,8 @@ function SchedulingTab({ facility }: { facility: string }) {
   return (
     <div className="space-y-4">
       <div className="text-[11px] text-slate-500">
-        All times below are shown in your browser's local timezone
-        {viewerTz ? ` (${viewerTz})` : ""} — not necessarily {facility}'s own local time.
+        Days and times in the lists are UTC, like the rest of the app. The booking and rescheduling
+        forms take your browser's local time{viewerTz ? ` (${viewerTz})` : ""}.
       </div>
       <section className="rounded-xl border border-border bg-card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
@@ -638,12 +626,12 @@ function SchedulingTab({ facility }: { facility: string }) {
                 ? "All upcoming"
                 : isToday
                   ? "Today"
-                  : formatDate(selectedDate, { zone: "local" })}
+                  : formatDate(selectedDate)}
             </span>
           </span>
           {!isToday && (
             <button
-              onClick={() => setSelectedDate(startOfLocalDay(new Date()))}
+              onClick={() => setSelectedDate(today)}
               className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2 h-6 text-[11px] font-semibold text-slate-700"
             >
               Today
@@ -663,9 +651,10 @@ function SchedulingTab({ facility }: { facility: string }) {
           <div className="flex flex-col sm:flex-row sm:items-start gap-3 px-5 py-4 border-b border-border bg-white">
             <Calendar
               mode="single"
-              selected={selectedDate ?? undefined}
-              onSelect={(d) => d && setSelectedDate(startOfLocalDay(d))}
-              defaultMonth={selectedDate ?? new Date()}
+              today={calendarDate(today)}
+              selected={selectedDate ? calendarDate(selectedDate) : undefined}
+              onSelect={(d) => d && setSelectedDate(dayOfCalendar(d))}
+              defaultMonth={calendarDate(selectedDate ?? today)}
               modifiers={{ hasAppt: hasAppointmentsMatcher }}
               components={{
                 DayButton: (dayButtonProps) => (
@@ -710,7 +699,7 @@ function SchedulingTab({ facility }: { facility: string }) {
               ? "No appointments scheduled in this list."
               : isToday
                 ? "No appointments scheduled for today."
-                : `No appointments scheduled for ${formatDate(selectedDate, { zone: "local" })}.`
+                : `No appointments scheduled for ${formatDate(selectedDate)}.`
           }
         />
       </section>
@@ -841,10 +830,10 @@ function AppointmentTable({
                   }`}
                 >
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
-                    {formatDateTime(r.start_time, { zone: "local" })}
+                    {formatDateTime(r.start_time)}
                   </td>
                   <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {formatDateTime(r.end_time, { zone: "local" })}
+                    {formatDateTime(r.end_time)}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1.5">

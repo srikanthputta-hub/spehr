@@ -7,7 +7,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
 import type { NavModule } from "./nav-config";
-import { roleHome } from "./nav-config";
 import { useLocalStore } from "./local-store";
 import { recentPatientsStore } from "./recents";
 import { moduleLink, useShell } from "./shell-context";
@@ -131,8 +130,8 @@ export function NavSections({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function NavRail({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { role, own, active, setPaletteOpen } = useShell();
-  const home = roleHome(role.role);
+  const { signIn, own, active, setPaletteOpen } = useShell();
+  const home = signIn.home;
   const toggleLabel = collapsed ? "Expand navigation" : "Collapse navigation";
   return (
     <TooltipProvider delayDuration={200}>

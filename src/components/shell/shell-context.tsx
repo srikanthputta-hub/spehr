@@ -9,15 +9,11 @@ import {
   chartMrn,
   moduleById,
   railModules,
-  roleConfig,
-  roleForPath,
-  roleHome,
-  shellRoleFromStored,
   type Crumb,
   type NavModule,
   type RoleConfig,
-  type ShellRole,
 } from "./nav-config";
+import { signInForPath, signInFromStored, signInOf, type SignIn, type SignInId } from "./sign-in";
 import { hitName } from "./palette-search";
 import { recentPatientsStore, rememberAction, rememberPatient } from "./recents";
 import { useLocalStore } from "./local-store";
@@ -25,6 +21,8 @@ import { useLocalStore } from "./local-store";
 const ROLE_KEY = "spehr.activeRole";
 
 interface ShellContextValue {
+  /** The person signed in: their role and home page. */
+  signIn: SignIn;
   role: RoleConfig;
   staffName: string;
   own: NavModule[];
@@ -36,7 +34,7 @@ interface ShellContextValue {
   crumbs: Crumb[];
   openModule: (m: NavModule) => void;
   openPatient: (mrn: string) => void;
-  switchRole: (role: ShellRole) => void;
+  switchRole: (id: SignInId) => void;
   signOut: () => void;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
@@ -66,22 +64,24 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const search = useRouterState({
     select: (s) => s.location.search as { tab?: unknown; subtab?: unknown; packet?: unknown },
   });
-  const [stored, setStored] = useState<ShellRole | null>(null);
+  const [stored, setStored] = useState<SignInId | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [from, setFrom] = useState<NavModule | null>(null);
 
-  // The role gateway writes the role just before it navigates, so it is read again on every page change.
+  // The role gateway writes the role just before it navigates, so it is read again on every page change. A visitor who
+  // chose none is the person whose page they opened first, and stays that person on the next page.
   useEffect(() => {
+    let next: SignInId | null = null;
     try {
-      const next = shellRoleFromStored(window.localStorage.getItem(ROLE_KEY));
-      if (next) setStored(next);
+      next = signInFromStored(window.localStorage.getItem(ROLE_KEY));
     } catch {
       /* storage blocked: the page's own role is used */
     }
+    if (pathname !== "/") setStored((now) => next ?? now ?? signInForPath(pathname));
   }, [pathname]);
 
-  const roleId = stored ?? roleForPath(pathname);
-  const role = roleConfig(roleId);
+  const signIn = signInOf(stored ?? signInForPath(pathname));
+  const role = signIn.role;
   const active = activeModule(pathname, search);
   const activeId = active?.id;
   const mrn = chartMrn(pathname);
@@ -133,7 +133,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     [navigate],
   );
   const switchRole = useCallback(
-    (next: ShellRole) => {
+    (next: SignInId) => {
       if (next === "EHR") {
         try {
           window.localStorage.setItem(ROLE_KEY, next);
@@ -141,10 +141,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
           /* storage blocked: kept in memory */
         }
       } else {
-        setActiveRole(roleConfig(next).staff);
+        setActiveRole(signInOf(next).staff);
       }
       setStored(next);
-      openModule(roleHome(next));
+      openModule(signInOf(next).home);
     },
     [openModule, setActiveRole],
   );
@@ -158,12 +158,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ShellContextValue>(
     () => ({
+      signIn,
       role,
-      staffName: STAFF_BY_FACILITY[facility][role.staff].name,
+      staffName: STAFF_BY_FACILITY[facility][signIn.staff].name,
       ...railModules(role.role, active),
       active,
       mrn,
-      crumbs: breadcrumbs(pathname, search, from ?? roleHome(role.role), patientName),
+      crumbs: breadcrumbs(pathname, search, from ?? signIn.home, patientName),
       openModule,
       openPatient,
       switchRole,
@@ -172,6 +173,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setPaletteOpen,
     }),
     [
+      signIn,
       role,
       facility,
       active,
