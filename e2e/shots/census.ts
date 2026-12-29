@@ -282,6 +282,8 @@ export function fillCensus(t: Tables, perFacility = 18): void {
           exam_type: i % 4 ? "Chest X-ray" : "CT Head without contrast",
           modality: i % 4 ? "XR" : "CT",
           body_part: i % 4 ? "Chest" : "Head",
+          snomed_code: i % 4 ? "399208008" : "169069000",
+          snomed_display: i % 4 ? "Plain chest X-ray" : "CT of head without contrast",
           clinical_indication: diagnosis,
           status: i % 6 === 0 ? "ordered" : "Reported",
           resulted_at: i % 6 === 0 ? null : hoursAgo(hours / 2),
