@@ -1,4 +1,5 @@
 import type { AlertSeverity } from "@/lib/clinical-alert";
+import { codeStatus } from "@/lib/code-status";
 import { FACILITIES, type Facility } from "@/lib/facility-context";
 import { createLocalStore } from "./local-store";
 
@@ -12,7 +13,7 @@ export const STATUS_OPTIONS = [
   { value: "safety", label: "Safety alert pending" },
   { value: "labs", label: "Unread lab results" },
   { value: "new", label: "Admitted in the last 24 h" },
-  { value: "limited", label: "Code status limited" },
+  { value: "limited", label: "Code status limited or unclear" },
 ] as const;
 export type CensusStatus = (typeof STATUS_OPTIONS)[number]["value"];
 
@@ -52,10 +53,8 @@ export function matchesCensusFilter(row: CensusFilterRow, f: CensusFilter, now: 
       const t = Date.parse(row.admittedAt ?? "");
       return !Number.isNaN(t) && now - t < DAY_MS;
     }
-    case "limited": {
-      const code = (row.codeStatus ?? "").trim().toLowerCase();
-      return code !== "" && code !== "full code";
-    }
+    case "limited":
+      return codeStatus(row.codeStatus).alert;
     default:
       return true;
   }

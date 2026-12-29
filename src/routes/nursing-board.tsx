@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
@@ -24,7 +24,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { toast } from "sonner";
-import { type CodeStatus } from "@/lib/patients";
+import { codeStatus } from "@/lib/code-status";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { fetchWithTimeout } from "@/lib/async-timeout";
@@ -37,33 +37,31 @@ import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton
 import { EmptyState } from "@/components/common/EmptyState";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
-import { computeClinicalAlert, type AlertSeverity } from "@/lib/clinical-alert";
-import { VITAL_INFO, type VitalKey, type VitalsPatient, type VitalsReading } from "@/lib/vitals";
-import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { worstSeverity } from "@/lib/clinical-alert";
+import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
+import { ClinicalAlerts } from "@/components/patient/ClinicalAlerts";
+import { InlineError } from "@/components/common/InlineError";
+import {
+  VITAL_INFO,
+  lastVitals,
+  type VitalKey,
+  type VitalsPatient,
+  type VitalsReading,
+} from "@/lib/vitals";
+import { useVitalsClock } from "@/hooks/useVitals";
 import { VitalSign } from "@/components/patient/VitalSign";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
-import {
-  loadBoardExtras,
-  nursingTaskCell,
-  type BoardExtras,
-} from "../../supabase/functions/_shared/operations-uses";
+import { nursingTaskCell } from "../../supabase/functions/_shared/operations-uses";
 import { titleHead } from "@/lib/page-title";
 import { matchesCensus } from "@/lib/census-search";
 import { ConfirmDischargeDialog } from "@/components/worklists/ConfirmDischargeDialog";
 import { CriticalResultsBadge } from "@/components/worklists/CriticalResultsBadge";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 
 export const Route = createFileRoute("/nursing-board")({
   head: titleHead("Status Board"),
   component: Dashboard,
 });
-
-const codeBadge: Record<CodeStatus, string> = {
-  "Full Code": "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20",
-  DNR: "bg-red-50 text-red-700 ring-1 ring-red-600/20",
-  DNI: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20",
-  Comfort: "bg-slate-100 text-slate-700 ring-1 ring-slate-600/20",
-};
 
 interface PatientRow {
   mrn: string;
@@ -71,7 +69,8 @@ interface PatientRow {
   room: string | null;
   age: number;
   sex: string;
-  code: CodeStatus;
+  /** As written on the patient record; codeStatus() reads it. */
+  code: string | null;
   /** The presenting complaint shown on the board. */
   diagnosis: string;
   /** What the shared vitals model reads from; null until the patient record has loaded. */
@@ -86,27 +85,40 @@ interface PatientRow {
   department?: string | null;
 }
 
-function normalizeCode(s: string | null | undefined): CodeStatus {
-  const v = (s ?? "").trim().toLowerCase();
-  if (v === "dnr") return "DNR";
-  if (v === "dni") return "DNI";
-  if (v === "comfort") return "Comfort";
-  return "Full Code";
-}
-
 // `reconcileOrphanedBeds` (releases beds whose `current_patient_mrn` no
 // longer maps to an actively admitted patient) is shared from
 // @/lib/admit-patient — it used to be duplicated here verbatim.
 
-function ClinicalAlertPill(props: Parameters<typeof computeClinicalAlert>[0]) {
-  const { label, status } = computeClinicalAlert(props);
-  return <StatusBadge status={status} label={label} />;
-}
-
 const BOARD_VITALS: VitalKey[] = ["hr", "bp", "spo2", "rr", "temp"];
 
-/** Live vitals for a row, each with its unit and H / L flag; "—" until the patient record has loaded. */
-function LiveVitals({ reading }: { reading: VitalsReading | null }) {
+const boardPatient = (p: PatientRow): BoardPatient => ({
+  mrn: p.mrn,
+  chief_complaint: p.diagnosis,
+  diagnosis: p.codedDiagnosis ?? null,
+  vitals: p.vitals,
+});
+
+/** A limit on resuscitation must be seen without opening the chart, and so must a value nobody can be sure about. */
+function CodeStatusLine({ value }: { value: string | null }) {
+  const { state, text } = codeStatus(value);
+  if (state === "limited" || state === "unknown")
+    return (
+      <div className="mt-0.5">
+        <StatusBadge
+          status={state === "limited" ? "critical" : "warning"}
+          label={state === "limited" ? text : `Code status unclear: ${text}`}
+        />
+      </div>
+    );
+  return (
+    <div className="text-[11px] font-normal text-slate-500">
+      {state === "missing" ? "Code status not recorded" : text}
+    </div>
+  );
+}
+
+/** The last vital signs of a row, each with its unit and H / L flag; "—" until the patient record has loaded. */
+function LastVitals({ reading }: { reading: VitalsReading | null }) {
   return (
     <div className="font-mono text-[11.5px] leading-tight tabular-nums whitespace-nowrap">
       {BOARD_VITALS.map((k) => (
@@ -115,6 +127,7 @@ function LiveVitals({ reading }: { reading: VitalsReading | null }) {
           <VitalSign reading={reading} vital={k} />
         </div>
       ))}
+      {reading && <div className="text-slate-500">at {formatTime(reading.at)}</div>}
     </div>
   );
 }
@@ -150,7 +163,7 @@ function toRow(p: ToRowPatient): PatientRow {
     room: p.room,
     age: p.age,
     sex: p.gender,
-    code: normalizeCode(p.code_status),
+    code: p.code_status,
     diagnosis: presentingComplaint(p.chief_complaint),
     vitals: p,
     codedDiagnosis: p.diagnosis ?? null,
@@ -181,13 +194,10 @@ function Dashboard() {
   const [bedBoardOpen, setBedBoardOpen] = useState(false);
   const [bedCounts, setBedCounts] = useState<{ available: number; total: number } | null>(null);
   const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
-  const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
-  // Codes per admitted patient (patients.snomed_codes; conditions are read by
-  // loadBoardExtras) and what the nursing_task / board_alert uses make of them.
+  // Codes per admitted patient (patients.snomed_codes); conditions are read by useBoardAlerts.
   const [codeRows, setCodeRows] = useState<Array<{ mrn: string; snomed_codes: string[] | null }>>(
     [],
   );
-  const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
   const vitalsNow = useVitalsClock();
   const { gate } = useRolePermissions("RN");
 
@@ -246,57 +256,7 @@ function Dashboard() {
     };
   }, [facility]);
 
-  useEffect(() => {
-    if (!facility) return;
-    let cancelled = false;
-    const load = async () => {
-      const { data } = await supabase
-        .from("clinical_safety_alerts")
-        .select("mrn")
-        .eq("facility_name", facility)
-        .eq("status", "Pending Review");
-      if (!cancelled) setAlertMrns(new Set((data ?? []).map((r) => r.mrn)));
-    };
-    load();
-    const ch = supabase
-      .channel(`safety-alerts-board-${facility}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "clinical_safety_alerts",
-          filter: `facility_name=eq.${facility}`,
-        },
-        () => load(),
-      )
-      .subscribe();
-    return () => {
-      cancelled = true;
-      supabase.removeChannel(ch);
-    };
-  }, [facility]);
-
-  // Re-read only when the set of patients or their codes change (not on every
-  // vitals update). No uses: the map stays empty and the board is as before.
-  const codeKey = useMemo(
-    () =>
-      codeRows
-        .map((r) => `${r.mrn}:${(r.snomed_codes ?? []).join(",")}`)
-        .sort()
-        .join("|"),
-    [codeRows],
-  );
-  useEffect(() => {
-    let cancelled = false;
-    void loadBoardExtras(supabase, codeRows).then((m) => {
-      if (!cancelled) setBoardExtras(m);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeKey]);
+  const alerts = useBoardAlerts(facility, codeRows, vitalsNow);
 
   useEffect(() => {
     if (!ready) return;
@@ -384,7 +344,7 @@ function Dashboard() {
           room: bed.room,
           age: 0,
           sex: "",
-          code: "Full Code",
+          code: null,
           diagnosis: "Awaiting intake",
           vitals: null,
           task: "—",
@@ -455,10 +415,10 @@ function Dashboard() {
                 ? {
                     ...row,
                     name: `${p.first_name} ${p.last_name}`,
-                    room: p.room,
+                    // The room stays the assigned bed: patients.room can be out of date.
                     age: p.age,
                     sex: p.gender,
-                    code: normalizeCode(p.code_status),
+                    code: p.code_status,
                     diagnosis: presentingComplaint(p.chief_complaint),
                     vitals: p,
                     codedDiagnosis: p.diagnosis ?? row.codedDiagnosis,
@@ -475,7 +435,11 @@ function Dashboard() {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "patients" },
         (payload) => {
-          const row = toRow(payload.new as Database["public"]["Tables"]["patients"]["Row"]);
+          // No bed until the census is read again: patients.room can be out of date.
+          const row = {
+            ...toRow(payload.new as Database["public"]["Tables"]["patients"]["Row"]),
+            room: null,
+          };
           setPatients((prev) => (prev.some((p) => p.mrn === row.mrn) ? prev : [...prev, row]));
         },
       )
@@ -497,19 +461,7 @@ function Dashboard() {
     };
   }, [ready]);
 
-  // A row's own alert, and the severity that colours it: a pending safety alert is always critical.
-  const rowAlert = useCallback(
-    (p: PatientRow) => {
-      const alert = computeClinicalAlert({
-        dx: p.diagnosis,
-        vitals: currentVitals(p.vitals, vitalsNow),
-        coded: boardExtras.get(p.mrn)?.alert ?? null,
-      });
-      const rowSeverity: AlertSeverity = alertMrns.has(p.mrn) ? "critical" : alert.severity;
-      return { alert, rowSeverity };
-    },
-    [vitalsNow, boardExtras, alertMrns],
-  );
+  const { alertsFor, severityOf, safetyMrns } = alerts;
 
   const rows = useMemo(() => {
     let list = patients.filter((p) => p.facility === facility);
@@ -522,8 +474,8 @@ function Dashboard() {
         matchesCensusFilter(
           {
             department: p.department,
-            acuity: rowAlert(p).rowSeverity,
-            safetyAlert: alertMrns.has(p.mrn),
+            acuity: severityOf(boardPatient(p)),
+            safetyAlert: safetyMrns.has(p.mrn),
             unreadLabs: p.unreadLabs,
             admittedAt: p.admittedAt,
             codeStatus: p.code,
@@ -532,17 +484,19 @@ function Dashboard() {
           vitalsNow,
         ),
     );
-  }, [query, patients, showOnlyMedsDue, facility, censusFilter, rowAlert, alertMrns, vitalsNow]);
+  }, [query, patients, showOnlyMedsDue, facility, censusFilter, severityOf, safetyMrns, vitalsNow]);
 
   const facilityPatients = useMemo(
     () => patients.filter((p) => p.facility === facility),
     [patients, facility],
   );
 
-  // Counts the rows whose own Clinical Alerts badge is critical, from the same reading at the same clock time.
+  // Counts the rows whose Clinical Alerts column has a critical alert, from the same alerts.
   const criticalAlertCount = useMemo(
-    () => facilityPatients.filter((p) => rowAlert(p).alert.severity === "critical").length,
-    [facilityPatients, rowAlert],
+    () =>
+      facilityPatients.filter((p) => worstSeverity(alertsFor(boardPatient(p))) === "critical")
+        .length,
+    [facilityPatients, alertsFor],
   );
 
   const narrowed = query.trim() !== "" || isFiltered(censusFilter);
@@ -615,9 +569,9 @@ function Dashboard() {
             sub={
               loading
                 ? "Loading vital signs…"
-                : "Critical vital signs or a stroke, sepsis or STEMI alert"
+                : "Critical vital signs or result, or a stroke, sepsis or STEMI alert"
             }
-            info="Counts patients whose Clinical Alerts badge below is currently critical: SpO₂ < 90%, systolic BP > 180 or diastolic > 120 (hypertensive crisis), systolic BP < 90 (hypotension), temp < 95°F (hypothermia), respiratory rate < 9 or > 29, or a critical diagnosis alert (stroke, sepsis, STEMI). A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row's badge."
+            info="Counts patients with at least one critical alert in the Clinical Alerts column below: SpO₂ < 90%, systolic BP > 180 or diastolic > 120, systolic BP < 90, temperature < 95°F or > 104°F, respiratory rate < 9 or > 29, heart rate < 40 or > 130, a critical result nobody has acknowledged, or a stroke, sepsis or STEMI alert. A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row."
           />
           <CohortCountsStrip facilityName={facility} variant="card" />
           <StatCard
@@ -677,6 +631,12 @@ function Dashboard() {
             total={facilityPatients.length}
           />
 
+          {alerts.problem && (
+            <div className="px-5 py-2">
+              <InlineError message={alerts.problem} />
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] font-sans border-collapse">
               <thead>
@@ -686,7 +646,7 @@ function Dashboard() {
                   <th className="px-3 py-2 font-bold">Patient Name</th>
                   <th className="px-3 py-2 font-bold">Chief Complaint / Diagnosis</th>
                   <th className="px-3 py-2 font-bold">Admitted</th>
-                  <th className="px-3 py-2 font-bold">Live Vitals</th>
+                  <th className="px-3 py-2 font-bold">Last Vitals</th>
                   <th className="px-3 py-2 font-bold">Clinical Alerts</th>
                   <th className="px-3 py-2 font-bold">Tasks</th>
                   <th className="px-3 py-2 font-bold text-right pr-4">Action</th>
@@ -739,10 +699,9 @@ function Dashboard() {
                   !fetchError &&
                   rows.map((p, i) => {
                     const room = p.room?.trim() || "—";
-                    const extras = boardExtras.get(p.mrn);
-                    const reading = currentVitals(p.vitals, vitalsNow);
-                    const hasSafetyAlert = alertMrns.has(p.mrn);
-                    const { rowSeverity } = rowAlert(p);
+                    const tasks = alerts.tasksOf(p.mrn);
+                    const reading = lastVitals(p.vitals, vitalsNow);
+                    const rowSeverity = severityOf(boardPatient(p));
                     return (
                       <tr
                         key={p.mrn}
@@ -765,6 +724,7 @@ function Dashboard() {
                           <span className="ml-1.5 text-[11px] font-normal text-slate-500">
                             {p.age ? `${p.age}${p.sex ?? ""}` : ""}
                           </span>
+                          <CodeStatusLine value={p.code} />
                         </td>
                         <td className="px-3 py-2 align-middle text-slate-700 max-w-[200px]">
                           <div className="truncate" title={p.diagnosis}>
@@ -783,22 +743,15 @@ function Dashboard() {
                           {formatDateTime(p.admittedAt)}
                         </td>
                         <td className="px-3 py-2 align-middle">
-                          <LiveVitals reading={reading} />
+                          <LastVitals reading={reading} />
                         </td>
                         <td className="px-3 py-2 align-middle">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ClinicalAlertPill
-                              dx={p.diagnosis}
-                              vitals={reading}
-                              coded={extras?.alert ?? null}
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <ClinicalAlerts
+                              alerts={alertsFor(boardPatient(p))}
+                              safetyAlert={safetyMrns.has(p.mrn)}
+                              complete={alerts.complete && !!reading}
                             />
-                            {hasSafetyAlert && (
-                              <StatusBadge
-                                status="critical"
-                                label="🚨 Safety Alert"
-                                title="Active clinical safety alert — pending review in Medical Dictionary → Safety Alerts"
-                              />
-                            )}
                           </span>
                         </td>
                         <td
@@ -808,12 +761,12 @@ function Dashboard() {
                           <div
                             className="truncate"
                             title={
-                              extras?.tasks.length
-                                ? extras.tasks.map((t) => `${t.label} — ${t.dueHint}`).join("\n")
+                              tasks.length
+                                ? tasks.map((t) => `${t.label} — ${t.dueHint}`).join("\n")
                                 : undefined
                             }
                           >
-                            {extras?.tasks.length ? nursingTaskCell(extras.tasks) : p.task}
+                            {tasks.length ? nursingTaskCell(tasks) : p.task}
                           </div>
                         </td>
                         <td className="px-3 py-2 align-middle text-right pr-4">

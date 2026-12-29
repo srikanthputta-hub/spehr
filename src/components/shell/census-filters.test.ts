@@ -44,7 +44,9 @@ describe("census filters", () => {
     expect(matches({ status: "new" }, { admittedAt: "2026-12-20T01:00:00Z" })).toBe(false);
     expect(matches({ status: "new" }, { admittedAt: null })).toBe(false);
     expect(matches({ status: "limited" })).toBe(false);
-    expect(matches({ status: "limited" }, { codeStatus: "DNR" })).toBe(true);
+    for (const codeStatus of ["DNR", "DNR/DNI", "Ask family"])
+      expect(matches({ status: "limited" }, { codeStatus })).toBe(true);
+    expect(matches({ status: "limited" }, { codeStatus: null })).toBe(false);
   });
 });
 

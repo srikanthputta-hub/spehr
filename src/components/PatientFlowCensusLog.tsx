@@ -157,6 +157,7 @@ function DischargeSummaryModal({
   const [meds, setMeds] = useState<MedAdminRow[]>([]);
   const [labs, setLabs] = useState<LabResultRow[]>([]);
   const [allergies, setAllergies] = useState<AllergyRow[]>([]);
+  const [allergiesRead, setAllergiesRead] = useState(false);
   const [imaging, setImaging] = useState<RadiologyOrderRow[]>([]);
   const [procedures, setProcedures] = useState<ProcedureRow[]>([]);
   const [vitals, setVitals] = useState<NarrativeVitals | null>(null);
@@ -350,6 +351,7 @@ function DischargeSummaryModal({
       setMeds(mappedMeds);
       setLabs(mappedLabs);
       setAllergies((allergiesRes.data ?? []) as AllergyRow[]);
+      setAllergiesRead(!allergiesRes.error);
       setImaging((radiologyRes.data ?? []) as RadiologyOrderRow[]);
       setProcedures((proceduresRes.data ?? []) as ProcedureRow[]);
       setVitals((vitalsRes.data ?? null) as NarrativeVitals | null);
@@ -427,12 +429,7 @@ function DischargeSummaryModal({
               ...patient,
               name: fullName(patient),
               facility_name: facility,
-              allergies: allAllergies.length
-                ? allAllergies
-                    .map((a) => (a.reaction ? `${a.substance} (${a.reaction})` : a.substance))
-                    .join("; ")
-                : patient.allergies,
-              environmental_allergies: null,
+              charted_allergies: allergiesRead ? allergies : null,
             }}
             notice={
               isDischarged

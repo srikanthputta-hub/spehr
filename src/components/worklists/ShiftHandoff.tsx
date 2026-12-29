@@ -1,10 +1,11 @@
 import { Printer } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/ui/button";
-import { currentVitals } from "@/hooks/useVitals";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { formatDateTime } from "@/lib/format";
-import { bannerAllergies } from "@/lib/patient-banner";
+import { allergyStatus } from "@/lib/allergies";
+import { codeStatus } from "@/lib/code-status";
+import { lastVitals } from "@/lib/vitals";
 import { patientName, type UnitData, type UnitPatient } from "@/lib/worklist-data";
 import {
   buildSbar,
@@ -26,24 +27,17 @@ export function sbarFor(
   now: number,
 ): Sbar {
   const mine = <T extends { mrn: string }>(list: T[]) => list.filter((x) => x.mrn === p.mrn);
-  // Allergies charted during the stay may not be on the patient row yet.
-  const charted = mine(unit.charted).map((a) =>
-    a.reaction ? `${a.substance} (${a.reaction})` : a.substance,
-  );
   return buildSbar({
     age: p.age,
     sex: p.gender,
     complaint: presentingComplaint(p.chief_complaint),
     diagnosis: p.diagnosis ?? null,
-    codeStatus: p.code_status,
+    codeStatus: codeStatus(p.code_status).text,
     history: p.past_medical_history,
-    allergies: bannerAllergies(
-      [p.allergies, ...charted].filter(Boolean).join(", "),
-      p.environmental_allergies,
-    ).text,
+    allergies: allergyStatus(p, mine(unit.charted)).text,
     admitted: formatDateTime(p.admission_time),
     targetDischarge: p.target_discharge_at ? formatDateTime(p.target_discharge_at) : null,
-    vitals: currentVitals(p, now),
+    vitals: lastVitals(p, now),
     criticals: mine(criticals).map((c) => ({
       text: `${c.test_name} ${c.result_text}`,
       due: dueState(criticalDueAt(c), now),

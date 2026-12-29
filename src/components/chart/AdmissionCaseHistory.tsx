@@ -114,7 +114,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
                   <span className="font-semibold text-foreground">Drug Allergies: </span>
                   {rec.drugAllergies.length === 0 ? (
                     <span className="text-muted-foreground">
-                      {rec.envAllergies.length === 0 ? "NKDA" : "None recorded"}
+                      {rec.noDrugAllergies ? "None (NKDA)" : "Not recorded"}
                     </span>
                   ) : (
                     rec.drugAllergies.map((a, i) => (

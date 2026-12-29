@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { chooseInUserMenu, open } from "./helpers";
-import { CITY, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN } from "./mock/data";
+import { CITY, DIABETIC, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN, STROKE } from "./mock/data";
 
 const at = (facility: string) => PEOPLE.filter((p) => p.facility === facility);
 const search = /Search patients|Search name/;
@@ -47,4 +47,52 @@ test("another facility shows its own census and nobody else's", async ({ page })
   await chooseInUserMenu(page, new RegExp(CITY));
   for (const p of at(CITY)) await expect(page.getByRole("cell", { name: p.mrn })).toBeVisible();
   await expect(page.getByRole("cell", { name: PENICILLIN.mrn })).toHaveCount(0);
+});
+
+test("a limit on resuscitation and every alert are on the board, and nobody is called stable", async ({
+  page,
+  backend,
+}) => {
+  const edith = backend.tables.patients.find((p) => p.mrn === STROKE.mrn)!;
+  edith.code_status = "DNR/DNI";
+  const marcus = backend.tables.patients.find((p) => p.mrn === DIABETIC.mrn)!;
+  marcus.code_status = null;
+  await open(page, "/nursing-board");
+  await expect(page.getByRole("row", { name: HYPOXIC.mrn })).toContainText("DNR");
+  await expect(page.getByRole("row", { name: STROKE.mrn })).toContainText("DNR/DNI");
+  const row = page.getByRole("row", { name: DIABETIC.mrn });
+  await expect(row).toContainText("Code status not recorded");
+  await expect(row).not.toContainText("Full Code");
+  await expect(row).toContainText("Critical result not acknowledged");
+  await expect(page.getByRole("row", { name: STROKE.mrn })).toContainText("Stroke Alert");
+  await expect(page.getByText(/Stable|BP Stage/)).toHaveCount(0);
+});
+
+test("the old task list opens the medication worklist", async ({ page }) => {
+  await open(page, "/tasks");
+  await expect(page).toHaveURL(/\/worklists\?tab=medication/);
+  await expect(page.getByRole("button", { name: "Medication due" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Task list/ }),
+  ).toHaveCount(0);
+});
+
+test("alerts that could not be read are named on both boards", async ({ page, problems }) => {
+  await page.route(/\/rest\/v1\/value_set_uses/, (route) =>
+    route.fulfill({
+      status: 500,
+      json: { message: "quota" },
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  for (const path of ["/nursing-board", "/physician-board"]) {
+    await open(page, path);
+    await expect(page.getByText(/Could not read: coded diagnosis alerts/)).toBeVisible();
+  }
+  // The browser reports the refused request itself; nothing else may go wrong.
+  expect(problems.filter((p) => !p.includes("value_set_uses"))).toEqual([]);
+  problems.length = 0;
 });

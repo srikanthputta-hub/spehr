@@ -208,6 +208,7 @@ function UnitView({
         <MedicationWorklist
           doses={doses}
           patients={byMrn}
+          charted={all.charted}
           actor={actor}
           canGive={canGive}
           now={now}

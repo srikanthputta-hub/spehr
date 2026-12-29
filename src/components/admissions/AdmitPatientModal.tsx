@@ -524,9 +524,14 @@ export function AdmitPatientModal({
           <Field label="Drug Allergies (name + reaction)">
             <div className="space-y-1.5">
               {intake.drugAllergies.length === 0 && (
-                <p className="text-[11px] text-muted-foreground italic">
-                  No known drug allergies (NKDA)
-                </p>
+                <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={!!intake.noDrugAllergies}
+                    onChange={(e) => patch({ noDrugAllergies: e.target.checked })}
+                  />
+                  No known drug allergies (NKDA). Leave empty if the patient was not asked.
+                </label>
               )}
               {intake.drugAllergies.map((a, idx) => (
                 <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
@@ -581,6 +586,7 @@ export function AdmitPatientModal({
                 type="button"
                 onClick={() =>
                   patch({
+                    noDrugAllergies: false,
                     drugAllergies: [...intake.drugAllergies, { name: "", reaction: "" }],
                   })
                 }

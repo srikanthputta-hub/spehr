@@ -7,10 +7,12 @@ import { useSyncExternalStore } from "react";
 /* unsigned change. The toolbar Sign button flushes the queue after    */
 /* PIN 1234 is verified, persisting every change to Supabase.          */
 /* ------------------------------------------------------------------ */
+/** Whoever is signed in when the changes are signed, which may not be who drafted them. */
+export type Signer = { name: string; role: string };
 export type PendingChange = {
   id: string;
   label: string;
-  commit: () => Promise<void>;
+  commit: (signer: Signer) => Promise<void>;
 };
 export const pendingStore = (() => {
   let items: PendingChange[] = [];

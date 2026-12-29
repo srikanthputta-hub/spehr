@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { ArrowLeft, Printer } from "lucide-react";
-import { allergyList } from "@/lib/allergies";
 import { screeningRows } from "@/lib/care-gaps";
-import { careProfileFor, presentingComplaint } from "@/lib/clinical-scenarios";
+import { useAllergyStatus } from "@/hooks/useAllergyStatus";
+import { presentingComplaint } from "@/lib/clinical-scenarios";
+import { codeStatus } from "@/lib/code-status";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { attendingFor } from "@/lib/medical-staff";
 import { FLAG_TEXT, VITAL_INFO, vitalFlag, vitalValue } from "@/lib/vitals";
@@ -14,9 +15,10 @@ import {
   marSections,
   medName,
   medState,
-  statusText,
+  orderStatusText,
 } from "@/components/chart/logic/mar";
 import { buildAnalytes, groupByPanel, RESULT_FLAG_TEXT } from "@/components/chart/logic/results";
+import { signatureOf } from "@/components/chart/logic/notes";
 import { readDraft } from "@/components/chart/discharge-draft";
 import { FLOWSHEET_VITALS } from "@/components/chart/logic/trend";
 import type { MedOrderRow } from "@/components/chart/types";
@@ -72,8 +74,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
   const filed = c.dischargedAt !== null ? c.patient.discharge_summary?.trim() : "";
   const { patient: p } = c;
   const { latest } = useChartVitals();
-  const care = careProfileFor(p);
-  const allergies = allergyList(p);
+  const allergies = useAllergyStatus(p);
   const groups = groupByPanel(buildAnalytes(c.results ?? [], p.gender));
   const meds = c.meds.rows ?? [];
   const { current, stopped, home } = marSections(meds);
@@ -89,7 +90,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
   };
   const why = (m: MedOrderRow) => {
     const a = /held|rejected/.test(medState(m.status)) ? alertFor(m, c.alerts.rows ?? []) : null;
-    return a ? `${statusText(m.status)}: ${alertReason(a)}` : statusText(m.status);
+    return a ? `${orderStatusText(m)}: ${alertReason(a)}` : orderStatusText(m);
   };
 
   return (
@@ -125,17 +126,10 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
           {attendingFor(p.facility_name, p.mrn, p.assigned_department).name}
           <br />
           Chief complaint: {presentingComplaint(p.chief_complaint) || "not recorded"} · Code status:{" "}
-          <b>{p.code_status?.trim() || "not recorded"}</b>
+          <b>{codeStatus(p.code_status).text}</b>
         </p>
         <p className="mt-1 text-[12px]">
-          <b>Allergies:</b>{" "}
-          {allergies.length
-            ? allergies
-                .map((a) => `${a.name} (${a.reaction ?? "reaction not recorded"})`)
-                .join(", ")
-            : p.allergies?.trim()
-              ? "No known allergies"
-              : "Not recorded"}
+          <b>Allergies:</b> {allergies.state === "none" ? "No known allergies" : allergies.text}
         </p>
 
         <Block title="Problems">
@@ -251,12 +245,6 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
           ))}
         </Block>
 
-        <Block title="Diet, activity and precautions">
-          <p className="text-[11px]">
-            {care.diet} · {care.activity} · {care.precautions}
-          </p>
-        </Block>
-
         {(filed || draft) && (
           <Block title={filed ? "Discharge summary" : "Discharge summary: unsigned draft"}>
             <p className="whitespace-pre-wrap text-[11px]">{filed || draft}</p>
@@ -264,11 +252,11 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
         )}
 
         <Block title="Notes">
-          <State of={c.notes} what="Notes" none="No signed note." />
+          <State of={c.notes} what="Notes" none="No note." />
           {(c.notes.rows ?? []).slice(0, 5).map((n) => (
             <div key={n.id} className="mb-2 text-[11px]">
               <b>{n.note_type ?? "Note"}</b>, {n.author_name ?? "author not recorded"},{" "}
-              {formatDateTime(n.signed_at)}
+              {signatureOf(n).signed ? formatDateTime(n.signed_at) : "not signed"}
               <p className="whitespace-pre-wrap">{n.content}</p>
             </div>
           ))}

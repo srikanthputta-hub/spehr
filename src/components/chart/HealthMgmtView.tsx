@@ -1,6 +1,6 @@
 import { PreventiveScreeningList } from "@/components/patient/PreventiveScreeningWidget";
 import { careProfileFor } from "@/lib/clinical-scenarios";
-import { WidgetHeader } from "@/components/chart/WidgetHeader";
+import { SuggestedNote, WidgetHeader } from "@/components/chart/WidgetHeader";
 import { widgetBox } from "@/components/chart/styles";
 import type { PatientRecord } from "@/components/chart/types";
 
@@ -9,7 +9,8 @@ export function HealthMgmtView({ patient }: { patient: PatientRecord }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className={widgetBox}>
-        <WidgetHeader title="Care Plan Goals" />
+        <WidgetHeader title="Care Plan Goals: suggested" />
+        <SuggestedNote />
         <ul className="divide-y divide-border text-[13px]">
           {care.goals.map((g) => (
             <li key={g} className="px-3 py-2">
@@ -23,7 +24,8 @@ export function HealthMgmtView({ patient }: { patient: PatientRecord }) {
         <PreventiveScreeningList mrn={patient.mrn} />
       </section>
       <section className={widgetBox + " md:col-span-2"}>
-        <WidgetHeader title="Health Maintenance and Teaching" />
+        <WidgetHeader title="Health Maintenance and Teaching: suggested" />
+        <SuggestedNote />
         <ul className="divide-y divide-border text-[13px]">
           {care.healthMaintenance.map((h) => (
             <li key={h} className="px-3 py-2">

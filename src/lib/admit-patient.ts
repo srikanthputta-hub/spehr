@@ -84,7 +84,7 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
           .join(" "),
       )
       .filter(Boolean)
-      .join("; ") || null;
+      .join("; ") || (it?.noDrugAllergies ? "NKDA" : null);
   const currentMedicationsText =
     it?.currentMeds
       ?.map((m) => [m.name?.trim(), m.dose?.trim(), m.freq?.trim()].filter(Boolean).join(" "))

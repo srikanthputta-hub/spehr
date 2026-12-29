@@ -23,6 +23,7 @@ export interface MarOrder {
   administered_by: string | null;
   verified_by: string | null;
   created_at: string;
+  stopped_at?: string | null;
 }
 export interface LabOrder {
   id: string;
@@ -73,7 +74,9 @@ export function MarPrint({ orders }: { orders: MarOrder[] }) {
             <strong key="drug">{drugOf(m)}</strong>,
             m.dose ?? "—",
             m.route ?? "—",
-            m.frequency ?? "—",
+            m.stopped_at
+              ? `${m.frequency ?? "—"}, stopped ${formatDateTime(m.stopped_at)}`
+              : (m.frequency ?? "—"),
             m.administered_by ?? "Not recorded",
           ],
         }))}
