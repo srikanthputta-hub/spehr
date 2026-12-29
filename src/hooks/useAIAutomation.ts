@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getAutomationEnabled, useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { ensureNlpRulesHydrated } from "@/lib/safety-conflicts";
+import { bedLabel, chooseBed, isFree, type BedOption } from "@/lib/requested-bed";
 import { intakeFromPatientRow, intakeToSoap, loadIntakeFor, saveIntake } from "@/lib/intake-record";
 import { sampleForSex } from "@/lib/sex-specific-labs";
 import { routeDepartment } from "@/lib/chief-complaints";
@@ -389,21 +390,47 @@ export async function claimBedForAdmission(facility: string, mrn: string): Promi
     .order("bed_letter", { ascending: true })
     .limit(5);
   for (const open of candidates ?? []) {
-    const { data: claimed, error } = await supabase
-      .from("bed_management")
-      .update({
-        status: "Occupied",
-        current_patient_mrn: mrn,
-        status_updated_at: new Date().toISOString(),
-      } as any)
-      .eq("id", open.id)
-      .eq("status", "Available")
-      .is("current_patient_mrn", null) // hard guard against double-booking
-      .select("id");
-    if (error || !claimed || claimed.length === 0) continue; // lost race, try next
-    return `${open.room_number}-${open.bed_letter}`;
+    if (await claimBed(open.id, mrn)) return bedLabel(open); // else: lost race, try next
   }
   return null;
+}
+
+async function claimBed(id: string, mrn: string): Promise<boolean> {
+  const { data: claimed, error } = await supabase
+    .from("bed_management")
+    .update({
+      status: "Occupied",
+      current_patient_mrn: mrn,
+      status_updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .eq("status", "Available")
+    .is("current_patient_mrn", null) // hard guard against double-booking
+    .select("id");
+  return !error && !!claimed?.length;
+}
+
+/** Claims the bed somebody asked for, or says why it cannot be had and which beds are free. Never another bed. */
+export async function claimRequestedBed(
+  facility: string,
+  mrn: string,
+  requested: string,
+): Promise<{ room: string } | { room?: undefined; problem: string; free: string[] }> {
+  const read = async () => {
+    const { data, error } = await supabase
+      .from("bed_management")
+      .select("id, room_number, bed_letter, status, current_patient_mrn")
+      .eq("facility_name", facility)
+      .order("room_number", { ascending: true })
+      .order("bed_letter", { ascending: true });
+    if (error) throw new Error(`The beds could not be read: ${error.message}`);
+    return (data ?? []) as BedOption[];
+  };
+  const choice = chooseBed(await read(), requested);
+  if (!choice.bed) return choice;
+  if (await claimBed(choice.bed.id, mrn)) return { room: bedLabel(choice.bed) };
+  const free = (await read()).filter(isFree).map(bedLabel);
+  return { problem: `${bedLabel(choice.bed)} was taken a moment ago.`, free };
 }
 
 /**

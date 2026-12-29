@@ -18,7 +18,7 @@ import {
   type IntakeRecord,
 } from "@/lib/intake-record";
 import { ageFromDob } from "@/lib/synthetic-person";
-import type { AdmitInput } from "@/lib/admit-patient";
+import type { AdmitInput, AdmitResult } from "@/lib/admit-patient";
 import { TerminologyCombobox } from "@/components/admissions/TerminologyCombobox";
 import type { TerminologyHit } from "@/lib/terminology-search";
 
@@ -29,12 +29,13 @@ export function AdmitPatientModal({
   onSubmit,
 }: {
   onClose: () => void;
-  onSubmit: (input: AdmitInput) => Promise<boolean>;
+  onSubmit: (input: AdmitInput) => Promise<AdmitResult>;
 }) {
   const [intake, setIntake] = useState<IntakeRecord>(() => blankIntake());
   const [code, setCode] = useState<CodeStatus>("Full Code");
   const [room, setRoom] = useState("");
   const [mrn, setMrn] = useState("");
+  const [freeBeds, setFreeBeds] = useState<string[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -141,7 +142,8 @@ export function AdmitPatientModal({
       return;
     }
     setSubmitting(true);
-    const ok = await onSubmit({
+    setFreeBeds(null);
+    const result = await onSubmit({
       name: `${first} ${last}`,
       age: Math.floor(ageNum),
       gender: intake.sex === "Female" ? "F" : "M",
@@ -153,7 +155,12 @@ export function AdmitPatientModal({
       intake: { ...intake, age: Math.floor(ageNum) },
     });
     setSubmitting(false);
-    if (ok) onClose();
+    if (result.ok) return onClose();
+    setErr(result.error ?? "The patient was not admitted.");
+    if (result.freeBeds) {
+      setFreeBeds(result.freeBeds);
+      setOpen((s) => ({ ...s, demo: true }));
+    }
   };
 
   return (
@@ -345,8 +352,17 @@ export function AdmitPatientModal({
             />
           </Field>
           <Field label="Room / Bed" className="col-span-6 sm:col-span-3">
-            <Input value={room} onChange={(v) => setRoom(v)} placeholder="e.g. 412-A" />
+            <Input value={room} onChange={(v) => setRoom(v)} placeholder="Any free bed" />
           </Field>
+          {freeBeds && (
+            <FieldGroup label="Choose a free bed" className="col-span-12">
+              {freeBeds.length === 0 ? (
+                <p className="text-xs">No bed is free right now.</p>
+              ) : (
+                <ChipGroup options={freeBeds} value={[room]} onToggle={setRoom} />
+              )}
+            </FieldGroup>
+          )}
           <Field label="Code Status" className="col-span-6 sm:col-span-3">
             <Select
               value={code}
@@ -422,13 +438,13 @@ export function AdmitPatientModal({
               placeholder="Select…"
             />
           </Field>
-          <Field label="Character" className="col-span-12">
+          <FieldGroup label="Character" className="col-span-12">
             <ChipGroup
               options={CHARACTER_OPTIONS as unknown as string[]}
               value={intake.hpiCharacter}
               onToggle={(v) => patch({ hpiCharacter: toggleInArray(intake.hpiCharacter, v) })}
             />
-          </Field>
+          </FieldGroup>
           <Field label="Aggravating Factors" className="col-span-12 sm:col-span-6">
             <Input
               value={intake.hpiAggravating}
@@ -462,7 +478,7 @@ export function AdmitPatientModal({
         onToggle={() => toggleSection("pmh")}
       >
         <div className="space-y-3">
-          <Field label="Chronic Illnesses">
+          <FieldGroup label="Chronic Illnesses">
             <div className="space-y-2">
               <TerminologyCombobox
                 value=""
@@ -495,7 +511,7 @@ export function AdmitPatientModal({
                 }}
               />
             </div>
-          </Field>
+          </FieldGroup>
           <Field label="Previous Surgeries (procedure, year, complications)">
             <textarea
               value={intake.priorSurgeries}
@@ -521,12 +537,25 @@ export function AdmitPatientModal({
         onToggle={() => toggleSection("allergies")}
       >
         <div className="space-y-3">
-          <Field label="Drug Allergies (name + reaction)">
+          <FieldGroup label="Drug Allergies (name + reaction)">
             <div className="space-y-1.5">
               {intake.drugAllergies.length === 0 && (
-                <p className="text-[11px] text-muted-foreground italic">
-                  No known drug allergies (NKDA)
-                </p>
+                <>
+                  <p className="text-[11px] text-muted-foreground italic">
+                    {intake.noKnownDrugAllergies
+                      ? "No known drug allergies (NKDA)"
+                      : "Not recorded"}
+                  </p>
+                  <label className="flex w-fit items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={!!intake.noKnownDrugAllergies}
+                      onChange={(e) => patch({ noKnownDrugAllergies: e.target.checked })}
+                      className="accent-[var(--teal)]"
+                    />
+                    Patient was asked: no known drug allergies
+                  </label>
+                </>
               )}
               {intake.drugAllergies.map((a, idx) => (
                 <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
@@ -571,6 +600,7 @@ export function AdmitPatientModal({
                     onClick={() =>
                       patch({ drugAllergies: intake.drugAllergies.filter((_, i) => i !== idx) })
                     }
+                    aria-label={`Remove ${a.name || "this allergy"}`}
                     className="grid place-items-center h-9 w-9 rounded-md border border-border hover:bg-red-50 hover:text-red-600"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -582,6 +612,7 @@ export function AdmitPatientModal({
                 onClick={() =>
                   patch({
                     drugAllergies: [...intake.drugAllergies, { name: "", reaction: "" }],
+                    noKnownDrugAllergies: false,
                   })
                 }
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
@@ -589,15 +620,15 @@ export function AdmitPatientModal({
                 <Plus className="h-3 w-3" /> Add drug allergy
               </button>
             </div>
-          </Field>
-          <Field label="Environmental / Food Allergies">
+          </FieldGroup>
+          <FieldGroup label="Environmental / Food Allergies">
             <ChipGroup
               options={ENV_ALLERGY_OPTIONS as unknown as string[]}
               value={intake.envAllergies}
               onToggle={(v) => patch({ envAllergies: toggleInArray(intake.envAllergies, v) })}
             />
-          </Field>
-          <Field label="Current Medications (Rx, OTC, supplements)">
+          </FieldGroup>
+          <FieldGroup label="Current Medications (Rx, OTC, supplements)">
             <div className="space-y-1.5">
               {intake.currentMeds.length === 0 && (
                 <p className="text-[11px] text-muted-foreground italic">None reported</p>
@@ -692,7 +723,7 @@ export function AdmitPatientModal({
                 <Plus className="h-3 w-3" /> Add medication
               </button>
             </div>
-          </Field>
+          </FieldGroup>
         </div>
       </Section>
 
@@ -702,7 +733,7 @@ export function AdmitPatientModal({
         onToggle={() => toggleSection("family")}
       >
         <div className="space-y-3">
-          <Field label="Conditions in Immediate Blood Relatives">
+          <FieldGroup label="Conditions in Immediate Blood Relatives">
             <ChipGroup
               options={FAMILY_OPTIONS as unknown as string[]}
               value={intake.familyConditions}
@@ -710,7 +741,7 @@ export function AdmitPatientModal({
                 patch({ familyConditions: toggleInArray(intake.familyConditions, v) })
               }
             />
-          </Field>
+          </FieldGroup>
           <Field label="Notes (relationship, age, condition)">
             <textarea
               value={intake.familyNotes}
@@ -724,7 +755,7 @@ export function AdmitPatientModal({
       </Section>
 
       {err && (
-        <div className="text-xs text-red-600 inline-flex items-center gap-1.5">
+        <div role="alert" className="text-xs text-red-600 inline-flex items-center gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5" />
           {err}
         </div>
@@ -826,6 +857,7 @@ function ChipGroup({
           <button
             key={o}
             type="button"
+            aria-pressed={on}
             onClick={() => onToggle(o)}
             className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${on ? "bg-teal-fill text-white border-teal" : "bg-background text-slate-700 border-border hover:border-teal/60"}`}
           >
@@ -856,6 +888,29 @@ function Field({
       </span>
       {children}
     </label>
+  );
+}
+
+/**
+ * A caption over several controls. Not a `<label>`: a click on a label presses the first control in it, so a click on
+ * the words "Environmental / Food Allergies" recorded a latex allergy.
+ */
+function FieldGroup({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <fieldset className={`min-w-0 ${className ?? ""}`}>
+      <legend className="mb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        {label}
+      </legend>
+      {children}
+    </fieldset>
   );
 }
 

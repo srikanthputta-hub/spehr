@@ -9,6 +9,7 @@
  */
 import { ALL_STAFF } from "@/lib/medical-staff";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
+import { bannerAllergies } from "@/lib/patient-banner";
 import {
   ageFromDob,
   dobForAge,
@@ -155,6 +156,8 @@ export interface IntakeRecord {
 
   // Section 5 — Allergies & Current Meds
   drugAllergies: IntakeAllergy[];
+  /** Somebody asked and there are none. Without it an empty list means that nobody asked. */
+  noKnownDrugAllergies?: boolean;
   envAllergies: string[];
   currentMeds: IntakeMed[];
 
@@ -344,6 +347,7 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
   if (chronicGuess.length === 0) chronicGuess.push(...pickN(CHRONIC_OPTIONS, 2));
   const chronic = plausibleConditions(Array.from(new Set(chronicGuess)), age).slice(0, 4);
   const history = { age, chronic, complaint: cc };
+  const allergic = Math.random() < 0.7;
   const family = pick(familyHistoryOptions(age));
   const relationship = pick(
     age < 40
@@ -403,21 +407,36 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
     chronicIllnesses: chronic,
     priorSurgeries: pick(surgeryOptions(history)),
     pastHospitalizations: pick(hospitalizationOptions(history)),
-    drugAllergies:
-      Math.random() < 0.7
-        ? [
-            {
-              name: pick(["Penicillin", "Sulfa", "Codeine", "Morphine", "Cefazolin"]),
-              reaction: pick(["Hives", "Rash", "Anaphylaxis", "Nausea", "Swelling"]),
-            },
-          ]
-        : [],
+    // The simulated patient was asked: an allergy, or none known.
+    drugAllergies: allergic
+      ? [
+          {
+            name: pick(["Penicillin", "Sulfa", "Codeine", "Morphine", "Cefazolin"]),
+            reaction: pick(["Hives", "Rash", "Anaphylaxis", "Nausea", "Swelling"]),
+          },
+        ]
+      : [],
+    noKnownDrugAllergies: !allergic,
     envAllergies: pickN(ENV_ALLERGY_OPTIONS, rngInt(0, 2)) as unknown as string[],
     currentMeds: medSeeds,
     familyConditions: family.conditions,
     familyNotes: family.notes,
     narrative: seed?.narrative || "",
   };
+}
+
+/**
+ * The drug allergies as text: the list, "NKDA" when somebody asked and there are none, null when nobody asked. This is
+ * what `patients.allergies` holds; a missing value there reads "Not recorded".
+ */
+export function intakeDrugAllergies(
+  rec: Pick<IntakeRecord, "drugAllergies" | "noKnownDrugAllergies">,
+): string | null {
+  const listed = (rec.drugAllergies ?? [])
+    .filter((a) => a.name?.trim())
+    .map((a) => (a.reaction?.trim() ? `${a.name.trim()} (${a.reaction.trim()})` : a.name.trim()));
+  if (listed.length > 0) return listed.join("; ");
+  return rec.noKnownDrugAllergies ? "NKDA" : null;
 }
 
 /** The chart columns an intake record can be rebuilt from. */
@@ -503,6 +522,7 @@ export function intakeFromPatientRow(p: IntakePatientRow): IntakeRecord {
       const m = a.match(/^(.*?)\s*\(([^)]+)\)$/);
       return { name: m ? m[1] : a, reaction: m ? m[2] : "" };
     }),
+    noKnownDrugAllergies: bannerAllergies(p.allergies).tone === "clear",
     envAllergies: listOf(p.environmental_allergies),
     currentMeds: listOf(p.current_medications, /;/).map((name) => ({ name, dose: "", freq: "" })),
     familyNotes: familyHistoryItems(p.family_history).join(". "),
@@ -547,7 +567,7 @@ export function intakeToSoap(rec: IntakeRecord): string {
   lines.push(`  PMH: ${rec.chronicIllnesses.join(", ") || "None reported"}.`);
   lines.push(`  PSH: ${rec.priorSurgeries || "—"}.`);
   lines.push(
-    `  Allergies: ${rec.drugAllergies.map((a) => `${a.name} (${a.reaction})`).join("; ") || "NKDA"}${rec.envAllergies.length ? `; env: ${rec.envAllergies.join(", ")}` : ""}.`,
+    `  Allergies: ${intakeDrugAllergies(rec) ?? "Not recorded"}${rec.envAllergies.length ? `; env: ${rec.envAllergies.join(", ")}` : ""}.`,
   );
   lines.push(
     `  Current Meds: ${rec.currentMeds.map((m) => `${m.name} ${m.dose} ${m.freq}`).join("; ") || "None"}.`,
