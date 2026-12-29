@@ -96,7 +96,7 @@ test("a note is signed by the person signed in, with role and time; one without 
   await page.getByRole("button", { name: "Add Clinical Note" }).click();
   await page.getByPlaceholder(/Document clinical observations/).fill("Swallow screen passed.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await chartTool(page, "Sign 1").click();
+  await chartTool(page, "Sign (1)").click();
   const dialog = page.getByRole("dialog", { name: /Signature/ });
   const signer = (await dialog.getByRole("strong").innerText()).replace(/ \(.*$/, "");
   await dialog.getByLabel("Clinician PIN").fill("1234");

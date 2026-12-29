@@ -15,22 +15,27 @@ test("the lab queue shows LOINC codes for waiting and finished tests", async ({ 
 test("a held order says why, and nothing can approve it", async ({ page, backend }) => {
   await open(page, "/pharmacy-queue");
   const main = page.getByRole("main");
-  await expect(page.getByRole("row", { name: /Metformin/ })).toBeVisible();
-  const approve = main.getByRole("button", { name: /Approve & Verify/ });
-  // The order that waits is chosen at first, and its panel shows the allergies on file.
-  await expect(main.getByRole("button", { name: /Azithromycin/, pressed: true })).toBeVisible();
+  const verify = main.getByRole("button", { name: "Verify", exact: true });
+  // The order that waits longest is open at first, and its pane shows the allergies on file.
+  await expect(main.getByRole("region", { name: /Azithromycin/ })).toBeVisible();
   await expect(main.getByTestId("rx-allergies")).toContainText(/Penicillin.*Hives/);
-  await expect(approve).toBeEnabled();
+  await expect(verify).toBeEnabled();
+  await expect(main.getByRole("row", { name: /Amoxicillin/ })).toHaveCount(0);
 
-  const held = main.getByRole("button", { name: /Amoxicillin/ });
-  await expect(held).toContainText(/Risk 90/);
-  await held.click();
+  await main.getByRole("button", { name: /On hold 1/ }).click();
+  await expect(main.getByRole("row", { name: /Amoxicillin/ })).toContainText(
+    "Allergy conflict: Amoxicillin matches Penicillin",
+  );
   await expect(main.getByTestId("rx-held")).toContainText(
     "Allergy conflict: Amoxicillin matches Penicillin",
   );
-  await expect(approve).toHaveCount(0);
-  await expect(main.getByRole("button", { name: /Reject Order/ })).toHaveCount(0);
+  await expect(main.getByTestId("rx-held")).toContainText(/Risk score 90/);
+  await expect(verify).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /Reject…/ })).toHaveCount(0);
   expect(backend.writes.filter((w) => w.table === "medication_orders")).toEqual([]);
+
+  await main.getByRole("button", { name: /Dispensed or given/ }).click();
+  await expect(main.getByRole("row", { name: /Metformin/ })).toBeVisible();
 });
 
 test("an approval reports what the database made of it", async ({ page, backend }) => {
@@ -45,7 +50,7 @@ test("an approval reports what the database made of it", async ({ page, backend 
     }
     return handle(req);
   };
-  await page.getByRole("button", { name: /Approve & Verify/ }).click();
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(page.getByText("Not released: held for safety review")).toBeVisible();
   await expect(page.getByText(/released to the MAR/)).toHaveCount(0);
   const order = () => backend.tables.medication_orders.find((o) => o.id === "med-azithromycin")!;
@@ -55,7 +60,7 @@ test("an approval reports what the database made of it", async ({ page, backend 
 
 test("rejecting an order takes a reason, and keeps it", async ({ page, backend }) => {
   await open(page, "/pharmacy-queue");
-  await page.getByRole("button", { name: "Reject Order" }).click();
+  await page.getByRole("button", { name: "Reject…" }).click();
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Reject order" });
   await expect(confirm).toBeDisabled();
@@ -114,7 +119,7 @@ test("a culture is not given a made-up result", async ({ page, backend }) => {
 
 test("opening another department does not change who is signed in", async ({ page }) => {
   await open(page, "/pharmacy-queue");
-  const user = page.getByRole("button", { name: /Change facility or role/ });
+  const user = page.getByTestId("user-menu");
   const pharmacist = await user.innerText();
   await railLink(page, "Laboratory").click();
   await expect(page.getByRole("heading", { level: 1, name: /Lab/ })).toBeVisible();

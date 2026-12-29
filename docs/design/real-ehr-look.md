@@ -54,3 +54,15 @@ lab accession and received time, radiology reader, visit number and class, DRG.
 ## How to check it
 
 `npm run shots` pictures 30 screens on desktop and phone in both themes, on made-up data, with no database.
+
+## Building blocks
+
+- `components/common/WorkQueue.tsx`: views with counts, the list, the selected item beside it (`DetailSection` for its
+  blocks). `routes/pharmacy-queue.tsx` is the example to follow.
+- `components/ui/data-table.tsx`: every list. `selectedKey` marks the open row, `severity` the ones with a problem.
+- `components/BoardShell.tsx` `BoardHeader`: the page bar. One per page, no second heading under it.
+- `components/ui/button`, `input`, `common/StatusBadge`, `common/EmptyState`, `common/InlineError`.
+- `lib/patient-name.ts` `listName`, `lib/patient-banner.ts` `bannerAgeSex`, `lib/format.ts` `formatCellTime` and
+  `formatElapsed`, `lib/allergies.ts` `allergyStatus`, `lib/code-status.ts` `codeStatus`, `lib/order-status.ts`.
+- Colours are tokens only: `ink`, `ink-2`, `ink-3`, `line`, `surface`, `surface-2..4`, `teal`, `critical`, `warning`,
+  `success`, `info` and their `-soft` and `-line`. No `slate-`, `red-`, `amber-`, hex values, gradients or shadows.

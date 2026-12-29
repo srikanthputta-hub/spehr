@@ -83,6 +83,8 @@ export interface DataTableProps<T> {
   pageSize?: number;
   /** Runs on a click on the row or Enter while it has focus. */
   onRowActivate?: (row: T) => void;
+  /** The row whose details are open beside the table. */
+  selectedKey?: string | null;
   /** A red or amber stripe at the start of the row. It must repeat what the row also says in words. */
   severity?: (row: T) => "critical" | "warning" | "none";
   /** A full-width row under this one, e.g. an edit form. */
@@ -162,6 +164,7 @@ export function DataTable<T>({
   defaultDensity = "compact",
   pageSize,
   onRowActivate,
+  selectedKey,
   severity,
   renderDetail,
   className,
@@ -478,6 +481,7 @@ export function DataTable<T>({
                   <tr
                     data-row="true"
                     tabIndex={key === tabStop ? 0 : -1}
+                    aria-current={selectedKey === key || undefined}
                     onFocus={() => setActiveKey(key)}
                     onKeyDown={(e) => onRowKeyDown(e, row)}
                     onClick={
@@ -488,7 +492,7 @@ export function DataTable<T>({
                     }
                     className={cn(
                       "hover:bg-teal-soft",
-                      "bg-surface",
+                      selectedKey === key ? "bg-teal-soft" : "bg-surface",
                       onRowActivate && "cursor-pointer",
                     )}
                   >

@@ -55,13 +55,14 @@ function Alerts({ alerts, complete }: { alerts: CensusRow["alerts"]; complete: b
   return (
     <span title={alerts.map((a) => a.label).join("\n")}>
       <span
-        className={
+        className={cn(
+          rest.length ? "block truncate" : "line-clamp-2",
           first.severity === "critical"
-            ? "block truncate font-bold text-critical"
+            ? "font-bold text-critical"
             : first.severity === "warning"
-              ? "block truncate font-semibold text-warning"
-              : "block truncate text-ink-2"
-        }
+              ? "font-semibold text-warning"
+              : "text-ink-2",
+        )}
       >
         {first.label}
       </span>
