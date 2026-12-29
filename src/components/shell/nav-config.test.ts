@@ -15,7 +15,7 @@ import {
 } from "./nav-config";
 
 const labels = (path: string, search = {}, name?: string) =>
-  breadcrumbs(path, search, moduleById("tasks")!, name).map((c) => c.label);
+  breadcrumbs(path, search, moduleById("lab")!, name).map((c) => c.label);
 
 describe("rail role mapping", () => {
   it("starts each of the seven roles on the page the role gateway opens", () => {
@@ -43,12 +43,19 @@ describe("rail role mapping", () => {
     const { own, other } = railModules("RN", moduleById("finance"));
     expect(own.at(-1)?.id).toBe("finance");
     expect(other.map((m) => m.id)).not.toContain("finance");
-    expect(railModules("RN", moduleById("tasks"))).toEqual(railModules("RN"));
+    expect(railModules("RN", moduleById("worklists"))).toEqual(railModules("RN"));
+  });
+
+  it("finds the worklists by the name of the old task list", () => {
+    expect(MODULES.some((m) => m.to === "/tasks")).toBe(false);
+    expect(MODULES.filter((m) => m.keywords?.includes("task list")).map((m) => m.id)).toEqual([
+      "worklists",
+    ]);
   });
 
   it("covers every page route and names none that does not exist", () => {
     const pages = readdirSync("src/routes")
-      .filter((f) => f.endsWith(".tsx") && !/^(__root|index|patient|print)/.test(f))
+      .filter((f) => f.endsWith(".tsx") && !/^(__root|index|patient|print|tasks)/.test(f))
       .map((f) => `/${f.replace(".tsx", "")}`)
       .sort();
     const linked = [...new Set([...MODULES, OFFICE_MODULE].map((m) => m.to))].sort();
@@ -88,11 +95,11 @@ describe("where you are", () => {
 
   it("gives a chart a trail back to the page it was opened from", () => {
     expect(labels("/patient/MRN-1", {}, "Ann Lee")).toEqual([
-      "Status board",
-      "Task list",
+      "Ancillary services",
+      "Laboratory",
       "Ann Lee · MRN-1",
     ]);
-    expect(labels("/patient/MRN-1")).toEqual(["Status board", "Task list", "MRN-1"]);
+    expect(labels("/patient/MRN-1")).toEqual(["Ancillary services", "Laboratory", "MRN-1"]);
   });
 
   it("shows a trail on deep pages only, and does not link the page itself", () => {
@@ -101,7 +108,7 @@ describe("where you are", () => {
     const deep = breadcrumbs(
       "/system-admin",
       { tab: "dictionary", subtab: "autoterm", packet: "acute-stroke" },
-      moduleById("tasks")!,
+      moduleById("worklists")!,
     );
     expect(deep.map((c) => c.label)).toEqual([
       "Command center",
