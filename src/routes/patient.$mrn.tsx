@@ -13,6 +13,7 @@ import { ChartSearch } from "@/components/patient/ChartSearch";
 import ClinicalTriggersBanner from "@/components/patient/ClinicalTriggersBanner";
 import DischargeConformanceBanner from "@/components/patient/DischargeConformanceBanner";
 import { OrdersDialog } from "@/components/patient/OrdersDialog";
+import { listName } from "@/lib/patient-name";
 import { PatientBanner } from "@/components/patient/PatientBanner";
 import SafetyAlertBanner from "@/components/patient/SafetyAlertBanner";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
@@ -215,36 +216,15 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
     facility: patient.facility_name ?? "Memorial Hospital",
     indication: patient.diagnosis || patient.chief_complaint || null,
   };
-  const fullName =
-    `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
 
   return (
     <main
       className={`scroll-mt-[var(--sim-strip-h)] min-h-screen bg-background text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] ${PAPER}`}
     >
-      {/* Pinned together: the toolbar, who this chart belongs to, and the tabs. */}
+      {/* Pinned together: who this chart belongs to, its tabs and its actions. */}
       <header className="sticky top-[var(--sim-strip-h)] z-30">
-        <ChartToolbar
-          workloadCount={workloadCount}
-          automationEnabled={automationEnabled}
-          goTo={goTo}
-          onOrders={actions.openOrders}
-          onDischarge={actions.openDischarge}
-          onSign={() =>
-            pendingStore.get().length === 0
-              ? toast.info("No unsigned changes — make an edit and click Save first")
-              : setSignOpen(true)
-          }
-          onWorkload={() => setWorkloadOpen(true)}
-          onRefresh={onRefresh}
-          onPrintSummary={() => {
-            setPrinting(true);
-            window.scrollTo({ top: 0 });
-          }}
-          onHelp={() => setHelpOpen(true)}
-        />
         <PatientBanner
-          name={fullName}
+          name={listName(patient)}
           mrn={patient.mrn}
           age={patient.age}
           gender={patient.gender}
@@ -257,7 +237,28 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
           facility={patient.facility_name}
           complaint={presentingComplaint(patient.chief_complaint)}
         />
-        <ChartTabBar active={tab} onOpen={goTo} />
+        <div className="flex flex-col-reverse border-b border-line-strong bg-surface md:flex-row">
+          <ChartTabBar active={tab} onOpen={goTo} />
+          <ChartToolbar
+            workloadCount={workloadCount}
+            automationEnabled={automationEnabled}
+            goTo={goTo}
+            onOrders={actions.openOrders}
+            onDischarge={actions.openDischarge}
+            onSign={() =>
+              pendingStore.get().length === 0
+                ? toast.info("No unsigned changes — make an edit and click Save first")
+                : setSignOpen(true)
+            }
+            onWorkload={() => setWorkloadOpen(true)}
+            onRefresh={onRefresh}
+            onPrintSummary={() => {
+              setPrinting(true);
+              window.scrollTo({ top: 0 });
+            }}
+            onHelp={() => setHelpOpen(true)}
+          />
+        </div>
       </header>
 
       {ordersOpen && (
@@ -296,7 +297,7 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
             <DischargeConformanceBanner mrn={patient.mrn} />
             <SafetyAlertBanner mrn={patient.mrn} />
             <ClinicalTriggersBanner mrn={patient.mrn} />
-            <div className="space-y-3 px-2 pb-8 pt-3 md:px-4">
+            <div className="space-y-2 px-2 pb-8 pt-2 md:px-3">
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <div className="min-w-0 flex-1 basis-64 md:max-w-md">
                   <ChartSearch
@@ -326,7 +327,7 @@ function ProtocolButton() {
     <button
       type="button"
       onClick={openProtocol}
-      className="min-h-9 rounded-md border border-critical bg-critical-soft px-3 text-[13px] font-semibold text-foreground"
+      className="h-8 rounded-md border border-critical-line bg-critical-soft px-3 text-sm font-semibold text-foreground"
     >
       {cdsButtonLabel(suggestion.label)}
     </button>

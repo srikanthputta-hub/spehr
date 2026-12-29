@@ -31,10 +31,8 @@ function Item({
 }) {
   return (
     <div className={cn("min-w-0 leading-tight", className)}>
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
-      </dt>
-      <dd className="truncate text-[13px] font-medium text-foreground">{children}</dd>
+      <dt className="text-2xs text-ink-3">{label}</dt>
+      <dd className="truncate text-sm font-semibold text-foreground">{children}</dd>
     </div>
   );
 }
@@ -60,18 +58,18 @@ export function PatientBanner(p: PatientBannerProps) {
     <section
       aria-label="Patient banner"
       data-testid="patient-banner"
-      className="border-b-2 border-primary bg-card text-foreground shadow-sm"
+      className="border-b border-line bg-surface text-foreground"
     >
       <div className="px-3 py-1.5 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">
-          <h1 className="min-w-0 truncate text-[15px] font-bold">
+          <h1 className="min-w-0 truncate text-lg font-bold">
             <span className="sr-only">Patient chart: </span>
             {p.name}
           </h1>
-          <span className="shrink-0 text-[13px] font-semibold">{ageSex}</span>
-          <span className="ml-auto shrink-0 font-mono text-[12px]">{p.mrn}</span>
+          <span className="shrink-0 text-sm font-semibold">{ageSex}</span>
+          <span className="ml-auto shrink-0 text-xs tabular-nums">{p.mrn}</span>
         </div>
-        <div className="mt-0.5 flex items-center gap-2 text-[12px]">
+        <div className="mt-0.5 flex items-center gap-2 text-xs">
           <span className={cn("min-w-0 flex-1 truncate", allergyTone)} title={allergy.text}>
             {allergy.tone === "alert" && (
               <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden />
@@ -94,20 +92,20 @@ export function PatientBanner(p: PatientBannerProps) {
         </div>
       </div>
 
-      <div className="hidden items-center gap-x-5 px-4 py-2 md:flex print:flex">
+      <div className="hidden h-12 items-center gap-x-5 px-3 md:flex print:flex">
         <div className="min-w-0 max-w-[260px] shrink-0 leading-tight lg:max-w-[320px]">
           <h1 className="truncate text-lg font-bold" title={p.name}>
             <span className="sr-only">Patient chart: </span>
             {p.name}
           </h1>
-          <div className="truncate text-[12px] text-muted-foreground">
+          <div className="truncate text-xs text-ink-2">
             <span className="font-semibold text-foreground">{ageSex}</span> · DOB{" "}
             {formatDate(p.dob)}
           </div>
         </div>
         <dl className="flex min-w-0 flex-1 items-center gap-x-5">
           <Item label="MRN" className="shrink-0">
-            <span className="font-mono">{p.mrn}</span>
+            <span className="tabular-nums">{p.mrn}</span>
           </Item>
           <Item label="Allergies" className="max-w-[300px]">
             <span className={allergyTone} title={allergy.text}>

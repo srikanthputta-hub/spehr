@@ -1,20 +1,15 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
-  ArrowLeft,
+  ChevronDown,
   ClipboardList,
-  FileText,
-  FlaskConical,
-  Home,
   Keyboard,
   LogOut,
-  PenLine,
-  Power,
   Printer,
   RefreshCw,
-  Settings,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,12 +18,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { supabase } from "@/integrations/supabase/client";
 import { usePendingChanges } from "@/components/chart/pending-store";
 import { CHART_TABS } from "@/components/chart/tabs";
-import { ToolbarBtn } from "@/components/chart/ToolbarBtn";
 
-/** The bar over the chart: leaving it, writing, ordering, signing, and the menu. */
+/** What can be done in this chart: order, write, discharge, sign, and the menu. Sits at the end of the tab row. */
 export function ChartToolbar({
   workloadCount,
   automationEnabled,
@@ -54,73 +47,42 @@ export function ChartToolbar({
 }) {
   const navigate = useNavigate();
   const pending = usePendingChanges();
-  const handleSuspend = async () => {
-    if (!confirm("Suspend session and sign out?")) return;
-    await supabase.auth.signOut().catch(() => {});
-    toast.success("Session suspended");
-    navigate({ to: "/" }).catch(() => {});
-  };
 
   return (
-    <div className="on-dark flex items-stretch bg-[#2c2c2c] text-white print:hidden">
-      <Link
-        to="/nursing-board"
-        className="flex flex-col items-center justify-center px-2 py-1.5 border-r border-white/10 hover:bg-white/10 transition min-w-[56px] xl:min-w-[64px]"
-      >
-        <ArrowLeft className="h-4 w-4 text-emerald-400 mb-0.5" />
-        <span className="text-[10px] tracking-wide">Return To</span>
-      </Link>
-      <ToolbarBtn
-        wideOnly
-        label="Home"
-        icon={<Home className="h-4 w-4" />}
-        onClick={() => navigate({ to: "/" }).catch(() => {})}
-      />
-      <ToolbarBtn
-        wideOnly
-        label="Trackers"
-        icon={<ClipboardList className="h-4 w-4" />}
-        onClick={() => navigate({ to: "/nursing-board" }).catch(() => {})}
-      />
-      <ToolbarBtn
-        label="Chart"
-        icon={<FileText className="h-4 w-4" />}
-        active
-        onClick={() => goTo("summary")}
-      />
-      <ToolbarBtn
-        label="Document"
-        icon={<PenLine className="h-4 w-4" />}
+    <div
+      role="toolbar"
+      aria-label="Chart actions"
+      className="flex shrink-0 items-center gap-1 px-2 max-md:h-11 max-md:border-b max-md:border-line md:border-l md:border-line print:hidden"
+    >
+      <Button size="sm" onClick={onOrders}>
+        Orders
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
         onClick={() => {
           goTo("notes");
           toast.info("Opened Provider Notes — add or sign a note");
         }}
-      />
-      <ToolbarBtn label="Orders" icon={<FlaskConical className="h-4 w-4" />} onClick={onOrders} />
-      <ToolbarBtn
-        wideOnly
-        label="Discharge"
-        icon={<LogOut className="h-4 w-4" />}
-        onClick={onDischarge}
-      />
-      <div className="hidden flex-1 md:block" />
-      <ToolbarBtn
-        side="right"
-        label="Sign"
-        icon={<PenLine className="h-4 w-4" />}
-        badge={pending.length}
-        onClick={onSign}
-      />
-      <ToolbarBtn
-        side="right"
+      >
+        Document
+      </Button>
+      <Button size="sm" variant="ghost" className="max-xl:hidden" onClick={onDischarge}>
+        Discharge
+      </Button>
+      <CountButton label="Sign" count={pending.length} onClick={onSign} />
+      <CountButton
         label="Workload"
-        icon={<ClipboardList className="h-4 w-4" />}
-        badge={workloadCount}
+        count={workloadCount}
         onClick={onWorkload}
+        className="max-lg:hidden"
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <ToolbarBtn side="right" label="Menu" icon={<Settings className="h-4 w-4" />} />
+          <Button size="sm" variant="ghost">
+            More
+            <ChevronDown aria-hidden />
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
@@ -136,26 +98,14 @@ export function ChartToolbar({
           <DropdownMenuItem onSelect={() => setTimeout(() => window.print(), 150)}>
             <Printer className="h-3.5 w-3.5" /> Print this section
           </DropdownMenuItem>
-          <DropdownMenuItem
-            className="md:hidden"
-            onSelect={() => navigate({ to: "/nursing-board" }).catch(() => {})}
-          >
-            <ClipboardList className="h-3.5 w-3.5" /> Trackers
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="md:hidden"
-            onSelect={() => navigate({ to: "/" }).catch(() => {})}
-          >
-            <Home className="h-3.5 w-3.5" /> Home
-          </DropdownMenuItem>
-          <DropdownMenuItem className="md:hidden" onSelect={onDischarge}>
+          <DropdownMenuItem className="xl:hidden" onSelect={onDischarge}>
             <LogOut className="h-3.5 w-3.5" /> Discharge patient
+          </DropdownMenuItem>
+          <DropdownMenuItem className="lg:hidden" onSelect={onWorkload}>
+            <ClipboardList className="h-3.5 w-3.5" /> Workload ({workloadCount})
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => navigate({ to: "/physician-board" }).catch(() => {})}>
             <Users className="h-3.5 w-3.5" /> Physician workspace
-          </DropdownMenuItem>
-          <DropdownMenuItem className="md:hidden" onSelect={() => void handleSuspend()}>
-            <Power className="h-3.5 w-3.5" /> Suspend session
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setTimeout(onHelp, 0)}>
             <Keyboard className="h-3.5 w-3.5" /> Keyboard shortcuts
@@ -175,13 +125,25 @@ export function ChartToolbar({
           </DropdownMenuLabel>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ToolbarBtn
-        wideOnly
-        side="right"
-        label="Suspend"
-        icon={<Power className="h-4 w-4 text-red-400" />}
-        onClick={handleSuspend}
-      />
     </div>
+  );
+}
+
+function CountButton({
+  label,
+  count,
+  onClick,
+  className,
+}: {
+  label: string;
+  count: number;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <Button size="sm" variant="ghost" className={className} onClick={onClick} aria-label={label}>
+      {label}
+      {count > 0 && <span className="font-semibold tabular-nums">({count})</span>}
+    </Button>
   );
 }

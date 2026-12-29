@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, DoorOpen, LogOut, Search } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { ChevronDown, CircleUserRound, DoorOpen, LogOut, Menu, Search } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,10 +14,15 @@ import {
 import { FACILITIES, useFacility, type Facility } from "@/lib/facility-context";
 import { facilityShortLabel } from "@/lib/facility-specialties";
 import { formatDate, formatTime } from "@/lib/format";
-import { ROLES, type ShellRole } from "./nav-config";
-import { useShell } from "./shell-context";
+import { setTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+import { ROLES, roleHome, type ShellRole } from "./nav-config";
+import { moduleLink, useShell } from "./shell-context";
 
-/** The time in UTC, like every clinical time in the app. Empty until mounted: the server's minute is not the viewer's. */
+/**
+ * The date and time in UTC. Every clinical time in the app is UTC and this clock names the zone, so table cells do not
+ * repeat it. Empty until mounted: the server's minute is not the viewer's.
+ */
 function UtcClock() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -28,50 +33,83 @@ function UtcClock() {
   return (
     <time
       dateTime={now?.toISOString()}
-      title={now ? formatDate(now) : undefined}
+      title="All times in SPEHR are UTC"
       data-testid="utc-clock"
-      className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-foreground"
+      className="shrink-0 whitespace-nowrap text-xs tabular-nums"
     >
-      {now ? formatTime(now) : ""}
+      {now && (
+        <>
+          <span className="max-lg:hidden">{formatDate(now)} </span>
+          {formatTime(now)}
+        </>
+      )}
     </time>
   );
 }
 
-const initials = (name: string) =>
-  name
-    .replace(/^Dr\.\s+/, "")
-    .replace(/,.*$/, "")
-    .split(/\s+/)
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("");
+const BAR_BUTTON =
+  "flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs hover:bg-white/15 data-[state=open]:bg-white/15";
+
+function FacilityMenu() {
+  const { facility, setFacility } = useFacility();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        data-testid="facility-menu"
+        aria-label={`Facility: ${facility}. Change facility`}
+        className={cn(BAR_BUTTON, "font-semibold max-sm:hidden")}
+      >
+        <span className="truncate">{facility}</span>
+        <ChevronDown className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        <FacilityItems value={facility} onChange={setFacility} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function FacilityItems({ value, onChange }: { value: Facility; onChange: (f: Facility) => void }) {
+  return (
+    <>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">Facility</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(v as Facility)}>
+        {FACILITIES.map((f) => (
+          <DropdownMenuRadioItem key={f} value={f} className="cursor-pointer">
+            {facilityShortLabel(f)}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
+  );
+}
+
+const THEMES: [ThemeChoice, string][] = [
+  ["system", "Match device"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
 
 function UserMenu() {
   const { role, staffName, switchRole, signOut } = useShell();
   const { facility, setFacility } = useFacility();
+  const theme = useThemeChoice();
   const navigate = useNavigate();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="user-menu"
-        aria-label={`Signed in as ${staffName}, ${role.label}, ${facility}. Change facility or role`}
-        className="flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-left hover:bg-muted"
+        aria-label={`Signed in as ${staffName}, ${role.label}, ${facility}. Change role or theme`}
+        className={cn(BAR_BUTTON, "text-left")}
       >
-        <span
-          aria-hidden
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
-        >
-          {initials(staffName)}
-        </span>
-        <span className="min-w-0 leading-tight">
-          <span className="block truncate text-xs font-semibold text-foreground">{role.label}</span>
-          <span className="block truncate text-[11px] text-muted-foreground">{facility}</span>
-        </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <CircleUserRound className="h-4 w-4 shrink-0" aria-hidden />
+        <span className="truncate font-semibold max-sm:hidden">{staffName}</span>
+        <span className="truncate opacity-85 max-lg:hidden">{role.label}</span>
+        <ChevronDown className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto"
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto"
       >
         <DropdownMenuLabel>
           <span className="block text-sm">{staffName}</span>
@@ -80,15 +118,11 @@ function UserMenu() {
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">Facility</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={facility} onValueChange={(v) => setFacility(v as Facility)}>
-          {FACILITIES.map((f) => (
-            <DropdownMenuRadioItem key={f} value={f} className="cursor-pointer">
-              {facilityShortLabel(f)}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
+        {/* On a phone the bar has no room for the facility menu. */}
+        <div className="sm:hidden">
+          <FacilityItems value={facility} onChange={setFacility} />
+          <DropdownMenuSeparator />
+        </div>
         <DropdownMenuLabel className="text-xs text-muted-foreground">Role</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={role.role} onValueChange={(v) => switchRole(v as ShellRole)}>
           {ROLES.map((r) => (
@@ -98,11 +132,20 @@ function UserMenu() {
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemeChoice)}>
+          {THEMES.map(([value, label]) => (
+            <DropdownMenuRadioItem key={value} value={value} className="cursor-pointer">
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           className="cursor-pointer"
           onSelect={() => navigate({ to: "/" }).catch(() => {})}
         >
-          <DoorOpen className="h-4 w-4" /> Role gateway
+          <DoorOpen className="h-4 w-4" /> Change department
         </DropdownMenuItem>
         <DropdownMenuItem className="cursor-pointer" onSelect={signOut}>
           <LogOut className="h-4 w-4" /> Sign out
@@ -112,30 +155,50 @@ function UserMenu() {
   );
 }
 
-export function TopBar() {
-  const { setPaletteOpen } = useShell();
+/** The application bar: navigation toggle, facility, the one global search, the clock and who is signed in. */
+export function TopBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const { role, setPaletteOpen } = useShell();
+  const home = roleHome(role.role);
+  const toggleLabel = collapsed ? "Expand navigation" : "Collapse navigation";
   return (
     <header
       data-testid="top-bar"
-      className="z-40 flex h-12 items-center justify-between gap-3 border-b border-border bg-card px-3 md:sticky md:top-[var(--sim-strip-h)] md:px-4 print:hidden"
+      className="on-dark z-40 flex h-[var(--app-bar-h)] items-center gap-1 bg-bar px-2 text-white md:sticky md:top-[var(--sim-strip-h)] print:hidden"
     >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        className={cn(BAR_BUTTON, "w-8 shrink-0 justify-center px-0 max-md:hidden")}
+      >
+        <Menu className="h-4 w-4" aria-hidden />
+      </button>
+      <Link
+        {...moduleLink(home)}
+        aria-label={`SPEHR home: ${home.label}`}
+        className="flex h-8 shrink-0 items-center rounded-md px-2 text-sm font-bold hover:bg-white/15"
+      >
+        SPEHR
+      </Link>
+      <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-bar-line max-sm:hidden" />
+      <FacilityMenu />
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}
         aria-keyshortcuts="Control+K Meta+K /"
         aria-label="Search patients and pages"
-        className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-2.5 text-xs text-muted-foreground hover:border-ring sm:w-72"
+        className="ml-auto flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-md border border-white/35 bg-white/10 px-2 text-xs hover:bg-white/20 sm:w-64 lg:mx-auto lg:w-80"
       >
-        <Search className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="hidden flex-1 truncate text-left sm:block">Search patients and pages</span>
-        <kbd className="hidden rounded border border-border bg-muted px-1.5 font-sans text-[11px] sm:block">
-          Ctrl K
-        </kbd>
+        <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="hidden flex-1 truncate text-left sm:block">Find patient or page</span>
+        <kbd className="hidden font-sans text-2xs opacity-85 lg:block">Ctrl K</kbd>
       </button>
-      <div className="flex min-w-0 items-center gap-3">
+      <span className="px-1.5">
         <UtcClock />
-        <UserMenu />
-      </div>
+      </span>
+      <UserMenu />
     </header>
   );
 }

@@ -19,8 +19,8 @@ async function render(path: string, collapsed: boolean) {
       component: () => (
         <FacilityProvider>
           <ShellProvider>
-            <NavRail collapsed={collapsed} onToggle={() => {}} />
-            <TopBar />
+            <NavRail collapsed={collapsed} />
+            <TopBar collapsed={collapsed} onToggle={() => {}} />
           </ShellProvider>
         </FacilityProvider>
       ),

@@ -50,6 +50,9 @@ export function useShell(): ShellContextValue {
   return ctx;
 }
 
+/** The pages above the open one; none outside the shell (a chart in a frame, a test). */
+export const useCrumbs = (): Crumb[] => useContext(ShellContext)?.crumbs ?? [];
+
 const moduleSearch = (m: NavModule) => (m.tab ? { tab: m.tab } : {});
 
 /** Link props of a module. Several modules share a route, so only an exact match of the search params is current. */

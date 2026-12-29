@@ -69,9 +69,14 @@ export const TEXT_PAIRS: [string, string][] = [
   ["secondary-foreground", "secondary"],
   ["accent-foreground", "accent"],
   ["destructive-foreground", "destructive"],
+  ["#ffffff", "bar"],
   ["#ffffff", "navy"],
   ["#ffffff", "teal-fill"],
 ];
 
-/** [mark token, background token]: focus rings, so 3:1. */
-export const MARK_PAIRS: [string, string][] = SURFACES.map((s) => ["ring", s]);
+/** [mark token, background token]: focus rings and field borders, so 3:1. */
+export const MARK_PAIRS: [string, string][] = [
+  ...SURFACES.map((s): [string, string] => ["ring", s]),
+  ["input", "background"],
+  ["input", "card"],
+];

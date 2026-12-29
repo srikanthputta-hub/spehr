@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chooseInUserMenu, open } from "./helpers";
+import { chooseInBar, open } from "./helpers";
 
 const ROLES: [label: RegExp, path: string, heading: RegExp][] = [
   [/Admissions \/ Reception/, "/admissions-board", /Admissions Desk/],
@@ -34,7 +34,7 @@ for (const [label, path, heading] of ROLES) {
 
 test("the user menu changes role without going back to the gateway", async ({ page }) => {
   await open(page, "/nursing-board");
-  await chooseInUserMenu(page, /Corporate Finance/);
+  await chooseInBar(page, "role", /Corporate Finance/);
   await expect(page).toHaveURL(/finance-board/);
   await expect(page.getByRole("heading", { level: 1, name: /Finance & Accounts/ })).toBeVisible();
 });

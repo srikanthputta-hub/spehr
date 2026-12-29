@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chooseInUserMenu, open } from "./helpers";
+import { chooseInBar, open } from "./helpers";
 import { CITY, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN } from "./mock/data";
 
 const at = (facility: string) => PEOPLE.filter((p) => p.facility === facility);
@@ -44,7 +44,7 @@ test("search finds patients by diagnosis", async ({ page }) => {
 test("another facility shows its own census and nobody else's", async ({ page }) => {
   await open(page, "/nursing-board");
   await expect(page.getByRole("cell", { name: PENICILLIN.mrn })).toBeVisible();
-  await chooseInUserMenu(page, new RegExp(CITY));
+  await chooseInBar(page, "facility", new RegExp(CITY));
   for (const p of at(CITY)) await expect(page.getByRole("cell", { name: p.mrn })).toBeVisible();
   await expect(page.getByRole("cell", { name: PENICILLIN.mrn })).toHaveCount(0);
 });
