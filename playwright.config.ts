@@ -17,6 +17,11 @@ const key = "e2e-publishable-key";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Pictures, not tests: only `npm run shots` takes them.
+  testIgnore:
+    process.argv.some((a) => a.includes("e2e/shots")) || process.env.SHOTS_DIR
+      ? []
+      : ["**/shots/**"],
   outputDir: "./e2e-results/artifacts",
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,

@@ -1,0 +1,73 @@
+import { test as base } from "../fixtures";
+import { open } from "../helpers";
+import { fillCensus } from "./census";
+
+/**
+ * Pictures of every screen with a full census, for judging the look: `npm run shots`. Not a test: nothing is asserted.
+ * SHOTS_DIR says where they go, SHOTS_ONLY (a pattern) which ones.
+ */
+const RICH = "/patient/MRN-100002";
+const SCREENS: [name: string, path: string, role?: string][] = [
+  ["gateway", "/"],
+  ["nursing-board", "/nursing-board", "RN"],
+  ["worklists", "/worklists", "RN"],
+  ["tasks", "/tasks", "RN"],
+  ["physician-board", "/physician-board", "MD"],
+  ["chart-summary", RICH, "MD"],
+  ...["laboratory", "vitals", "mar", "order-list", "provider-notes"].map(
+    (s) => [`chart-${s}`, `${RICH}#${s}`, "MD"] as [string, string, string],
+  ),
+  ["admissions-home", "/admissions-board", "Reception"],
+  ...["admit", "roster", "scheduling", "beds"].map(
+    (s) =>
+      [`admissions-${s}`, `/admissions-board?tab=${s}`, "Reception"] as [string, string, string],
+  ),
+  ["ancillary", "/ancillary-services", "Ancillary"],
+  ["pharmacy", "/pharmacy-queue", "Ancillary"],
+  ["lab", "/lab-board", "Ancillary"],
+  ["radiology", "/radiology-board", "Ancillary"],
+  ["finance", "/finance-board", "Finance"],
+  ["site-manager", "/admin-dashboard", "Admin"],
+  ["analytics-info", "/analytics?view=info", "Admin"],
+  ["analytics-visuals", "/analytics?view=visuals", "Admin"],
+  ...["users", "audit", "analytics", "dictionary", "fhir_interop"].map(
+    (s) => [`admin-${s}`, `/system-admin?tab=${s}`, "EHR"] as [string, string, string],
+  ),
+  ["admin-controls", "/system-admin", "EHR"],
+];
+const SIZES = { desktop: [1440, 900], phone: [390, 844] } as const;
+const only = new RegExp(process.env.SHOTS_ONLY ?? ".");
+const dir = process.env.SHOTS_DIR ?? "e2e-results/shots";
+
+const test = base.extend<{ quiet: void }>({
+  // The shared fixtures fail on console errors; a picture of a broken screen is still wanted.
+  problems: [async ({}, provide) => provide([]), { auto: true }], // eslint-disable-line no-empty-pattern
+});
+
+for (const [name, path, role] of SCREENS) {
+  if (!only.test(name)) continue;
+  test(name, async ({ page, backend }) => {
+    fillCensus(backend.tables);
+    await page.addInitScript((r) => {
+      localStorage.setItem("spehr.theme", "light");
+      if (r) localStorage.setItem("spehr.activeRole", r);
+    }, role);
+    await open(page, path);
+    // Some screens never stop asking, so this is a limit, not a condition.
+    await page.waitForLoadState("networkidle", { timeout: 2500 }).catch(() => {});
+    await page.clock.runFor(1500);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [size, [width, height]] of Object.entries(SIZES)) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ["light", "dark"]) {
+        // As another tab of the same browser would: the app follows the stored choice.
+        await page.evaluate((t) => {
+          localStorage.setItem("spehr.theme", t);
+          window.dispatchEvent(new StorageEvent("storage", { key: "spehr.theme", newValue: t }));
+        }, theme);
+        await page.clock.runFor(400);
+        await page.screenshot({ path: `${dir}/${name}-${size}-${theme}.png` });
+      }
+    }
+  });
+}

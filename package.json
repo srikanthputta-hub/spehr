@@ -17,7 +17,8 @@
     "eval": "vitest run src/eval --reporter=dot",
     "a11y": "node scripts/a11y/run.mjs",
     "test:e2e": "playwright test",
-    "typecheck:e2e": "tsc --noEmit -p e2e"
+    "typecheck:e2e": "tsc --noEmit -p e2e",
+    "shots": "playwright test e2e/shots --trace off"
   },
   "dependencies": {
     "@cloudflare/vite-plugin": "^1.25.5",
