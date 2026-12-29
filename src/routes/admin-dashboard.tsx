@@ -7,16 +7,10 @@ import { toast } from "sonner";
 import { Loader2, Inbox, Check, X, ArrowRightLeft, FlaskConical, RotateCw } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { Progress } from "@/components/ui/progress";
-import {
-  useFacility,
-  useActiveStaff,
-  STAFF_BY_FACILITY,
-  type Facility,
-  type StaffRole,
-} from "@/lib/facility-context";
+import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { PatientFlowCensusLog } from "@/components/PatientFlowCensusLog";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { transferDeletePatientViaWorker } from "@/lib/transfer-delete-patient";
 import { InfoHint } from "@/components/ui/info-hint";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
@@ -35,6 +29,8 @@ import {
   windowStart,
   type DirectoryStaff,
 } from "@/lib/shift-staffing";
+import { MED_STATUSES } from "@/lib/order-status";
+import { STAFF_ROLES, buildRoster, type RoleKey } from "@/lib/shift-roster";
 import { IN_NETWORK_FACILITIES_LIST } from "../../supabase/functions/_shared/in-network-facilities";
 import { titleHead } from "@/lib/page-title";
 
@@ -55,7 +51,7 @@ interface Patient {
   spo2: number | null;
   facility_name: string | null;
   status?: string | null;
-  chief_complaint?: string | null;
+  assigned_department?: string | null;
   admission_time?: string | null;
   discharge_time?: string | null;
 }
@@ -70,7 +66,7 @@ function queryPatients() {
   return supabase
     .from("patients")
     .select(
-      "id,mrn,name,first_name,last_name,room,code_status,hr,spo2,facility_name,status,chief_complaint,admission_time,discharge_time",
+      "id,mrn,name,first_name,last_name,room,code_status,hr,spo2,facility_name,status,assigned_department,admission_time,discharge_time",
     )
     .or(`status.eq.Admitted,admission_time.gte."${from}",discharge_time.gte."${from}"`)
     .order("admission_time", { ascending: false });
@@ -93,23 +89,6 @@ function shiftStateNow() {
   return { block, hours: intoMs / 3_600_000 };
 }
 
-// Roles mirror the system-wide ordering (RN → MD → PharmD → Lab → Admin → Finance)
-// so the Active Unit Staffing & Shift Roster reflects the exact clinicians
-// signed in for each role at each facility (canonical names come from
-// STAFF_BY_FACILITY — same source of truth used by every board header).
-type RoleKey = StaffRole;
-const STAFF_ROLES: readonly RoleKey[] = ["RN", "MD", "PharmD", "Lab", "Admin", "Finance"] as const;
-
-const ROLE_SUFFIX: Record<RoleKey, string> = {
-  RN: ", RN",
-  MD: ", MD",
-  PharmD: ", PharmD",
-  Lab: ", CLT",
-  Admin: ", Admin",
-  Finance: ", CPA",
-  Reception: "",
-  Rad: ", MD",
-};
 const ROLE_CAP: Record<RoleKey, number> = {
   RN: 5,
   MD: 15,
@@ -120,77 +99,6 @@ const ROLE_CAP: Record<RoleKey, number> = {
   Reception: 0,
   Rad: 0,
 };
-
-// Deterministic per-facility name pool keeps each hospital's roster
-// consistent across reloads (no random churn between renders).
-const NAME_POOL: Array<[string, string]> = [
-  ["Sarah", "Jenkins"],
-  ["Marcus", "Patel"],
-  ["Elena", "Rostova"],
-  ["David", "Okafor"],
-  ["Aisha", "Bauer"],
-  ["Hiro", "Quintero"],
-  ["Nadia", "Mendez"],
-  ["Owen", "Sullivan"],
-  ["Priya", "Reyes"],
-  ["Felix", "Carter"],
-  ["Grace", "Holloway"],
-  ["Jonah", "Brennan"],
-  ["Kira", "Tanaka"],
-  ["Leon", "Ortiz"],
-  ["Mira", "Singh"],
-  ["Noor", "Adler"],
-  ["Otis", "Bishop"],
-  ["Rhea", "Costa"],
-] as const as Array<[string, string]>;
-
-function hashString(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = (h * 16777619) >>> 0;
-  }
-  return h;
-}
-
-function buildRoster(facility: string): Record<RoleKey, string[]> {
-  // Slot 0 of every role is the canonical on-duty clinician for this facility
-  // (pulled from STAFF_BY_FACILITY — the same record the rest of the system
-  // uses on every board). Slots 1 & 2 are deterministically seeded relief
-  // staff so Next Shift / Resting names are stable across reloads.
-  const seed = hashString(facility || "default");
-  const pool = [...NAME_POOL];
-  // Fisher–Yates with seeded LCG so the same facility always yields the
-  // same shuffle (no rotation just from re-mounting the page).
-  let s = seed || 1;
-  const rand = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 0xffffffff;
-  };
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  const facilityStaff = STAFF_BY_FACILITY[facility as Facility];
-  const out = {} as Record<RoleKey, string[]>;
-  let idx = 0;
-  for (const role of STAFF_ROLES) {
-    const canonical = facilityStaff?.[role]?.name;
-    const names: string[] = [];
-    // Slot 0 = the real, system-synced staff member for this role/facility.
-    names.push(
-      canonical ??
-        `${pool[idx % pool.length][0]} ${pool[idx % pool.length][1]}${ROLE_SUFFIX[role]}`,
-    );
-    // Slots 1 & 2 = relief pool for Next Shift / Resting.
-    for (let k = 0; k < 2; k++) {
-      const [f, l] = pool[idx++ % pool.length];
-      names.push(`${f} ${l}${ROLE_SUFFIX[role]}`);
-    }
-    out[role] = names;
-  }
-  return out;
-}
 
 // Single shared source of truth with the server-side transfer-delete-worker
 // edge function (supabase/functions/_shared/in-network-facilities.ts) — see
@@ -250,7 +158,7 @@ function AdminDashboard() {
   const { facility } = useFacility();
   const { can } = useRolePermissions("Admin");
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [pendingPharm, setPendingPharm] = useState(0);
+  const [pendingPharm, setPendingPharm] = useState<number | null>(null);
   const [pharmLoading, setPharmLoading] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -301,9 +209,7 @@ function AdminDashboard() {
   }, []);
 
   // Pharmacy Bottleneck — facility-scoped. `medication_orders.facility_name`
-  // IS populated (previously this count queried PENDING_PHARMACY orders
-  // network-wide while claiming in its tooltip to be scoped to the current
-  // facility — a false claim). Refetches whenever the facility switches so
+  // IS populated. Counts the same statuses as the pharmacy queue (MED_STATUSES). Refetches whenever the facility switches so
   // the tile and its tooltip stay accurate for whichever facility is active.
   useEffect(() => {
     let cancelled = false;
@@ -315,13 +221,13 @@ function AdminDashboard() {
             .from("medication_orders")
             .select("id", { count: "exact", head: true })
             .eq("facility_name", facility)
-            .eq("status", "PENDING_PHARMACY");
+            .in("status", [...MED_STATUSES.waiting]);
           return { count: res.count, error: res.error };
         },
-        { count: 0, error: null },
+        { count: null, error: DATABASE_TIMEOUT },
       );
       if (cancelled) return;
-      if (!error) setPendingPharm(count ?? 0);
+      setPendingPharm(error ? null : (count ?? 0));
       setPharmLoading(false);
     })();
     return () => {
@@ -652,12 +558,16 @@ function AdminDashboard() {
           </div>
           <div className="relative">
             <KpiTile
-              value={pharmLoading ? "…" : pendingPharm}
+              value={
+                <LoadingValue loading={pharmLoading} failed={pendingPharm === null}>
+                  {pendingPharm}
+                </LoadingValue>
+              }
               label="Pharmacy Bottleneck · Orders Pending Verification"
             />
             <InfoHint
               className="absolute top-4 right-4"
-              text={`Orders at ${facility} (facility_name = "${facility}") with status = "PENDING_PHARMACY". PENDING_VERIFICATION and HELD_SAFETY_REVIEW orders are NOT included in this count.`}
+              text={`Medication orders at ${facility} that wait for a pharmacist's verification: the same orders the pharmacy screen lists. Orders on hold for a safety review are not included.`}
             />
           </div>
           <CohortCountsStrip variant="card" facilityName={facility} />
@@ -998,13 +908,12 @@ function FacilityAnalytics({
     const map = new Map<string, number>();
     for (const p of patients) {
       if ((p.status ?? "").toLowerCase() !== "admitted") continue;
-      const k = (p.chief_complaint ?? "Unspecified").trim() || "Unspecified";
+      const k = p.assigned_department?.trim() || "Not assigned";
       map.set(k, (map.get(k) ?? 0) + 1);
     }
     return Array.from(map.entries())
-      .map(([complaint, count]) => ({ complaint, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+      .map(([department, count]) => ({ department, count }))
+      .sort((a, b) => b.count - a.count || a.department.localeCompare(b.department));
   }, [patients]);
 
   return (
@@ -1045,32 +954,36 @@ function FacilityAnalytics({
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Acuity Mix
+              Department Mix
             </div>
             <div className="text-sm font-semibold text-slate-900">
-              Active Census by Chief Complaint — {facility}
+              Active Census by Department — {facility}
             </div>
           </div>
           <div className="text-[11px] text-slate-500 font-mono">
             {loading ? "loading…" : `${totals.admitted} active`}
           </div>
         </div>
-        <div className="h-72 px-3 py-4">
+        <div className="px-3 py-4" style={{ height: Math.max(160, chartData.length * 28 + 70) }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
-              <CartesianGrid strokeDasharray="2 3" stroke="#e2e8f0" vertical={false} />
+            <BarChart
+              data={chartData}
+              layout="vertical"
+              margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
+            >
+              <CartesianGrid strokeDasharray="2 3" stroke="#e2e8f0" horizontal={false} />
               <XAxis
-                dataKey="complaint"
+                type="number"
+                allowDecimals={false}
                 tick={{ fontSize: 11, fill: "#475569" }}
                 axisLine={{ stroke: "#cbd5e1" }}
                 tickLine={false}
-                interval={0}
-                angle={-15}
-                textAnchor="end"
-                height={60}
               />
               <YAxis
-                allowDecimals={false}
+                type="category"
+                dataKey="department"
+                width={190}
+                interval={0}
                 tick={{ fontSize: 11, fill: "#475569" }}
                 axisLine={{ stroke: "#cbd5e1" }}
                 tickLine={false}
@@ -1085,7 +998,7 @@ function FacilityAnalytics({
                 }}
                 formatter={(v: number) => [v, "Active"]}
               />
-              <Bar dataKey="count" fill="#0d9488" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="count" fill="#0d9488" radius={[0, 3, 3, 0]} maxBarSize={18} />
             </BarChart>
           </ResponsiveContainer>
         </div>

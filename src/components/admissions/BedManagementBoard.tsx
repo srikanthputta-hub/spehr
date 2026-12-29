@@ -117,8 +117,7 @@ export function BedManagementBoard({
       )
       .eq("facility_name", facility)
       .order("room_number", { ascending: true })
-      .order("bed_letter", { ascending: true })
-      .limit(20);
+      .order("bed_letter", { ascending: true });
     if (cancelled) return;
     setBeds((data ?? []) as BedRow[]);
     setLoading(false);

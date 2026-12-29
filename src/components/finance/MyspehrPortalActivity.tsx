@@ -36,22 +36,21 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
     let cancelled = false;
     async function run() {
       setLoading(true);
-      const pRes = await supabase
+      // The facility is a filter of the query: the latest 15 of every hospital held few or none of this one's.
+      let q = supabase
         .from("fhir_payment_notices")
         .select("*, fhir_invoices!inner(invoice_no, facility_name)")
-        .in("payment_origin", ["patient-portal", "auto-pay-timeout"])
-        .order("created_at", { ascending: false })
-        .limit(15);
+        .in("payment_origin", ["patient-portal", "auto-pay-timeout"]);
+      if (facility && facility !== "all") q = q.eq("fhir_invoices.facility_name", facility);
+      const pRes = await q.order("created_at", { ascending: false }).limit(15);
       if (cancelled) return;
       type PaymentJoinRow = Payment & {
         fhir_invoices?: { invoice_no?: string | null; facility_name?: string | null } | null;
       };
-      const pRows = ((pRes.data ?? []) as unknown as PaymentJoinRow[])
-        .filter((r) => {
-          if (!facility || facility === "all") return true;
-          return r?.fhir_invoices?.facility_name === facility;
-        })
-        .map((r) => ({ ...r, invoice_no: r?.fhir_invoices?.invoice_no ?? null }));
+      const pRows = ((pRes.data ?? []) as unknown as PaymentJoinRow[]).map((r) => ({
+        ...r,
+        invoice_no: r?.fhir_invoices?.invoice_no ?? null,
+      }));
       setPayments(pRows);
       setLoading(false);
     }

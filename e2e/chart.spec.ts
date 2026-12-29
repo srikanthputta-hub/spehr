@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chartTool, chooseInUserMenu, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { chartTool, chooseInBar, expectNoSidewaysScroll, open, openChart } from "./helpers";
 import { NOW } from "./env";
 import { DIABETIC, HYPOXIC, PENICILLIN, STROKE } from "./mock/data";
 
@@ -86,7 +86,7 @@ test("a note is signed by the person signed in, with role and time; one without 
     created_at: NOW,
   });
   await openChart(page, STROKE.mrn);
-  await chooseInUserMenu(page, /Attending Physician/);
+  await chooseInBar(page, "role", /Attending Physician/);
   await openChart(page, STROKE.mrn);
   await page.getByRole("button", { name: "Notes", exact: true }).click();
   const unsigned = page.getByRole("article").filter({ hasText: "Old note without a signature." });

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { open } from "./helpers";
-import { HYPOXIC } from "./mock/data";
+import { DISCHARGED, HYPOXIC } from "./mock/data";
 
 const MONEY = /^\$\d{1,3}(,\d{3})*\.\d{2}$/;
 const WHEN = /\d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} UTC/;
@@ -30,4 +30,48 @@ test("invoices write money and dates one way, in the list and on the bill", asyn
   const bill = page.getByRole("dialog", { name: /Invoice/ });
   await expect(bill.getByText("$1,275.00")).toBeVisible();
   await expect(bill.getByText("$1,508.85").first()).toBeVisible();
+});
+
+test("a paid bill owes nothing and names nobody who did not process it", async ({ page }) => {
+  await open(page, "/finance-board");
+  await page.getByRole("button", { name: /^Settled/ }).click();
+  const row = page.getByRole("row").filter({ hasText: DISCHARGED.mrn });
+  // Total and action are on the screen without scrolling the table sideways.
+  await expect(row.getByText("$1,296.75")).toBeInViewport({ ratio: 1 });
+  const view = row.getByRole("button", { name: /View Invoice/ });
+  await expect(view).toBeInViewport({ ratio: 1 });
+  await view.click();
+  const bill = page.getByRole("dialog", { name: /Invoice/ });
+  await expect(bill.getByText(/BALANCE DUE/).locator("..")).toContainText("$0.00");
+  await expect(bill.getByText("Paid in Full")).toHaveCount(1);
+  await expect(bill.getByText(/Processed by/)).toContainText("Not recorded");
+});
+
+test("charge lines that cannot be read are an error, not an empty bill", async ({
+  page,
+  backend,
+  problems,
+}) => {
+  await open(page, "/finance-board");
+  const handle = backend.handle.bind(backend);
+  let down = true;
+  backend.handle = (req) =>
+    down && req.url.includes("/fhir_charge_items")
+      ? { ...handle(req), status: 500, body: JSON.stringify({ message: "database is down" }) }
+      : handle(req);
+  await page
+    .getByRole("button", { name: /View Invoice/ })
+    .first()
+    .click();
+  const bill = page.getByRole("dialog", { name: /Invoice/ });
+  const error = bill.getByRole("alert");
+  await expect(error).toContainText("database is down");
+  await expect(bill.getByText(/ChargeItems \(0\)/)).toHaveCount(0);
+  down = false;
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(error).toHaveCount(0);
+  await expect(bill.getByText(/ChargeItems \([1-9]\d*\)/)).toBeVisible();
+  // The browser itself logs the failed answers.
+  const own = problems.splice(0);
+  expect(own.filter((p) => !p.includes("status of 500"))).toEqual([]);
 });

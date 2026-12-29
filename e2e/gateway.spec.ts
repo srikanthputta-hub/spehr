@@ -5,13 +5,15 @@ const ROLES: [label: RegExp, path: string, heading: RegExp][] = [
   [/Admissions \/ Reception/, "/admissions-board", /Admissions Desk/],
   [/Registered Nurse/, "/nursing-board", /Status Board/],
   [/Attending Physician/, "/physician-board", /Physician Workspace/],
-  [/Clinical Ancillary Services/, "/ancillary-services", /Ancillary Services/],
+  [/Clinical Pharmacist/, "/pharmacy-queue", /Pharmacy/],
+  [/Laboratory Technician/, "/lab-board", /Lab/],
+  [/Radiologist/, "/radiology-board", /Radiology/],
   [/Clinical Site Manager/, "/admin-dashboard", /Site Operations/],
   [/Corporate Finance/, "/finance-board", /Finance & Accounts/],
   [/Command Center/, "/system-admin", /Command Center/],
 ];
 
-test("the gateway offers seven roles and waits for a choice", async ({ page }) => {
+test("the gateway offers nine roles and waits for a choice", async ({ page }) => {
   await open(page, "/");
   await page.getByRole("button", { name: /Clinical Workspace/ }).click();
   await expect(page.getByRole("button", { name: /Launch/ })).toBeDisabled();

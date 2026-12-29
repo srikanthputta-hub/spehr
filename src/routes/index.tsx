@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ShieldCheck, Activity, Lock, ArrowRight, ArrowLeft, Stethoscope } from "lucide-react";
+import { Activity, ArrowRight, ArrowLeft, Stethoscope } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -39,18 +39,18 @@ type RoleRoute =
   | "/finance-board"
   | "/admin-dashboard"
   | "/admissions-board"
-  | "/ancillary-services"
+  | "/pharmacy-queue"
+  | "/lab-board"
+  | "/radiology-board"
   | "/system-admin";
 
 const ROLES: { value: RoleRoute; label: string; abbrev: StaffRole | "EHR" }[] = [
   { value: "/admissions-board", label: "Admissions / Reception", abbrev: "Reception" },
   { value: "/nursing-board", label: "Registered Nurse", abbrev: "RN" },
   { value: "/physician-board", label: "Attending Physician", abbrev: "MD" },
-  {
-    value: "/ancillary-services",
-    label: "Clinical Ancillary Services",
-    abbrev: "Ancillary" as unknown as StaffRole,
-  },
+  { value: "/pharmacy-queue", label: "Clinical Pharmacist", abbrev: "PharmD" },
+  { value: "/lab-board", label: "Laboratory Technician", abbrev: "Lab" },
+  { value: "/radiology-board", label: "Radiologist", abbrev: "Rad" },
   { value: "/admin-dashboard", label: "Clinical Site Manager", abbrev: "Admin" },
   { value: "/finance-board", label: "Corporate Finance & Accounts", abbrev: "Finance" },
   { value: "/system-admin", label: "Command Center · System Administration", abbrev: "EHR" },
@@ -63,22 +63,18 @@ function LoginScreen() {
   const { facility, setFacility, setActiveRole } = useFacility();
   const selectedRole = ROLES.find((r) => r.value === role);
   const isEhr = selectedRole?.abbrev === "EHR";
-  const isAncillary = (selectedRole?.abbrev as string) === "Ancillary";
   const activeStaff =
-    selectedRole && !isEhr && !isAncillary
-      ? STAFF_BY_FACILITY[facility][selectedRole.abbrev as StaffRole]
-      : isAncillary
-        ? STAFF_BY_FACILITY[facility]["PharmD"]
-        : null;
+    selectedRole && !isEhr ? STAFF_BY_FACILITY[facility][selectedRole.abbrev as StaffRole] : null;
 
   const handleLaunch = () => {
     if (!role) return;
-    if (selectedRole && !isEhr && !isAncillary) setActiveRole(selectedRole.abbrev as StaffRole);
-    if (isAncillary) setActiveRole("PharmD");
+    if (selectedRole && !isEhr) setActiveRole(selectedRole.abbrev as StaffRole);
     if (isEhr) {
       try {
         localStorage.setItem("spehr.activeRole", "EHR");
-      } catch {}
+      } catch {
+        // Private windows can refuse storage; the role is then only kept for this page.
+      }
     }
     navigate({ to: role });
   };
@@ -108,18 +104,6 @@ function LoginScreen() {
             <div className="text-[10px] uppercase tracking-[0.28em] text-slate-400">S Group</div>
             <div className="text-sm font-semibold">Private Network</div>
           </div>
-        </div>
-        <div className="hidden sm:flex items-center gap-4 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Network secure
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5" /> TLS 1.3
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#5cbdb9]" /> HIPAA mode
-          </span>
         </div>
       </header>
 
@@ -241,9 +225,7 @@ function LoginScreen() {
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            <p className="mt-4 text-center text-[11px] text-slate-500">
-              No password required · Audit-logged session
-            </p>
+            <p className="mt-4 text-center text-[11px] text-slate-500">No password required</p>
           </div>
         )}
       </section>

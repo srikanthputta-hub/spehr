@@ -309,7 +309,7 @@ describe("identity and history (B-014, B-034, B-035)", () => {
     const note = (allergies: string | null) =>
       intakeToSoap(intakeFromPatientRow({ mrn: "M", allergies }));
     expect(note("NKDA")).toContain("Allergies: NKDA");
-    expect(note(null)).toContain("Allergies: drug allergies not recorded");
+    expect(note(null)).toContain("Allergies: Not recorded");
   });
 });
 

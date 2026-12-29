@@ -16,7 +16,7 @@ import { facilityShortLabel } from "@/lib/facility-specialties";
 import { formatDate, formatTime } from "@/lib/format";
 import { setTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { ROLES, roleHome, type ShellRole } from "./nav-config";
+import { SIGN_INS, type SignInId } from "./sign-in";
 import { moduleLink, useShell } from "./shell-context";
 
 /**
@@ -91,7 +91,7 @@ const THEMES: [ThemeChoice, string][] = [
 ];
 
 function UserMenu() {
-  const { role, staffName, switchRole, signOut } = useShell();
+  const { signIn, role, staffName, switchRole, signOut } = useShell();
   const { facility, setFacility } = useFacility();
   const theme = useThemeChoice();
   const navigate = useNavigate();
@@ -124,9 +124,9 @@ function UserMenu() {
           <DropdownMenuSeparator />
         </div>
         <DropdownMenuLabel className="text-xs text-muted-foreground">Role</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={role.role} onValueChange={(v) => switchRole(v as ShellRole)}>
-          {ROLES.map((r) => (
-            <DropdownMenuRadioItem key={r.role} value={r.role} className="cursor-pointer">
+        <DropdownMenuRadioGroup value={signIn.id} onValueChange={(v) => switchRole(v as SignInId)}>
+          {SIGN_INS.map((r) => (
+            <DropdownMenuRadioItem key={r.id} value={r.id} className="cursor-pointer">
               {r.label}
             </DropdownMenuRadioItem>
           ))}
@@ -157,8 +157,8 @@ function UserMenu() {
 
 /** The application bar: navigation toggle, facility, the one global search, the clock and who is signed in. */
 export function TopBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { role, setPaletteOpen } = useShell();
-  const home = roleHome(role.role);
+  const { signIn, setPaletteOpen } = useShell();
+  const home = signIn.home;
   const toggleLabel = collapsed ? "Expand navigation" : "Collapse navigation";
   return (
     <header
