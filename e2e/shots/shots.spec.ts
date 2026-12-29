@@ -39,9 +39,10 @@ const SIZES = { desktop: [1440, 900], phone: [390, 844] } as const;
 const only = new RegExp(process.env.SHOTS_ONLY ?? ".");
 const dir = process.env.SHOTS_DIR ?? "e2e-results/shots";
 
-const test = base.extend<{ quiet: void }>({
-  // The shared fixtures fail on console errors; a picture of a broken screen is still wanted.
-  problems: [async ({}, provide) => provide([]), { auto: true }], // eslint-disable-line no-empty-pattern
+const test = base.extend({
+  // The shared fixture fails on console errors; a picture of a broken screen is still wanted.
+  // eslint-disable-next-line no-empty-pattern
+  problems: async ({}, provide) => provide([]),
 });
 
 for (const [name, path, role] of SCREENS) {
