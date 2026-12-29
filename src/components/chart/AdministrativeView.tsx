@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { codeStatus } from "@/lib/code-status";
 import { formatDateTime } from "@/lib/format";
 import { loadIntakeFor, type IntakeRecord } from "@/lib/intake-record";
 import { WidgetHeader } from "@/components/chart/WidgetHeader";
@@ -59,7 +60,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
             {/^discharged$/i.test(patient.status ?? "") ? "Discharged" : "Inpatient"}
           </dd>
           <dt className="text-muted-foreground">Code Status</dt>
-          <dd className="text-foreground">{recorded(patient.code_status)}</dd>
+          <dd className="text-foreground">{codeStatus(patient.code_status).text}</dd>
         </dl>
       </section>
       <section className={widgetBox}>

@@ -5,9 +5,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { SlaCountdown } from "@/components/patient/SlaCountdown";
 import {
+  AUTO_DECIDER,
   SAFETY_AUTO_REJECT_THRESHOLD,
   autoDecisionFor,
-  buildSafetyRationale,
+  OVERRIDE_PROMPT,
+  personRationale,
   resolveAlertSideEffects,
   type DbSafetyAlert,
 } from "@/lib/safety-alert-resolution";
@@ -71,15 +73,13 @@ export function PatientSafetyAlertQueue({
   }, [mrn]);
 
   const act = async (c: DbSafetyAlert, status: "Overridden" | "Rejected") => {
-    const score = c.risk_score ?? 50;
-    const defaultRationale =
-      `Risk score ${score}/100 (auto-decision threshold: >= ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override) — manually set to ${status} by ${actorName}. ` +
-      buildSafetyRationale(c, status, "Pharmacist");
-    const rationale =
-      status === "Overridden"
-        ? window.prompt("Override this alert — clinical rationale:", defaultRationale)
-        : defaultRationale;
-    if (rationale === null) return;
+    const words = status === "Overridden" ? window.prompt(OVERRIDE_PROMPT) : "";
+    if (words === null) return;
+    const rationale = personRationale(c, status, actorName, words);
+    if (rationale === null) {
+      toast.error("Not overridden", { description: "Write why this order is safe to give." });
+      return;
+    }
     const { data: updated, error } = await supabase
       .from("clinical_safety_alerts")
       .update({
@@ -111,9 +111,9 @@ export function PatientSafetyAlertQueue({
     <div className="rounded-lg border-2 border-red-300 bg-white shadow-sm">
       <div className="flex items-center gap-2 border-b border-red-200 bg-red-50/60 px-5 py-3">
         <ShieldAlert className="h-4 w-4 text-red-600" />
-        <h2 className="text-sm font-semibold text-red-800">⚠ Safety Alert — Action Required</h2>
+        <h2 className="text-sm font-semibold text-red-800">Safety Alert — Action Required</h2>
         <span className="ml-auto text-[10px] uppercase tracking-[0.18em] text-red-600">
-          {items.length} pending · resolve or SLA auto-decides
+          {items.length} pending · after 45 s the simulation decides, signed {AUTO_DECIDER}
         </span>
       </div>
       <div className="space-y-2 p-4">
@@ -194,7 +194,8 @@ export function PatientSafetyAlertQueue({
                     className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${scoreTone}`}
                     title={`Auto-decision band: score ≥ ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override`}
                   >
-                    Risk {score}/100 — will auto-{willReject ? "reject" : "override"} if unactioned
+                    Risk {score}/100 — the simulation will {willReject ? "reject" : "override"} this
+                    if nobody decides
                   </span>
                   <SlaCountdown
                     autoResolveAt={c.auto_resolve_at}

@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { AlertTriangle, MapPin } from "lucide-react";
 import { criticalText, warningText } from "@/components/chart/styles";
 import { formatDate } from "@/lib/format";
-import { bannerAgeSex, bannerAllergies, bannerCodeStatus } from "@/lib/patient-banner";
+import { useAllergyStatus } from "@/hooks/useAllergyStatus";
+import { codeStatus } from "@/lib/code-status";
+import { bannerAgeSex } from "@/lib/patient-banner";
 import { cn } from "@/lib/utils";
 
 export interface PatientBannerProps {
@@ -39,19 +41,27 @@ function Item({
 
 /**
  * Who this chart belongs to and what must never be missed about them. Shown at every width and on paper: two compact
- * lines below 768 px, a labelled strip above. Red marks recorded allergies and a limited code status only.
+ * lines below 768 px, a labelled strip above. Red marks recorded allergies and a limited or unclear code status only.
  */
 export function PatientBanner(p: PatientBannerProps) {
-  const allergy = bannerAllergies(p.allergies, p.environmentalAllergies);
-  const code = bannerCodeStatus(p.codeStatus);
+  const allergy = useAllergyStatus({
+    mrn: p.mrn,
+    allergies: p.allergies,
+    environmental_allergies: p.environmentalAllergies,
+  });
+  const code = codeStatus(p.codeStatus);
   const ageSex = bannerAgeSex(p.age, p.gender);
   const allergyTone =
-    allergy.tone === "alert"
+    allergy.state === "recorded"
       ? criticalText
-      : allergy.tone === "unknown"
+      : allergy.state === "unknown"
         ? warningText
         : "text-foreground";
-  const codeTone = code.limited ? criticalText : "text-foreground";
+  const codeTone = code.alert
+    ? criticalText
+    : code.state === "missing"
+      ? warningText
+      : "text-foreground";
   const room = p.room?.trim() || "No bed";
 
   return (
@@ -71,15 +81,16 @@ export function PatientBanner(p: PatientBannerProps) {
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-xs">
           <span className={cn("min-w-0 flex-1 truncate", allergyTone)} title={allergy.text}>
-            {allergy.tone === "alert" && (
+            {allergy.state === "recorded" && (
               <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden />
             )}
             <span className="sr-only">Allergies: </span>
-            {allergy.tone === "unknown" ? "Allergies not recorded" : allergy.text}
+            {allergy.state === "unknown" && "Allergies: "}
+            {allergy.text}
           </span>
           <span className={cn("shrink-0", codeTone)}>
             <span className="sr-only">Code status: </span>
-            {code.text === "Not recorded" ? "Code status —" : code.text}
+            {code.state === "missing" ? "Code status not recorded" : code.text}
           </span>
           <span className="shrink-0 font-semibold">
             <MapPin
@@ -109,7 +120,7 @@ export function PatientBanner(p: PatientBannerProps) {
           </Item>
           <Item label="Allergies" className="max-w-[300px]">
             <span className={allergyTone} title={allergy.text}>
-              {allergy.tone === "alert" && (
+              {allergy.state === "recorded" && (
                 <AlertTriangle className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
               )}
               {allergy.text}

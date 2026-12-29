@@ -72,6 +72,8 @@ import { AnalyticsPage as GlobalNetworkAnalytics } from "./analytics";
 import {
   SAFETY_AUTO_REJECT_THRESHOLD,
   buildSafetyRationale,
+  OVERRIDE_PROMPT,
+  personRationale,
   AUTO_DECIDER,
   autoDecisionFor,
   resolveAlertSideEffects,
@@ -1788,7 +1790,7 @@ function SafetyQueue({ facility }: { facility: string }) {
         inflight.add(c.id);
         const score = c.risk_score ?? 50;
         const status = autoDecisionFor(c);
-        const base = buildSafetyRationale(c, status, "AI Safety Engine");
+        const base = buildSafetyRationale(c, status);
         const rationale = `Risk score ${score}/100 (threshold: score >= ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = auto-Override; allergy = always Reject) → ${status}. [SLA auto-resolved by the simulation, no clinician reviewed it — 45s review window expired] ${base}`;
 
         setItems((prev) =>
@@ -1823,7 +1825,7 @@ function SafetyQueue({ facility }: { facility: string }) {
         // and duplicate substitute medication orders.
         if (!error && (updated?.length ?? 0) > 0) {
           await resolveAlertSideEffects(c, status, AUTO_DECIDER, rationale);
-          toast.success(`SLA auto-${status.toLowerCase()}: ${c.patient_name ?? c.mrn}`, {
+          toast.success(`${status} by ${AUTO_DECIDER}: ${c.patient_name ?? c.mrn}`, {
             description: rationale,
           });
         }
@@ -1835,13 +1837,13 @@ function SafetyQueue({ facility }: { facility: string }) {
   }, [items]);
 
   const act = async (c: DbSafetyAlert, status: "Overridden" | "Rejected") => {
-    const score = c.risk_score ?? 50;
-    const defaultRationale = `Risk score ${score}/100 (auto-decision threshold: >= ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override) — manually set to ${status} by ${clinician}. ${buildSafetyRationale(c, status, "Pharmacist")}`;
-    const rationale =
-      status === "Overridden"
-        ? window.prompt("Override this alert — clinical rationale:", defaultRationale)
-        : defaultRationale;
-    if (rationale === null) return;
+    const words = status === "Overridden" ? window.prompt(OVERRIDE_PROMPT) : "";
+    if (words === null) return;
+    const rationale = personRationale(c, status, clinician, words);
+    if (rationale === null) {
+      toast.error("Not overridden", { description: "Write why this order is safe to give." });
+      return;
+    }
     const { data: updated, error } = await supabase
       .from("clinical_safety_alerts")
       .update({
@@ -1975,8 +1977,8 @@ function SafetyQueue({ facility }: { facility: string }) {
                           className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tone}`}
                           title={`Auto-decision band: score ≥ ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override`}
                         >
-                          Risk {score}/100 — will auto-{willReject ? "reject" : "override"} if
-                          unactioned
+                          Risk {score}/100 — the simulation will{" "}
+                          {willReject ? "reject" : "override"} this if nobody decides
                         </span>
                       );
                     })()}

@@ -13,6 +13,7 @@ import {
   readBackProblem,
   shiftStart,
   standingDone,
+  toggleDose,
   type CriticalResult,
   type MedOrder,
   type SbarInput,
@@ -142,6 +143,21 @@ describe("medication due list", () => {
   it("has no repeat for a single dose, an infusion or a when-needed order", () => {
     for (const frequency of ["Once", "Infusion", "Q6H PRN"])
       expect(one({ frequency, status: "Administered", administered_at: ago(600) })).toEqual([]);
+  });
+  it("asks for nothing once an order is stopped or its last dose is given", () => {
+    const given = { status: "Administered", administered_at: ago(9 * 60) };
+    expect(one({ ...given, stopped_at: ago(60) })).toEqual([]);
+    expect(one({ stopped_at: ago(5) })).toEqual([]);
+    expect(one({ ...given, duration: "1 dose" })).toEqual([]);
+    expect(one({ ...given, duration: "2 doses" })).toHaveLength(1);
+  });
+  it("records doses together only for one patient", () => {
+    const [a] = one({ id: "a" });
+    const [b] = one({ id: "b" });
+    const [other] = one({ id: "c", mrn: "M2", patient_mrn: "M2" });
+    expect(toggleDose([a], b)).toEqual([a, b]);
+    expect(toggleDose([a, b], a)).toEqual([b]);
+    expect(toggleDose([a, b], other)).toEqual([other]);
   });
   it("shows a dose it cannot time instead of dropping it", () => {
     expect(one({ status: "Administered" })[0].blocked).toMatch(/not recorded/);

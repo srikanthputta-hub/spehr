@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { VitalSign } from "@/components/patient/VitalSign";
 import { ConditionFlagChips } from "@/components/patient/ConditionFlagChips";
 import { CardSkeleton } from "@/components/common/LoadingSkeleton";
+import { useLiveRead } from "@/hooks/useWorklists";
+import { loadOpenCriticals } from "@/lib/worklist-data";
 import { screeningRows } from "@/lib/care-gaps";
 import { formatCellTime, formatDateTime } from "@/lib/format";
 import { VITAL_INFO } from "@/lib/vitals";
@@ -86,7 +88,7 @@ function ActiveMedsCard() {
                           <span className="font-semibold">{medName(m)}</span>{" "}
                           {[m.dose, m.route, m.frequency].filter(Boolean).join(" ")}
                         </span>
-                        <MedStatusBadge status={m.status} />
+                        <MedStatusBadge order={m} />
                       </div>
                       {alert && <p className={cn("text-xs", criticalText)}>{alertReason(alert)}</p>}
                     </li>
@@ -313,15 +315,32 @@ function CareGapsCard() {
 }
 
 function TasksCard() {
-  const { labs, meds, doses, alerts, imaging, cds, goTo, openProtocol, ready, dischargedAt } =
-    useChart();
+  const {
+    patient,
+    labs,
+    meds,
+    doses,
+    alerts,
+    imaging,
+    cds,
+    goTo,
+    openProtocol,
+    ready,
+    dischargedAt,
+  } = useChart();
   const now = useMinuteClock();
+  const criticals = useLiveRead(
+    `criticals:${patient.mrn}`,
+    () => loadOpenCriticals({ mrn: patient.mrn }),
+    ["lab_results", "radiology_orders", "critical_result_acks"],
+  );
   const tasks = buildTasks({
     meds: meds.rows ?? [],
     repeats: doses.error ? null : doses.rows,
     alerts: alerts.rows ?? [],
     labs: labs.rows ?? [],
     imaging: imaging.rows ?? [],
+    criticals: criticals.data ?? [],
     now,
     discharged: dischargedAt !== null,
   });
@@ -334,12 +353,20 @@ function TasksCard() {
           Some orders could not be read; this list may be incomplete.
         </p>
       )}
-      {!ready ? (
+      {criticals.error && (
+        <p role="alert" className={cn("px-3 pt-2 text-[12px]", warningText)}>
+          Critical results could not be read; one may be waiting to be acknowledged.
+        </p>
+      )}
+      {!ready || (!criticals.data && !criticals.error) ? (
         <div className="p-3">
           <CardSkeleton lines={2} />
         </div>
       ) : tasks.length === 0 && !suggestion ? (
-        !failed && <EmptyLine>Nothing due in the next 4 hours and no order is waiting.</EmptyLine>
+        !failed &&
+        !criticals.error && (
+          <EmptyLine>Nothing due in the next 4 hours and no order is waiting.</EmptyLine>
+        )
       ) : (
         <ul className="divide-y divide-border text-sm" data-testid="tasks-due">
           {suggestion && (

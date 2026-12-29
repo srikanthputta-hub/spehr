@@ -5,8 +5,9 @@ import {
   type ParsedResult,
   type ResultFlag,
 } from "@/components/chart/logic/results";
-import { medState, statusText } from "@/components/chart/logic/mar";
+import { orderState, orderStatusText } from "@/components/chart/logic/mar";
 import { criticalText, warningText } from "@/components/chart/styles";
+import type { MedOrderRow } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 
 export function LabStatusBadge({ status }: { status: string | null }) {
@@ -20,14 +21,18 @@ export function LabStatusBadge({ status }: { status: string | null }) {
 }
 
 /** What is wrong or waiting stands out; an order running as intended is plain text. */
-export function MedStatusBadge({ status }: { status: string | null }) {
-  const state = medState(status);
+export function MedStatusBadge({
+  order,
+}: {
+  order: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by">;
+}) {
+  const state = orderState(order);
   const tone =
     state === "held" || state === "rejected" ? "critical" : state === "awaiting" ? "warning" : null;
   return tone ? (
-    <StatusBadge status={tone} label={statusText(status)} className="shrink-0" />
+    <StatusBadge status={tone} label={orderStatusText(order)} className="shrink-0" />
   ) : (
-    <span className="shrink-0 text-xs text-ink-2">{statusText(status)}</span>
+    <span className="shrink-0 text-xs text-ink-2">{orderStatusText(order)}</span>
   );
 }
 

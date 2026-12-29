@@ -16,6 +16,9 @@ export const SAFETY_AUTO_REJECT_THRESHOLD = 50;
 /** Who an automatic decision is attributed to: never a doctor. The sweep in the database uses the same name. */
 export const AUTO_DECIDER = "Auto (simulation)";
 
+/** Asked of the person who overrides an alert. The field starts empty. */
+export const OVERRIDE_PROMPT = "Override this alert. Why is it safe to give, in your own words?";
+
 /** What happens to an alert nobody reviewed in time. An allergy alert is never overridden automatically. Pure. */
 export function autoDecisionFor(alert: {
   kind: string;
@@ -47,13 +50,28 @@ export type DbSafetyAlert = {
   medication_order_id: string | null;
 };
 
+/**
+ * What is recorded when a person decides: only facts and that person's own words, never a text written for them. Null
+ * when an override has no reason; a rejection may go without one. Pure.
+ */
+export function personRationale(
+  alert: Pick<DbSafetyAlert, "risk_score">,
+  decision: "Overridden" | "Rejected",
+  person: string,
+  words: string | null,
+): string | null {
+  const own = (words ?? "").trim();
+  const hasWords = /\p{L}{2}/u.test(own);
+  if (decision === "Overridden" && !hasWords) return null;
+  return `${decision} by ${person}, risk score ${alert.risk_score ?? "not recorded"}. ${hasWords ? own : "No reason given."}`;
+}
+
 /* ------------------------------------------------------------------ */
-/*  Genuine clinical rationale generator                              */
+/*  Rationale of an automatic decision, signed AUTO_DECIDER            */
 /* ------------------------------------------------------------------ */
 export function buildSafetyRationale(
   c: Pick<DbSafetyAlert, "kind" | "drug" | "drug_b" | "allergy_name" | "family" | "severity">,
   decision: "Overridden" | "Rejected",
-  actor: "AI Safety Engine" | "Pharmacist" = "AI Safety Engine",
 ): string {
   const drugA = (c.drug ?? "").trim();
   const drugB = (c.drug_b ?? "").trim();
@@ -174,13 +192,13 @@ export function buildSafetyRationale(
 
   if (decision === "Overridden") {
     return (
-      `${actor === "AI Safety Engine" ? "AI Safety Engine override" : "Pharmacist override"}: ` +
-      `${sevTag}${mech} (${pair}). Benefit judged to outweigh risk on this admission — ` +
+      `Automatic override by the simulation: ` +
+      `${sevTag}${mech} (${pair}). The risk score is below the limit for a rejection; no clinician judged it — ` +
       `${plan.monitor}. Reassess at 24 h; escalate to attending if any criteria above are met.`
     );
   }
   return (
-    `${actor === "AI Safety Engine" ? "AI Safety Engine rejection" : "Pharmacist rejection"}: ` +
+    `Automatic rejection by the simulation: ` +
     `${sevTag}${mech} (${pair}). Risk exceeds benefit — order canceled. ` +
     `Recommended alternative: ${plan.substitute}.`
   );

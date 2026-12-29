@@ -63,13 +63,17 @@ export function buildProblemList(p: ProblemPatient, conditions: ConditionRow[]):
 
   const scenario = scenarioForPatient(p);
   const complaint = presentingComplaint(p.chief_complaint);
-  const working = scenario?.condition ?? p.diagnosis?.trim() ?? complaint;
+  // The diagnosis as it was recorded. The scenario is a keyword match, and may only name what nobody has diagnosed yet
+  // or code the very diagnosis that is recorded: a neighbouring condition must not replace it.
+  const recorded = p.diagnosis?.trim();
+  const same = scenario && (!recorded || keyOf(recorded) === keyOf(scenario.condition));
+  const working = recorded || scenario?.condition || complaint;
   if (working)
     add({
       name: working,
       kind: "Working diagnosis",
-      icd10: scenario?.icd10 ?? toBillableIcd10(p.icd10_codes?.[0]) ?? null,
-      snomed: scenario?.snomed ?? p.snomed_codes?.[0] ?? null,
+      icd10: (same ? scenario.icd10 : toBillableIcd10(p.icd10_codes?.[0])) ?? null,
+      snomed: (same ? scenario.snomed : p.snomed_codes?.[0]) ?? null,
     });
 
   for (const c of conditions) {

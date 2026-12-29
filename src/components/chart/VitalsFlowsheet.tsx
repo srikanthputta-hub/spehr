@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 const WINDOWS = [4, 12, 24, MAX_TREND_HOURS];
 
-/** Vital signs by the hour: a chart for each, then the same readings as a table ending on the current one. */
+/** Vital signs by the hour: a chart for each, then the same readings as a table ending on the latest one. */
 export function VitalsFlowsheet() {
   const { patient, dischargedAt } = useChart();
   const { now, latest } = useChartVitals();
@@ -115,11 +115,7 @@ export function VitalsFlowsheet() {
                   <th className={cn(thClass, "sticky left-0 z-[1]")}>Vital sign</th>
                   {series.map((c, i) => (
                     <th key={c.at} className={cn(thClass, "py-1 text-center")}>
-                      {i === series.length - 1
-                        ? dischargedAt === null
-                          ? "Now"
-                          : "Last"
-                        : formatDate(c.at).slice(0, 6)}
+                      {i === series.length - 1 ? "Latest" : formatDate(c.at).slice(0, 6)}
                       <br />
                       <span className="font-normal">{formatTime(c.at)}</span>
                     </th>

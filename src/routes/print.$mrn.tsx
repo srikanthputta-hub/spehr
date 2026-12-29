@@ -11,6 +11,7 @@ import {
   type ChartDocument,
 } from "@/components/print/chart-documents";
 import { PrintDocument } from "@/components/print/PrintDocument";
+import { loadChartedAllergies } from "@/hooks/useAllergyStatus";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import { titleHead } from "@/lib/page-title";
@@ -31,7 +32,7 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
     if (error) throw new Error(error.message);
     return data;
   };
-  const [p, meds, labs, imaging] = await Promise.all([
+  const [p, charted, meds, labs, imaging] = await Promise.all([
     read(
       supabase
         .from("patients")
@@ -41,13 +42,13 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
         .eq("mrn", mrn)
         .maybeSingle(),
     ),
+    loadChartedAllergies(mrn),
     doc === "mar"
       ? read(
           supabase
             .from("medication_orders")
-            .select(
-              "id, medication_name, drug_name, medication, dose, route, frequency, status, administered_at, administered_by, verified_by, created_at",
-            )
+            // "*": stopped_at exists only once its migration is applied.
+            .select("*")
             .or(`patient_mrn.eq.${mrn},mrn.eq.${mrn}`)
             .order("created_at"),
         )
@@ -77,7 +78,13 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
   ]);
   if (!p) return null;
   const name = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim() || p.name || "Unknown";
-  return { patient: { ...p, name }, meds, labs, imaging, readAt: new Date().toISOString() };
+  return {
+    patient: { ...p, name, charted_allergies: charted },
+    meds,
+    labs,
+    imaging,
+    readAt: new Date().toISOString(),
+  };
 }
 
 function PrintPage() {

@@ -52,7 +52,7 @@ import {
   loadBoardExtras,
   loadDischargeExtras,
   loadSetLookup,
-  matchBoardAlert,
+  matchBoardAlerts,
   matchDischargeInstructions,
   matchNursingTasks,
   nursingTaskCell,
@@ -548,7 +548,7 @@ describe("discharge_instruction, nursing_task, board_alert evaluators", () => {
     expect(matchNursingTasks(rules, lookup, ["000"])).toEqual([]);
   });
 
-  it("pill: critical before warning, then order; null when no code matches", () => {
+  it("pills: every match, critical before warning, then order", () => {
     const rules = boardAlertRules([
       mkUse("board_alert", "STROKE", { ...BA, order: 30 }),
       mkUse("board_alert", "ACS", {
@@ -564,14 +564,15 @@ describe("discharge_instruction, nursing_task, board_alert evaluators", () => {
         order: 10,
       }),
     ]);
-    expect(matchBoardAlert(rules, lookup, ["422504002", "91302008"])?.key).toBe("sepsis");
-    expect(matchBoardAlert(rules, lookup, ["422504002", "394659003"])?.key).toBe("stroke-alert");
-    expect(matchBoardAlert(rules, lookup, ["394659003"])).toMatchObject({
+    const keys = (codes: string[]) => matchBoardAlerts(rules, lookup, codes).map((a) => a.key);
+    expect(keys(["422504002", "91302008"])).toEqual(["sepsis", "stroke-alert"]);
+    expect(keys(["422504002", "394659003"])).toEqual(["stroke-alert", "acs"]);
+    expect(matchBoardAlerts(rules, lookup, ["394659003"])[0]).toMatchObject({
       key: "acs",
       severity: "warning",
       code: "394659003",
     });
-    expect(matchBoardAlert(rules, lookup, [])).toBeNull();
+    expect(keys([])).toEqual([]);
   });
 });
 
@@ -848,7 +849,7 @@ describe("loaders", () => {
     ]);
     expect([...m.keys()].sort()).toEqual(["A", "B"]);
     expect(m.get("A")?.tasks.map((t) => t.key)).toEqual(["fall-precautions"]);
-    expect(m.get("B")?.alert).toMatchObject({
+    expect(m.get("B")?.alerts[0]).toMatchObject({
       key: "stroke-alert",
       label: "🧠 Stroke Alert",
       severity: "critical",
@@ -857,5 +858,31 @@ describe("loaders", () => {
     expect((await loadBoardExtras(none, [{ mrn: "A", snomed_codes: ["422504002"] }])).size).toBe(0);
     expect(reads).toEqual(["value_set_uses"]);
     expect((await loadBoardExtras(none, [])).size).toBe(0);
+  });
+
+  it("board extras: a rule that could not be read is reported, not taken for no alert", async () => {
+    const failing = (table: string) => ({
+      from: (t: string) => {
+        const res =
+          t === table
+            ? { data: null, error: { message: "offline" } }
+            : { data: t === "value_set_uses" ? usesTable : [], error: null };
+        const q: Record<string, unknown> = {
+          then: (ok: (r: unknown) => unknown) => Promise.resolve(res).then(ok),
+        };
+        for (const f of ["select", "eq", "in"]) q[f] = () => q;
+        return q;
+      },
+    });
+    for (const table of ["value_set_uses", "custom_value_sets", "conditions"]) {
+      const errors: string[] = [];
+      await loadBoardExtras(failing(table), [{ mrn: "A", snomed_codes: ["1"] }], undefined, (m) =>
+        errors.push(m),
+      );
+      expect(errors.join(), table).toContain("offline");
+    }
+    const errors: string[] = [];
+    await loadBoardExtras(failing("none"), [{ mrn: "A" }], undefined, (m) => errors.push(m));
+    expect(errors).toEqual([]);
   });
 });

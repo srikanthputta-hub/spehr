@@ -451,3 +451,14 @@ describe("H7 + H12 coexistence — clinician note and follow-up-days both land i
     expect(md).not.toContain("within 7 days");
   });
 });
+
+describe("allergies without a charted row", () => {
+  const md = (allergies?: string | null) =>
+    buildDischargeMarkdown({ ...basePatient, allergies }, [], [], [], [], []);
+  it("says NKDA only when the record does", () => {
+    expect(md("NKDA")).toContain("No known drug allergies");
+    expect(md(null)).toContain("- Not recorded.");
+    expect(md(null)).not.toContain("NKDA");
+    expect(md("Penicillin (Hives)")).toContain("- Penicillin (Hives)");
+  });
+});

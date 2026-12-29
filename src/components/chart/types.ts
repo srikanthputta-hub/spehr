@@ -97,6 +97,11 @@ export interface MedOrderRow extends MedRow {
   administered_by: string | null;
   verified_by: string | null;
   ordering_physician: string | null;
+  /** "3 days", "2 doses"; missing for an open-ended order. */
+  duration?: string | null;
+  /** Discontinued after a dose was given: the status stays "Administered", and no other dose follows. */
+  stopped_at?: string | null;
+  stopped_by?: string | null;
 }
 
 /** A repeat dose charted against an order. The first dose is on the order itself. */

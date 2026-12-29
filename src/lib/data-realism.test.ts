@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allergyList, allergySummary } from "@/lib/allergies";
-import { computeClinicalAlert } from "@/lib/clinical-alert";
+import { allergyList } from "@/lib/allergies";
+import { clinicalAlerts } from "@/lib/clinical-alert";
 import {
   CLINICAL_SCENARIOS,
   differentialNote,
@@ -9,7 +9,7 @@ import {
   scenarioForPatient,
 } from "@/lib/clinical-scenarios";
 import { billableIcd10List, BILLABLE_FOR_HEADER, toBillableIcd10 } from "@/lib/icd10-billable";
-import { autoFillIntake, intakeFromPatientRow } from "@/lib/intake-record";
+import { autoFillIntake, intakeFromPatientRow, intakeToSoap } from "@/lib/intake-record";
 import { buildProblemList, type ConditionRow } from "@/lib/problem-list";
 import { resultForSex, sampleForSex } from "@/lib/sex-specific-labs";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/lib/synthetic-person";
 import {
   bpCategory,
+  lastVitals,
   vitalFlag,
   vitalsAt,
   vitalsTrend,
@@ -91,17 +92,16 @@ describe("vital signs (B-004, B-005, B-028)", () => {
   });
 
   it("raises no vitals alert for a missing reading", () => {
-    const a = computeClinicalAlert({ dx: "Back pain", vitals: null });
-    expect(a).toMatchObject({ label: "Vitals pending", severity: "none" });
+    expect(clinicalAlerts({ complaint: "Back pain", diagnosis: null, vitals: null })).toEqual([]);
     expect(vitalFlag(null, "spo2")).toBeNull();
   });
 
   it("flags low oxygen as low and critical", () => {
     expect(vitalFlag(reading({ spo2: 93 }), "spo2")).toBe("low");
     expect(vitalFlag(reading({ spo2: 88 }), "spo2")).toBe("critical-low");
-    expect(computeClinicalAlert({ dx: "x", vitals: reading({ spo2: 88 }) }).severity).toBe(
-      "critical",
-    );
+    expect(
+      clinicalAlerts({ complaint: "x", diagnosis: null, vitals: reading({ spo2: 88 }) }),
+    ).toEqual([{ label: "Hypoxia Alert", severity: "critical" }]);
   });
 
   it("uses the ACC/AHA blood pressure categories and marks stage 1 and above only", () => {
@@ -117,16 +117,23 @@ describe("vital signs (B-004, B-005, B-028)", () => {
         [88, 60],
       ].map(([s, d]) => bpCategory(s, d)),
     ).toEqual(["normal", "elevated", "elevated", "stage1", "stage1", "stage2", "crisis", "low"]);
-    const label = (sys: number, dia: number) =>
-      computeClinicalAlert({ dx: "x", vitals: reading({ sys, dia }) }).label;
-    expect(label(124, 78)).toContain("Stable");
-    expect(label(134, 78)).toContain("Stage 1");
   });
 
-  it("does not hide a stroke alert behind a blood pressure observation", () => {
-    expect(
-      computeClinicalAlert({ dx: "Stroke", vitals: reading({ sys: 166, dia: 92 }) }).label,
-    ).toContain("Stroke Alert");
+  it("takes readings on the hour and keeps the last one, with its time, until the next", () => {
+    const at = (t: string) => lastVitals(patient(), Date.parse(`2026-12-22T${t}Z`));
+    expect(at("12:00:00")?.at).toBe("2026-12-22T12:00:00.000Z");
+    expect(at("12:59:59")).toEqual(at("12:00:00"));
+    expect(at("13:00:00")?.at).toBe("2026-12-22T13:00:00.000Z");
+    // The first reading is taken at admission, 10:10.
+    expect(at("10:09:00")).toBeNull();
+    expect(at("10:40:00")?.at).toBe("2026-12-22T10:10:00.000Z");
+    const now = Date.parse("2026-12-22T12:40:00Z");
+    expect(vitalsTrend(patient(), now).map((r) => r.at.slice(11, 16))).toEqual([
+      "10:10",
+      "11:00",
+      "12:00",
+    ]);
+    expect(vitalsTrend(patient(), now).at(-1)).toEqual(lastVitals(patient(), now));
   });
 });
 
@@ -179,20 +186,7 @@ describe("care follows the diagnosis (B-006, B-007)", () => {
 describe("allergies (B-012)", () => {
   it("never says NKDA when a latex or food allergy is recorded", () => {
     const p = { allergies: "NKDA", environmental_allergies: "Latex, Shellfish" };
-    expect(allergySummary(p)).toBe("Latex, Shellfish");
     expect(allergyList(p).map((a) => a.type)).toEqual(["Latex", "Food"]);
-  });
-  it("lists drug allergies with reactions first, once each", () => {
-    expect(
-      allergySummary({
-        allergies: "Penicillin (Hives); Latex (Rash, swelling)",
-        environmental_allergies: "Latex, Pollen",
-      }),
-    ).toBe("Penicillin (Hives), Latex (Rash, swelling), Pollen");
-  });
-  it("says NKDA only for an empty list", () => {
-    for (const a of ["NKDA", "", null, "No known drug allergies"])
-      expect(allergySummary({ allergies: a, environmental_allergies: null })).toBe("NKDA");
   });
 });
 
@@ -222,6 +216,30 @@ describe("problem list (B-013)", () => {
       "Atrial Fibrillation",
     ]);
     expect(list[0]).toMatchObject({ kind: "Working diagnosis", icd10: "I63.9" });
+  });
+  it("keeps the recorded diagnosis instead of a neighbouring one with another code", () => {
+    const [first] = buildProblemList(
+      {
+        ...patient({
+          chief_complaint: "Blood sugar over 400",
+          diagnosis: "Type 2 Diabetes Mellitus with Hyperglycemia",
+        }),
+        icd10_codes: ["E11.65"],
+        snomed_codes: ["368581000119106"],
+      },
+      [],
+    );
+    expect(first).toMatchObject({
+      name: "Type 2 Diabetes Mellitus with Hyperglycemia",
+      icd10: "E11.65",
+      snomed: "368581000119106",
+    });
+  });
+  it("names the condition of the presentation when there is no diagnosis yet", () => {
+    expect(buildProblemList(patient({ diagnosis: null }), [])[0]).toMatchObject({
+      name: "Acute Ischemic Stroke",
+      icd10: "I63.9",
+    });
   });
 });
 
@@ -286,6 +304,12 @@ describe("identity and history (B-014, B-034, B-035)", () => {
       drugAllergies: [],
       envAllergies: ["Latex"],
     });
+  });
+  it("writes NKDA in the admission note only when it was recorded", () => {
+    const note = (allergies: string | null) =>
+      intakeToSoap(intakeFromPatientRow({ mrn: "M", allergies }));
+    expect(note("NKDA")).toContain("Allergies: NKDA");
+    expect(note(null)).toContain("Allergies: drug allergies not recorded");
   });
 });
 

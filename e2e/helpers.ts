@@ -13,7 +13,8 @@ export const ROUTES: { path: string; title: string }[] = [
   { path: "/radiology-board", title: "Radiology" },
   { path: "/admin-dashboard", title: "Site Manager" },
   { path: "/finance-board", title: "Finance" },
-  { path: "/tasks", title: "Tasks" },
+  // The old task list opens the worklists.
+  { path: "/tasks", title: "Worklists" },
   { path: "/worklists", title: "Worklists" },
   { path: "/analytics", title: "Network Analytics" },
   { path: "/system-admin", title: "Command Center" },

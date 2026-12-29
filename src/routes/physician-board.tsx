@@ -2,10 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  Activity,
   Brain,
   ClipboardList,
   Loader2,
+  LogOut,
   Send,
   Stethoscope,
   User,
@@ -19,23 +19,22 @@ import {
   matchesCensusFilter,
   type CensusFilter,
 } from "@/components/shell/census-filters";
-import { computeClinicalAlert } from "@/lib/clinical-alert";
-import {
-  loadBoardExtras,
-  type BoardExtras,
-} from "../../supabase/functions/_shared/operations-uses";
+import { codeStatus } from "@/lib/code-status";
+import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
+import { useAllergyStatus } from "@/hooks/useAllergyStatus";
+import { ClinicalAlerts } from "@/components/patient/ClinicalAlerts";
+import { InlineError } from "@/components/common/InlineError";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { allergyList, allergySummary } from "@/lib/allergies";
 import {
   differentialNote,
   presentingComplaint,
   scenarioForPatient,
 } from "@/lib/clinical-scenarios";
-import { vitalFlag, type VitalKey } from "@/lib/vitals";
-import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { lastVitals } from "@/lib/vitals";
+import { useVitalsClock } from "@/hooks/useVitals";
 import { VitalSign } from "@/components/patient/VitalSign";
 import { getPatient as getSeedPatient } from "@/lib/patients";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
@@ -65,7 +64,6 @@ import { RadiologyOrderPanel } from "@/components/physician/RadiologyOrderPanel"
 import { PatientSafetyAlertQueue } from "@/components/physician/PatientSafetyAlertQueue";
 import { fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { titleHead } from "@/lib/page-title";
@@ -79,6 +77,12 @@ const TRANSFER_DESTINATIONS = [
   "Srik Health Clinic",
   "Outside Network",
 ] as const;
+
+/**
+ * The only disposition this page can carry out. A move to another facility is a transfer request, which an
+ * administrator approves; a move to another unit or to a nursing facility is not supported, so it is not offered.
+ */
+const DISPOSITION = "Discharge to Home";
 
 type Patient = {
   mrn: string;
@@ -108,8 +112,6 @@ type Patient = {
 
 const PATIENT_COLUMNS =
   "mrn, first_name, last_name, age, gender, room, code_status, chief_complaint, diagnosis, hr, bp_systolic, bp_diastolic, spo2, rr, temp, admission_time, allergies, environmental_allergies, facility_name, status, assigned_department, unread_labs_alert, snomed_codes";
-
-const CENSUS_VITALS: VitalKey[] = ["hr", "bp", "spo2"];
 
 // Deterministic per-MRN catalog fallback. Mirrors the seed randomizer so
 // every patient yields a stable 3-med / 2-lab payload even when the DB
@@ -142,6 +144,13 @@ function fallbackLabsFor(mrn: string) {
     referenceRange: l.referenceRange,
   }));
 }
+
+const boardPatient = (p: Patient): BoardPatient => ({
+  mrn: p.mrn,
+  chief_complaint: presentingComplaint(p.chief_complaint),
+  diagnosis: p.diagnosis,
+  vitals: p,
+});
 
 const orderPatient = (p: Patient, facility: string | null): OrderPatient => ({
   mrn: p.mrn,
@@ -183,49 +192,15 @@ function PhysicianBoard() {
   const [noteText, setNoteText] = useState("");
   const [notePin, setNotePin] = useState("");
   const [savingProgressNote, setSavingProgressNote] = useState(false);
-  const [disposition, setDisposition] = useState("Discharge to Home");
   const [dischargeLoading, setDischargeLoading] = useState(false);
   const [dischargeReady, setDischargeReady] = useState(false);
   const [dischargeReason, setDischargeReason] = useState("");
-  const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (!facility) return;
-    let cancelled = false;
-    const load = async () => {
-      const { data } = await supabase
-        .from("clinical_safety_alerts")
-        .select("mrn")
-        .eq("facility_name", facility)
-        .eq("status", "Pending Review");
-      if (!cancelled) setAlertMrns(new Set((data ?? []).map((r) => r.mrn)));
-    };
-    load();
-    const ch = supabase
-      .channel(`safety-alerts-board-${facility}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "clinical_safety_alerts",
-          filter: `facility_name=eq.${facility}`,
-        },
-        () => load(),
-      )
-      .subscribe();
-    return () => {
-      cancelled = true;
-      supabase.removeChannel(ch);
-    };
-  }, [facility]);
 
   useEffect(() => {
     if (!actionsMrn) return;
     setActionsView("menu");
     setNoteText("");
     setNotePin("");
-    setDisposition("Discharge to Home");
     setDischargeLoading(false);
     setDischargeReady(false);
     setDischargeReason("");
@@ -251,7 +226,6 @@ function PhysicianBoard() {
         setError(error.message);
       } else {
         setPatients((data ?? []) as Patient[]);
-        if (data && data.length > 0) setSelectedMrn((data[0] as Patient).mrn);
       }
       setLoading(false);
     })();
@@ -293,19 +267,8 @@ function PhysicianBoard() {
   const allPatients = patients;
   const filteredPatients = allPatients.filter((p) => p.facility_name === activeFacilityName);
 
-  // Coded alerts, read again only when the patients or their codes change, as on the nursing board.
-  const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
-  const codeKey = patients.map((p) => `${p.mrn}:${(p.snomed_codes ?? []).join(",")}`).join("|");
-  useEffect(() => {
-    let cancelled = false;
-    void loadBoardExtras(supabase, patients).then((m) => {
-      if (!cancelled) setBoardExtras(m);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeKey]);
+  const alerts = useBoardAlerts(activeFacilityName, patients, vitalsNow);
+  const { alertsFor, severityOf, safetyMrns } = alerts;
 
   // Filters narrow the list only. The patient being ordered for stays selected even when filtered out of view.
   const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
@@ -313,14 +276,8 @@ function PhysicianBoard() {
     matchesCensusFilter(
       {
         department: p.assigned_department,
-        acuity: alertMrns.has(p.mrn)
-          ? "critical"
-          : computeClinicalAlert({
-              dx: presentingComplaint(p.chief_complaint),
-              vitals: currentVitals(p, vitalsNow),
-              coded: boardExtras.get(p.mrn)?.alert ?? null,
-            }).severity,
-        safetyAlert: alertMrns.has(p.mrn),
+        acuity: severityOf(boardPatient(p)),
+        safetyAlert: safetyMrns.has(p.mrn),
         unreadLabs: p.unread_labs_alert,
         admittedAt: p.admission_time,
         codeStatus: p.code_status,
@@ -335,14 +292,10 @@ function PhysicianBoard() {
     [filteredPatients, selectedMrn],
   );
 
+  // The patient left the census: orders must never move on to somebody else, so nobody is selected.
   useEffect(() => {
-    if (selected) return;
-    if (filteredPatients.length > 0) {
-      setSelectedMrn(filteredPatients[0].mrn);
-    } else {
-      setSelectedMrn(null);
-    }
-  }, [filteredPatients, selected]);
+    if (!loading && selectedMrn && !selected) setSelectedMrn(null);
+  }, [loading, selectedMrn, selected]);
 
   // Reset side panels when patient changes
   useEffect(() => {
@@ -447,6 +400,11 @@ function PhysicianBoard() {
             total={filteredPatients.length}
           />
         </div>
+        {alerts.problem && (
+          <div className="lg:col-span-3">
+            <InlineError message={alerts.problem} />
+          </div>
+        )}
         {/* Patient list */}
         <aside className="lg:col-span-1">
           <div className="rounded-sm border border-slate-300 bg-white shadow-sm overflow-hidden">
@@ -482,10 +440,7 @@ function PhysicianBoard() {
               )}
               {listedPatients.map((p) => {
                 const active = p.mrn === selectedMrn;
-                const reading = currentVitals(p, vitalsNow);
-                const alert = CENSUS_VITALS.some((k) =>
-                  vitalFlag(reading, k)?.startsWith("critical"),
-                );
+                const reading = lastVitals(p, vitalsNow);
                 return (
                   <button
                     key={p.mrn}
@@ -531,20 +486,16 @@ function PhysicianBoard() {
                       <span>
                         SpO₂ <VitalSign reading={reading} vital="spo2" dark={active} />
                       </span>
-                      {alert && (
-                        <span
-                          className={`ml-auto inline-flex items-center gap-0.5 font-semibold ${
-                            active ? "text-amber-300" : "text-red-600"
-                          }`}
-                        >
-                          <Activity className="h-3 w-3" /> alert
-                        </span>
-                      )}
-                      {alertMrns.has(p.mrn) && (
-                        <span className="ml-1.5 inline-flex items-center gap-1">
-                          <StatusBadge status="critical" label="🚨 Safety Alert" />
-                          <InfoHint text="An active row in clinical_safety_alerts with status = Pending Review. Blocks new medication orders for this patient until an admin resolves it in System Admin → Medical Dictionary → Safety Alerts (or the 45s SLA auto-resolves it). Not a vitals-threshold indicator." />
-                        </span>
+                      {reading && <span>at {formatTime(reading.at)}</span>}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <ClinicalAlerts
+                        alerts={alertsFor(boardPatient(p))}
+                        safetyAlert={safetyMrns.has(p.mrn)}
+                        complete={alerts.complete && !!reading}
+                      />
+                      {safetyMrns.has(p.mrn) && (
+                        <InfoHint text="An active row in clinical_safety_alerts with status = Pending Review. Blocks new medication orders for this patient until an admin resolves it in System Admin → Medical Dictionary → Safety Alerts, or until the simulation decides it by itself after 45 seconds, signed Auto (simulation). Not a vitals-threshold indicator." />
                       )}
                     </div>
                   </button>
@@ -565,7 +516,7 @@ function PhysicianBoard() {
               <SectionHeader
                 tone="teal"
                 title={`Patient Chart — ${selected.first_name ?? ""} ${selected.last_name ?? ""}`}
-                subtitle={`MRN ${selected.mrn} · Rm ${selected.room ?? "—"} · ${selected.diagnosis || selected.chief_complaint || "—"}`}
+                subtitle={`MRN ${selected.mrn} · Rm ${selected.room ?? "—"} · ${selected.diagnosis || presentingComplaint(selected.chief_complaint) || "—"}`}
                 right={
                   <a
                     href={`/patient/${selected.mrn}`}
@@ -608,33 +559,23 @@ function PhysicianBoard() {
                   <BannerStat label="Room" value={selected.room ?? "—"} />
                   <BannerStat
                     label="Code"
-                    value={selected.code_status ?? "—"}
-                    accent={
-                      selected.code_status === "DNR" || selected.code_status === "DNI"
-                        ? "amber"
-                        : "default"
-                    }
+                    value={codeStatus(selected.code_status).text}
+                    accent={codeStatus(selected.code_status).alert ? "amber" : "default"}
                   />
                   <BannerStat
                     label="Chief Complaint"
-                    value={
-                      selected.diagnosis || presentingComplaint(selected.chief_complaint) || "—"
-                    }
+                    value={presentingComplaint(selected.chief_complaint) || "Not recorded"}
                     wide
                   />
-                  <BannerStat
-                    label="Allergies"
-                    value={allergySummary(selected)}
-                    accent={allergyList(selected).length > 0 ? "amber" : "default"}
-                    wide
-                  />
+                  <BannerStat label="Diagnosis" value={selected.diagnosis || "Not recorded"} wide />
+                  <AllergiesStat patient={selected} />
                   <button
                     type="button"
                     {...gate("btn_refer_patient", () => setTransferOpen(true))}
                     className="ml-auto inline-flex items-center gap-2 rounded-md bg-navy px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <ArrowRightLeft className="h-4 w-4" />
-                    🔄 Refer / Transfer Patient
+                    Refer / Transfer Patient
                   </button>
                 </div>
               </div>
@@ -743,7 +684,7 @@ function PhysicianBoard() {
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>🔄 Inter-Facility Referral / Transfer</DialogTitle>
+            <DialogTitle>Inter-Facility Referral / Transfer</DialogTitle>
             <DialogDescription>
               Route this patient to another facility in the S.P.E.H.R. network or an outside
               provider for continued care.
@@ -833,7 +774,7 @@ function PhysicianBoard() {
           {(() => {
             const p = filteredPatients.find((x) => x.mrn === actionsMrn);
             if (!p) return null;
-            const reading = currentVitals(p, vitalsNow);
+            const reading = lastVitals(p, vitalsNow);
             const fullName = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.mrn;
             return (
               <>
@@ -864,22 +805,20 @@ function PhysicianBoard() {
                         Chief Complaint
                       </div>
                       <div className="text-slate-900">
-                        {presentingComplaint(p.chief_complaint) || p.diagnosis || "—"}
+                        {presentingComplaint(p.chief_complaint) || "Not recorded"}
                       </div>
+                    </div>
+                    <div className="col-span-2">
+                      <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                        Diagnosis
+                      </div>
+                      <div className="text-slate-900">{p.diagnosis || "Not recorded"}</div>
                     </div>
                     <div className="col-span-2">
                       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                         Allergies
                       </div>
-                      <div
-                        className={
-                          allergyList(p).length > 0
-                            ? "font-semibold text-critical"
-                            : "text-slate-900"
-                        }
-                      >
-                        {allergySummary(p)}
-                      </div>
+                      <AllergiesLine patient={p} />
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-200 pt-3">
@@ -887,6 +826,11 @@ function PhysicianBoard() {
                     <VitalChip label="BP" value={<VitalSign reading={reading} vital="bp" />} />
                     <VitalChip label="SpO₂" value={<VitalSign reading={reading} vital="spo2" />} />
                   </div>
+                  {reading && (
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      Vital signs at {formatTime(reading.at)}
+                    </p>
+                  )}
                 </div>
 
                 {/* Rule-based text from the clinical scenario library, not a signed note */}
@@ -944,10 +888,20 @@ function PhysicianBoard() {
                         {...gate("btn_discharge_patient", () => setActionsView("discharge"))}
                         className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <span className="text-xl">🚪</span>
-                        <span className="text-center leading-tight">
-                          Discharge / Transfer Patient
-                        </span>
+                        <LogOut className="h-5 w-5" />
+                        <span className="text-center leading-tight">Discharge Patient</span>
+                      </button>
+                      <button
+                        type="button"
+                        {...gate("btn_refer_patient", () => {
+                          setSelectedMrn(p.mrn);
+                          setActionsMrn(null);
+                          setTransferOpen(true);
+                        })}
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <ArrowRightLeft className="h-5 w-5" />
+                        <span className="text-center leading-tight">Request Transfer</span>
                       </button>
                     </div>
                     <DialogFooter>
@@ -1039,20 +993,11 @@ function PhysicianBoard() {
 
                 {actionsView === "discharge" && (
                   <div className="space-y-4">
-                    <div>
-                      <Label className="text-xs uppercase tracking-wider text-slate-500">
-                        Disposition
-                      </Label>
-                      <select
-                        value={disposition}
-                        onChange={(e) => setDisposition(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-ink/30"
-                      >
-                        <option>Discharge to Home</option>
-                        <option>Transfer to ICU</option>
-                        <option>Transfer to SNF</option>
-                      </select>
-                    </div>
+                    <p className="text-sm text-slate-700">
+                      Disposition: <span className="font-semibold">{DISPOSITION}</span>. This ends
+                      the stay and frees the bed. To move the patient to another facility, go back
+                      and choose Request Transfer.
+                    </p>
                     <DischargeChecklist mrn={p.mrn} role="MD" onReady={setDischargeReady} />
                     <div>
                       <Label htmlFor="disposition-reason">Reason (required)</Label>
@@ -1079,7 +1024,7 @@ function PhysicianBoard() {
                           const mrn = p.mrn;
                           setDischargeLoading(true);
                           try {
-                            await authorizeDischarge(mrn, `${disposition}: ${dischargeReason}`, {
+                            await authorizeDischarge(mrn, `${DISPOSITION}: ${dischargeReason}`, {
                               name: md.name,
                               role: "MD",
                             });
@@ -1110,7 +1055,7 @@ function PhysicianBoard() {
                             setPatients((prev) => prev.filter((x) => x.mrn !== mrn));
                             if (selectedMrn === mrn) setSelectedMrn(null);
                             toast.success("Discharge summary completed and signed.", {
-                              description: `${fullName} → ${disposition}`,
+                              description: `${fullName} · ${DISPOSITION}`,
                               style: {
                                 background: "#6b21a8",
                                 color: "#fff",
@@ -1137,7 +1082,7 @@ function PhysicianBoard() {
                             Generating discharge summary...
                           </>
                         ) : (
-                          "Process Disposition"
+                          "Discharge to home"
                         )}
                       </Button>
                     </DialogFooter>
@@ -1166,6 +1111,35 @@ function Field({
       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 mb-1">{label}</div>
       {children}
     </label>
+  );
+}
+
+function AllergiesStat({ patient }: { patient: Patient }) {
+  const { state, text } = useAllergyStatus(patient);
+  return (
+    <BannerStat
+      label="Allergies"
+      value={text}
+      accent={state === "none" ? "default" : "amber"}
+      wide
+    />
+  );
+}
+
+function AllergiesLine({ patient }: { patient: Patient }) {
+  const { state, text } = useAllergyStatus(patient);
+  return (
+    <div
+      className={
+        state === "recorded"
+          ? "font-semibold text-critical"
+          : state === "unknown"
+            ? "font-semibold text-warning"
+            : "text-slate-900"
+      }
+    >
+      {text}
+    </div>
   );
 }
 

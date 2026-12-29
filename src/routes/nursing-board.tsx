@@ -1,6 +1,6 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
@@ -14,7 +14,8 @@ import {
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { type CodeStatus } from "@/lib/patients";
+import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
+import { codeStatus } from "@/lib/code-status";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { fetchWithTimeout } from "@/lib/async-timeout";
@@ -25,19 +26,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InlineError } from "@/components/common/InlineError";
 import { CensusTable } from "@/components/nursing/CensusTable";
-import { bannerAgeSex, bannerAllergies, bannerCodeStatus } from "@/lib/patient-banner";
+import { bannerAgeSex } from "@/lib/patient-banner";
 import { listName } from "@/lib/patient-name";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
-import { computeClinicalAlert, type AlertSeverity } from "@/lib/clinical-alert";
-import type { VitalsPatient } from "@/lib/vitals";
-import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { worstSeverity } from "@/lib/clinical-alert";
+import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
+import { lastVitals, type VitalsPatient } from "@/lib/vitals";
+import { useVitalsClock } from "@/hooks/useVitals";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
-import {
-  loadBoardExtras,
-  nursingTaskCell,
-  type BoardExtras,
-} from "../../supabase/functions/_shared/operations-uses";
+import { nursingTaskCell } from "../../supabase/functions/_shared/operations-uses";
 import { titleHead } from "@/lib/page-title";
 import { matchesCensus } from "@/lib/census-search";
 import { ConfirmDischargeDialog } from "@/components/worklists/ConfirmDischargeDialog";
@@ -54,11 +52,12 @@ interface PatientRow {
   room: string | null;
   age: number;
   sex: string;
-  code: CodeStatus;
-  /** Code status and allergies as recorded; the board words them like the chart banner. */
-  codeStatus?: string | null;
-  allergies?: string | null;
-  environmentalAllergies?: string | null;
+  /** As written on the patient record; codeStatus() reads it. */
+  code: string | null;
+  allergies: string | null;
+  environmental_allergies: string | null;
+  /** The allergies table for this patient; null until it has been read. */
+  charted: ChartedAllergy[] | null;
   /** The presenting complaint shown on the board. */
   diagnosis: string;
   /** What the shared vitals model reads from; null until the patient record has loaded. */
@@ -73,17 +72,16 @@ interface PatientRow {
   department?: string | null;
 }
 
-function normalizeCode(s: string | null | undefined): CodeStatus {
-  const v = (s ?? "").trim().toLowerCase();
-  if (v === "dnr") return "DNR";
-  if (v === "dni") return "DNI";
-  if (v === "comfort") return "Comfort";
-  return "Full Code";
-}
-
 // `reconcileOrphanedBeds` (releases beds whose `current_patient_mrn` no
 // longer maps to an actively admitted patient) is shared from
 // @/lib/admit-patient — it used to be duplicated here verbatim.
+
+const boardPatient = (p: PatientRow): BoardPatient => ({
+  mrn: p.mrn,
+  chief_complaint: p.diagnosis,
+  diagnosis: p.codedDiagnosis ?? null,
+  vitals: p.vitals,
+});
 
 type ToRowPatient = Pick<
   Database["public"]["Tables"]["patients"]["Row"],
@@ -118,10 +116,10 @@ function toRow(p: ToRowPatient): PatientRow {
     room: p.room,
     age: p.age,
     sex: p.gender,
-    code: normalizeCode(p.code_status),
-    codeStatus: p.code_status,
+    code: p.code_status,
     allergies: p.allergies,
-    environmentalAllergies: p.environmental_allergies,
+    environmental_allergies: p.environmental_allergies,
+    charted: null,
     diagnosis: presentingComplaint(p.chief_complaint),
     vitals: p,
     codedDiagnosis: p.diagnosis ?? null,
@@ -135,7 +133,6 @@ function toRow(p: ToRowPatient): PatientRow {
 }
 
 function Dashboard() {
-  const navigate = useNavigate();
   const { facility } = useFacility();
   const nurse = useActiveNurse();
   const [ready, setReady] = useState(false);
@@ -151,13 +148,10 @@ function Dashboard() {
   const [bedBoardOpen, setBedBoardOpen] = useState(false);
   const [bedCounts, setBedCounts] = useState<{ available: number; total: number } | null>(null);
   const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
-  const [alertMrns, setAlertMrns] = useState<Set<string>>(new Set());
-  // Codes per admitted patient (patients.snomed_codes; conditions are read by
-  // loadBoardExtras) and what the nursing_task / board_alert uses make of them.
+  // Codes per admitted patient (patients.snomed_codes); conditions are read by useBoardAlerts.
   const [codeRows, setCodeRows] = useState<Array<{ mrn: string; snomed_codes: string[] | null }>>(
     [],
   );
-  const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
   const vitalsNow = useVitalsClock();
   const { can } = useRolePermissions("RN");
 
@@ -215,57 +209,7 @@ function Dashboard() {
     };
   }, [facility]);
 
-  useEffect(() => {
-    if (!facility) return;
-    let cancelled = false;
-    const load = async () => {
-      const { data } = await supabase
-        .from("clinical_safety_alerts")
-        .select("mrn")
-        .eq("facility_name", facility)
-        .eq("status", "Pending Review");
-      if (!cancelled) setAlertMrns(new Set((data ?? []).map((r) => r.mrn)));
-    };
-    load();
-    const ch = supabase
-      .channel(`safety-alerts-board-${facility}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "clinical_safety_alerts",
-          filter: `facility_name=eq.${facility}`,
-        },
-        () => load(),
-      )
-      .subscribe();
-    return () => {
-      cancelled = true;
-      supabase.removeChannel(ch);
-    };
-  }, [facility]);
-
-  // Re-read only when the set of patients or their codes change (not on every
-  // vitals update). No uses: the map stays empty and the board is as before.
-  const codeKey = useMemo(
-    () =>
-      codeRows
-        .map((r) => `${r.mrn}:${(r.snomed_codes ?? []).join(",")}`)
-        .sort()
-        .join("|"),
-    [codeRows],
-  );
-  useEffect(() => {
-    let cancelled = false;
-    void loadBoardExtras(supabase, codeRows).then((m) => {
-      if (!cancelled) setBoardExtras(m);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeKey]);
+  const alerts = useBoardAlerts(facility, codeRows, vitalsNow);
 
   useEffect(() => {
     if (!ready) return;
@@ -314,18 +258,32 @@ function Dashboard() {
         initialLoadRef.current = false;
         return;
       }
-      const { data, error } = await fetchWithTimeout(
-        async () => {
-          const res = await supabase
-            .from("patients")
-            .select(
-              "mrn, first_name, last_name, age, gender, code_status, allergies, environmental_allergies, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes, assigned_department",
-            )
-            .in("mrn", mrns);
-          return { data: res.data, error: res.error };
-        },
-        { data: [], error: null },
-      );
+      const [{ data, error }, { data: charted }] = await Promise.all([
+        fetchWithTimeout(
+          async () => {
+            const res = await supabase
+              .from("patients")
+              .select(
+                "mrn, first_name, last_name, age, gender, code_status, allergies, environmental_allergies, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes, assigned_department",
+              )
+              .in("mrn", mrns);
+            return { data: res.data, error: res.error };
+          },
+          { data: [], error: null },
+        ),
+        // No answer stays null: an allergy list that was not read must not look like an empty one.
+        fetchWithTimeout<{ data: (ChartedAllergy & { mrn: string | null })[] | null }>(
+          async () => {
+            const res = await supabase
+              .from("allergies")
+              .select("mrn, substance, reaction")
+              .eq("status", "active")
+              .in("mrn", mrns);
+            return { data: res.error ? null : res.data };
+          },
+          { data: null },
+        ),
+      ]);
       if (cancelled) return;
       if (error) {
         setFetchError(error.message);
@@ -345,15 +303,23 @@ function Dashboard() {
         if (p) {
           const row = toRow(p);
           // Prefer the live bed assignment over any stale patient.room.
-          return { ...row, room: bed.room, facility };
+          return {
+            ...row,
+            room: bed.room,
+            facility,
+            charted: charted?.filter((c) => c.mrn === mrn) ?? null,
+          };
         }
         return {
           mrn,
-          name: "Admission in progress",
+          name: "Initializing…",
           room: bed.room,
           age: 0,
           sex: "",
-          code: "Full Code",
+          code: null,
+          allergies: null,
+          environmental_allergies: null,
+          charted: null,
           diagnosis: "Awaiting intake",
           vitals: null,
           task: "—",
@@ -363,7 +329,7 @@ function Dashboard() {
           admittedAt: null,
         };
       });
-      // Bed order, like the unit itself, so a patient keeps their place on the list.
+      // Bed order, as the unit is walked.
       rows.sort((a, b) => (a.room ?? "").localeCompare(b.room ?? "", undefined, { numeric: true }));
       setPatients(rows);
       setLoading(false);
@@ -420,13 +386,12 @@ function Dashboard() {
                 ? {
                     ...row,
                     name: listName(p),
-                    room: p.room,
+                    // The room stays the assigned bed: patients.room can be out of date.
                     age: p.age,
                     sex: p.gender,
-                    code: normalizeCode(p.code_status),
-                    codeStatus: p.code_status,
+                    code: p.code_status,
                     allergies: p.allergies,
-                    environmentalAllergies: p.environmental_allergies,
+                    environmental_allergies: p.environmental_allergies,
                     diagnosis: presentingComplaint(p.chief_complaint),
                     vitals: p,
                     codedDiagnosis: p.diagnosis ?? row.codedDiagnosis,
@@ -443,7 +408,11 @@ function Dashboard() {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "patients" },
         (payload) => {
-          const row = toRow(payload.new as Database["public"]["Tables"]["patients"]["Row"]);
+          // No bed until the census is read again: patients.room can be out of date.
+          const row = {
+            ...toRow(payload.new as Database["public"]["Tables"]["patients"]["Row"]),
+            room: null,
+          };
           setPatients((prev) => (prev.some((p) => p.mrn === row.mrn) ? prev : [...prev, row]));
         },
       )
@@ -465,19 +434,7 @@ function Dashboard() {
     };
   }, [ready]);
 
-  // A row's own alert, and the severity that colours it: a pending safety alert is always critical.
-  const rowAlert = useCallback(
-    (p: PatientRow) => {
-      const alert = computeClinicalAlert({
-        dx: p.diagnosis,
-        vitals: currentVitals(p.vitals, vitalsNow),
-        coded: boardExtras.get(p.mrn)?.alert ?? null,
-      });
-      const rowSeverity: AlertSeverity = alertMrns.has(p.mrn) ? "critical" : alert.severity;
-      return { alert, rowSeverity };
-    },
-    [vitalsNow, boardExtras, alertMrns],
-  );
+  const { alertsFor, severityOf, safetyMrns } = alerts;
 
   const rows = useMemo(() => {
     let list = patients.filter((p) => p.facility === facility);
@@ -490,8 +447,8 @@ function Dashboard() {
         matchesCensusFilter(
           {
             department: p.department,
-            acuity: rowAlert(p).rowSeverity,
-            safetyAlert: alertMrns.has(p.mrn),
+            acuity: severityOf(boardPatient(p)),
+            safetyAlert: safetyMrns.has(p.mrn),
             unreadLabs: p.unreadLabs,
             admittedAt: p.admittedAt,
             codeStatus: p.code,
@@ -500,17 +457,19 @@ function Dashboard() {
           vitalsNow,
         ),
     );
-  }, [query, patients, showOnlyMedsDue, facility, censusFilter, rowAlert, alertMrns, vitalsNow]);
+  }, [query, patients, showOnlyMedsDue, facility, censusFilter, severityOf, safetyMrns, vitalsNow]);
 
   const facilityPatients = useMemo(
     () => patients.filter((p) => p.facility === facility),
     [patients, facility],
   );
 
-  // Counts the rows whose own Clinical Alerts badge is critical, from the same reading at the same clock time.
+  // Counts the rows whose Clinical Alerts column has a critical alert, from the same alerts.
   const criticalAlertCount = useMemo(
-    () => facilityPatients.filter((p) => rowAlert(p).alert.severity === "critical").length,
-    [facilityPatients, rowAlert],
+    () =>
+      facilityPatients.filter((p) => worstSeverity(alertsFor(boardPatient(p))) === "critical")
+        .length,
+    [facilityPatients, alertsFor],
   );
 
   const narrowed = query.trim() !== "" || isFiltered(censusFilter);
@@ -564,6 +523,11 @@ function Dashboard() {
         }
       />
       <CriticalResultsBadge facility={facility} />
+      {alerts.problem && (
+        <div className="border-b border-line bg-surface px-3 py-1">
+          <InlineError message={alerts.problem} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1">
         <Input
           type="text"
@@ -586,31 +550,31 @@ function Dashboard() {
       </div>
       <div className="overflow-x-auto">
         <CensusTable
+          alertsComplete={alerts.complete}
           now={vitalsNow}
           rows={rows.map((p) => {
-            const extras = boardExtras.get(p.mrn);
-            const { alert } = rowAlert(p);
+            const tasks = alerts.tasksOf(p.mrn);
             const diagnosis = p.codedDiagnosis || p.diagnosis || "—";
             return {
               mrn: p.mrn,
               name: p.name,
               ageSex: bannerAgeSex(p.age, p.sex),
               bed: p.room,
-              code: bannerCodeStatus(p.codeStatus),
-              allergies: bannerAllergies(p.allergies, p.environmentalAllergies),
+              code: codeStatus(p.code),
+              allergies: allergyStatus(p, p.charted),
               diagnosis,
               complaint: p.diagnosis && p.diagnosis !== diagnosis ? p.diagnosis : null,
               admittedAt: p.admittedAt,
-              reading: currentVitals(p.vitals, vitalsNow),
+              reading: lastVitals(p.vitals, vitalsNow),
               alerts: [
-                ...(alertMrns.has(p.mrn)
+                ...(safetyMrns.has(p.mrn)
                   ? [{ label: "Medication alert", severity: "critical" as const }]
                   : []),
-                alert,
+                ...alertsFor(boardPatient(p)),
               ],
-              due: extras?.tasks.length ? (
-                <span title={extras.tasks.map((t) => `${t.label}, ${t.dueHint}`).join("\n")}>
-                  {nursingTaskCell(extras.tasks)}
+              due: tasks.length ? (
+                <span title={tasks.map((t) => `${t.label}, ${t.dueHint}`).join("\n")}>
+                  {nursingTaskCell(tasks)}
                 </span>
               ) : null,
             };

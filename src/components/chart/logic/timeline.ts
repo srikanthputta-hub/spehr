@@ -140,6 +140,14 @@ export function buildTimeline(input: {
         title: `Given: ${name}`,
         detail: join(m.dose, m.route, m.verified_by && `Verified by ${m.verified_by}`),
       });
+    if (m.stopped_at)
+      out.push({
+        id: `ms-${m.id}`,
+        type: "Order",
+        at: m.stopped_at,
+        title: `Stopped: ${name}`,
+        detail: join(m.dose, m.route, m.stopped_by && `Stopped by ${m.stopped_by}`),
+      });
   }
 
   for (const d of input.doses) {

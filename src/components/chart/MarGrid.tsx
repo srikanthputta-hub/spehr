@@ -13,7 +13,7 @@ import {
   marGrid,
   marSections,
   medName,
-  medState,
+  orderState,
   parseFrequency,
   slotDoses,
   type Dose,
@@ -42,6 +42,11 @@ const DOSE: Record<DoseState, { label: string; className: string }> = {
   "not-charted": {
     label: "Not charted",
     className: "border-warning/60 bg-warning-soft text-foreground",
+  },
+  // The time it falls due; it cannot be given before a pharmacist has verified it.
+  unverified: {
+    label: "Unverified, due",
+    className: "border-border border-dashed bg-muted text-foreground",
   },
   awaiting: { label: "Ordered", className: "border-border bg-muted text-foreground" },
   held: { label: "HELD", className: cn("border-critical bg-critical-soft", criticalText) },
@@ -73,7 +78,7 @@ function DoseChip({ dose, first }: { dose: Dose; first?: string }) {
 function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
   const { alerts, doses, dischargedAt } = useChart();
   const repeats = doses.error ? null : doses.rows;
-  const state = medState(m.status);
+  const state = orderState(m);
   const cells = slotDoses(
     dosesFor(m, now, grid.end, { repeats, alerts: alerts.rows ?? [], stop: dischargedAt }),
     grid,
@@ -81,7 +86,7 @@ function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
   const stopped = state === "held" || state === "rejected";
   const alert = stopped
     ? alertFor(m, alerts.rows ?? [])
-    : state === "active"
+    : state === "active" || state === "awaiting"
       ? blockingAlert(m, alerts.rows ?? [])
       : null;
   const lastRepeat = (doses.rows ?? [])
@@ -100,7 +105,7 @@ function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
           {[m.dose, m.route, m.frequency].filter(Boolean).join(" · ") || "Dose not recorded"}
         </div>
         <div className="mt-1">
-          <MedStatusBadge status={m.status} />
+          <MedStatusBadge order={m} />
         </div>
         {(stopped || alert) && (
           <div className={cn("mt-1 text-[12px]", criticalText)}>
@@ -116,7 +121,7 @@ function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
         <div className="mt-1 text-[12px] text-muted-foreground">
           {m.verified_by
             ? `Verified by ${m.verified_by}`
-            : state === "active"
+            : count > 0
               ? "Verifying pharmacist not recorded"
               : "Not verified by a pharmacist"}
           {count > 1 && <span className="block">{count} doses recorded</span>}
@@ -302,10 +307,11 @@ export function MarSection() {
                 </table>
               </div>
               <p className="px-3 py-2 text-[12px] text-muted-foreground">
-                Due times are calculated from the ordered frequency, counted from the last dose
-                recorded. <span className={warningText}>Not charted</span> means a calculated time
-                passed with no administration on file, not that the dose was missed. As-needed,
-                single and continuous orders have no calculated times.
+                The first dose is due an hour after the order; later due times are calculated from
+                the ordered frequency, counted from the last dose recorded.{" "}
+                <span className={warningText}>Not charted</span> means a calculated time passed with
+                no administration on file, not that the dose was missed. As-needed orders have no
+                calculated times.
               </p>
             </>
           )}
@@ -338,7 +344,7 @@ export function MarSection() {
                     <span className="font-semibold">{medName(m)}</span>{" "}
                     {[m.dose, m.route, m.frequency].filter(Boolean).join(" · ")}
                   </span>
-                  <MedStatusBadge status={m.status} />
+                  <MedStatusBadge order={m} />
                 </li>
               ))}
             </ul>

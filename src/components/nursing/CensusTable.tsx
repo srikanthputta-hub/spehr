@@ -10,7 +10,8 @@ import {
 import { VitalSign } from "@/components/patient/VitalSign";
 import type { AlertSeverity } from "@/lib/clinical-alert";
 import { formatCellTime, formatDateTime, formatElapsed } from "@/lib/format";
-import type { BannerAllergies, BannerCodeStatus } from "@/lib/patient-banner";
+import type { AllergyStatus } from "@/lib/allergies";
+import type { CodeStatusInfo } from "@/lib/code-status";
 import { cn } from "@/lib/utils";
 import type { VitalKey, VitalsReading } from "@/lib/vitals";
 
@@ -20,8 +21,8 @@ export interface CensusRow {
   name: string;
   ageSex: string;
   bed: string | null;
-  code: BannerCodeStatus;
-  allergies: BannerAllergies;
+  code: CodeStatusInfo;
+  allergies: AllergyStatus;
   diagnosis: string;
   /** The presenting complaint, when it says something the diagnosis does not. */
   complaint: string | null;
@@ -45,8 +46,11 @@ const TH =
 const TD = "h-10 border-b border-line px-2 py-0.5 align-middle";
 
 /** What needs attention: the worst alert in words, how many more there are, all of them on hover. */
-function Alerts({ alerts }: { alerts: CensusRow["alerts"] }) {
-  if (alerts.length === 0) return <span className="sr-only">No active alerts</span>;
+function Alerts({ alerts, complete }: { alerts: CensusRow["alerts"]; complete: boolean }) {
+  if (alerts.length === 0)
+    return (
+      <span className="sr-only">{complete ? "No active alerts" : "Alerts not confirmed"}</span>
+    );
   const [first, ...rest] = alerts;
   return (
     <span title={alerts.map((a) => a.label).join("\n")}>
@@ -73,11 +77,14 @@ function Alerts({ alerts }: { alerts: CensusRow["alerts"] }) {
 /** The unit census: one patient a row in bed order, one column for each vital sign. A click or Enter opens the chart. */
 export function CensusTable({
   rows,
+  alertsComplete,
   now,
   onDischarge,
   empty,
 }: {
   rows: CensusRow[];
+  /** False while something an alert depends on has not been read. */
+  alertsComplete: boolean;
   now: number;
   /** Props of the discharge item for one patient, from the role's permissions. */
   onDischarge: (mrn: string) => { onClick?: () => void; disabled?: boolean; title?: string };
@@ -156,23 +163,33 @@ export function CensusTable({
                   <span
                     className={cn(
                       "block truncate",
-                      r.code.limited ? "font-bold text-critical" : "text-ink-2",
+                      r.code.state === "limited"
+                        ? "font-bold text-critical"
+                        : r.code.state === "full"
+                          ? "text-ink-2"
+                          : "text-warning",
                     )}
                   >
-                    {r.code.text}
+                    {r.code.state === "missing"
+                      ? "Code status not recorded"
+                      : r.code.state === "unknown"
+                        ? `Unclear: ${r.code.text}`
+                        : r.code.text}
                   </span>
                   <span
                     title={r.allergies.text}
                     className={cn(
                       "block truncate text-xs",
-                      r.allergies.tone === "alert"
+                      r.allergies.state === "recorded"
                         ? "font-semibold text-critical"
-                        : r.allergies.tone === "unknown"
+                        : r.allergies.state === "unknown"
                           ? "text-warning"
                           : "text-ink-2",
                     )}
                   >
-                    {r.allergies.tone === "unknown" ? "Allergies not recorded" : r.allergies.text}
+                    {r.allergies.state === "unknown"
+                      ? `Allergies ${r.allergies.text.toLowerCase()}`
+                      : r.allergies.text}
                   </span>
                 </td>
                 <td className={TD}>
@@ -200,7 +217,7 @@ export function CensusTable({
                   {r.reading ? formatCellTime(r.reading.at, now) : "—"}
                 </td>
                 <td className={cn(TD, "leading-4")}>
-                  <Alerts alerts={r.alerts} />
+                  <Alerts alerts={r.alerts} complete={alertsComplete} />
                 </td>
                 <td className={cn(TD, "truncate text-ink-2")} data-testid="nursing-task-cell">
                   {r.due}
