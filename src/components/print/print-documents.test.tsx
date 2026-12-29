@@ -11,6 +11,7 @@ const patient: PrintPatient = {
   gender: "Female",
   facility_name: "Memorial Hospital",
   allergies: null,
+  charted_allergies: [],
 };
 const order = (o: Partial<MarOrder>): MarOrder => ({
   id: "1",

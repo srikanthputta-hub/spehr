@@ -292,25 +292,27 @@ export type BoardAlertMatch = {
   code: string;
 };
 
-/** The board pill for one patient: the first matching rule (critical first, then `order`), or null. Pure. */
-export function matchBoardAlert(
+/** Every board pill for one patient, one per pill_key: critical first, then `order`. Pure. */
+export function matchBoardAlerts(
   rules: SetRule<BoardAlertConfig>[],
   sets: SetLookup,
   diagnosisCodes: Iterable<string>,
-): BoardAlertMatch | null {
+): BoardAlertMatch[] {
   const codes = [...diagnosisCodes];
+  const out: BoardAlertMatch[] = [];
   for (const r of rules) {
+    if (out.some((a) => a.key === r.config.pill_key)) continue;
     const code = firstHit(sets(r.setName), codes);
     if (code)
-      return {
+      out.push({
         key: r.config.pill_key,
         label: r.config.label,
         severity: r.config.severity,
         setName: r.setName,
         code,
-      };
+      });
   }
-  return null;
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -327,6 +329,13 @@ type AnyRow = Record<string, unknown>;
 const rowsOf = (res: unknown): AnyRow[] => {
   const d = (res as { data?: unknown } | null)?.data;
   return Array.isArray(d) ? (d as AnyRow[]) : [];
+};
+/** Told about a read that failed, for a caller that must show it; the loaders themselves never throw. */
+export type OnReadError = (message: string) => void;
+/** Reports a read that threw (null) or came back with an error. */
+const checkRead = (res: unknown, what: string, onError?: OnReadError) => {
+  const error = (res as { error?: { message?: string } | null } | null)?.error;
+  if (res == null || error) onError?.(`${what}: ${error?.message ?? "the read failed"}`);
 };
 const asSet = (r: AnyRow | null | undefined): OpsSet | null =>
   r && str(r.name)
@@ -345,6 +354,7 @@ export async function loadSetLookup(
   client: OpsClient,
   consumer: string,
   names: string[],
+  onError?: OnReadError,
 ): Promise<SetLookup> {
   const wanted = [...new Set(names.map(str).filter(Boolean))];
   if (wanted.length === 0) return () => undefined;
@@ -372,6 +382,8 @@ export async function loadSetLookup(
         )
         .catch(() => null),
     ]);
+    checkRead(deps, "Value set bindings", onError);
+    checkRead(pub, "Value sets", onError);
     for (const d of rowsOf(deps)) {
       const j = d.custom_value_sets;
       const row = (Array.isArray(j) ? j[0] : j) as AnyRow | null | undefined;
@@ -397,6 +409,7 @@ export async function loadSetLookup(
 export async function loadActiveDiagnosisCodes(
   client: OpsClient,
   patients: Array<{ mrn?: unknown; snomed_codes?: unknown }>,
+  onError?: OnReadError,
 ): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   const into = (mrn: string) => {
@@ -416,6 +429,7 @@ export async function loadActiveDiagnosisCodes(
           .eq("clinical_status", "active"),
       )
       .catch(() => null);
+    checkRead(res, "Coded diagnoses", onError);
     for (const r of rowsOf(res)) {
       const mrn = str(r.mrn);
       const c = str(r.snomed_code);
@@ -506,22 +520,24 @@ export async function loadDischargeExtras(
   }
 }
 
-export type BoardExtras = { tasks: NursingTaskMatch[]; alert: BoardAlertMatch | null };
+export type BoardExtras = { tasks: NursingTaskMatch[]; alerts: BoardAlertMatch[] };
 
 /**
- * Tasks and coded pill per MRN for the nursing board. Reads value_set_uses (or `snapshot`), then, only when there are
+ * Tasks and coded pills per MRN for the clinical boards. Reads value_set_uses (or `snapshot`), then, only when there are
  * rules, the sets and the patients' active conditions (`patients` carry mrn and snomed_codes). An MRN with nothing is
- * absent. Never throws.
+ * absent. Never throws: a missing alert rule looks the same as no alert, so pass `onError` and show what it says.
  */
 export async function loadBoardExtras(
   client: OpsClient,
   patients: Array<{ mrn?: unknown; snomed_codes?: unknown }>,
   snapshot?: UsesSnapshot | null,
+  onError?: OnReadError,
 ): Promise<Map<string, BoardExtras>> {
   const out = new Map<string, BoardExtras>();
   try {
     if (patients.length === 0) return out;
     const snap = snapshot === undefined ? await readValueSetUses(client) : snapshot;
+    if (snap?.source !== "table") onError?.(`Alert rules: ${snap?.error ?? "not loaded"}`);
     const tasks = nursingTaskRules(resolveUses(snap, "nursing_task", NURSING_TASKS_CONSUMER, []));
     const alerts = boardAlertRules(resolveUses(snap, "board_alert", BOARD_ALERT_CONSUMER, []));
     if (tasks.length === 0 && alerts.length === 0) return out;
@@ -530,21 +546,24 @@ export async function loadBoardExtras(
         client,
         NURSING_TASKS_CONSUMER,
         tasks.map((r) => r.setName),
+        onError,
       ),
       loadSetLookup(
         client,
         BOARD_ALERT_CONSUMER,
         alerts.map((r) => r.setName),
+        onError,
       ),
-      loadActiveDiagnosisCodes(client, patients),
+      loadActiveDiagnosisCodes(client, patients, onError),
     ]);
     for (const [mrn, codes] of codesByMrn) {
       const t = matchNursingTasks(tasks, taskSets, codes);
-      const a = matchBoardAlert(alerts, alertSets, codes);
-      if (t.length > 0 || a) out.set(mrn, { tasks: t, alert: a });
+      const a = matchBoardAlerts(alerts, alertSets, codes);
+      if (t.length > 0 || a.length > 0) out.set(mrn, { tasks: t, alerts: a });
     }
   } catch (e) {
     console.warn("[operations-uses] board extras failed", (e as Error)?.message ?? e);
+    onError?.(`Alert rules: ${(e as Error)?.message ?? "the read failed"}`);
   }
   return out;
 }

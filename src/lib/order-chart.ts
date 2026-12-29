@@ -3,7 +3,7 @@
  * on the chart. And the warnings that follow from it for a line in the basket.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { allergyList, allergySummary } from "@/lib/allergies";
+import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
 import { checkDrugDisease, checkDrugDiseaseFromValueSets } from "@/lib/contraindications";
 import { labLoincAliases } from "@/lib/lab-loinc-map";
 import {
@@ -51,6 +51,8 @@ export type ChartAlert = { id: string; text: string };
 export type OrderChart = {
   /** Null when not recorded. */
   age: number | null;
+  dob: string | null;
+  /** From the patient record and the charted allergies; "Not recorded" when there is neither. */
   allergies: string;
   hasAllergies: boolean;
   contrastAllergy: string | null;
@@ -151,11 +153,11 @@ export function chartOrder(kind: ChartOrder["kind"], r: Row): ChartOrder {
 }
 
 export async function loadOrderChart(mrn: string): Promise<OrderChart> {
-  const [patient, meds, labs, images, alerts] = await Promise.all([
+  const [patient, meds, labs, images, alerts, charted] = await Promise.all([
     supabase
       .from("patients")
       .select(
-        "age, gender, biological_sex, allergies, environmental_allergies, chief_complaint, diagnosis",
+        "dob, age, gender, biological_sex, allergies, environmental_allergies, chief_complaint, diagnosis",
       )
       .eq("mrn", mrn)
       .maybeSingle(),
@@ -173,17 +175,20 @@ export async function loadOrderChart(mrn: string): Promise<OrderChart> {
       .select("id, family")
       .eq("mrn", mrn)
       .eq("status", "Pending Review"),
+    supabase.from("allergies").select("substance, reaction").eq("mrn", mrn).eq("status", "active"),
   ]);
-  for (const r of [patient, meds, labs, images, alerts])
+  for (const r of [patient, meds, labs, images, alerts, charted])
     if (r.error) throw new Error(`The chart could not be read: ${r.error.message}`);
   const p = patient.data as Row | null;
   if (!p) throw new Error(`Patient ${mrn} was not found.`);
   const labRows = (labs.data ?? []) as Row[];
-  const source = {
-    allergies: text(p.allergies),
-    environmental_allergies: text(p.environmental_allergies),
-  };
-  const list = allergyList(source);
+  const allergy = allergyStatus(
+    {
+      allergies: text(p.allergies),
+      environmental_allergies: text(p.environmental_allergies),
+    },
+    (charted.data ?? []) as ChartedAllergy[],
+  );
   const cr = labRows
     .filter(
       (l) =>
@@ -197,9 +202,10 @@ export async function loadOrderChart(mrn: string): Promise<OrderChart> {
   const sex = [p.biological_sex, p.gender].map(text).find((s) => /^[mf]/i.test(s)) ?? null;
   return {
     age: p.age == null ? null : Number(p.age),
-    allergies: allergySummary(source),
-    hasAllergies: list.length > 0,
-    contrastAllergy: list.find((a) => a.type === "Contrast")?.name ?? null,
+    dob: p.dob ? text(p.dob) : null,
+    allergies: allergy.text,
+    hasAllergies: allergy.state === "recorded",
+    contrastAllergy: allergy.items.find((a) => a.type === "Contrast")?.name ?? null,
     conditions: [text(p.chief_complaint), text(p.diagnosis)].filter(Boolean),
     renal: cr
       ? {

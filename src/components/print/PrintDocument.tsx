@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { SYNTHETIC_FOOTER, facilityAddress } from "@/components/PrintFrame";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { bannerAgeSex, bannerAllergies } from "@/lib/patient-banner";
+import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
+import { bannerAgeSex } from "@/lib/patient-banner";
 import { cn } from "@/lib/utils";
 
 export interface PrintPatient {
@@ -16,6 +17,8 @@ export interface PrintPatient {
   discharge_time?: string | null;
   allergies?: string | null;
   environmental_allergies?: string | null;
+  /** Active rows of the allergies table; null when they were not read. */
+  charted_allergies: ChartedAllergy[] | null;
 }
 
 /** The identifiers every printed page must carry, so a loose sheet can be matched to its patient. */
@@ -29,7 +32,7 @@ function patientIdentifiers(p: PrintPatient): [string, string][] {
     p.discharge_time
       ? ["Discharged", formatDateTime(p.discharge_time)]
       : ["Room", p.room?.trim() || "—"],
-    ["Allergies", bannerAllergies(p.allergies, p.environmental_allergies).text],
+    ["Allergies", allergyStatus(p, p.charted_allergies).text],
   ];
 }
 
