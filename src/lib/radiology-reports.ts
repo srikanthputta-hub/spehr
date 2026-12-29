@@ -152,3 +152,8 @@ export function composeReport(input: {
   }
   return { report: lines.join("\n"), impression: read.impression, critical: !!read.critical };
 }
+
+/** Who signed a released report, from the line the database adds to it; null when the report names nobody. */
+export function reportSigner(report: string | null | undefined): string | null {
+  return /Electronically signed by (.+?), Radiology\b/.exec(report ?? "")?.[1]?.trim() || null;
+}

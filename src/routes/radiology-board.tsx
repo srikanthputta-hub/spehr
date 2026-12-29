@@ -20,6 +20,8 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { pageTitle } from "@/lib/page-title";
 
 import { imagingCodesLine } from "@/lib/imaging-codes";
+import { radOrderState } from "@/lib/order-status";
+import { reportSigner } from "@/lib/radiology-reports";
 
 export const Route = createFileRoute("/radiology-board")({
   head: () => ({
@@ -55,9 +57,6 @@ interface RadRow {
   resulted_at: string | null;
   created_at: string | null;
 }
-
-const PENDING_SET = new Set(["ordered", "pending"]);
-const REPORTED_SET = new Set(["reported", "completed"]);
 
 function RadiologyBoard() {
   const { facility } = useFacility();
@@ -128,7 +127,7 @@ function RadiologyBoard() {
   const pending = useMemo(
     () =>
       visible
-        .filter((o) => PENDING_SET.has((o.status ?? "").toLowerCase()))
+        .filter((o) => radOrderState(o.status) === "waiting")
         .sort((a, b) => (b.ordered_at ?? "").localeCompare(a.ordered_at ?? "")),
     [visible],
   );
@@ -136,7 +135,7 @@ function RadiologyBoard() {
   const reported = useMemo(
     () =>
       visible
-        .filter((o) => REPORTED_SET.has((o.status ?? "").toLowerCase()))
+        .filter((o) => radOrderState(o.status) === "resulted")
         .sort((a, b) =>
           (b.resulted_at ?? b.created_at ?? "").localeCompare(a.resulted_at ?? a.created_at ?? ""),
         )
@@ -193,9 +192,13 @@ function RadiologyBoard() {
         value: () => "Reported",
         cell: () => <StatusBadge status="success" label="Reported" />,
       },
-      { id: "radiologist", header: "Radiologist", value: () => radiologist.name },
+      {
+        id: "radiologist",
+        header: "Radiologist",
+        value: (o) => reportSigner(o.report_text) ?? "Not recorded",
+      },
     ];
-  }, [radiologist.name]);
+  }, []);
 
   const selected = pending.find((o) => o.id === selectedId) ?? pending[0] ?? null;
 
@@ -247,8 +250,8 @@ function RadiologyBoard() {
         title="Radiology"
         subtitle={
           countsKnown
-            ? `${radiologist.name} · ${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
-            : `${radiologist.name} · ${radiologist.ward}`
+            ? `On duty: ${radiologist.name} · ${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
+            : `On duty: ${radiologist.name} · ${radiologist.ward}`
         }
       />
       <ModuleRibbon
@@ -273,7 +276,7 @@ function RadiologyBoard() {
             ),
             tone: countsKnown ? "good" : "default",
           },
-          { label: "Radiologist", value: radiologist.name },
+          { label: "Radiologist on duty", value: radiologist.name },
           {
             label: "Mode",
             value:

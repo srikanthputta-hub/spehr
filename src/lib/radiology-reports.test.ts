@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLINICAL_SCENARIOS, templateForComplaint } from "@/lib/clinical-scenarios";
-import { composeReport, pickOutcome } from "@/lib/radiology-reports";
+import { composeReport, pickOutcome, reportSigner } from "@/lib/radiology-reports";
 
 const imaging = CLINICAL_SCENARIOS.flatMap((s) =>
   (templateForComplaint(s.complaints[0])?.imaging ?? []).map((img) => ({ s, img })),
@@ -79,5 +79,17 @@ describe("radiology reports", () => {
     });
     expect(r.impression).toBe("No acute cardiopulmonary abnormality.");
     expect(r.critical).toBe(false);
+  });
+});
+
+describe("who read a study", () => {
+  it("is the person who signed the report, or nobody", () => {
+    expect(
+      reportSigner(
+        "IMPRESSION: Normal.\nElectronically signed by Dr. Ana Ruiz, MD, Radiology · 21 Dec",
+      ),
+    ).toBe("Dr. Ana Ruiz, MD");
+    expect(reportSigner("IMPRESSION: Normal.")).toBeNull();
+    expect(reportSigner(null)).toBeNull();
   });
 });
