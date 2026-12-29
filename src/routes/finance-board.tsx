@@ -21,29 +21,30 @@ import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { snomedByCpt, type ImagingOrder } from "@/lib/imaging-codes";
 import { titleHead } from "@/lib/page-title";
+import { InlineError } from "@/components/common/InlineError";
+import {
+  DEFAULT_FACILITY,
+  INVOICE_COLUMNS,
+  balanceDue,
+  chunks,
+  formatLengthOfStay,
+  invoiceTotals,
+  readAllPages,
+  withInvoiceChange,
+  type InvoiceRow,
+} from "@/lib/invoices";
 
 export const Route = createFileRoute("/finance-board")({
   head: titleHead("Finance"),
   component: FinanceBoard,
 });
 
-interface InvoiceRow {
-  id: string;
-  invoice_no: string;
-  mrn: string;
-  patient_name: string | null;
-  encounter_id: string | null;
-  facility_name: string | null;
-  status: string;
-  subtotal: number;
-  tax: number;
-  total: number;
-  currency: string;
-  issued_at: string;
-  paid_at: string | null;
-  payment_origin: string | null;
-  primary_diagnosis_icd10: string | null;
-  primary_diagnosis_display: string | null;
+interface PatientTimes {
+  admission_time: string | null;
+  discharge_time: string | null;
+  name: string | null;
+  diagnosis: string | null;
+  chief_complaint: string | null;
 }
 
 interface ChargeItemRow {
@@ -71,36 +72,13 @@ interface PatientLite {
   discharge_time: string | null;
 }
 
-// L17: the invoice dialog showed "Length of Stay: 1 day(s)" for a genuine
-// 12-minute encounter — the old helper here rounded up to a whole day
-// regardless of actual duration, which is misleading as a literal
-// duration on a bill. This is for display only (billing itself is now
-// prorated server-side — see lengthOfStayFractionalDays() in
-// src/lib/billing-pricing.ts) and shows hours/minutes under one day.
-function formatLengthOfStay(admit: string | null, discharge: string | null): string {
-  if (!admit) return "—";
-  const end = discharge ? new Date(discharge).getTime() : Date.now();
-  const ms = end - new Date(admit).getTime();
-  if (!isFinite(ms) || ms <= 0) return "—";
-  const totalMinutes = Math.round(ms / 60_000);
-  if (totalMinutes < 60) return `${totalMinutes} min`;
-  if (totalMinutes < 24 * 60) {
-    const hours = Math.floor(totalMinutes / 60);
-    const mins = totalMinutes % 60;
-    return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
-  }
-  const days = Math.ceil(ms / 86_400_000);
-  return `${days} day(s)`;
-}
-
 function FinanceBoard() {
   const { facility } = useFacility();
   const officer = useActiveStaff("Finance");
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
-  const [patientTimes, setPatientTimes] = useState<
-    Record<string, { admission_time: string | null; discharge_time: string | null }>
-  >({});
+  const [patientTimes, setPatientTimes] = useState<Record<string, PatientTimes>>({});
   const [loading, setLoading] = useState(true);
+  const [patientsError, setPatientsError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
@@ -108,154 +86,115 @@ function FinanceBoard() {
   const backfill = useServerFn(backfillInvoices);
   const regenerate = useServerFn(generateInvoiceForMrn);
 
-  const initialLoadRef = useRef(true);
-  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Which read is the latest, so that an answer for another facility, or an older one, is not shown.
+  const readRef = useRef(0);
+  // Changes that arrive while a read is on its way, to put back on top of what it returns.
+  const changesRef = useRef<Parameters<typeof withInvoiceChange>[1][]>([]);
 
-  const refresh = async (opts?: { longTimeout?: boolean; isRetry?: boolean }) => {
-    const isInitialLoad = initialLoadRef.current;
-    if (isInitialLoad) setLoading(true);
-    // The very first fetch on a fresh tab (and its one retry, see below)
-    // pay for cold Supabase client setup (auth bootstrap, Realtime WS
-    // handshake racing the same network) on top of the actual query, so
-    // the default 5s budget (fine for every later refresh) was tight
-    // enough to time out and silently fall back to `{ data: [] }` —
-    // `error` stays null, so no toast fires either, and the board
-    // confidently renders "No invoices in this facility yet" even though
-    // `backfill-invoices-every-30min` (see CLAUDE.md) has already kept
-    // fhir_invoices fully current server-side. That's H15: not a
-    // missing-data problem, a connection-reliability one. Keyed on `opts`
-    // rather than `initialLoadRef` directly, since that ref already flips
-    // to false by the time a scheduled retry actually runs.
-    const longTimeout = opts?.longTimeout ?? isInitialLoad;
-    const { data, error } = await fetchWithTimeout(
-      async () => {
-        const res = await supabase
-          .from("fhir_invoices")
-          .select(
-            "id,invoice_no,mrn,patient_name,encounter_id,facility_name,status,subtotal,tax,total,currency,issued_at,paid_at,payment_origin,primary_diagnosis_icd10,primary_diagnosis_display",
-          )
-          .order("issued_at", { ascending: false });
-        return { data: res.data, error: res.error };
-      },
-      // The first read is tried once more below, so only a later one is reported.
-      {
-        data: null,
-        error: isInitialLoad && !opts?.isRetry ? null : DATABASE_TIMEOUT,
-      },
-      longTimeout ? 12_000 : DEFAULT_FETCH_TIMEOUT_MS,
+  /** Admission, discharge and diagnosis of these patients, added to the ones already read. */
+  const readPatients = async (mrns: string[]) => {
+    const pages = await Promise.all(
+      chunks([...new Set(mrns.filter(Boolean))]).map((some) =>
+        supabase
+          .from("patients")
+          .select("mrn,name,admission_time,discharge_time,diagnosis,chief_complaint")
+          .in("mrn", some),
+      ),
     );
+    const read: Record<string, PatientTimes> = {};
+    const failed = pages.find((p) => p.error)?.error;
+    setPatientsError(failed ? `The patients could not be read: ${failed.message}` : null);
+    for (const { data } of pages) {
+      for (const { mrn, ...p } of data ?? []) read[String(mrn)] = p;
+    }
+    setPatientTimes((old) => ({ ...old, ...read }));
+  };
+
+  /**
+   * Every invoice of this facility. The first read of a fresh tab also waits for the client's own connection, so it
+   * gets more time, and one more try when it times out or finds nothing: a facility without any invoice is rare.
+   */
+  const refresh = async (opts?: { first?: boolean; longTimeout?: boolean }) => {
+    const mine = ++readRef.current;
+    changesRef.current = [];
+    const read = () =>
+      fetchWithTimeout(
+        () =>
+          readAllPages<InvoiceRow>((from, to) => {
+            const q = supabase
+              .from("fhir_invoices")
+              .select(INVOICE_COLUMNS, from === 0 ? { count: "exact" } : undefined);
+            return (
+              facility === DEFAULT_FACILITY
+                ? q.or(`facility_name.eq."${facility}",facility_name.is.null`)
+                : q.eq("facility_name", facility)
+            )
+              .order("issued_at", { ascending: false })
+              .order("id")
+              .range(from, to);
+          }),
+        { data: null, error: DATABASE_TIMEOUT },
+        opts?.first || opts?.longTimeout ? 12_000 : DEFAULT_FETCH_TIMEOUT_MS,
+      );
+    if (opts?.first) setLoading(true);
+    let { data, error } = await read();
+    if (opts?.first && !data?.length && mine === readRef.current) {
+      await new Promise((ok) => setTimeout(ok, 1200));
+      if (mine === readRef.current) ({ data, error } = await read());
+    }
+    if (mine !== readRef.current) return;
     setLoadError(error ? `Unable to load invoices: ${error.message}` : null);
     if (error) toast.error(`Unable to load invoices: ${error.message}`);
     else {
-      const rows = (data ?? []) as InvoiceRow[];
-      const mrns = Array.from(new Set(rows.map((r) => r.mrn))).filter(Boolean);
-      // Seed from the previously-known map so a partial/failed patients
-      // fetch on a realtime-triggered refresh doesn't collapse every row
-      // to -Infinity and fall back to the DB's `issued_at DESC` order.
-      const times: Record<
-        string,
-        { admission_time: string | null; discharge_time: string | null }
-      > = {
-        ...patientTimes,
-      };
-      if (mrns.length > 0) {
-        const { data: pts, error: pErr } = await supabase
-          .from("patients")
-          .select("mrn,admission_time,discharge_time")
-          .in("mrn", mrns);
-        if (pErr) console.warn("[finance-board] patients join failed", pErr.message);
-        for (const p of pts ?? []) {
-          times[String(p.mrn)] = {
-            admission_time: p.admission_time ?? null,
-            discharge_time: p.discharge_time ?? null,
-          };
-        }
-        setPatientTimes(times);
-      }
-      // Sort by actual discharge time (latest first) so users see real
-      // chronology instead of the batch-cron `issued_at` clusters. Sort a
-      // shallow copy — the PostgREST response array can be non-writable in
-      // some transport paths, which silently no-ops in-place sort and left
-      // the queue in DB-returned `issued_at DESC` order. Tiebreaker on
-      // `issued_at` keeps deterministic order when two invoices share a
-      // discharge_time; rows without a discharge_time sink to the bottom.
-      const dt = (mrn: string) => {
-        const t = times[String(mrn)]?.discharge_time;
-        return t ? new Date(t).getTime() : -Infinity;
-      };
-      const sorted = [...rows].sort((a, b) => {
-        const diff = dt(b.mrn) - dt(a.mrn);
-        if (diff !== 0) return diff;
-        const ai = a.issued_at ? new Date(a.issued_at).getTime() : 0;
-        const bi = b.issued_at ? new Date(b.issued_at).getTime() : 0;
-        return bi - ai;
-      });
-      setInvoices(sorted);
-      // H15: don't trust a completely-empty FIRST read at face value. The
-      // cron-driven backfill keeps fhir_invoices current server-side
-      // independent of anyone opening this page (confirmed: `generated: 0`
-      // steady-state in auto_terminologist-style logs — see
-      // backfill-invoices-every-30min), so a real facility with zero
-      // invoices is rare; far more often, zero rows on the *first* read of
-      // a fresh tab means the cold-start race above still lost. Retry the
-      // read exactly once, cheaply (no backfill re-run) — this is the
-      // "fix the connection" half of H15, as opposed to re-running the
-      // whole sync pipeline redundantly on every page load.
-      if (isInitialLoad && rows.length === 0 && !opts?.isRetry) {
-        initialLoadRef.current = false;
-        setTimeout(() => {
-          refresh({ longTimeout: true, isRetry: true });
-        }, 1200);
-        // Still loading: an empty list and zero totals are not known to be true until the second read.
-        return;
-      }
+      await readPatients((data ?? []).map((r) => r.mrn));
+      if (mine !== readRef.current) return;
+      setInvoices(
+        changesRef.current.reduce((rows, c) => withInvoiceChange(rows, c, facility), data ?? []),
+      );
     }
     setLoading(false);
-    initialLoadRef.current = false;
-  };
-
-  const scheduleRefresh = () => {
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(() => {
-      refreshTimerRef.current = null;
-      refresh();
-    }, 600);
   };
 
   useEffect(() => {
-    // H15: this used to also fire `backfill()` (the full
-    // backfillMissingInvoices() pipeline) on every single mount, in every
-    // tab, on top of the `backfill-invoices-every-30min` pg_cron job that
-    // already runs the exact same function server-side on a schedule.
-    // Confirmed live: that cron job is healthy and returns `generated: 0`
-    // in steady state (nothing ever left for a page-load to "catch"), so
-    // the old `if (res?.generated > 0) refresh()` guard was effectively
-    // dead code — it could never fire in practice, which is exactly why
-    // this bug could persist even though "auto-backfill" was already
-    // wired up here. Removed the redundant resync; see the retry-on-empty
-    // logic in refresh() above for the actual fix (reading the cron's
-    // already-correct data reliably, not redoing its work).
-    refresh();
+    setInvoices([]);
+    setSelected(null);
+    void refresh({ first: true });
+    // A change brings the changed row with it: put that row in the list, and do not read every invoice again.
     const channel = supabase
       .channel("finance-invoices")
-      .on("postgres_changes", { event: "*", schema: "public", table: "fhir_invoices" }, () =>
-        scheduleRefresh(),
-      )
-      .on("postgres_changes", { event: "*", schema: "public", table: "fhir_payment_notices" }, () =>
-        scheduleRefresh(),
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "fhir_invoices" },
+        (change) => {
+          const row = change.new as Partial<InvoiceRow>;
+          const c = { eventType: change.eventType, new: row, old: change.old };
+          changesRef.current.push(c);
+          setInvoices((rows) => withInvoiceChange(rows, c, facility));
+          if (
+            change.eventType === "INSERT" &&
+            row.mrn &&
+            (row.facility_name ?? DEFAULT_FACILITY) === facility
+          )
+            void readPatients([row.mrn]);
+        },
       )
       .subscribe();
     return () => {
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      readRef.current++;
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [facility]);
 
-  const facilityInvoices = useMemo(
-    () => invoices.filter((i) => (i.facility_name ?? "Memorial Hospital") === facility),
-    [invoices, facility],
-  );
+  // Latest discharge first; a patient without one goes last, and equal ones by issue time.
+  const facilityInvoices = useMemo(() => {
+    const at = (v: string | null | undefined) => (v ? new Date(v).getTime() : 0);
+    return [...invoices].sort(
+      (a, b) =>
+        at(patientTimes[b.mrn]?.discharge_time) - at(patientTimes[a.mrn]?.discharge_time) ||
+        at(b.issued_at) - at(a.issued_at),
+    );
+  }, [invoices, patientTimes]);
 
   const issued = useMemo(
     () => facilityInvoices.filter((i) => i.status === "issued"),
@@ -283,28 +222,13 @@ function FinanceBoard() {
     );
   }, [issued, balanced, search, tab]);
 
-  const totalRevenue = useMemo(
-    () => facilityInvoices.reduce((s, i) => s + Number(i.total ?? 0), 0),
-    [facilityInvoices],
-  );
-  const collected = useMemo(
-    () => balanced.reduce((s, i) => s + Number(i.total ?? 0), 0),
-    [balanced],
-  );
-  // L18: "Collected" blends real MySPEHR portal payments with invoices
-  // that auto-paid themselves after a 3-hour no-response timeout — the
-  // latter has no actual payment method on file anywhere (it's a status
-  // flip, not a transaction), so a figure that's mostly or entirely
-  // auto-paid can look like real cash collected with nothing on the
-  // board calling that out beyond a small per-row badge. Surface the
-  // simulated share explicitly next to the KPI itself.
-  const autoPaidCollected = useMemo(
-    () =>
-      balanced
-        .filter((i) => i.payment_origin === "auto-pay-timeout")
-        .reduce((s, i) => s + Number(i.total ?? 0), 0),
-    [balanced],
-  );
+  // Auto-paid invoices are a status change after three hours, with no payment on file, so the board says how much of
+  // "Collected" they are.
+  const {
+    billed: totalRevenue,
+    collected,
+    autoPaid: autoPaidCollected,
+  } = useMemo(() => invoiceTotals(facilityInvoices), [facilityInvoices]);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -372,7 +296,8 @@ function FinanceBoard() {
       value: at,
       text: (i: InvoiceRow) => formatDateTime(at(i)),
       cell: (i: InvoiceRow) => formatDateTime(at(i)),
-      className: "whitespace-nowrap text-xs",
+      // Wraps between the date and the time, so that the total and the buttons stay on the screen.
+      className: "min-w-20 text-xs",
     })),
     {
       id: "status",
@@ -417,7 +342,7 @@ function FinanceBoard() {
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
         title="Finance & Accounts"
-        subtitle={`${officer.name} · ${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
+        subtitle={`On duty: ${officer.name} · ${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
       />
 
       {/* KPI strip */}
@@ -559,20 +484,18 @@ function FinanceBoard() {
         </div>
       </section>
 
-      <RiskAdjustmentGaps facility={facility} invoices={facilityInvoices} />
+      <RiskAdjustmentGaps
+        invoices={facilityInvoices}
+        patients={patientTimes}
+        failed={loadError ?? patientsError}
+      />
 
       <section className="px-6 pb-6">
         <MyspehrPortalActivity facility={facility} />
       </section>
 
       {selected && (
-        <BillModal
-          invoice={selected}
-          facility={facility}
-          officer={officer.name}
-          onClose={() => setSelected(null)}
-          onPaid={refresh}
-        />
+        <BillModal invoice={selected} facility={facility} onClose={() => setSelected(null)} />
       )}
     </main>
   );
@@ -605,67 +528,61 @@ const GAP_COLUMNS: DataTableColumn<CoverageGap>[] = [
   },
 ];
 
-function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices: InvoiceRow[] }) {
-  const [gaps, setGaps] = useState<CoverageGap[]>([]);
-  const [loading, setLoading] = useState(true);
+function RiskAdjustmentGaps({
+  invoices,
+  patients,
+  failed,
+}: {
+  invoices: InvoiceRow[];
+  patients: Record<string, PatientTimes>;
+  /** Why the invoices or patients could not be read: then an empty list would not mean "no gaps". */
+  failed: string | null;
+}) {
+  const [covered, setCovered] = useState<ReadonlySet<string> | null>(null);
+  const [chargesError, setChargesError] = useState<string | null>(null);
+  const error = failed ?? chargesError;
+
+  // The current encounter's invoice of each patient with a chronic diagnosis. `invoices` is latest discharge first, so
+  // that is the first one of an MRN: an ICD-10 line on an earlier invoice must not hide a gap on this one.
+  const chronic = useMemo(() => {
+    const seen = new Set<string>();
+    return invoices.flatMap((i): (CoverageGap & { invoiceId: string })[] => {
+      if (seen.has(i.mrn)) return [];
+      seen.add(i.mrn);
+      const p = patients[i.mrn];
+      const diagnosis = p?.diagnosis ?? p?.chief_complaint ?? "";
+      if (!CHRONIC_RE.test(diagnosis)) return [];
+      return [{ mrn: i.mrn, name: p?.name ?? "—", diagnosis, invoiceId: i.id }];
+    });
+  }, [invoices, patients]);
+  const ids = chronic
+    .map((c) => c.invoiceId)
+    .sort()
+    .join(",");
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      setLoading(true);
-      // Scope to the CURRENT encounter's invoice per MRN, not the MRN's
-      // whole lifetime history. `invoices` arrives already sorted
-      // latest-discharge-first (see refresh() in FinanceBoard), so the
-      // first invoice seen for a given MRN is that patient's current/most
-      // recent encounter — a prior encounter's invoice having an ICD-10
-      // line must never mask a gap on the current one.
-      const mrnToInvoiceId = new Map<string, string>();
-      for (const inv of invoices) {
-        if (inv.mrn && !mrnToInvoiceId.has(inv.mrn)) mrnToInvoiceId.set(inv.mrn, inv.id);
-      }
-      const mrns = Array.from(mrnToInvoiceId.keys());
-      if (mrns.length === 0) {
-        if (!cancelled) {
-          setGaps([]);
-          setLoading(false);
-        }
-        return;
-      }
-      const invoiceIds = Array.from(new Set(mrnToInvoiceId.values()));
-      const [patRes, ciRes] = await Promise.all([
-        supabase.from("patients").select("mrn,name,diagnosis,chief_complaint").in("mrn", mrns),
+    void Promise.all(
+      chunks(ids ? ids.split(",") : [], 100).map((some) =>
         supabase
           .from("fhir_charge_items")
-          .select("invoice_id,code_system")
-          .in("invoice_id", invoiceIds),
-      ]);
+          .select("invoice_id")
+          .eq("code_system", "ICD-10")
+          .in("invoice_id", some),
+      ),
+    ).then((pages) => {
       if (cancelled) return;
-      // Keyed by invoice_id (the specific encounter being evaluated), not
-      // by mrn — an ICD-10 line on a different past invoice for the same
-      // MRN must not count as coverage for this one.
-      const riskByInvoice = new Set<string>();
-      for (const r of ciRes?.data ?? []) {
-        if (String(r.code_system) === "ICD-10") riskByInvoice.add(String(r.invoice_id));
-      }
-      const rows: CoverageGap[] = [];
-      for (const p of patRes?.data ?? []) {
-        const dx = String(p.diagnosis ?? p.chief_complaint ?? "");
-        if (!CHRONIC_RE.test(dx)) continue;
-        const invoiceId = mrnToInvoiceId.get(String(p.mrn));
-        if (invoiceId && riskByInvoice.has(invoiceId)) continue;
-        rows.push({
-          mrn: String(p.mrn),
-          name: String(p.name ?? "—"),
-          diagnosis: dx || "—",
-        });
-      }
-      setGaps(rows);
-      setLoading(false);
-    })();
+      const failed = pages.find((p) => p.error)?.error;
+      setChargesError(failed ? `The charge lines could not be read: ${failed.message}` : null);
+      setCovered(new Set(pages.flatMap((p) => (p.data ?? []).map((r) => String(r.invoice_id)))));
+    });
     return () => {
       cancelled = true;
     };
-  }, [invoices, facility]);
+  }, [ids]);
+
+  const loading = !covered;
+  const gaps = error ? [] : chronic.filter((c) => covered && !covered.has(c.invoiceId));
 
   return (
     <section className="px-6 pb-8">
@@ -688,6 +605,7 @@ function RiskAdjustmentGaps({ facility, invoices }: { facility: string; invoices
           rowKey={(g) => g.mrn}
           severity={() => "critical"}
           loading={loading}
+          error={error}
           csvName="coverage-gaps"
           empty={
             // L18: this check is narrow and correct for what it actually
@@ -730,7 +648,7 @@ function PrimaryDiagnosis({ invoice }: { invoice: InvoiceRow }) {
 function InvoiceStatus({ invoice }: { invoice: InvoiceRow }) {
   if (invoice.status !== "balanced") return <StatusBadge status="warning" label="Issued" />;
   return (
-    <div className="inline-flex items-center gap-1">
+    <div className="inline-flex flex-wrap items-center gap-1">
       <StatusBadge status="success" label="Paid" icon={<CheckCircle2 className="h-3 w-3" />} />
       {invoice.payment_origin === "auto-pay-timeout" ? (
         <StatusBadge
@@ -764,24 +682,23 @@ function PatientFieldSkeleton({ rows = 2 }: { rows?: number }) {
 function BillModal({
   invoice,
   facility,
-  officer,
   onClose,
-  onPaid,
 }: {
   invoice: InvoiceRow;
   facility: string;
-  officer: string;
   onClose: () => void;
-  onPaid?: () => void;
 }) {
   const [items, setItems] = useState<ChargeItemRow[]>([]);
   const [imagingSnomed, setImagingSnomed] = useState<Map<string, string[]>>(new Map());
   const [patient, setPatient] = useState<PatientLite | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<{ charges?: string; patient?: string }>({});
+  const [attempt, setAttempt] = useState(0);
   const paid = invoice.status === "balanced";
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     (async () => {
       const [ciRes, pRes, radRes] = await fetchWithTimeout(async () => {
         const [chargeRes, patientRes, imagingRes] = await Promise.all([
@@ -810,11 +727,12 @@ function BillModal({
           { data: imagingRes.data, error: imagingRes.error },
         ];
       }, [
-        { data: [], error: null },
-        { data: null, error: null },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
+        { data: null, error: DATABASE_TIMEOUT },
+        { data: null, error: DATABASE_TIMEOUT },
       ]);
       if (cancelled) return;
+      setFailed({ charges: ciRes.error?.message, patient: pRes.error?.message });
       setItems((ciRes.data ?? []) as ChargeItemRow[]);
       setImagingSnomed(snomedByCpt((radRes.data ?? []) as ImagingOrder[]));
       setPatient((pRes.data ?? null) as PatientLite | null);
@@ -823,7 +741,7 @@ function BillModal({
     return () => {
       cancelled = true;
     };
-  }, [invoice.id, invoice.mrn]);
+  }, [invoice.id, invoice.mrn, attempt]);
 
   const subtotal = Number(invoice.subtotal);
   const tax = Number(invoice.tax);
@@ -845,13 +763,6 @@ function BillModal({
             FHIR Invoice · {invoiceNo}
           </span>
           <div className="flex items-center gap-2">
-            {paid && (
-              <StatusBadge
-                status="success"
-                label="Paid in Full"
-                icon={<CheckCircle2 className="h-3 w-3" />}
-              />
-            )}
             <Button size="sm" variant="outline" onClick={handlePrint} className="gap-1.5">
               <Printer className="h-3.5 w-3.5" /> Print Invoice
             </Button>
@@ -964,6 +875,15 @@ function BillModal({
             </div>
           </section>
 
+          {!loading && failed.patient && (
+            <div className="mb-6">
+              <InlineError
+                message={`The patient and encounter details could not be read: ${failed.patient}`}
+                onRetry={() => setAttempt((n) => n + 1)}
+              />
+            </div>
+          )}
+
           {loading ? (
             <div className="grid place-items-center h-32 text-slate-500">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -973,52 +893,59 @@ function BillModal({
               {/* Line items */}
               <section className="mb-6">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mb-2 flex items-center gap-1.5">
-                  <FileText className="h-3 w-3" /> Itemized Charges · FHIR ChargeItems (
-                  {items.length})
+                  <FileText className="h-3 w-3" /> Itemized Charges · FHIR ChargeItems
+                  {failed.charges ? "" : ` (${items.length})`}
                 </div>
                 <p className="mb-2 text-[11px] text-slate-500">
                   The primary diagnosis above is on the invoice itself. An ICD-10 line appears below
                   only as a risk-adjustment fee.
                 </p>
-                <table className="w-full text-sm border border-slate-200 rounded-md overflow-hidden">
-                  <thead className="bg-slate-100 text-[10px] uppercase tracking-widest text-slate-600">
-                    <tr>
-                      <th className="text-left px-3 py-2 w-28">Code</th>
-                      <th className="text-left px-3 py-2">Description</th>
-                      <th className="text-right px-3 py-2 w-16">Qty</th>
-                      <th className="text-right px-3 py-2 w-24">Rate</th>
-                      <th className="text-right px-3 py-2 w-28">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {items.map((it) => (
-                      <tr key={it.id}>
-                        <td className="px-3 py-2 font-mono text-xs text-slate-500">
-                          {it.code_system !== "internal" ? `${it.code_system}:` : ""}
-                          {it.charge_code}
-                        </td>
-                        <td className="px-3 py-2">
-                          {it.description}
-                          {it.code_system === "CPT" && imagingSnomed.has(it.charge_code) && (
-                            <div className="text-[11px] text-slate-500">
-                              Ordered as SNOMED{" "}
-                              <span className="font-mono">
-                                {imagingSnomed.get(it.charge_code)!.join(", ")}
-                              </span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono">{it.quantity}</td>
-                        <td className="px-3 py-2 text-right font-mono">
-                          {formatMoney(Number(it.unit_price))}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold">
-                          {formatMoney(Number(it.amount))}
-                        </td>
+                {failed.charges ? (
+                  <InlineError
+                    message={`The charge lines could not be read, so this bill is not complete: ${failed.charges}`}
+                    onRetry={() => setAttempt((n) => n + 1)}
+                  />
+                ) : (
+                  <table className="w-full text-sm border border-slate-200 rounded-md overflow-hidden">
+                    <thead className="bg-slate-100 text-[10px] uppercase tracking-widest text-slate-600">
+                      <tr>
+                        <th className="text-left px-3 py-2 w-28">Code</th>
+                        <th className="text-left px-3 py-2">Description</th>
+                        <th className="text-right px-3 py-2 w-16">Qty</th>
+                        <th className="text-right px-3 py-2 w-24">Rate</th>
+                        <th className="text-right px-3 py-2 w-28">Amount</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {items.map((it) => (
+                        <tr key={it.id}>
+                          <td className="px-3 py-2 font-mono text-xs text-slate-500">
+                            {it.code_system !== "internal" ? `${it.code_system}:` : ""}
+                            {it.charge_code}
+                          </td>
+                          <td className="px-3 py-2">
+                            {it.description}
+                            {it.code_system === "CPT" && imagingSnomed.has(it.charge_code) && (
+                              <div className="text-[11px] text-slate-500">
+                                Ordered as SNOMED{" "}
+                                <span className="font-mono">
+                                  {imagingSnomed.get(it.charge_code)!.join(", ")}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono">{it.quantity}</td>
+                          <td className="px-3 py-2 text-right font-mono">
+                            {formatMoney(Number(it.unit_price))}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-semibold">
+                            {formatMoney(Number(it.amount))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
 
               {/* Totals */}
@@ -1050,9 +977,23 @@ function BillModal({
                     </span>
                     <span className="font-mono">{formatMoney(tax)}</span>
                   </div>
+                  {paid && (
+                    <>
+                      <div className="flex justify-between py-1.5 border-b border-slate-200">
+                        <span className="text-slate-600">Total</span>
+                        <span className="font-mono">{formatMoney(total)}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5 border-b border-slate-200">
+                        <span className="text-slate-600">
+                          Paid{invoice.paid_at ? ` ${formatDateTime(invoice.paid_at)}` : ""}
+                        </span>
+                        <span className="font-mono">{formatMoney(total)}</span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between py-2 mt-1 bg-slate-900 text-white px-3 rounded-md print:rounded-none print:border-t-2 print:border-slate-900 print:text-slate-900">
-                    <span className="font-bold">TOTAL DUE</span>
-                    <span className="font-mono font-bold">{formatMoney(total)}</span>
+                    <span className="font-bold">{paid ? "BALANCE DUE" : "TOTAL DUE"}</span>
+                    <span className="font-mono font-bold">{formatMoney(balanceDue(invoice))}</span>
                   </div>
                 </div>
               </section>
@@ -1066,7 +1007,8 @@ function BillModal({
                   <code>Invoice</code> ({invoiceNo}) for MRN {invoice.mrn}. All amounts in USD.
                 </p>
                 <p className="mt-3">
-                  Processed by: <strong className="text-slate-700">{officer}</strong> · Corporate
+                  {/* No column holds who processed an invoice, and the officer on duty now is not that person. */}
+                  Processed by: <strong className="text-slate-700">Not recorded</strong> · Corporate
                   Finance & Accounts · {facility}
                 </p>
               </section>
