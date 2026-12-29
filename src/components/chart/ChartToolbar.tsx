@@ -67,7 +67,7 @@ export function ChartToolbar({
       >
         Document
       </Button>
-      <Button size="sm" variant="ghost" className="max-xl:hidden" onClick={onDischarge}>
+      <Button size="sm" variant="ghost" className="max-lg:hidden" onClick={onDischarge}>
         Discharge
       </Button>
       <CountButton label="Sign" count={pending.length} onClick={onSign} />
@@ -98,7 +98,7 @@ export function ChartToolbar({
           <DropdownMenuItem onSelect={() => setTimeout(() => window.print(), 150)}>
             <Printer className="h-3.5 w-3.5" /> Print this section
           </DropdownMenuItem>
-          <DropdownMenuItem className="xl:hidden" onSelect={onDischarge}>
+          <DropdownMenuItem className="lg:hidden" onSelect={onDischarge}>
             <LogOut className="h-3.5 w-3.5" /> Discharge patient
           </DropdownMenuItem>
           <DropdownMenuItem className="lg:hidden" onSelect={onWorkload}>

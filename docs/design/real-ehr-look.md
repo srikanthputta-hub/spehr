@@ -1,0 +1,56 @@
+# Making SPEHR look and work like a real hospital record
+
+SPEHR is a simulation with synthetic patients. This is the plan for making it read as a credible hospital system of its
+own: not a copy of any vendor's product, and with the simulation notice on every screen and printout. It condenses four
+audits, kept in `docs/design/real-ehr/`:
+
+1. `1-conventions.md`: what real systems have in common, with sources
+2. `2-clinical.md`: nursing, physician, chart, worklists
+3. `3-operations.md`: login, pharmacy, lab, radiology, admissions, finance, site manager
+4. `4-visual-system.md`: colours, type, spacing, frame, and the migration
+
+## What gives it away today
+
+1. **Too little per screen.** 4 or 5 patients on the nursing board, 6 orders in pharmacy, 2 in radiology. A real unit
+   list shows the whole unit.
+2. **Cards, tiles, gradients and icons** where a real system has ruled tables.
+3. **Words about the software**: "AI Engines", "Run Sample (AI Autogen)", "Ring-fenced queue", "FHIR R4 ChargeItem".
+4. **Decoration in clinical colours**, emoji, pulsing dots, green "Stable" badges. In a real system normal is quiet and
+   only a problem has colour.
+5. **Repetition**: the facility four times on one page, "UTC" on every timestamp, three headings before the first row.
+6. **Behaviour no real system would allow.** These are safety defects, so they are fixed first and separately.
+
+## Rules for every screen
+
+| Rule                       | Detail                                                                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Frame                      | Application bar 40 px, page bar 36 px, navigation 200 or 48 px. On a chart: patient banner 48 px, then tabs and actions on one 36 px row |
+| Density                    | Rows 28 px (one line) or 40 px (two lines). First row of a list no lower than 200 px                                                     |
+| Type                       | One family. 11, 12, 13, 16 and 20 px only. Sentence case                                                                                 |
+| Colour                     | One petrol blue for actions and selection. Red and amber only for clinical severity, always with a word or H / L                         |
+| Names                      | "Anderson, Julia", then age and sex, then MRN, in that order everywhere                                                                  |
+| Times                      | "21:58" today, "20 Dec 21:58" before; the clock in the bar names the zone once                                                           |
+| Unknown is not none        | "Not recorded" for allergies, code status and assessments that nobody entered                                                            |
+| Words                      | Verify, Sign, Collect, Discontinue. No product, engine or database words                                                                 |
+| Drug, dose, result, status | Never cut off                                                                                                                            |
+
+## Order of work
+
+| Step | What                                                                                                              | State                                    |
+| ---- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| 0    | Safety and truth: 19 clinical and 28 departmental findings                                                        | In progress, two pull requests to `main` |
+| 1    | Colours, type, shared controls; application bar, page bar, navigation, chart header                               | Done on this branch                      |
+| 2    | Nursing board, chart summary                                                                                      | Done on this branch                      |
+| 3    | Pharmacy as a work queue with a verification pane, then laboratory and radiology on the same pattern              | Next                                     |
+| 4    | Login: choose facility, department and role on one plain screen                                                   | Next                                     |
+| 5    | Physician rounding list; results and vital signs by time; medication administration record; notes list and reader | After 3                                  |
+| 6    | Finance account queue, bed board, admissions, scheduling, site manager                                            | After 3                                  |
+| 7    | Administration, terminology and analytics onto the same frame and tables                                          | After 3                                  |
+| 8    | Remove the old components and add a lint rule so the old styles cannot come back                                  | Last                                     |
+
+None of these steps needs a database change. Better later with new columns: medication priority and rejection reason,
+lab accession and received time, radiology reader, visit number and class, DRG.
+
+## How to check it
+
+`npm run shots` pictures 30 screens on desktop and phone in both themes, on made-up data, with no database.

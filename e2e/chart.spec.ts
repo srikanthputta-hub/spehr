@@ -9,7 +9,7 @@ for (const width of [390, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await openChart(page, PENICILLIN.mrn);
     const banner = page.getByRole("region", { name: "Patient banner" });
-    for (const text of [/Tobias Fenwick/, PENICILLIN.mrn, /Penicillin/])
+    for (const text of [/Fenwick, Tobias/, PENICILLIN.mrn, /Penicillin/])
       await expect(banner.getByText(text).filter({ visible: true }).first()).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expectNoSidewaysScroll(page);

@@ -4,7 +4,7 @@ import { fillCensus } from "./census";
 
 /**
  * Pictures of every screen with a full census, for judging the look: `npm run shots`. Not a test: nothing is asserted.
- * SHOTS_DIR says where they go, SHOTS_ONLY (a pattern) which ones.
+ * SHOTS_DIR says where they go, SHOTS_ONLY (a pattern) which ones, SHOTS_SCALE how sharp (2 for people).
  */
 const RICH = "/patient/MRN-100002";
 const SCREENS: [name: string, path: string, role?: string][] = [
@@ -37,6 +37,8 @@ const SCREENS: [name: string, path: string, role?: string][] = [
 ];
 const SIZES = { desktop: [1440, 900], phone: [390, 844] } as const;
 const only = new RegExp(process.env.SHOTS_ONLY ?? ".");
+/** 2 for pictures people will look at. */
+const scale = Number(process.env.SHOTS_SCALE ?? 1);
 const dir = process.env.SHOTS_DIR ?? "e2e-results/shots";
 
 const test = base.extend({
@@ -44,6 +46,8 @@ const test = base.extend({
   // eslint-disable-next-line no-empty-pattern
   problems: async ({}, provide) => provide([]),
 });
+
+test.use({ deviceScaleFactor: scale });
 
 for (const [name, path, role] of SCREENS) {
   if (!only.test(name)) continue;
