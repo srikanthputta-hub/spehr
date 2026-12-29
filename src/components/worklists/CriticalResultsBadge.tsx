@@ -29,8 +29,8 @@ export function criticalBadge(
 }
 
 const TONES = {
-  critical: "border-critical/40 bg-critical-soft text-critical",
-  unknown: "border-warning/40 bg-warning-soft text-foreground",
+  critical: "border-critical-line bg-critical-soft text-critical",
+  unknown: "border-warning-line bg-warning-soft text-foreground",
   clear: "border-border bg-card text-muted-foreground",
   loading: "border-border bg-card text-muted-foreground",
 };
@@ -51,13 +51,13 @@ export function CriticalResultsBadge({
       search={{ tab: "critical" }}
       data-testid="critical-results-badge"
       className={cn(
-        "flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex items-center gap-2 border-b px-3 py-1 text-xs font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         TONES[b.tone],
         className,
       )}
     >
       {b.tone === "critical" ? (
-        <span className="grid h-6 min-w-6 place-items-center rounded-full bg-critical px-1.5 text-xs font-bold tabular-nums text-white">
+        <span className="grid h-[18px] min-w-[18px] place-items-center rounded-sm bg-destructive px-1 text-xs font-bold tabular-nums text-white">
           {b.count}
         </span>
       ) : b.tone === "unknown" ? (
@@ -68,7 +68,7 @@ export function CriticalResultsBadge({
         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
       )}
       <span className="min-w-0">{b.text}</span>
-      <span className="ml-auto shrink-0 text-xs font-medium">Worklists</span>
+      <span className="ml-auto shrink-0 text-xs font-medium">Open worklist</span>
     </Link>
   );
 }

@@ -83,7 +83,9 @@ test("the simulation waits until the automation setting is read, then runs when 
   const release = backend.hold("system_settings");
   const labWrites = () => backend.writes.filter((w) => w.table === "lab_orders").length;
   await open(page, "/nursing-board");
-  await expect(page.getByRole("cell", { name: /^MRN-/ }).first()).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Unit census" }).getByText(/MRN-/).first(),
+  ).toBeVisible();
   await expect(page.getByText("Checking automation")).toBeVisible();
   expect(labWrites()).toBe(0);
   release();

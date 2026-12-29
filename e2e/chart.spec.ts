@@ -21,11 +21,13 @@ for (const width of [390, 1024, 1440]) {
 test("a chart opens from the census", async ({ page }) => {
   await open(page, "/nursing-board");
   await page
-    .getByRole("row", { name: STROKE.mrn })
-    .getByRole("link", { name: /Open Chart/ })
+    .getByRole("table", { name: "Unit census" })
+    .getByRole("link", { name: "Marlowe, Edith" })
     .click();
   await expect(page).toHaveURL(new RegExp(STROKE.mrn));
-  await expect(page.getByRole("region", { name: "Patient banner" })).toContainText("Edith Marlowe");
+  await expect(page.getByRole("region", { name: "Patient banner" })).toContainText(
+    "Marlowe, Edith",
+  );
 });
 
 test("chart search finds a result and a note, and opens the section", async ({ page }) => {

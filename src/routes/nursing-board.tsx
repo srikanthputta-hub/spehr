@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
@@ -12,17 +12,7 @@ import {
   type CensusFilter,
 } from "@/components/shell/census-filters";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
-import {
-  Loader2,
-  Search,
-  Users,
-  AlertTriangle,
-  BedDouble,
-  ChevronRight,
-  Activity,
-  X,
-  LogOut,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { type CodeStatus } from "@/lib/patients";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
@@ -31,16 +21,17 @@ import { fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
-import { InfoHint } from "@/components/ui/info-hint";
-import { StatusBadge } from "@/components/common/StatusBadge";
-import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { InlineError } from "@/components/common/InlineError";
+import { CensusTable } from "@/components/nursing/CensusTable";
+import { bannerAgeSex, bannerAllergies, bannerCodeStatus } from "@/lib/patient-banner";
+import { listName } from "@/lib/patient-name";
+import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
-import { severityRowVariants } from "@/components/common/SeverityRow";
-import { cn } from "@/lib/utils";
 import { computeClinicalAlert, type AlertSeverity } from "@/lib/clinical-alert";
-import { VITAL_INFO, type VitalKey, type VitalsPatient, type VitalsReading } from "@/lib/vitals";
+import type { VitalsPatient } from "@/lib/vitals";
 import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
-import { VitalSign } from "@/components/patient/VitalSign";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import {
   loadBoardExtras,
@@ -51,19 +42,11 @@ import { titleHead } from "@/lib/page-title";
 import { matchesCensus } from "@/lib/census-search";
 import { ConfirmDischargeDialog } from "@/components/worklists/ConfirmDischargeDialog";
 import { CriticalResultsBadge } from "@/components/worklists/CriticalResultsBadge";
-import { formatDateTime } from "@/lib/format";
 
 export const Route = createFileRoute("/nursing-board")({
   head: titleHead("Status Board"),
   component: Dashboard,
 });
-
-const codeBadge: Record<CodeStatus, string> = {
-  "Full Code": "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20",
-  DNR: "bg-red-50 text-red-700 ring-1 ring-red-600/20",
-  DNI: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20",
-  Comfort: "bg-slate-100 text-slate-700 ring-1 ring-slate-600/20",
-};
 
 interface PatientRow {
   mrn: string;
@@ -72,6 +55,10 @@ interface PatientRow {
   age: number;
   sex: string;
   code: CodeStatus;
+  /** Code status and allergies as recorded; the board words them like the chart banner. */
+  codeStatus?: string | null;
+  allergies?: string | null;
+  environmentalAllergies?: string | null;
   /** The presenting complaint shown on the board. */
   diagnosis: string;
   /** What the shared vitals model reads from; null until the patient record has loaded. */
@@ -98,27 +85,6 @@ function normalizeCode(s: string | null | undefined): CodeStatus {
 // longer maps to an actively admitted patient) is shared from
 // @/lib/admit-patient — it used to be duplicated here verbatim.
 
-function ClinicalAlertPill(props: Parameters<typeof computeClinicalAlert>[0]) {
-  const { label, status } = computeClinicalAlert(props);
-  return <StatusBadge status={status} label={label} />;
-}
-
-const BOARD_VITALS: VitalKey[] = ["hr", "bp", "spo2", "rr", "temp"];
-
-/** Live vitals for a row, each with its unit and H / L flag; "—" until the patient record has loaded. */
-function LiveVitals({ reading }: { reading: VitalsReading | null }) {
-  return (
-    <div className="font-mono text-[11.5px] leading-tight tabular-nums whitespace-nowrap">
-      {BOARD_VITALS.map((k) => (
-        <div key={k}>
-          <span className="text-slate-500">{VITAL_INFO[k].label} </span>
-          <VitalSign reading={reading} vital={k} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 type ToRowPatient = Pick<
   Database["public"]["Tables"]["patients"]["Row"],
   | "mrn"
@@ -128,6 +94,8 @@ type ToRowPatient = Pick<
   | "age"
   | "gender"
   | "code_status"
+  | "allergies"
+  | "environmental_allergies"
   | "chief_complaint"
   | "diagnosis"
   | "hr"
@@ -146,11 +114,14 @@ type ToRowPatient = Pick<
 function toRow(p: ToRowPatient): PatientRow {
   return {
     mrn: p.mrn,
-    name: `${p.first_name} ${p.last_name}`,
+    name: listName(p),
     room: p.room,
     age: p.age,
     sex: p.gender,
     code: normalizeCode(p.code_status),
+    codeStatus: p.code_status,
+    allergies: p.allergies,
+    environmentalAllergies: p.environmental_allergies,
     diagnosis: presentingComplaint(p.chief_complaint),
     vitals: p,
     codedDiagnosis: p.diagnosis ?? null,
@@ -167,7 +138,6 @@ function Dashboard() {
   const navigate = useNavigate();
   const { facility } = useFacility();
   const nurse = useActiveNurse();
-  const [email, setEmail] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");
   const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
@@ -189,11 +159,10 @@ function Dashboard() {
   );
   const [boardExtras, setBoardExtras] = useState<Map<string, BoardExtras>>(new Map());
   const vitalsNow = useVitalsClock();
-  const { gate } = useRolePermissions("RN");
+  const { can } = useRolePermissions("RN");
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setEmail(data.session?.user.email ?? "demo@sgroup.health");
+    supabase.auth.getSession().then(() => {
       setReady(true);
     });
   }, []);
@@ -350,7 +319,7 @@ function Dashboard() {
           const res = await supabase
             .from("patients")
             .select(
-              "mrn, first_name, last_name, age, gender, code_status, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes, assigned_department",
+              "mrn, first_name, last_name, age, gender, code_status, allergies, environmental_allergies, chief_complaint, diagnosis, room, hr, bp_systolic, bp_diastolic, spo2, rr, temp, meds_due_count, facility_name, unread_labs_alert, status, admission_time, snomed_codes, assigned_department",
             )
             .in("mrn", mrns);
           return { data: res.data, error: res.error };
@@ -380,7 +349,7 @@ function Dashboard() {
         }
         return {
           mrn,
-          name: "Initializing…",
+          name: "Admission in progress",
           room: bed.room,
           age: 0,
           sex: "",
@@ -394,12 +363,8 @@ function Dashboard() {
           admittedAt: null,
         };
       });
-      // Sort: real patients first (newest admission), placeholders last by room.
-      rows.sort((a, b) => {
-        if (!!a.admittedAt !== !!b.admittedAt) return a.admittedAt ? -1 : 1;
-        if (a.admittedAt && b.admittedAt) return b.admittedAt.localeCompare(a.admittedAt);
-        return (a.room ?? "").localeCompare(b.room ?? "");
-      });
+      // Bed order, like the unit itself, so a patient keeps their place on the list.
+      rows.sort((a, b) => (a.room ?? "").localeCompare(b.room ?? "", undefined, { numeric: true }));
       setPatients(rows);
       setLoading(false);
       initialLoadRef.current = false;
@@ -454,11 +419,14 @@ function Dashboard() {
               row.mrn === p.mrn
                 ? {
                     ...row,
-                    name: `${p.first_name} ${p.last_name}`,
+                    name: listName(p),
                     room: p.room,
                     age: p.age,
                     sex: p.gender,
                     code: normalizeCode(p.code_status),
+                    codeStatus: p.code_status,
+                    allergies: p.allergies,
+                    environmentalAllergies: p.environmental_allergies,
                     diagnosis: presentingComplaint(p.chief_complaint),
                     vitals: p,
                     codedDiagnosis: p.diagnosis ?? row.codedDiagnosis,
@@ -571,282 +539,119 @@ function Dashboard() {
 
   return (
     <main className="min-h-screen bg-background">
-      <BoardHeader title="Status Board" subtitle={`${nurse.name} · ${nurse.ward}`} />
-      <div className="sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-card">
-        <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-4">
-          <div className="flex-1 max-w-md">
-            <div className="flex items-center gap-2 h-9 rounded-md border border-input bg-background px-3 text-foreground focus-within:ring-2 focus-within:ring-ring transition">
-              <Search className="h-4 w-4 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search name, MRN, room, diagnosis…"
-                aria-label="Search patients by name, MRN, room, chief complaint or diagnosis"
-                className="w-full bg-transparent outline-none text-sm placeholder:text-muted-foreground"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-6 md:px-5 md:py-6">
-        <CriticalResultsBadge facility={facility} />
-        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-          <StatCard
-            icon={Users}
-            label="Total Patients"
-            value={
-              <LoadingValue loading={loading} failed={!!fetchError}>
-                {admittedFacilityCount}
-              </LoadingValue>
-            }
-            tone="navy"
-            info={`Live count of rows in the patients table where facility_name = "${facility}" AND status = "Admitted" — the same query the physician board uses, refreshed via realtime.`}
-          />
-          <StatCard
-            icon={AlertTriangle}
-            label="Critical Alerts"
-            value={
-              <LoadingValue loading={loading} failed={!!fetchError}>
-                {criticalAlertCount}
-              </LoadingValue>
-            }
-            tone={!loading && criticalAlertCount > 0 ? "red" : "navy"}
-            sub={
-              loading
-                ? "Loading vital signs…"
-                : "Critical vital signs or a stroke, sepsis or STEMI alert"
-            }
-            info="Counts patients whose Clinical Alerts badge below is currently critical: SpO₂ < 90%, systolic BP > 180 or diastolic > 120 (hypertensive crisis), systolic BP < 90 (hypotension), temp < 95°F (hypothermia), respiratory rate < 9 or > 29, or a critical diagnosis alert (stroke, sepsis, STEMI). A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row's badge."
-          />
-          <CohortCountsStrip facilityName={facility} variant="card" />
-          <StatCard
-            icon={BedDouble}
-            label="Available Beds"
-            value={<LoadingValue loading={!bedCounts}>{bedCounts?.available}</LoadingValue>}
-            tone="teal"
-            sub={
-              !bedCounts
-                ? "Counting beds · click to manage"
-                : bedCounts.available === 0 && bedCounts.total > 0
-                  ? `⚠ No empty beds available · 0 of ${bedCounts.total} open · click to manage`
-                  : `${bedCounts.available} of ${bedCounts.total} beds open · click to manage`
-            }
-            warn={!!bedCounts && bedCounts.available === 0 && bedCounts.total > 0}
-            interactive
-            active={bedBoardOpen}
-            onClick={() => setBedBoardOpen(true)}
-            info={`Beds where bed_management.status = "Available" at ${facility}. Beds in "Cleaning" (60s terminal clean) or "Disinfecting" (extended isolation protocol) are NOT counted as available until the cycle completes.`}
-          />
-        </section>
-
-        <section className="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_0_rgba(15,23,42,0.04)]">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-teal" />
-              <h2 className="text-sm font-semibold tracking-tight">
-                Floor Overview -&nbsp;{nurse.ward.split(" - ").pop()}
-              </h2>
-              <span className="text-xs text-muted-foreground">
-                · {rows.length} of {facilityPatients.length} patients
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              {liveConnected ? (
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                </span>
-              ) : (
-                <span className="inline-flex h-2 w-2 rounded-full bg-slate-300" />
-              )}
-              Live · auto-refresh
+      <BoardHeader
+        title="Status Board"
+        subtitle={`${nurse.ward} · ${
+          loading ? "Loading vital signs…" : `${admittedFacilityCount} patients`
+        }`}
+        actions={
+          <>
+            {!loading && criticalAlertCount > 0 && (
               <span
-                className={liveConnected ? "text-emerald-600 font-medium" : "text-muted-foreground"}
+                className="text-xs font-bold text-critical max-md:hidden"
+                title="Patients whose worst alert is critical: a vital sign in the critical range, or a stroke, sepsis or STEMI alert"
               >
-                {liveConnected ? "· connected" : "· connecting…"}
+                {criticalAlertCount} critical
               </span>
-            </div>
-          </div>
-
-          <CensusFilterBar
-            value={censusFilter}
-            onChange={setCensusFilter}
-            departments={departmentOptions(facilityPatients, censusFilter.department)}
-            shown={rows.length}
-            total={facilityPatients.length}
-          />
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px] font-sans border-collapse">
-              <thead>
-                <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300">
-                  <th className="px-3 py-2 font-bold">Room / Bed</th>
-                  <th className="px-3 py-2 font-bold">MRN</th>
-                  <th className="px-3 py-2 font-bold">Patient Name</th>
-                  <th className="px-3 py-2 font-bold">Chief Complaint / Diagnosis</th>
-                  <th className="px-3 py-2 font-bold">Admitted</th>
-                  <th className="px-3 py-2 font-bold">Live Vitals</th>
-                  <th className="px-3 py-2 font-bold">Clinical Alerts</th>
-                  <th className="px-3 py-2 font-bold">Tasks</th>
-                  <th className="px-3 py-2 font-bold text-right pr-4">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading && (
-                  <tr>
-                    <td colSpan={9} className="p-4">
-                      <TableSkeleton rows={5} columns={9} />
-                    </td>
-                  </tr>
-                )}
-                {!loading && fetchError && (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-10 text-center text-sm">
-                      <div role="alert" className="inline-flex items-center gap-2 text-critical">
-                        <AlertTriangle className="h-4 w-4" />
-                        Unable to load patients — {fetchError}
-                      </div>
-                    </td>
-                  </tr>
-                )}
-                {!loading && !fetchError && rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-8">
-                      <EmptyState
-                        title={narrowed ? "No matches" : "Floor census empty"}
-                        action={
-                          narrowed
-                            ? {
-                                label: "Clear search and filters",
-                                onClick: () => {
-                                  setQuery("");
-                                  setCensusFilter(NO_FILTER);
-                                },
-                              }
-                            : undefined
-                        }
-                        description={
-                          narrowed
-                            ? "No patient on this floor matches the search and filters."
-                            : `No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`
-                        }
-                      />
-                    </td>
-                  </tr>
-                )}
-                {!loading &&
-                  !fetchError &&
-                  rows.map((p, i) => {
-                    const room = p.room?.trim() || "—";
-                    const extras = boardExtras.get(p.mrn);
-                    const reading = currentVitals(p.vitals, vitalsNow);
-                    const hasSafetyAlert = alertMrns.has(p.mrn);
-                    const { rowSeverity } = rowAlert(p);
-                    return (
-                      <tr
-                        key={p.mrn}
-                        className={cn(
-                          "border-b border-slate-200 hover:bg-[var(--teal-soft)]/40 transition",
-                          i % 2 === 1 ? "bg-slate-50/60" : "bg-white",
-                          severityRowVariants({ severity: rowSeverity }),
-                        )}
-                      >
-                        <td className="px-3 py-2 align-middle">
-                          <span className="font-mono font-bold text-slate-900 tabular-nums text-[12.5px]">
-                            {room}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 align-middle font-mono text-slate-600 text-[12px]">
-                          {p.mrn}
-                        </td>
-                        <td className="px-3 py-2 align-middle font-semibold text-slate-900">
-                          {p.name}
-                          <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                            {p.age ? `${p.age}${p.sex ?? ""}` : ""}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 align-middle text-slate-700 max-w-[200px]">
-                          <div className="truncate" title={p.diagnosis}>
-                            {p.diagnosis || "—"}
-                          </div>
-                          {p.codedDiagnosis && p.codedDiagnosis !== p.diagnosis && (
-                            <div
-                              className="truncate text-[11px] text-slate-500"
-                              title={p.codedDiagnosis}
-                            >
-                              {p.codedDiagnosis}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 align-middle font-mono tabular-nums text-[11.5px] text-slate-500 whitespace-nowrap">
-                          {formatDateTime(p.admittedAt)}
-                        </td>
-                        <td className="px-3 py-2 align-middle">
-                          <LiveVitals reading={reading} />
-                        </td>
-                        <td className="px-3 py-2 align-middle">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ClinicalAlertPill
-                              dx={p.diagnosis}
-                              vitals={reading}
-                              coded={extras?.alert ?? null}
-                            />
-                            {hasSafetyAlert && (
-                              <StatusBadge
-                                status="critical"
-                                label="🚨 Safety Alert"
-                                title="Active clinical safety alert — pending review in Medical Dictionary → Safety Alerts"
-                              />
-                            )}
-                          </span>
-                        </td>
-                        <td
-                          className="px-3 py-2 align-middle text-[11.5px] text-slate-700 max-w-[200px]"
-                          data-testid="nursing-task-cell"
-                        >
-                          <div
-                            className="truncate"
-                            title={
-                              extras?.tasks.length
-                                ? extras.tasks.map((t) => `${t.label} — ${t.dueHint}`).join("\n")
-                                : undefined
-                            }
-                          >
-                            {extras?.tasks.length ? nursingTaskCell(extras.tasks) : p.task}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 align-middle text-right pr-4">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Link
-                              to="/patient/$mrn"
-                              params={{ mrn: p.mrn }}
-                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
-                            >
-                              Open Chart
-                              <ChevronRight className="h-3 w-3" />
-                            </Link>
-                            <button
-                              {...gate("btn_discharge_patient", () => setDischarging(p))}
-                              aria-label={`Discharge ${p.name}`}
-                              className="inline-grid place-items-center h-7 w-7 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              <LogOut className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <p className="text-[11px] text-muted-foreground">
-          Signed in as {email}. Vitals shown are synthetic for design review — live device telemetry
-          will replace this feed.
-        </p>
+            )}
+            <CohortCountsStrip facilityName={facility} variant="pill" />
+            <Button size="sm" variant="outline" onClick={() => setBedBoardOpen(true)}>
+              {bedCounts
+                ? `Beds: ${bedCounts.available} of ${bedCounts.total} open`
+                : "Counting beds…"}
+            </Button>
+          </>
+        }
+      />
+      <CriticalResultsBadge facility={facility} />
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1">
+        <Input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search this unit"
+          aria-label="Search patients by name, MRN, room, chief complaint or diagnosis"
+          className="h-7 w-full text-xs sm:w-56"
+        />
+        <CensusFilterBar
+          value={censusFilter}
+          onChange={setCensusFilter}
+          departments={departmentOptions(facilityPatients, censusFilter.department)}
+          shown={rows.length}
+          total={facilityPatients.length}
+        />
+        <span className="ml-auto text-xs text-ink-3 max-sm:hidden">
+          {liveConnected ? "Updates live" : "Connecting…"}
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <CensusTable
+          now={vitalsNow}
+          rows={rows.map((p) => {
+            const extras = boardExtras.get(p.mrn);
+            const { alert } = rowAlert(p);
+            const diagnosis = p.codedDiagnosis || p.diagnosis || "—";
+            return {
+              mrn: p.mrn,
+              name: p.name,
+              ageSex: bannerAgeSex(p.age, p.sex),
+              bed: p.room,
+              code: bannerCodeStatus(p.codeStatus),
+              allergies: bannerAllergies(p.allergies, p.environmentalAllergies),
+              diagnosis,
+              complaint: p.diagnosis && p.diagnosis !== diagnosis ? p.diagnosis : null,
+              admittedAt: p.admittedAt,
+              reading: currentVitals(p.vitals, vitalsNow),
+              alerts: [
+                ...(alertMrns.has(p.mrn)
+                  ? [{ label: "Medication alert", severity: "critical" as const }]
+                  : []),
+                alert,
+              ],
+              due: extras?.tasks.length ? (
+                <span title={extras.tasks.map((t) => `${t.label}, ${t.dueHint}`).join("\n")}>
+                  {nursingTaskCell(extras.tasks)}
+                </span>
+              ) : null,
+            };
+          })}
+          onDischarge={(mrn) => {
+            const p = rows.find((r) => r.mrn === mrn);
+            const allowed = can("btn_discharge_patient");
+            return {
+              disabled: !allowed,
+              title: allowed ? undefined : "Your role cannot discharge patients",
+              onClick: () => p && setDischarging(p),
+            };
+          }}
+          empty={
+            loading ? (
+              <TableSkeleton rows={12} columns={9} />
+            ) : fetchError ? (
+              <InlineError message={`Unable to load patients: ${fetchError}`} />
+            ) : rows.length === 0 ? (
+              <EmptyState
+                title={narrowed ? "No matches" : "No patients on this unit"}
+                action={
+                  narrowed
+                    ? {
+                        label: "Clear search and filters",
+                        onClick: () => {
+                          setQuery("");
+                          setCensusFilter(NO_FILTER);
+                        },
+                      }
+                    : undefined
+                }
+                description={
+                  narrowed
+                    ? "No patient on this unit matches the search and filters."
+                    : `No occupied beds at ${facility} right now. Patients appear here as they are admitted.`
+                }
+              />
+            ) : undefined
+          }
+        />
       </div>
 
       {discharging && (
@@ -864,87 +669,5 @@ function Dashboard() {
         <BedManagementBoard facility={facility} onClose={() => setBedBoardOpen(false)} />
       )}
     </main>
-  );
-}
-
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  tone,
-  interactive,
-  active,
-  onClick,
-  warn,
-  info,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: ReactNode;
-  sub?: string;
-  tone: "navy" | "teal" | "red";
-  interactive?: boolean;
-  active?: boolean;
-  onClick?: () => void;
-  warn?: boolean;
-  info?: string;
-}) {
-  const tones = {
-    navy: "bg-navy text-white",
-    teal: "bg-teal-fill text-white",
-    red: "bg-red-600 text-white",
-  } as const;
-  const interactiveCls = interactive
-    ? "cursor-pointer transition-shadow duration-200 hover:shadow-md"
-    : "";
-  const activeCls = active
-    ? "ring-2 ring-[var(--teal)] border-teal bg-[var(--teal-soft)]/40 shadow-[0_0_0_4px_rgba(20,184,166,0.12)]"
-    : "";
-  return (
-    <div
-      className={`relative w-full text-left rounded-xl border border-border bg-card p-4 flex items-center gap-4 ${interactiveCls} ${activeCls}`}
-    >
-      <div className={`h-11 w-11 rounded-lg grid place-items-center ${tones[tone]}`}>
-        <Icon className="h-5 w-5" />
-      </div>
-      <div className="min-w-0">
-        <div className="text-xs uppercase tracking-wider text-muted-foreground">
-          {interactive ? (
-            // The button's click area is the whole card; the hint beside it stays a control of its own.
-            <button
-              type="button"
-              onClick={onClick}
-              aria-pressed={!!active}
-              className="static min-h-0 uppercase tracking-wider before:absolute before:inset-0 before:rounded-xl focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-ring"
-            >
-              {label}
-            </button>
-          ) : (
-            label
-          )}
-          {info && <InfoHint className="relative ml-1.5" text={info} />}
-          {interactive && (
-            <span
-              className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-wider ${active ? "bg-teal-fill text-white" : "bg-secondary text-muted-foreground"}`}
-            >
-              {active ? "FILTER ON" : "FILTER"}
-            </span>
-          )}
-        </div>
-        <div className="flex items-baseline gap-2">
-          <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-          {sub && (
-            <div
-              className={`text-xs truncate ${
-                warn ? "text-red-600 font-semibold" : "text-muted-foreground"
-              }`}
-            >
-              {sub}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }

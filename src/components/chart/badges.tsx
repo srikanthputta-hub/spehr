@@ -19,17 +19,16 @@ export function LabStatusBadge({ status }: { status: string | null }) {
   return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
 }
 
+/** What is wrong or waiting stands out; an order running as intended is plain text. */
 export function MedStatusBadge({ status }: { status: string | null }) {
   const state = medState(status);
-  const tone: StatusBadgeProps["status"] =
-    state === "active"
-      ? "success"
-      : state === "held" || state === "rejected"
-        ? "critical"
-        : state === "awaiting"
-          ? "warning"
-          : "neutral";
-  return <StatusBadge status={tone} label={statusText(status)} />;
+  const tone =
+    state === "held" || state === "rejected" ? "critical" : state === "awaiting" ? "warning" : null;
+  return tone ? (
+    <StatusBadge status={tone} label={statusText(status)} className="shrink-0" />
+  ) : (
+    <span className="shrink-0 text-xs text-ink-2">{statusText(status)}</span>
+  );
 }
 
 export function RadStatusBadge({ status }: { status: string | null }) {
@@ -46,11 +45,11 @@ export function RadStatusBadge({ status }: { status: string | null }) {
 export function FlagText({ flag }: { flag: ResultFlag | null }) {
   if (!flag) return null;
   return isCriticalFlag(flag) ? (
-    <span className="rounded-sm bg-critical px-1 py-px text-[11px] font-bold text-destructive-foreground">
+    <span className="rounded-sm bg-destructive px-1 py-px text-2xs font-bold text-destructive-foreground">
       {RESULT_FLAG_TEXT[flag]}
     </span>
   ) : (
-    <span className={cn("text-[12px]", warningText)}>{RESULT_FLAG_TEXT[flag]}</span>
+    <span className={cn("text-xs", warningText)}>{RESULT_FLAG_TEXT[flag]}</span>
   );
 }
 
@@ -60,13 +59,13 @@ export function ResultValue({ result }: { result: ParsedResult }) {
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
       <span
         className={cn(
-          result.value !== null && "font-mono tabular-nums",
+          result.value !== null && "tabular-nums",
           isCriticalFlag(result.flag) ? criticalText : result.flag ? warningText : "",
         )}
       >
         {result.text}
       </span>
-      {result.unit && <span className="text-[11px] text-muted-foreground">{result.unit}</span>}
+      {result.unit && <span className="text-2xs text-muted-foreground">{result.unit}</span>}
       <FlagText flag={result.flag} />
     </span>
   );

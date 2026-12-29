@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertOctagon } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { criticalText } from "@/components/chart/styles";
-import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 
 function parseValueSets(family: string | null): { names: string[]; rest: string } {
@@ -63,47 +62,27 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
 
   const title =
     alert.kind === "Drug-Allergy"
-      ? `Drug-Allergy Conflict — ${alert.drug ?? "Medication"} vs. ${alert.allergy_name ?? "known allergy"}`
+      ? `Drug-allergy: ${alert.drug ?? "medication"} and recorded ${alert.allergy_name ?? "allergy"}`
       : alert.kind === "Drug-Drug"
-        ? `Drug-Drug Interaction — ${alert.drug ?? ""} + ${alert.drug_b ?? ""}`
-        : `Clinical Safety Alert — ${alert.kind}`;
+        ? `Drug interaction: ${[alert.drug, alert.drug_b].filter(Boolean).join(" and ")}`
+        : `Safety alert: ${alert.kind}`;
+  const { names, rest } = parseValueSets(alert.family);
 
   return (
-    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-critical bg-critical-soft px-3 py-2.5 text-[12.5px] text-foreground shadow-sm">
-      <AlertOctagon className="mt-0.5 h-4 w-4 flex-none text-critical animate-pulse" />
-      <div className="flex-1">
-        <span className={cn("text-[11px] uppercase tracking-wide", criticalText)}>
-          ⚠ Active Safety Alert{alert.severity ? ` · ${alert.severity.toUpperCase()} SEVERITY` : ""}
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-critical-line bg-critical-soft px-3 py-1 text-sm">
+      <span className={criticalText}>
+        <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
+        {title}
+      </span>
+      {rest && <span className="text-ink-2">{rest}</span>}
+      {names.length > 0 && (
+        <span className="text-xs text-ink-2">
+          Value set{names.length > 1 ? "s" : ""}: {names.join(", ")}
         </span>
-        <div className="font-semibold mt-0.5">{title}</div>
-        {alert.family &&
-          (() => {
-            const { names, rest } = parseValueSets(alert.family);
-            return (
-              <>
-                <div className="mt-0.5 text-[11.5px]">{rest}</div>
-                {names.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
-                    <span className="font-semibold uppercase tracking-wider">
-                      Triggered by value set{names.length > 1 ? "s" : ""}:
-                    </span>
-                    {names.map((n) => (
-                      <span
-                        key={n}
-                        className="rounded border border-critical/50 bg-card px-1.5 py-0.5 font-mono"
-                      >
-                        {n}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </>
-            );
-          })()}
-        <div className="mt-1 text-[10px]">
-          Pending clinical review — see Medical Dictionary → Safety Alerts to override or reject.
-        </div>
-      </div>
+      )}
+      <span className="ml-auto text-xs text-ink-2">
+        {alert.severity ? `${alert.severity} severity, awaiting` : "Awaiting"} review
+      </span>
     </div>
   );
 }

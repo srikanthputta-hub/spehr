@@ -34,7 +34,7 @@ function FilterSelect({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
-        "h-8 min-w-0 max-w-full cursor-pointer rounded-md border bg-card px-2 text-xs text-foreground",
+        "h-7 min-w-0 max-w-full cursor-pointer rounded-md border bg-card px-2 text-xs text-foreground",
         value ? "border-teal font-semibold" : "border-input",
       )}
     >
@@ -94,11 +94,11 @@ export function CensusFilterBar({
       role="group"
       aria-label="Census filters"
       data-testid="census-filters"
-      className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2"
+      className="flex flex-wrap items-center gap-1.5"
     >
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" className="h-8 max-w-full text-xs">
+          <Button variant="outline" size="sm" className="max-w-full">
             <Bookmark className="h-3.5 w-3.5" />
             <span className="truncate">{current?.name ?? "Saved filters"}</span>
             <ChevronDown className="h-3.5 w-3.5" />
@@ -180,12 +180,7 @@ export function CensusFilterBar({
       />
       {isFiltered(value) && (
         <>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 text-xs"
-            onClick={() => onChange(NO_FILTER)}
-          >
+          <Button variant="ghost" size="sm" onClick={() => onChange(NO_FILTER)}>
             <X className="h-3.5 w-3.5" /> Clear filters
           </Button>
           <span className="text-xs text-muted-foreground" role="status">
