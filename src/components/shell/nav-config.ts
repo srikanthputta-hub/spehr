@@ -10,7 +10,6 @@ import {
   DoorOpen,
   FlaskConical,
   LayoutDashboard,
-  ListChecks,
   Network,
   Pill,
   Receipt,
@@ -55,20 +54,13 @@ export const MODULES: NavModule[] = [
     keywords: "nursing floor overview census tracker",
   },
   {
-    id: "tasks",
-    label: "Task list",
-    icon: ListChecks,
-    to: "/tasks",
-    parent: "status-board",
-    keywords: "worklist medication administration due",
-  },
-  {
     id: "worklists",
     label: "Clinical worklists",
     short: "Worklists",
     icon: ClipboardCheck,
     to: "/worklists",
-    keywords: "critical results read-back medication due pharmacy tasks shift handoff sbar",
+    keywords:
+      "task list critical results read-back medication administration due pharmacy tasks shift handoff sbar",
   },
   {
     id: "physician",
@@ -267,7 +259,7 @@ export const ROLES: RoleConfig[] = [
     role: "RN",
     label: "Registered Nurse",
     staff: "RN",
-    modules: ["status-board", "worklists", "tasks", "beds", "census", "pharmacy", "lab"],
+    modules: ["status-board", "worklists", "beds", "census", "pharmacy", "lab"],
   },
   {
     role: "MD",

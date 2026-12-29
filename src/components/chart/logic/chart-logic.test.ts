@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { VITAL_INFO, vitalFlag, type VitalsReading } from "@/lib/vitals";
-import { buildDoses } from "@/lib/worklists";
+import { VITAL_INFO, lastVitals, vitalFlag, type VitalsReading } from "@/lib/vitals";
+import { buildDoses, type CriticalResult } from "@/lib/worklists";
+import type { MedOrderRow } from "../types";
 import { CHART_TABS, placeFromHash, SEARCH_PLACE } from "../tabs";
 import { alert, lab, med, patient, scan } from "./fixtures";
 import {
@@ -12,6 +13,8 @@ import {
   marSections,
   medState,
   nextDue,
+  orderState,
+  orderStatusText,
   parseFrequency,
   slotDoses,
   statusText,
@@ -208,20 +211,13 @@ describe("vital sign trends", () => {
     chief_complaint: "Fever",
     diagnosis: null,
   };
-  it("covers the stay by the hour, ends on the current reading and never starts before admission", () => {
-    const latest = {
-      hr: 1,
-      sys: 1,
-      dia: 1,
-      spo2: 1,
-      rr: 1,
-      tempF: 1,
-      at: new Date(T("12:30")).toISOString(),
-    };
+  it("covers the stay by the hour, ends on the last reading and never starts before admission", () => {
+    const latest = lastVitals(p as never, T("12:30"));
     const s = vitalsSeries(p as never, T("12:30"), 24, latest);
     expect(s[0].at).toBe("2026-12-22T08:00:00.000Z");
     expect(s[s.length - 1]).toBe(latest);
-    expect(s.length).toBe(6);
+    expect(latest?.at).toBe("2026-12-22T12:00:00.000Z");
+    expect(s.length).toBe(5);
     expect(vitalsSeries(p as never, T("12:30"), 2, latest)).toHaveLength(3);
   });
   it("caps the stay at 72 hours", () => {
@@ -345,6 +341,60 @@ describe("administration record", () => {
       expect(mine).toBe(row?.dueAt ?? null);
     }
   });
+  it("agrees with the nursing worklist on the first dose, stopped orders and the end of a course", () => {
+    const both = (o: Partial<MedOrderRow>, now: string, given: string[] = []) => {
+      const m = med(o);
+      const order = { ...m, mrn: "MRN-1", patient_mrn: "MRN-1", created_at: m.created_at! };
+      const repeats = given.map((g) => repeat(g));
+      const [row] = buildDoses([order], [], repeats, T(now));
+      const next = dosesFor(m, T(now), T("23:59"), { ...ctx, repeats }).find((d) =>
+        ["due", "not-charted", "unverified"].includes(d.state),
+      );
+      return [next?.t ?? null, row?.dueAt ?? null];
+    };
+    const first = { administered_at: null };
+    // Ordered at 09:50: the first dose is due at 10:50, for every frequency but as needed.
+    for (const frequency of ["Q8H", "Once", "Infusion", null])
+      for (const status of ["Approved", "Dispensed", "PENDING_PHARMACY"])
+        expect(both({ ...first, status, frequency }, "10:00")).toEqual([T("10:50"), T("10:50")]);
+    expect(both({ ...first, status: "Approved" }, "13:00")).toEqual([T("10:50"), T("10:50")]);
+    expect(both({ ...first, status: "Approved", frequency: "Q6H PRN" }, "10:00")).toEqual([
+      null,
+      null,
+    ]);
+    expect(both({ frequency: "Q4H" }, "11:00")).toEqual([T("14:00"), T("14:00")]);
+    expect(both({ frequency: "Q4H", stopped_at: "2026-12-22T10:30:00Z" }, "11:00")).toEqual([
+      null,
+      null,
+    ]);
+    expect(both({ frequency: "Q4H", duration: "2 doses" }, "11:00")).toEqual([
+      T("14:00"),
+      T("14:00"),
+    ]);
+    expect(both({ frequency: "Q4H", duration: "2 doses" }, "15:00", ["14:00"])).toEqual([
+      null,
+      null,
+    ]);
+  });
+  it("shows no later dose for a stopped drug, but when it was stopped", () => {
+    const m = med({ frequency: "Q4H", stopped_at: "2026-12-22T12:00:00Z", stopped_by: "Dr. A" });
+    expect(dosesFor(m, T("15:30"), T("23:00"), ctx)).toEqual([
+      { t: T("10:00"), state: "given" },
+      { t: T("12:00"), state: "stopped" },
+    ]);
+    expect(nextDue(m, T("15:30"), ctx)).toBeNull();
+    expect(orderState(m)).toBe("stopped");
+    expect(orderStatusText(m)).toMatch(/^Stopped .*by Dr\. A$/);
+    expect(marSections([m]).stopped).toEqual([m]);
+  });
+  it("ends the calculated doses with the course", () => {
+    const hours = (duration: string) =>
+      dosesFor(med({ frequency: "Q4H", duration }), T("11:00"), T("23:59"), ctx).map((d) =>
+        new Date(d.t).getUTCHours(),
+      );
+    expect(hours("3 doses")).toEqual([10, 14, 18]);
+    expect(hours("30 days")).toEqual([10, 14, 18, 22]);
+  });
   it("still calls a dose due within the grace hour", () => {
     expect(dosesFor(med({ frequency: "Q4H" }), T("14:59"), T("15:00"), ctx)[1].state).toBe("due");
   });
@@ -408,6 +458,7 @@ describe("tasks", () => {
     imaging: [],
     repeats: [],
     alerts: [],
+    criticals: [],
     now: T("17:00"),
     discharged: false,
   };
@@ -432,6 +483,28 @@ describe("tasks", () => {
       ["check-m1", T("18:00")],
       ["due-m1", T("22:00")],
     ]);
+  });
+  it("asks for a critical result to be acknowledged before anything else", () => {
+    const t = buildTasks({
+      ...base,
+      meds: [med({ id: "h", status: "HELD_SAFETY_REVIEW" })],
+      criticals: [
+        {
+          result_kind: "lab",
+          result_id: "k",
+          mrn: "MRN-1",
+          test_name: "Potassium",
+          result_text: "6.9 mmol/L",
+          resulted_at: "2026-12-22T16:50:00Z",
+        } as CriticalResult,
+      ],
+    });
+    expect(t.map((x) => x.id)).toEqual(["critical-k", "held-h"]);
+    expect(t[0]).toMatchObject({
+      title: "Acknowledge critical result: Potassium 6.9 mmol/L",
+      urgent: true,
+      due: T("17:20"),
+    });
   });
   it("lists nothing after discharge", () => {
     expect(buildTasks({ ...base, discharged: true, meds: [med()] })).toEqual([]);

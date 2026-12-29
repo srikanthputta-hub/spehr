@@ -1,6 +1,7 @@
 import { careProfileFor } from "@/lib/clinical-scenarios";
 import { useChart } from "@/components/chart/chart-context";
 import { DataGate } from "@/components/chart/DataGate";
+import { SuggestedNote } from "@/components/chart/WidgetHeader";
 
 const MICRO = /culture|urinalysis|urine wbc|gram stain|\bpcr\b|influenza|covid|difficile/i;
 
@@ -27,16 +28,21 @@ export function MicrobiologyList() {
   );
 }
 
+/** No diet or activity order is stored; what the care plan suggests is shown as that. */
 export function DietActivity() {
   const care = careProfileFor(useChart().patient);
   return (
-    <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 py-2 text-[13px]">
-      <dt className="text-muted-foreground">Diet</dt>
-      <dd data-testid="diet">{care.diet}</dd>
-      <dt className="text-muted-foreground">Activity</dt>
-      <dd>{care.activity}</dd>
-      <dt className="text-muted-foreground">Precautions</dt>
-      <dd>{care.precautions}</dd>
-    </dl>
+    <>
+      <p className="px-3 pt-2 text-[13px] text-muted-foreground">Not charted: no order on file.</p>
+      <SuggestedNote />
+      <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 pb-2 pt-1 text-[13px]">
+        <dt className="text-muted-foreground">Diet</dt>
+        <dd data-testid="diet">{care.diet}</dd>
+        <dt className="text-muted-foreground">Activity</dt>
+        <dd>{care.activity}</dd>
+        <dt className="text-muted-foreground">Precautions</dt>
+        <dd>{care.precautions}</dd>
+      </dl>
+    </>
   );
 }

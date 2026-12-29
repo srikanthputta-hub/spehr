@@ -8,8 +8,8 @@
  * (Demographics, CC, HPI, PMH/PSH, Allergies/Meds, Family Hx).
  */
 import { ALL_STAFF } from "@/lib/medical-staff";
+import { allergyStatus } from "@/lib/allergies";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
-import { bannerAllergies } from "@/lib/patient-banner";
 import {
   ageFromDob,
   dobForAge,
@@ -156,8 +156,8 @@ export interface IntakeRecord {
 
   // Section 5 — Allergies & Current Meds
   drugAllergies: IntakeAllergy[];
-  /** Somebody asked and there are none. Without it an empty list means that nobody asked. */
-  noKnownDrugAllergies?: boolean;
+  /** Asked, and there are none. An empty list alone only means that nothing was entered. */
+  noDrugAllergies?: boolean;
   envAllergies: string[];
   currentMeds: IntakeMed[];
 
@@ -416,7 +416,7 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
           },
         ]
       : [],
-    noKnownDrugAllergies: !allergic,
+    noDrugAllergies: !allergic,
     envAllergies: pickN(ENV_ALLERGY_OPTIONS, rngInt(0, 2)) as unknown as string[],
     currentMeds: medSeeds,
     familyConditions: family.conditions,
@@ -430,13 +430,13 @@ export function autoFillIntake(seed?: Partial<IntakeRecord>): IntakeRecord {
  * what `patients.allergies` holds; a missing value there reads "Not recorded".
  */
 export function intakeDrugAllergies(
-  rec: Pick<IntakeRecord, "drugAllergies" | "noKnownDrugAllergies">,
+  rec: Pick<IntakeRecord, "drugAllergies" | "noDrugAllergies">,
 ): string | null {
   const listed = (rec.drugAllergies ?? [])
     .filter((a) => a.name?.trim())
     .map((a) => (a.reaction?.trim() ? `${a.name.trim()} (${a.reaction.trim()})` : a.name.trim()));
   if (listed.length > 0) return listed.join("; ");
-  return rec.noKnownDrugAllergies ? "NKDA" : null;
+  return rec.noDrugAllergies ? "NKDA" : null;
 }
 
 /** The chart columns an intake record can be rebuilt from. */
@@ -518,11 +518,11 @@ export function intakeFromPatientRow(p: IntakePatientRow): IntakeRecord {
     chronicIllnesses: listOf(p.past_medical_history),
     priorSurgeries: p.past_surgical_history ?? "",
     pastHospitalizations: p.past_hospitalizations ?? "",
+    noDrugAllergies: allergyStatus(p, []).state === "none",
     drugAllergies: listOf(p.allergies, /;/).map((a) => {
       const m = a.match(/^(.*?)\s*\(([^)]+)\)$/);
       return { name: m ? m[1] : a, reaction: m ? m[2] : "" };
     }),
-    noKnownDrugAllergies: bannerAllergies(p.allergies).tone === "clear",
     envAllergies: listOf(p.environmental_allergies),
     currentMeds: listOf(p.current_medications, /;/).map((name) => ({ name, dose: "", freq: "" })),
     familyNotes: familyHistoryItems(p.family_history).join(". "),

@@ -3,6 +3,7 @@
  * read-back must contain, which checks a discharge needs, and the wording of a shift handoff. Reading and writing is in
  * worklist-data.ts.
  */
+import { formatDateTime } from "./format";
 import { FLAG_TEXT, VITAL_INFO, vitalFlag, vitalValue, type VitalKey } from "./vitals";
 import type { VitalsReading } from "./vitals";
 
@@ -163,6 +164,36 @@ export function courseEnded(
 
 /** The first dose is due this long after the order. */
 export const FIRST_DOSE_MINUTES = 60;
+
+/**
+ * When the first dose of an order is due: the one rule for the nursing worklist and the chart's administration record.
+ * Null once it is given, and for an order that is not to be given or is given only as needed. An order waiting for the
+ * pharmacist has a time too, because the wait does not move it; it still cannot be given.
+ */
+export function firstDoseDue(o: {
+  status: string | null;
+  frequency: string | null;
+  created_at: string | null;
+  stopped_at?: string | null;
+}): number | null {
+  const stage = orderStage(o.status);
+  if (o.stopped_at || (stage !== "ready" && stage !== "unverified")) return null;
+  if (parseFrequency(o.frequency)?.kind === "prn") return null;
+  const ordered = Date.parse(o.created_at ?? "");
+  return Number.isNaN(ordered) ? null : ordered + FIRST_DOSE_MINUTES * MINUTE;
+}
+
+/** Does an order still ask for a dose at `at`? Not once it is stopped, its course is over or its last dose is given. */
+export function wantsDoseAt(
+  o: { stopped_at?: string | null; duration?: string | null; administered_at: string | null },
+  /** Doses recorded so far, the first one included. */
+  dosesGiven: number,
+  at: number,
+): boolean {
+  if (o.stopped_at) return false;
+  const doses = Number(/(\d+)\s*dose/i.exec(o.duration ?? "")?.[1] ?? Infinity);
+  return dosesGiven < doses && !courseEnded(o.duration, o.administered_at, at);
+}
 /** A repeat dose may be given this long before it is due, not earlier. */
 export const EARLY_DOSE_MINUTES = 60;
 /** Repeat doses due later than this are counted, not listed. */
@@ -216,7 +247,7 @@ export function buildDoses(
   const rows: DoseRow[] = [];
   for (const o of orders) {
     const stage = orderStage(o.status);
-    if (stage === "inactive") continue;
+    if (stage === "inactive" || (stage !== "given" && o.stopped_at)) continue;
     const mrn = orderMrn(o);
     const name = orderName(o);
     const schedule = parseFrequency(o.frequency);
@@ -234,12 +265,12 @@ export function buildDoses(
     };
 
     if (stage === "given") {
-      if (o.stopped_at || (schedule && schedule.kind !== "interval")) continue;
-      const doses = Number(/(\d+)\s*dose/i.exec(o.duration ?? "")?.[1] ?? Infinity);
-      if (1 + given.filter((g) => g.medication_order_id === o.id).length >= doses) continue;
+      if (schedule && schedule.kind !== "interval") continue;
+      const count = 1 + given.filter((g) => g.medication_order_id === o.id).length;
       const first = o.administered_at ? Date.parse(o.administered_at) : NaN;
       const last = Math.max(Number.isNaN(first) ? 0 : first, lastGiven.get(o.id) ?? 0);
       if (!schedule || !last) {
+        if (!wantsDoseAt(o, count, now)) continue;
         rows.push({
           ...base,
           key: `${o.id}:next`,
@@ -253,7 +284,7 @@ export function buildDoses(
         continue;
       }
       const dueAt = last + schedule.hours * HOUR;
-      if (courseEnded(o.duration, o.administered_at, dueAt)) continue;
+      if (!wantsDoseAt(o, count, dueAt)) continue;
       rows.push({
         ...base,
         key: `${o.id}:${dueAt}`,
@@ -278,10 +309,7 @@ export function buildDoses(
       ...base,
       key: `${o.id}:first`,
       kind: "first",
-      dueAt:
-        stage === "held" || stage === "rejected" || stage === "home" || schedule?.kind === "prn"
-          ? null
-          : Date.parse(o.created_at) + FIRST_DOSE_MINUTES * MINUTE,
+      dueAt: firstDoseDue(o),
       blocked: reason,
       group:
         stage === "unverified" && !alert ? "unverified" : reason ? "not-for-administration" : "due",
@@ -291,6 +319,15 @@ export function buildDoses(
   return rows.sort(
     (a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity) || (a.key < b.key ? -1 : 1),
   );
+}
+
+/**
+ * The doses that can be recorded together: those of one patient only. Ticking a dose of somebody else starts a new
+ * selection, so one confirmation can never cover two patients.
+ */
+export function toggleDose(selected: DoseRow[], dose: DoseRow): DoseRow[] {
+  if (selected.some((d) => d.key === dose.key)) return selected.filter((d) => d.key !== dose.key);
+  return [...selected.filter((d) => d.mrn === dose.mrn), dose];
 }
 
 /* --------------------------------------------------- tasks --------------------------------------------------- */
@@ -490,7 +527,7 @@ export interface SbarInput {
   sex: string | null;
   complaint: string;
   diagnosis: string | null;
-  codeStatus: string | null;
+  codeStatus: string;
   history: string | null;
   allergies: string;
   admitted: string;
@@ -541,7 +578,7 @@ export function buildSbar(p: SbarInput): Sbar {
   return {
     situation: [
       `${who ? `${who}, ` : ""}${p.complaint || "no presenting complaint recorded"}`,
-      `Code status: ${p.codeStatus || "not recorded"}`,
+      `Code status: ${p.codeStatus}`,
     ],
     background: [
       `Diagnosis: ${p.diagnosis || "not recorded"}`,
@@ -550,7 +587,9 @@ export function buildSbar(p: SbarInput): Sbar {
       `Admitted ${p.admitted}${p.targetDischarge ? `, target discharge ${p.targetDischarge}` : ""}`,
     ],
     assessment: [
-      vitals ? `Vital signs: ${vitals}` : "Vital signs: no reading",
+      p.vitals
+        ? `Vital signs at ${formatDateTime(p.vitals.at)}: ${vitals}`
+        : "Vital signs: no reading",
       p.criticals.length
         ? `Critical results not acknowledged: ${p.criticals.map((c) => c.text).join("; ")}`
         : "No unacknowledged critical results",

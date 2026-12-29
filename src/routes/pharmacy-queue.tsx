@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { chartAllergies, type ChartAllergies } from "@/lib/chart-allergies";
+import { allergyStatus, type AllergyStatus } from "@/lib/allergies";
 import { isReason } from "@/lib/order-basket";
 import { MED_STATUSES, canVerify, medOrderState, medStatusLabel } from "@/lib/order-status";
 import {
@@ -200,7 +200,7 @@ function PharmacyQueue() {
   const [nowTs, setNowTs] = useState<number>(Date.now());
 
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [allergies, setAllergies] = useState<ChartAllergies | null>(null);
+  const [allergies, setAllergies] = useState<AllergyStatus | null>(null);
   const [contextState, setContextState] = useState<"loading" | "ready" | "failed">("loading");
   const [contextAttempt, setContextAttempt] = useState(0);
   const [acting, setActing] = useState(false);
@@ -541,7 +541,13 @@ function PharmacyQueue() {
         return;
       }
       setPatient(p.data);
-      setAllergies(chartAllergies(a.data ?? [], p.data));
+      setAllergies(
+        allergyStatus(
+          p.data ?? {},
+          // A row that was withdrawn is not an allergy; a row without a status still is.
+          (a.data ?? []).filter((r) => !/inactive|resolved|refuted|error/i.test(r.status ?? "")),
+        ),
+      );
       setContextState("ready");
     })();
     return () => {
@@ -951,7 +957,7 @@ function AllergyLine({
   onRetry,
 }: {
   state: "loading" | "ready" | "failed";
-  allergies: ChartAllergies | null;
+  allergies: AllergyStatus | null;
   onRetry: () => void;
 }) {
   if (state === "failed")
@@ -965,9 +971,7 @@ function AllergyLine({
   if (allergies.state === "recorded")
     return (
       <p className="mt-1 text-sm font-semibold text-red-700">
-        {allergies.items
-          .map((a) => (a.reaction ? `${a.substance} (${a.reaction})` : a.substance))
-          .join(", ")}
+        {allergies.items.map((a) => (a.reaction ? `${a.name} (${a.reaction})` : a.name)).join(", ")}
       </p>
     );
   return (

@@ -96,12 +96,14 @@ export interface NarrativePatient {
   past_surgical_history?: string | null;
   /** Primary care follow-up clinician, if any. */
   primary_care_physician?: string | null;
+  /** Allergies as written on the patient record; "NKDA" here is the only way to say there are none. */
+  allergies?: string | null;
 }
 
 /**
  * Structured allergy row, mapped 1:1 to a FHIR AllergyIntolerance resource
- * (or the local `allergies` table). The narrative builder will NEVER print
- * "No known drug allergies" unless this array is explicitly empty.
+ * (or the local `allergies` table). An empty array is not "none": the narrative
+ * prints "No known drug allergies" only when the patient record says so.
  */
 export interface NarrativeAllergy {
   substance?: string | null;
@@ -798,7 +800,12 @@ export function buildDischargeMarkdown(
 
   lines.push("**Allergies**");
   if (allergies.length === 0) {
-    lines.push("- NKDA — No known drug allergies.");
+    const written = (patient.allergies ?? "").trim();
+    lines.push(
+      /^(nkda|nka|none|no known)\b/i.test(written)
+        ? "- NKDA — No known drug allergies."
+        : `- ${written || "Not recorded."}`,
+    );
   } else {
     for (const a of allergies) {
       const sub = (a.substance ?? "").trim() || "Unspecified substance";

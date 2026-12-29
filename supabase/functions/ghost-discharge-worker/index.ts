@@ -601,6 +601,7 @@ async function buildSummaryForMrn(
     past_medical_history: patient.past_medical_history ?? null,
     past_surgical_history: patient.past_surgical_history ?? null,
     primary_care_physician: patient.primary_care_physician ?? null,
+    allergies: patient.allergies ?? null,
   };
 
   // H7: the clinician's own typed discharge note (when present) is woven

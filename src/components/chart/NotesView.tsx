@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { differentialNote } from "@/lib/clinical-scenarios";
 import { formatDateTime } from "@/lib/format";
 import { useChart } from "@/components/chart/chart-context";
+import { signatureOf } from "@/components/chart/logic/notes";
 import { DataGate } from "@/components/chart/DataGate";
 import { pendingStore } from "@/components/chart/pending-store";
 import { panelClass } from "@/components/chart/styles";
@@ -25,13 +26,16 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
     const snapshotContent = content.trim();
     pendingStore.add({
       label: `${snapshotType} note`,
-      commit: async () => {
+      commit: async (signer) => {
         const { error } = await supabase.from("provider_notes").insert({
           patient_mrn: mrn,
           note_type: snapshotType,
           content: snapshotContent,
-          author_name: "Sarah Jenkins",
-          author_role: "RN, BSN",
+          author_name: signer.name,
+          author_role: signer.role,
+          author_id: signer.name,
+          created_by_type: "human",
+          signed_at: new Date().toISOString(),
         });
         if (error) throw error;
         notes.reload();
@@ -116,30 +120,33 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
         >
           {(rows) => (
             <div className="space-y-2">
-              {rows.map((n) => (
-                <article key={n.id} className={`${panelClass} p-3`}>
-                  <header className="flex items-center justify-between border-b border-border pb-1.5 mb-1.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="rounded bg-primary text-primary-foreground px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
-                        {n.note_type ?? "Note"}
-                      </span>
-                      <span className="text-[13px] font-semibold text-foreground truncate">
-                        {n.author_name ?? "Unknown"}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {n.author_role ?? ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono shrink-0">
-                      <ShieldCheck className="h-3 w-3 text-success" />
-                      Signed {formatDateTime(n.signed_at)}
-                    </div>
-                  </header>
-                  <p className="text-[13px] text-foreground whitespace-pre-wrap leading-relaxed">
-                    {n.content}
-                  </p>
-                </article>
-              ))}
+              {rows.map((n) => {
+                const { signed, author } = signatureOf(n);
+                return (
+                  <article key={n.id} className={`${panelClass} p-3`}>
+                    <header className="flex items-center justify-between border-b border-border pb-1.5 mb-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="rounded bg-primary text-primary-foreground px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                          {n.note_type ?? "Note"}
+                        </span>
+                        <span className="text-[13px] font-semibold text-foreground truncate">
+                          {author}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {n.author_role ?? ""}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono shrink-0">
+                        {signed && <ShieldCheck className="h-3 w-3 text-success" />}
+                        {signed ? `Signed ${formatDateTime(n.signed_at)}` : "Not signed"}
+                      </div>
+                    </header>
+                    <p className="text-[13px] text-foreground whitespace-pre-wrap leading-relaxed">
+                      {n.content}
+                    </p>
+                  </article>
+                );
+              })}
             </div>
           )}
         </DataGate>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -6,9 +6,16 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
 import { formatTime } from "@/lib/format";
-import { giveDose, patientName, type Actor, type UnitPatient } from "@/lib/worklist-data";
-import { DOSE_HORIZON_HOURS, type DoseRow } from "@/lib/worklists";
+import {
+  giveDose,
+  patientName,
+  type Actor,
+  type UnitData,
+  type UnitPatient,
+} from "@/lib/worklist-data";
+import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
 import { DueBadge, Panel, TD, TH } from "./parts";
 
@@ -34,13 +41,18 @@ function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
 
 function GiveDialog({
   doses,
-  patients,
+  patient,
+  mrn,
+  charted,
   nurse,
   onClose,
   onDone,
 }: {
+  /** Doses of one patient. */
   doses: DoseRow[];
-  patients: Patients;
+  patient: UnitPatient | undefined;
+  mrn: string;
+  charted: ChartedAllergy[];
   nurse: Actor;
   onClose: () => void;
   onDone: () => void;
@@ -49,6 +61,7 @@ function GiveDialog({
   const [failed, setFailed] = useState<Array<{ key: string; text: string }>>([]);
   const [given, setGiven] = useState<Set<string>>(new Set());
   const left = doses.filter((d) => !given.has(d.key));
+  const allergies = patient ? allergyStatus(patient, charted) : null;
 
   const give = async () => {
     setBusy(true);
@@ -79,7 +92,7 @@ function GiveDialog({
   return (
     <ModalDialog
       title={`Record ${left.length} dose${left.length === 1 ? "" : "s"} as given`}
-      description="A recorded dose cannot be undone here. Check each patient's wristband first."
+      description="A recorded dose cannot be undone here. Check the patient's wristband first."
       size="lg"
       onClose={onClose}
       footer={
@@ -93,19 +106,19 @@ function GiveDialog({
         </>
       }
     >
+      <p className="mb-2 text-sm" data-testid="dose-patient">
+        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · MRN {mrn} · Room{" "}
+        {patient?.room ?? "—"}
+        <span className={cn("block", allergies?.state !== "none" && "font-semibold text-critical")}>
+          Allergies: {allergies?.text ?? "not read"}
+        </span>
+      </p>
       <ul className="divide-y divide-border rounded-md border border-border">
-        {left.map((d) => {
-          const p = patients.get(d.mrn);
-          return (
-            <li key={d.key} className="px-3 py-2 text-sm">
-              <span className="font-semibold">{p ? patientName(p) : d.mrn}</span>, room{" "}
-              {p?.room ?? "—"}
-              <div>
-                {d.medication} <span className="text-muted-foreground">{d.detail}</span>
-              </div>
-            </li>
-          );
-        })}
+        {left.map((d) => (
+          <li key={d.key} className="px-3 py-2 text-sm">
+            {d.medication} <span className="text-muted-foreground">{d.detail}</span>
+          </li>
+        ))}
       </ul>
       {failed.length > 0 && (
         <div
@@ -128,6 +141,7 @@ function GiveDialog({
 export function MedicationWorklist({
   doses,
   patients,
+  charted,
   actor,
   canGive,
   now,
@@ -135,28 +149,26 @@ export function MedicationWorklist({
 }: {
   doses: DoseRow[];
   patients: Patients;
+  /** The allergies table for these patients. */
+  charted: UnitData["charted"];
   actor: Actor;
   /** Why this person may not record doses, or null. */
   canGive: string | null;
   now: number;
   onChanged: () => void;
 }) {
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [ticked, setTicked] = useState<DoseRow[]>([]);
   const [confirming, setConfirming] = useState<DoseRow[] | null>(null);
   const due = doses.filter((d) => d.group === "due");
   const later = doses.filter((d) => d.group === "later").length;
   const never = doses.filter((d) => d.group === "not-for-administration");
   const givable = due.filter((d) => !d.blocked);
   // A dose that was ticked and has since been held or given drops out by itself.
-  const chosen = useMemo(() => givable.filter((d) => ticked.has(d.key)), [givable, ticked]);
+  const isTicked = (d: DoseRow) => ticked.some((t) => t.key === d.key);
+  const chosen = givable.filter(isTicked);
+  const patientMrn = chosen[0]?.mrn;
+  const ofPatient = givable.filter((d) => d.mrn === patientMrn);
   const overdue = due.filter((d) => d.dueAt !== null && now > d.dueAt).length;
-
-  const toggle = (key: string) =>
-    setTicked((s) => {
-      const next = new Set(s);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
 
   return (
     <div className="space-y-4">
@@ -198,14 +210,17 @@ export function MedicationWorklist({
               <thead className="border-b border-border bg-muted/50">
                 <tr>
                   <th className={TH}>
+                    {/* Doses are recorded for one patient at a time, so this needs one ticked first. */}
                     <input
                       type="checkbox"
-                      aria-label="Select every dose that can be given"
-                      disabled={!!canGive || givable.length === 0}
-                      checked={givable.length > 0 && chosen.length === givable.length}
-                      onChange={(e) =>
-                        setTicked(new Set(e.target.checked ? givable.map((d) => d.key) : []))
+                      aria-label={
+                        patientMrn
+                          ? `Select every dose of ${patientMrn} that can be given`
+                          : "Select a dose first to select every dose of that patient"
                       }
+                      disabled={!!canGive || !patientMrn}
+                      checked={!!patientMrn && chosen.length === ofPatient.length}
+                      onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
                     />
                   </th>
                   <th className={TH}>Due</th>
@@ -228,8 +243,8 @@ export function MedicationWorklist({
                         type="checkbox"
                         aria-label={`Select ${d.medication} for ${d.mrn}`}
                         disabled={!!canGive || !!d.blocked}
-                        checked={!d.blocked && ticked.has(d.key)}
-                        onChange={() => toggle(d.key)}
+                        checked={!d.blocked && isTicked(d)}
+                        onChange={() => setTicked(toggleDose(chosen, d))}
                       />
                     </td>
                     <td className={TD}>
@@ -299,11 +314,13 @@ export function MedicationWorklist({
       {confirming && (
         <GiveDialog
           doses={confirming}
-          patients={patients}
+          mrn={confirming[0].mrn}
+          patient={patients.get(confirming[0].mrn)}
+          charted={charted.filter((c) => c.mrn === confirming[0].mrn)}
           nurse={actor}
           onClose={() => {
             setConfirming(null);
-            setTicked(new Set());
+            setTicked([]);
           }}
           onDone={onChanged}
         />

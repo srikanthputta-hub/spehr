@@ -1,7 +1,24 @@
 import { ModalDialog } from "@/components/common/ModalDialog";
+import { useBasket } from "@/components/orders/basket-store";
 import { OrderBasket } from "@/components/orders/OrderBasket";
+import { formatDate } from "@/lib/format";
 import type { SignOptions, SignResult } from "@/lib/order-basket";
 import type { OrderPatient } from "@/lib/order-placement";
+
+/** Who the orders are for: two identifiers and the allergies, before anything is signed. */
+function OrderedFor({ patient }: { patient: OrderPatient }) {
+  const { chart, chartError } = useBasket(patient.mrn);
+  const dob = !chart ? (chartError ? "not read" : "reading…") : formatDate(chart.dob);
+  return (
+    <p className="mb-3 text-sm text-foreground" data-testid="ordered-for">
+      <strong>{patient.name}</strong> · MRN {patient.mrn} · Born {dob} ·{" "}
+      <span className={chart?.hasAllergies ? "font-semibold text-critical" : undefined}>
+        Allergies:{" "}
+        {chart?.allergies ?? (chartError ? "could not be read, check the chart" : "reading…")}
+      </span>
+    </p>
+  );
+}
 
 /** The order basket in a window. Closing it keeps unsigned orders. */
 export function OrdersDialog({
@@ -31,6 +48,7 @@ export function OrdersDialog({
       size="4xl"
       onClose={onClose}
     >
+      <OrderedFor patient={patient} />
       <OrderBasket patient={patient} medStatus={medStatus} onSigned={onSigned} inDialog />
     </ModalDialog>
   );

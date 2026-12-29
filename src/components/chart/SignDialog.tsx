@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { PenLine, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { useShell } from "@/components/shell/shell-context";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { pendingStore, usePendingChanges } from "@/components/chart/pending-store";
 
 /** Commits every unsigned change after the clinician's PIN. */
 export function SignDialog({ onClose }: { onClose: () => void }) {
   const pending = usePendingChanges();
+  const { role, staffName } = useShell();
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
@@ -20,7 +22,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
     let ok = 0;
     for (const it of pendingStore.get()) {
       try {
-        await it.commit();
+        await it.commit({ name: staffName, role: role.label });
         pendingStore.remove(it.id);
         ok++;
       } catch (e) {
@@ -44,7 +46,11 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
       <div className="space-y-3">
         <p className="text-[13px] text-muted-foreground">
           Enter your 4-digit clinician PIN to permanently sign and save the following unsigned
-          change{pending.length === 1 ? "" : "s"}:
+          change{pending.length === 1 ? "" : "s"} as{" "}
+          <strong className="text-foreground">
+            {staffName} ({role.label})
+          </strong>
+          :
         </p>
         <ul className="divide-y divide-border rounded border border-border bg-muted text-[12px]">
           {pending.map((p) => (

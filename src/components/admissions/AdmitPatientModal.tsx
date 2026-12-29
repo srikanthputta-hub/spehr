@@ -542,15 +542,13 @@ export function AdmitPatientModal({
               {intake.drugAllergies.length === 0 && (
                 <>
                   <p className="text-[11px] text-muted-foreground italic">
-                    {intake.noKnownDrugAllergies
-                      ? "No known drug allergies (NKDA)"
-                      : "Not recorded"}
+                    {intake.noDrugAllergies ? "No known drug allergies (NKDA)" : "Not recorded"}
                   </p>
                   <label className="flex w-fit items-center gap-1.5 text-xs">
                     <input
                       type="checkbox"
-                      checked={!!intake.noKnownDrugAllergies}
-                      onChange={(e) => patch({ noKnownDrugAllergies: e.target.checked })}
+                      checked={!!intake.noDrugAllergies}
+                      onChange={(e) => patch({ noDrugAllergies: e.target.checked })}
                       className="accent-[var(--teal)]"
                     />
                     Patient was asked: no known drug allergies
@@ -611,8 +609,8 @@ export function AdmitPatientModal({
                 type="button"
                 onClick={() =>
                   patch({
+                    noDrugAllergies: false,
                     drugAllergies: [...intake.drugAllergies, { name: "", reaction: "" }],
-                    noKnownDrugAllergies: false,
                   })
                 }
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"

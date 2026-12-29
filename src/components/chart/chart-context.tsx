@@ -14,11 +14,11 @@ import {
 } from "react";
 import type { CdsSuggestionRow } from "@/components/patient/CdsProtocolModal";
 import { setResolverFor } from "@/hooks/useCdsSuggestionsWatcher";
-import { currentVitals, useVitalsClock } from "@/hooks/useVitals";
+import { useVitalsClock } from "@/hooks/useVitals";
 import { supabase } from "@/integrations/supabase/client";
 import { CARE_GAPS_CONSUMER, loadCareGapsForMrn, type CareGapResult } from "@/lib/care-gaps";
 import { useProblemList, type Problem } from "@/lib/problem-list";
-import type { VitalsReading } from "@/lib/vitals";
+import { lastVitals, type VitalsReading } from "@/lib/vitals";
 import { loadValueSetUses } from "@/lib/value-set-uses";
 import type {
   AlertRow,
@@ -164,9 +164,8 @@ export function ChartProvider({
     () =>
       supabase
         .from("medication_orders")
-        .select(
-          "id, medication_name, drug_name, medication, dose, route, frequency, status, administered_at, approved_at, dispensed_at, administered_by, verified_by, ordering_physician, created_at",
-        )
+        // "*": duration and stopped_at exist only once their migrations are applied.
+        .select("*")
         .or(`patient_id.eq.${id},patient_mrn.eq.${mrn},mrn.eq.${mrn}`)
         .order("created_at", { ascending: false })
         .then(({ data, error }) => ({
@@ -290,7 +289,7 @@ export function useChartVitals(): { now: number; latest: VitalsReading | null } 
   const { patient, dischargedAt } = useChart();
   const clock = useVitalsClock();
   const now = dischargedAt === null ? clock : Math.min(clock, dischargedAt);
-  return useMemo(() => ({ now, latest: currentVitals(patient, now) }), [patient, now]);
+  return useMemo(() => ({ now, latest: lastVitals(patient, now) }), [patient, now]);
 }
 
 /** The time now, once a minute: enough for dose times, and it does not redraw the grid every four seconds. */

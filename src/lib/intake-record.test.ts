@@ -16,7 +16,7 @@ describe("drug allergies on the admission form", () => {
   });
 
   it("are NKDA only when the patient was asked", () => {
-    const rec = { ...blankIntake(), noKnownDrugAllergies: true };
+    const rec = { ...blankIntake(), noDrugAllergies: true };
     expect(intakeDrugAllergies(rec)).toBe("NKDA");
     expect(intakeToSoap(rec)).toContain("NKDA");
   });
@@ -28,7 +28,7 @@ describe("drug allergies on the admission form", () => {
       { name: " ", reaction: "Rash" },
     ];
     // An entry wins over a tick left on.
-    expect(intakeDrugAllergies({ drugAllergies, noKnownDrugAllergies: true })).toBe(
+    expect(intakeDrugAllergies({ drugAllergies, noDrugAllergies: true })).toBe(
       "Penicillin (Hives); Sulfa",
     );
   });
@@ -44,7 +44,7 @@ describe("drug allergies on the admission form", () => {
   it("are answered by the simulated patient of auto-fill", () => {
     for (let i = 0; i < 30; i++) {
       const rec = autoFillIntake();
-      expect(!!rec.noKnownDrugAllergies).toBe(rec.drugAllergies.length === 0);
+      expect(!!rec.noDrugAllergies).toBe(rec.drugAllergies.length === 0);
     }
   });
 });

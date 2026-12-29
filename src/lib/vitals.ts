@@ -114,15 +114,34 @@ export function vitalsAt(p: VitalsPatient | null | undefined, time: number): Vit
 
 const HOUR = 3_600_000;
 
-/** Flowsheet columns, oldest first: hourly readings ending at `now`, starting no earlier than admission. */
+/**
+ * The time of the last reading at `now`: vital signs are taken on the hour, and once at admission. Null before the
+ * patient arrives.
+ */
+function lastReadingAt(p: VitalsPatient, now: number): number | null {
+  const admitted = admittedAt(p);
+  if (admitted === null) return Math.floor(now / HOUR) * HOUR;
+  return now < admitted ? null : Math.max(admitted, Math.floor(now / HOUR) * HOUR);
+}
+
+/** The last hourly reading, with its own time. This is what every screen shows as the latest vital signs. */
+export function lastVitals(p: VitalsPatient | null | undefined, now: number): VitalsReading | null {
+  const at = p?.mrn ? lastReadingAt(p, now) : null;
+  return at === null ? null : vitalsAt(p, at);
+}
+
+/** Flowsheet columns, oldest first: hourly readings ending at the last one, starting no earlier than admission. */
 export function vitalsTrend(p: VitalsPatient, now: number, hours = 3): VitalsReading[] {
   const admitted = admittedAt(p);
+  const last = lastReadingAt(p, now);
+  if (last === null) return [];
+  const hour = Math.floor(now / HOUR) * HOUR;
   const times: number[] = [];
-  for (let i = hours; i >= 1; i--) times.push(Math.floor((now - i * HOUR) / 60_000) * 60_000);
+  for (let i = hours; i >= 1; i--) times.push(hour - i * HOUR);
   const kept = admitted == null ? times : times.filter((t) => t > admitted);
   // A short stay starts with the admission reading instead of a reading from before the patient arrived.
-  if (admitted != null && kept.length < times.length && admitted < now) kept.unshift(admitted);
-  return [...kept, now].map((t) => vitalsAt(p, t)).filter((r): r is VitalsReading => r !== null);
+  if (admitted != null && kept.length < times.length && admitted < last) kept.unshift(admitted);
+  return [...kept, last].map((t) => vitalsAt(p, t)).filter((r): r is VitalsReading => r !== null);
 }
 
 const band = (v: number, critLow: number, low: number, high: number, critHigh: number) =>
