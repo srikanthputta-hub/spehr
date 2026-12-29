@@ -94,6 +94,7 @@ describe("medication list", () => {
         <MedicationWorklist
           doses={doses}
           patients={new Map()}
+          charted={[]}
           actor={{ name: "Sarah", role: "RN" }}
           canGive={canGive}
           now={NOW}
@@ -105,7 +106,8 @@ describe("medication list", () => {
     expect(nurse).not.toContain("Select Penicillin");
     expect(nurse).toContain("Held for safety review");
     const boxes = (s: string) => s.match(/<input[^>]*>/g) ?? [];
-    expect(boxes(nurse).every((b) => !b.includes("disabled"))).toBe(true);
+    // All of one patient's doses can be ticked only after one of them, so never across patients.
+    expect(boxes(nurse).map((b) => b.includes("disabled"))).toEqual([true, false]);
     expect(boxes(render("Only a nurse")).every((b) => b.includes("disabled"))).toBe(true);
   });
 });

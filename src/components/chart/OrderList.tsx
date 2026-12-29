@@ -28,7 +28,7 @@ export function OrderList() {
         kind: "Medication" as const,
         name: medName(m),
         detail: [m.dose, m.route, m.frequency].filter(Boolean).join(" · "),
-        status: <MedStatusBadge status={m.status} />,
+        status: <MedStatusBadge order={m} />,
         at: m.created_at,
         by: m.ordering_physician,
       })),

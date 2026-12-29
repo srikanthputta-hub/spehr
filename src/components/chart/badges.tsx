@@ -5,8 +5,9 @@ import {
   type ParsedResult,
   type ResultFlag,
 } from "@/components/chart/logic/results";
-import { medState, statusText } from "@/components/chart/logic/mar";
+import { orderState, orderStatusText } from "@/components/chart/logic/mar";
 import { criticalText, warningText } from "@/components/chart/styles";
+import type { MedOrderRow } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 
 export function LabStatusBadge({ status }: { status: string | null }) {
@@ -19,8 +20,12 @@ export function LabStatusBadge({ status }: { status: string | null }) {
   return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
 }
 
-export function MedStatusBadge({ status }: { status: string | null }) {
-  const state = medState(status);
+export function MedStatusBadge({
+  order,
+}: {
+  order: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by">;
+}) {
+  const state = orderState(order);
   const tone: StatusBadgeProps["status"] =
     state === "active"
       ? "success"
@@ -29,7 +34,7 @@ export function MedStatusBadge({ status }: { status: string | null }) {
         : state === "awaiting"
           ? "warning"
           : "neutral";
-  return <StatusBadge status={tone} label={statusText(status)} />;
+  return <StatusBadge status={tone} label={orderStatusText(order)} />;
 }
 
 export function RadStatusBadge({ status }: { status: string | null }) {

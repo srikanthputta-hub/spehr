@@ -2,9 +2,13 @@
  * Medication administration record: one row per order, with what was given and what the ordered frequency makes due.
  *
  * The first dose is recorded on the order and every later one in mar_logs. There is no stored schedule, so due times are
- * CALCULATED from the frequency, counted from the last dose recorded, the same way the nursing worklist counts them. A calculated time that has passed with nothing charted is "not
- * charted", which is not the same as missed. As-needed, single and continuous orders have no calculated times.
+ * CALCULATED from the frequency, counted from the last dose recorded, and the first dose is due an hour after the
+ * order: the rules of the nursing worklist (lib/worklists.ts), so the two always agree. A calculated time that has
+ * passed with nothing charted is "not charted", which is not the same as missed. As-needed orders have no calculated
+ * times; single and continuous ones have only the first.
  */
+import { firstDoseDue, orderStage, wantsDoseAt } from "@/lib/worklists";
+import { formatDateTime } from "@/lib/format";
 import type { AlertRow, GivenDoseRow, MedOrderRow } from "../types";
 
 export type MedState = "active" | "awaiting" | "held" | "rejected" | "stopped" | "home";
@@ -25,6 +29,12 @@ export function medState(status: string | null): MedState {
   return "awaiting";
 }
 
+/** Where an order stands. A drug stopped after its first dose keeps the status "Administered"; it is still stopped. */
+export const orderState = (m: Pick<MedOrderRow, "status" | "stopped_at">): MedState => {
+  const state = medState(m.status);
+  return state === "active" && m.stopped_at ? "stopped" : state;
+};
+
 const STATUS_TEXT: Record<string, string> = {
   HELD_SAFETY_REVIEW: "Held for safety review",
   REJECTED_SAFETY_ALERT: "Rejected: safety alert",
@@ -37,6 +47,12 @@ const STATUS_TEXT: Record<string, string> = {
 };
 export const statusText = (status: string | null) =>
   STATUS_TEXT[norm(status)] ?? (status?.trim() || "Status not recorded");
+
+/** The status of an order in words, saying when it was stopped. */
+export const orderStatusText = (m: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by">) =>
+  orderState(m) === "stopped" && m.stopped_at
+    ? `Stopped ${formatDateTime(m.stopped_at)}${m.stopped_by ? ` by ${m.stopped_by}` : ""}`
+    : statusText(m.status);
 
 export const medName = (m: {
   medication_name: string | null;
@@ -77,7 +93,7 @@ export function parseFrequency(raw: string | null): Frequency {
 }
 
 export type DoseState =
-  "given" | "due" | "not-charted" | "awaiting" | "held" | "rejected" | "stopped";
+  "given" | "due" | "not-charted" | "unverified" | "awaiting" | "held" | "rejected" | "stopped";
 export interface Dose {
   t: number;
   state: DoseState;
@@ -126,10 +142,22 @@ export function dosesFor(m: MedOrderRow, now: number, until: number, ctx: DoseCo
   const state = medState(m.status);
   const ordered = ms(m.created_at);
   if (state === "home") return [];
+  if (state === "awaiting") {
+    const due = firstDoseDue(m);
+    if (blockingAlert(m, ctx.alerts))
+      return ordered === null ? [] : [{ t: ordered, state: "held" }];
+    // As needed: no time to show it at but the order's own.
+    if (due === null) return ordered === null ? [] : [{ t: ordered, state }];
+    if (due > until || (stop !== null && due > stop)) return [];
+    if (orderStage(m.status) !== "ready") return [{ t: due, state: "unverified" }];
+    return [{ t: due, state: due + GRACE_MS < now ? "not-charted" : "due" }];
+  }
   if (state !== "active") return ordered === null ? [] : [{ t: ordered, state }];
   const given = givenTimes(m, repeats);
   if (given.length === 0) return [];
   const out: Dose[] = given.map((t) => ({ t, state: "given" }));
+  const stoppedAt = ms(m.stopped_at);
+  if (stoppedAt !== null) return [...out, { t: stoppedAt, state: "stopped" }];
   if (repeats === null || blockingAlert(m, ctx.alerts)) return out;
   const last = given[given.length - 1];
   const f = parseFrequency(m.frequency);
@@ -137,7 +165,7 @@ export function dosesFor(m: MedOrderRow, now: number, until: number, ctx: DoseCo
   const end = stop === null ? until : Math.min(until, stop);
   for (let i = 1; i < MAX_DOSES; i++) {
     const t = last + i * f.hours * HOUR;
-    if (t > end) break;
+    if (t > end || !wantsDoseAt(m, given.length + i - 1, t)) break;
     out.push({ t, state: t + GRACE_MS < now ? "not-charted" : "due" });
   }
   return out;
@@ -172,8 +200,8 @@ export function slotDoses(doses: Dose[], grid: MarGrid): Dose[][] {
 /** The next calculated dose at or after `now` less the grace hour; null when none can be calculated. */
 export function nextDue(m: MedOrderRow, now: number, ctx: DoseContext): number | null {
   const f = parseFrequency(m.frequency);
-  if (f.kind !== "every") return null;
-  const horizon = now + f.hours * HOUR;
+  // Without a repeat only a first dose can be due, which is never more than an hour away.
+  const horizon = now + (f.kind === "every" ? f.hours : 1) * HOUR;
   return dosesFor(m, now, horizon, ctx).find((d) => d.state === "due")?.t ?? null;
 }
 
@@ -206,7 +234,7 @@ export function marSections(meds: MedOrderRow[]): {
   current: MedOrderRow[];
   home: MedOrderRow[];
 } {
-  const of = (...s: MedState[]) => meds.filter((m) => s.includes(medState(m.status)));
+  const of = (...s: MedState[]) => meds.filter((m) => s.includes(orderState(m)));
   return {
     current: [...of("held"), ...of("awaiting"), ...of("active")],
     stopped: of("rejected", "stopped"),

@@ -1,5 +1,6 @@
 /** Open work for one patient, from what is already in the chart. Pure. */
-import { dosesFor, medName, medState, nextDue, statusText } from "./mar";
+import { criticalDueAt, firstDoseDue, orderStage, type CriticalResult } from "@/lib/worklists";
+import { dosesFor, medName, nextDue, orderState, statusText } from "./mar";
 import type { AlertRow, GivenDoseRow, LabRow, MedOrderRow, RadRow } from "../types";
 
 export interface ChartTask {
@@ -23,14 +24,23 @@ export function buildTasks(input: {
   alerts: AlertRow[];
   labs: LabRow[];
   imaging: RadRow[];
+  /** Critical results of this patient that nobody has acknowledged. */
+  criticals: CriticalResult[];
   now: number;
   discharged: boolean;
 }): ChartTask[] {
   if (input.discharged) return [];
   const ctx = { repeats: input.repeats, alerts: input.alerts, stop: null };
-  const out: ChartTask[] = [];
+  const out: ChartTask[] = input.criticals.map((r) => ({
+    id: `critical-${r.result_id}`,
+    title: `Acknowledge critical result: ${[r.test_name, r.result_text].filter(Boolean).join(" ")}`,
+    detail: "Read it back on the Worklists page",
+    due: criticalDueAt(r),
+    urgent: true,
+    anchor: r.result_kind === "lab" ? "results" : "imaging",
+  }));
   for (const m of input.meds) {
-    const state = medState(m.status);
+    const state = orderState(m);
     const name = medName(m);
     const line = [m.dose, m.route, m.frequency].filter(Boolean).join(" · ");
     if (state === "held")
@@ -42,16 +52,17 @@ export function buildTasks(input: {
         urgent: true,
         anchor: "mar",
       });
-    else if (state === "awaiting")
-      out.push({
-        id: `wait-${m.id}`,
-        title: name,
-        detail: [statusText(m.status), line].filter(Boolean).join(" · "),
-        due: null,
-        urgent: false,
-        anchor: "mar",
-      });
-    else if (state === "active") {
+    else {
+      // An order that is ready to give has a due time below, unless it is given as needed.
+      if (state === "awaiting" && (orderStage(m.status) !== "ready" || firstDoseDue(m) === null))
+        out.push({
+          id: `wait-${m.id}`,
+          title: name,
+          detail: [statusText(m.status), line].filter(Boolean).join(" · "),
+          due: firstDoseDue(m),
+          urgent: false,
+          anchor: "mar",
+        });
       const passed = dosesFor(m, input.now, input.now, ctx).filter(
         (d) => d.state === "not-charted",
       );
