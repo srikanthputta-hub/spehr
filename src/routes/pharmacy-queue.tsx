@@ -22,6 +22,30 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { titleHead } from "@/lib/page-title";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { InlineError } from "@/components/common/InlineError";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { chartAllergies, type ChartAllergies } from "@/lib/chart-allergies";
+import { isReason } from "@/lib/order-basket";
+import { MED_STATUSES, canVerify, medOrderState, medStatusLabel } from "@/lib/order-status";
+import {
+  OrderMovedOn,
+  approveOrder,
+  heldReason,
+  orderDrug,
+  orderMrn,
+  rejectOrder,
+  type ReviewOutcome,
+} from "@/lib/pharmacy-review";
 
 type HeldAlert = {
   id: string;
@@ -30,6 +54,11 @@ type HeldAlert = {
   auto_resolve_at: string | null;
   risk_score: number | null;
   created_at: string;
+  drug: string | null;
+  drug_b: string | null;
+  allergy_name: string | null;
+  family: string | null;
+  severity: string | null;
 };
 
 type Order = {
@@ -37,6 +66,7 @@ type Order = {
   mrn: string | null;
   patient_mrn?: string | null;
   drug_name: string | null;
+  medication_name?: string | null;
   dose: string | null;
   route: string | null;
   frequency: string | null;
@@ -58,10 +88,13 @@ type Patient = {
   room: string | null;
   diagnosis: string | null;
   chief_complaint: string | null;
+  allergies: string | null;
+  environmental_allergies: string | null;
 };
 
-const orderMrn = (order: Pick<Order, "mrn" | "patient_mrn"> | null | undefined) =>
-  order?.patient_mrn ?? order?.mrn ?? null;
+/** Orders shown for review: those that wait for verification, and those a safety alert holds. */
+const REVIEW_STATUSES = [...MED_STATUSES.waiting, ...MED_STATUSES.held];
+const DONE_STATUSES = [...MED_STATUSES.dispensed, ...MED_STATUSES.given, ...MED_STATUSES.rejected];
 
 interface BoardPatient {
   mrn: string;
@@ -101,13 +134,10 @@ interface DispensedFeedRow {
   pharmacist: string;
 }
 
-const isAdministered = (m: DispensedFeedRow) => (m.status ?? "").toUpperCase() === "ADMINISTERED";
-const dispensedStatus = (m: DispensedFeedRow) =>
-  isAdministered(m)
-    ? "Administered"
-    : (m.status ?? "").toUpperCase() === "REJECTED_SAFETY_ALERT"
-      ? "Rejected (Safety Alert)"
-      : "Rejected";
+const FEED_TONE: Record<string, "success" | "critical"> = {
+  given: "success",
+  rejected: "critical",
+};
 
 const DISPENSED_COLUMNS: DataTableColumn<DispensedFeedRow>[] = [
   {
@@ -141,9 +171,12 @@ const DISPENSED_COLUMNS: DataTableColumn<DispensedFeedRow>[] = [
   {
     id: "status",
     header: "Status",
-    value: dispensedStatus,
+    value: (m) => medStatusLabel(m.status),
     cell: (m) => (
-      <StatusBadge status={isAdministered(m) ? "success" : "critical"} label={dispensedStatus(m)} />
+      <StatusBadge
+        status={FEED_TONE[medOrderState(m.status) ?? ""] ?? "info"}
+        label={medStatusLabel(m.status)}
+      />
     ),
   },
   { id: "pharmacist", header: "Verifying PharmD", value: (m) => m.pharmacist },
@@ -167,12 +200,15 @@ function PharmacyQueue() {
   const [nowTs, setNowTs] = useState<number>(Date.now());
 
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [contextLoading, setContextLoading] = useState(false);
+  const [allergies, setAllergies] = useState<ChartAllergies | null>(null);
+  const [contextState, setContextState] = useState<"loading" | "ready" | "failed">("loading");
+  const [contextAttempt, setContextAttempt] = useState(0);
   const [acting, setActing] = useState(false);
+  const [rejecting, setRejecting] = useState<Order | null>(null);
   // Real, uncapped KPI counts (head counts, not the length of the capped
   // 150-row `dispensed` feed array below) — kept separate so a true
-  // "Dispensed" (actually-administered) count is never conflated with
-  // rejected orders under one green tile.
+  // administered count is never conflated with rejected orders under one
+  // green tile.
   const [administeredCount, setAdministeredCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
 
@@ -243,10 +279,7 @@ function PharmacyQueue() {
   }, []);
 
   const heldOrderIds = useMemo(
-    () =>
-      orders
-        .filter((o) => (o.status ?? "").toUpperCase() === "HELD_SAFETY_REVIEW")
-        .map((o) => o.id),
+    () => orders.filter((o) => medOrderState(o.status) === "held").map((o) => o.id),
     [orders],
   );
   const heldOrderIdsKey = heldOrderIds.join(",");
@@ -260,7 +293,9 @@ function PharmacyQueue() {
     const load = async () => {
       const { data } = await supabase
         .from("clinical_safety_alerts")
-        .select("id, kind, medication_order_id, auto_resolve_at, risk_score, created_at")
+        .select(
+          "id, kind, medication_order_id, auto_resolve_at, risk_score, created_at, drug, drug_b, allergy_name, family, severity",
+        )
         .eq("status", "Pending Review")
         .in("medication_order_id", heldOrderIds);
       if (!active) return;
@@ -289,36 +324,20 @@ function PharmacyQueue() {
     return m;
   }, [heldAlerts]);
 
-  // Load pending queue — includes every in-flight status so users watch
-  // each order transition Ordered → Pending → Dispensed live (then it
-  // drops off once the bedside RN marks it Administered).
+  // Orders that wait for verification, and those on hold. A dispensed, given or rejected order is finished here and is
+  // listed in the feed below instead.
   useEffect(() => {
     let active = true;
-    // Live state machine — every in-flight casing the cascade may emit
-    // (Ordered → Pending → Dispensed) plus the legacy uppercase values
-    // for any rows still mid-flight from older sessions.
-    const PENDING_STATUSES = [
-      "Ordered",
-      "Pending",
-      "Pending Verification",
-      "Dispensed",
-      "ORDERED",
-      "PENDING",
-      "PENDING_PHARMACY",
-      "PENDING_VERIFICATION",
-      "DISPENSED",
-      "HELD_SAFETY_REVIEW",
-    ];
     (async () => {
       const { data, error } = await fetchWithTimeout(
         async () => {
           const res = await supabase
             .from("medication_orders")
             .select(
-              "id, mrn, patient_mrn, drug_name, dose, route, frequency, status, facility_name, created_at, approved_at, dispensed_at, administered_at, ordering_physician",
+              "id, mrn, patient_mrn, drug_name, medication_name, dose, route, frequency, status, facility_name, created_at, approved_at, dispensed_at, administered_at, ordering_physician",
             )
             .eq("facility_name", facility)
-            .in("status", PENDING_STATUSES)
+            .in("status", REVIEW_STATUSES)
             .order("created_at", { ascending: false })
             .limit(200);
           return { data: res.data, error: res.error };
@@ -328,9 +347,8 @@ function PharmacyQueue() {
       if (!active) return;
       if (error) setError(error.message);
       else {
-        const rows = (data ?? []) as Order[];
-        setOrders(rows);
-        setSelectedId(rows[0]?.id ?? null);
+        setError(null);
+        setOrders((data ?? []) as Order[]);
       }
       setLoading(false);
     })();
@@ -345,12 +363,8 @@ function PharmacyQueue() {
           if (!row) return;
           setOrders((prev) => {
             const without = prev.filter((o) => o.id !== row.id);
-            const newStatus = (payload.new as Order)?.status;
-            if (
-              payload.eventType !== "DELETE" &&
-              newStatus &&
-              PENDING_STATUSES.includes(newStatus)
-            ) {
+            const state = medOrderState((payload.new as Order)?.status);
+            if (payload.eventType !== "DELETE" && (state === "waiting" || state === "held")) {
               const next = payload.new as Order;
               if ((next.facility_name ?? "Memorial Hospital") !== facility) return without;
               return [next, ...without];
@@ -370,8 +384,13 @@ function PharmacyQueue() {
     () => orders.filter((o) => (o.facility_name ?? "Memorial Hospital") === facility),
     [orders, facility],
   );
+  const waiting = useMemo(() => visibleOrders.filter((o) => canVerify(o.status)), [visibleOrders]);
+  const held = useMemo(
+    () => visibleOrders.filter((o) => medOrderState(o.status) === "held"),
+    [visibleOrders],
+  );
 
-  // Recent dispensed medications — live feed sourced from medication_orders.
+  // Finished medication orders — live feed sourced from medication_orders.
   // Refetches on any change to the table so the dashboard stays in sync with
   // the global state the moment a new patient is admitted or a dose is given.
   useEffect(() => {
@@ -383,7 +402,7 @@ function PharmacyQueue() {
           "id, mrn, patient_mrn, patient_name, drug_name, medication_name, dose, route, frequency, status, updated_at, administered_at, created_at, ordering_physician, facility_name, verified_by",
         )
         .eq("facility_name", facility)
-        .in("status", ["Administered", "ADMINISTERED", "REJECTED", "REJECTED_SAFETY_ALERT"])
+        .in("status", DONE_STATUSES)
         .order("updated_at", { ascending: false, nullsFirst: false })
         .order("created_at", { ascending: false, nullsFirst: false })
         .limit(150);
@@ -392,21 +411,20 @@ function PharmacyQueue() {
       if (!error) setDispensed(data ?? []);
     };
     // Real counts for the KPI tiles — exact head counts against the full
-    // table, not the length of the 150-row capped feed array above, and
-    // split Dispensed (actually-administered) from Rejected so a rejected
-    // order never gets silently counted as "Dispensed".
+    // table, not the length of the 150-row capped feed array above, with
+    // administered and rejected orders counted apart.
     const loadCounts = async () => {
       const [administered, rejected] = await Promise.all([
         supabase
           .from("medication_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["Administered", "ADMINISTERED"]),
+          .in("status", [...MED_STATUSES.given]),
         supabase
           .from("medication_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["REJECTED", "REJECTED_SAFETY_ALERT"]),
+          .in("status", [...MED_STATUSES.rejected]),
       ]);
       if (!active) return;
       const failed = administered.error ?? rejected.error;
@@ -465,8 +483,7 @@ function PharmacyQueue() {
     const rows: DispensedFeedRow[] = [];
     for (const o of dispensed) {
       if ((o.facility_name ?? facility) !== facility) continue;
-      const s = (o.status ?? "").toUpperCase();
-      if (!["ADMINISTERED", "REJECTED", "REJECTED_SAFETY_ALERT"].includes(s)) continue;
+      if (!["dispensed", "given", "rejected"].includes(medOrderState(o.status) ?? "")) continue;
       const mrn = o.patient_mrn ?? o.mrn;
       if (!mrn) continue;
       rows.push({
@@ -474,7 +491,7 @@ function PharmacyQueue() {
         timestamp: o.updated_at ?? o.administered_at ?? o.created_at,
         patient_name: o.patient_name || "Unknown",
         patient_mrn: mrn,
-        drug_name: o.drug_name ?? o.medication_name ?? "—",
+        drug_name: orderDrug(o),
         dose: o.dose,
         route: o.route,
         frequency: o.frequency,
@@ -492,91 +509,66 @@ function PharmacyQueue() {
   }, [dispensed, facility]);
 
   const selected = useMemo(
-    () => visibleOrders.find((o) => o.id === selectedId) ?? null,
-    [visibleOrders, selectedId],
+    () => [...waiting, ...held].find((o) => o.id === selectedId) ?? null,
+    [waiting, held, selectedId],
   );
 
-  // Load patient context whenever selection changes
+  const selectedAlert = selected ? heldAlertByOrderId.get(selected.id) : undefined;
+
+  // The patient and their allergies, read again for every order. A pharmacist cannot verify against allergies the
+  // screen has not read, so approval waits for this.
+  const selectedMrn = orderMrn(selected);
   useEffect(() => {
-    const selectedMrn = orderMrn(selected);
-    if (!selectedMrn) {
-      setPatient(null);
-      return;
-    }
+    setPatient(null);
+    setAllergies(null);
+    setContextState(selectedMrn ? "loading" : "failed");
+    if (!selectedMrn) return;
     let active = true;
-    setContextLoading(true);
     (async () => {
-      const { data: pData } = await supabase
-        .from("patients")
-        .select("mrn, first_name, last_name, age, gender, room, diagnosis, chief_complaint")
-        .eq("mrn", selectedMrn)
-        .maybeSingle();
+      const [p, a] = await Promise.all([
+        supabase
+          .from("patients")
+          .select(
+            "mrn, first_name, last_name, age, gender, room, diagnosis, chief_complaint, allergies, environmental_allergies",
+          )
+          .eq("mrn", selectedMrn)
+          .maybeSingle(),
+        supabase.from("allergies").select("substance, reaction, status").eq("mrn", selectedMrn),
+      ]);
       if (!active) return;
-      setPatient((pData ?? null) as Patient | null);
-      setContextLoading(false);
+      if (p.error || a.error) {
+        setContextState("failed");
+        return;
+      }
+      setPatient(p.data);
+      setAllergies(chartAllergies(a.data ?? [], p.data));
+      setContextState("ready");
     })();
     return () => {
       active = false;
     };
-  }, [selected?.id]);
+  }, [selectedMrn, contextAttempt]);
 
-  // Always pick next pending after current selection disappears
+  // Start with the first order that can be verified, and move on when the selected one leaves the list. An order on
+  // hold is only opened by a click.
   useEffect(() => {
-    if (selectedId && !visibleOrders.some((o) => o.id === selectedId)) {
-      setSelectedId(visibleOrders[0]?.id ?? null);
-    }
-  }, [visibleOrders, selectedId]);
+    if (!selected) setSelectedId(waiting[0]?.id ?? null);
+  }, [waiting, selected]);
 
-  const actOnOrder = async (id: string, newStatus: "Approved" | "REJECTED") => {
-    const prevOrders = orders;
-    const current = orders.find((o) => o.id === id);
-    const expectedStatus = current?.status ?? null;
-    // Optimistic remove
-    setOrders((curr) => curr.filter((o) => o.id !== id));
+  const act = async (order: Order, write: () => Promise<ReviewOutcome>): Promise<boolean> => {
     setActing(true);
-    // Compare-and-swap: only write if the order is still in the status we
-    // last saw it in, so a race with another pharmacist or the cron sweep
-    // can't silently double-write an order that already moved on.
-    let query = supabase
-      .from("medication_orders")
-      .update(
-        newStatus === "Approved"
-          ? ({
-              status: newStatus,
-              approved_at: new Date().toISOString(),
-              // Real verification record — the actual logged-in PharmD who
-              // reviewed this order, not a fabricated name.
-              verified_by: pharm?.name ?? null,
-            } as any)
-          : { status: newStatus },
-      )
-      .eq("id", id);
-    if (expectedStatus !== null) {
-      query = query.eq("status", expectedStatus);
-    }
-    const { data, error } = await query.select("id");
-    setActing(false);
-    if (error) {
-      setOrders(prevOrders);
-      toast.error("Action failed", { description: error.message });
-      return;
-    }
-    if (!data || data.length === 0) {
-      setOrders(prevOrders);
-      toast.error("Order already updated", {
-        description:
-          "Someone else (or the automation sweep) already acted on this order. Refresh to see its current state.",
+    try {
+      const done = await write();
+      setOrders((curr) => curr.map((o) => (o.id === order.id ? { ...o, status: done.status } : o)));
+      toast[done.tone](done.title, { description: done.description });
+      return true;
+    } catch (e) {
+      toast.error(e instanceof OrderMovedOn ? "Order already updated" : "Nothing was changed", {
+        description: e instanceof Error ? e.message : String(e),
       });
-      return;
-    }
-    if (newStatus === "Approved") {
-      toast.success("Verified & released to MAR", {
-        description: `${selected?.drug_name ?? "Order"} now Approved on nursing board`,
-      });
-    } else {
-      toast("Order rejected", {
-        description: "Provider will be notified to re-order",
-      });
+      return false;
+    } finally {
+      setActing(false);
     }
   };
 
@@ -584,7 +576,7 @@ function PharmacyQueue() {
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
         title="Pharmacy Queue"
-        subtitle={`${pharm.name} · ${pharm.ward} · Order verification & clinical review`}
+        subtitle={`On duty: ${pharm.name} · ${pharm.ward} · Order verification & clinical review`}
       />
       <ModuleRibbon
         module="PHA"
@@ -594,13 +586,22 @@ function PharmacyQueue() {
             label: "Pending",
             value: (
               <LoadingValue loading={loading} failed={!!error}>
-                {visibleOrders.length}
+                {waiting.length}
               </LoadingValue>
             ),
-            tone: loading || error ? "default" : visibleOrders.length > 0 ? "warn" : "good",
+            tone: loading || error ? "default" : waiting.length > 0 ? "warn" : "good",
           },
           {
-            label: "Dispensed",
+            label: "On hold",
+            value: (
+              <LoadingValue loading={loading} failed={!!error}>
+                {held.length}
+              </LoadingValue>
+            ),
+            tone: loading || error ? "default" : held.length > 0 ? "warn" : "good",
+          },
+          {
+            label: "Administered",
             value: (
               <LoadingValue loading={countsState === "loading"} failed={countsState === "failed"}>
                 {administeredCount}
@@ -617,7 +618,7 @@ function PharmacyQueue() {
             ),
             tone: countsState !== "ready" ? "default" : rejectedCount > 0 ? "bad" : "good",
           },
-          { label: "Pharmacist", value: pharm.name },
+          { label: "Pharmacist on duty", value: pharm.name },
           {
             label: "Mode",
             value:
@@ -642,9 +643,9 @@ function PharmacyQueue() {
           <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               icon={<Inbox className="h-3.5 w-3.5" />}
-              title="Pending Verification"
-              subtitle="RxQueue · Live"
-              right={<span className="font-mono">{visibleOrders.length}</span>}
+              title="To verify"
+              subtitle="Live"
+              right={<span className="font-mono">{waiting.length}</span>}
             />
             <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-100">
               {loading && (
@@ -653,42 +654,39 @@ function PharmacyQueue() {
                 </div>
               )}
               {error && <div className="p-4 text-xs text-red-600">Unable to load — {error}</div>}
-              {!loading && visibleOrders.length === 0 && !error && (
+              {!loading && waiting.length === 0 && !error && (
                 <EmptyState
                   icon={CheckCircle2}
                   description={`Queue clear — no pending prescriptions for ${facility}.`}
                 />
               )}
-              {visibleOrders.map((o) => {
+              {[...waiting, ...held].map((o) => {
                 const active = o.id === selectedId;
-                const isHeld = (o.status ?? "").toUpperCase() === "HELD_SAFETY_REVIEW";
+                const isHeld = medOrderState(o.status) === "held";
                 return (
                   <button
                     key={o.id}
-                    onClick={() => {
-                      if (!isHeld) setSelectedId(o.id);
-                    }}
-                    disabled={isHeld}
+                    onClick={() => setSelectedId(o.id)}
+                    aria-pressed={active}
                     className={cn(
                       severityRowVariants({ severity: isHeld ? "critical" : "none" }),
                       "w-full text-left pr-3 py-2.5 transition",
-                      isHeld
-                        ? "bg-slate-100 text-slate-500 cursor-not-allowed"
-                        : active
-                          ? "bg-navy text-white"
+                      active
+                        ? "bg-navy text-white"
+                        : isHeld
+                          ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
                           : "hover:bg-slate-50",
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-medium truncate flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-medium min-w-0 break-words flex items-center gap-1.5">
                         <Pill
-                          className={`h-3.5 w-3.5 ${active ? "text-white/80" : "text-amber-600"}`}
+                          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-white/80" : "text-amber-600"}`}
                         />
-                        {o.drug_name ?? "—"}
+                        {orderDrug(o)}
                       </div>
                       {(() => {
-                        const s = (o.status ?? "").toUpperCase();
-                        if (s === "HELD_SAFETY_REVIEW") {
+                        if (isHeld) {
                           const alert = heldAlertByOrderId.get(o.id);
                           if (alert) {
                             const score = alert.risk_score ?? 50;
@@ -713,30 +711,29 @@ function PharmacyQueue() {
                           return (
                             <span className="inline-flex items-center gap-1">
                               <StatusBadge status="warning" label="On Hold — Safety Review" />
-                              <InfoHint text="Frozen because clinical_safety_alerts fired a drug-allergy or drug-drug conflict for this order. The row is unclickable until the linked alert resolves (manually or via the 45s SLA)." />
+                              <InfoHint text="Frozen because clinical_safety_alerts fired a drug-allergy or drug-drug conflict for this order. It cannot be approved here until the linked alert resolves (manually or via the 45s SLA)." />
                             </span>
                           );
                         }
-                        const label =
-                          s === "ORDERED"
-                            ? "Ordered"
-                            : s === "DISPENSED"
-                              ? "Dispensed"
-                              : "Pending Verification";
-                        const badgeStatus =
-                          s === "ORDERED" ? "info" : s === "DISPENSED" ? "success" : "warning";
-                        return <StatusBadge status={badgeStatus} label={label} />;
+                        const label = medStatusLabel(o.status);
+                        return (
+                          <StatusBadge
+                            status={label === "Ordered" ? "info" : "warning"}
+                            label={label}
+                          />
+                        );
                       })()}
                     </div>
                     <div
-                      className={`mt-0.5 text-[11px] truncate ${active ? "text-white/75" : "text-slate-500"}`}
+                      className={`mt-0.5 text-[11px] break-words ${active ? "text-white/75" : "text-slate-500"}`}
                     >
-                      {o.dose} · {o.route} · {o.frequency}
+                      {[o.dose, o.route, o.frequency].filter(Boolean).join(" · ") ||
+                        "Dose not recorded"}
                     </div>
                     <div
                       className={`mt-1 text-[10px] font-mono ${active ? "text-white/70" : "text-slate-400"}`}
                     >
-                      {o.mrn ?? "—"}
+                      {orderMrn(o) ?? "—"}
                     </div>
                     {/* Chronology — 4-phase timestamp pipeline */}
                     {(() => {
@@ -774,7 +771,7 @@ function PharmacyQueue() {
         <section className="col-span-12 lg:col-span-8 xl:col-span-9 space-y-4">
           {!selected ? (
             <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-              Select a pending order to begin verification.
+              No order is selected. Orders on hold can be opened to see why.
             </div>
           ) : (
             <>
@@ -786,7 +783,7 @@ function PharmacyQueue() {
                       Requested Order
                     </div>
                     <div className="mt-1 text-lg font-semibold text-slate-900">
-                      {selected.drug_name}
+                      {orderDrug(selected)}
                     </div>
                     <div className="text-sm text-slate-600">
                       <span className="font-medium">{selected.dose}</span>
@@ -801,12 +798,14 @@ function PharmacyQueue() {
                       Patient
                     </div>
                     <div className="mt-1 text-sm font-semibold text-slate-900">
-                      {patient
-                        ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
-                        : "—"}
+                      {contextState === "loading"
+                        ? "Loading…"
+                        : patient
+                          ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
+                          : "—"}
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono">
-                      {selected.mrn}
+                      {orderMrn(selected) ?? "—"}
                       {patient?.room && <> · Rm {patient.room}</>}
                     </div>
                     {patient && (
@@ -818,80 +817,108 @@ function PharmacyQueue() {
                   </div>
                 </div>
 
-                {/* Actions */}
-                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      onClick={() => actOnOrder(selected.id, "Approved")}
-                      disabled={acting || !can("btn_verify_med")}
-                      title={
-                        can("btn_verify_med")
-                          ? undefined
-                          : "Action disabled — contact admin to activate"
-                      }
-                      className="inline-flex items-center gap-2 rounded-md bg-teal-fill px-4 py-2 text-sm font-medium text-white hover:bg-teal-fill/90 disabled:opacity-60"
-                    >
-                      {acting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4" />
-                      )}
-                      Approve &amp; Verify → Send to MAR
-                    </button>
-                    <InfoHint text="Sets status = Approved, which immediately surfaces this order on the nursing task board (MAR) as ready to administer. Cannot be undone from this screen." />
+                <div className="mt-4 border-t border-slate-100 pt-4" data-testid="rx-allergies">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                    Allergies
                   </div>
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      onClick={() => actOnOrder(selected.id, "REJECTED")}
-                      disabled={acting || !can("btn_dispense_med")}
-                      title={
-                        can("btn_dispense_med")
-                          ? undefined
-                          : "Action disabled — contact admin to activate"
-                      }
-                      className="inline-flex items-center gap-2 rounded-md border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      Reject Order
-                    </button>
-                    <InfoHint text="Sets status = REJECTED and returns the order to the ordering physician for reissue. The medication never reaches the MAR." />
-                  </div>
-                  <div className="ml-auto text-[11px] text-slate-500">
-                    Approval routes status to{" "}
-                    <span className="font-mono text-slate-700">Approved</span>
-                  </div>
+                  <AllergyLine
+                    state={contextState}
+                    allergies={allergies}
+                    onRetry={() => setContextAttempt((n) => n + 1)}
+                  />
                 </div>
+
+                {/* Actions: none but an explanation for an order this screen may not decide. */}
+                {canVerify(selected.status) ? (
+                  <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        onClick={() => void act(selected, () => approveOrder(selected, pharm.name))}
+                        disabled={acting || contextState !== "ready" || !can("btn_verify_med")}
+                        title={
+                          can("btn_verify_med")
+                            ? undefined
+                            : "Action disabled — contact admin to activate"
+                        }
+                        className="inline-flex items-center gap-2 rounded-md bg-teal-fill px-4 py-2 text-sm font-medium text-white hover:bg-teal-fill/90 disabled:opacity-60"
+                      >
+                        {acting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" />
+                        )}
+                        Approve &amp; Verify → Send to MAR
+                      </button>
+                      <InfoHint text="Sets status = Approved, which immediately surfaces this order on the nursing task board (MAR) as ready to administer. Cannot be undone from this screen." />
+                    </div>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        onClick={() => setRejecting(selected)}
+                        disabled={acting || !can("btn_dispense_med")}
+                        title={
+                          can("btn_dispense_med")
+                            ? undefined
+                            : "Action disabled — contact admin to activate"
+                        }
+                        className="inline-flex items-center gap-2 rounded-md border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Reject Order
+                      </button>
+                      <InfoHint text="Sets status = REJECTED and asks for a reason, which is kept with the order changes. The medication never reaches the MAR." />
+                    </div>
+                    <div className="ml-auto text-[11px] text-slate-500">
+                      Approval routes status to{" "}
+                      <span className="font-mono text-slate-700">Approved</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-700"
+                    data-testid="rx-held"
+                  >
+                    <div className="font-semibold text-slate-900">
+                      {medStatusLabel(selected.status)}. It cannot be approved here.
+                    </div>
+                    <p className="mt-1">
+                      {selectedAlert
+                        ? `${heldReason(selectedAlert)}${selectedAlert.severity ? ` (${selectedAlert.severity.toLowerCase()} severity)` : ""}`
+                        : "The reason is not recorded with this order."}
+                    </p>
+                    <p className="mt-1 text-slate-500">
+                      The alert is decided on the Physician board or in Safety Alerts.
+                    </p>
+                  </div>
+                )}
               </div>
             </>
           )}
 
-          {/* Recent dispatched medications feed */}
+          {/* Finished orders */}
           <div className="pt-2">
             <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
               <SectionHeader
                 tone="teal"
                 icon={<span>💊</span>}
-                title={`Recent Dispatched Medications — ${facility}`}
+                title={`Dispensed, given and rejected orders — ${facility}`}
                 subtitle="Auto-Updating · Newest first"
                 right={<span className="font-mono">LIVE</span>}
               />
               <DataTable
                 id="pharmacy-dispatched"
-                label="Recent dispatched medications"
+                label="Dispensed, given and rejected orders"
                 columns={DISPENSED_COLUMNS}
                 rows={recentDispensed}
                 rowKey={(m) => m.key}
                 loading={dispensedState === "loading"}
-                error={
-                  dispensedState === "failed" ? "Could not load the dispatched medications." : null
-                }
+                error={dispensedState === "failed" ? "Could not load the finished orders." : null}
                 onRetry={() => setDispensedAttempt((n) => n + 1)}
                 filter="Filter by patient, MRN, drug…"
-                csvName="dispatched-medications"
+                csvName="finished-medication-orders"
                 empty={
                   <EmptyState
                     className="border-0 rounded-none"
-                    description={`No dispensed or rejected medications yet for patients at ${facility}.`}
+                    description={`No dispensed, given or rejected orders yet for patients at ${facility}.`}
                   />
                 }
               />
@@ -899,7 +926,101 @@ function PharmacyQueue() {
           </div>
         </section>
       </div>
+      {rejecting && (
+        <RejectDialog
+          order={rejecting}
+          acting={acting}
+          onClose={() => setRejecting(null)}
+          onReject={async (reason) => {
+            const name = patient
+              ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || null
+              : null;
+            if (await act(rejecting, () => rejectOrder(rejecting, pharm.name, reason, name)))
+              setRejecting(null);
+          }}
+        />
+      )}
     </main>
+  );
+}
+
+/** The patient's allergies as the chart has them: recorded, none, or not recorded, which is not "none". */
+function AllergyLine({
+  state,
+  allergies,
+  onRetry,
+}: {
+  state: "loading" | "ready" | "failed";
+  allergies: ChartAllergies | null;
+  onRetry: () => void;
+}) {
+  if (state === "failed")
+    return (
+      <InlineError
+        message="The allergies could not be read, so this order cannot be verified."
+        onRetry={onRetry}
+      />
+    );
+  if (!allergies) return <p className="mt-1 text-sm text-slate-500">Loading…</p>;
+  if (allergies.state === "recorded")
+    return (
+      <p className="mt-1 text-sm font-semibold text-red-700">
+        {allergies.items
+          .map((a) => (a.reaction ? `${a.substance} (${a.reaction})` : a.substance))
+          .join(", ")}
+      </p>
+    );
+  return (
+    <p className="mt-1 text-sm text-slate-700">
+      {allergies.state === "none"
+        ? "No known allergies"
+        : "Not recorded. Ask before verifying: this does not mean there are none."}
+    </p>
+  );
+}
+
+function RejectDialog({
+  order,
+  acting,
+  onClose,
+  onReject,
+}: {
+  order: Order;
+  acting: boolean;
+  onClose: () => void;
+  onReject: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog open onOpenChange={(open) => !open && !acting && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reject {orderDrug(order)}</DialogTitle>
+          <DialogDescription>
+            The order will not reach the MAR and the prescriber has to order again.
+          </DialogDescription>
+        </DialogHeader>
+        <Label htmlFor="reject-reason">Reason (required)</Label>
+        <Textarea
+          id="reject-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="mt-1"
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={acting}>
+            Keep the order
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => onReject(reason)}
+            disabled={acting || !isReason(reason)}
+          >
+            Reject order
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -8,6 +8,7 @@ import { useFacility } from "@/lib/facility-context";
 import { KpiTile } from "@/components/common/KpiTile";
 import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { pageTitle } from "@/lib/page-title";
+import { LAB_STATUSES, MED_STATUSES, RAD_STATUSES } from "@/lib/order-status";
 
 export const Route = createFileRoute("/ancillary-services")({
   head: () => ({
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/ancillary-services")({
 
 type Counts = {
   pharmacyPending: number;
-  pharmacyDispensed: number;
+  pharmacyGiven: number;
   labPending: number;
   labResulted: number;
   radPending: number;
@@ -34,7 +35,7 @@ type Counts = {
 
 const EMPTY: Counts = {
   pharmacyPending: 0,
-  pharmacyDispensed: 0,
+  pharmacyGiven: 0,
   labPending: 0,
   labResulted: 0,
   radPending: 0,
@@ -49,65 +50,48 @@ function AncillaryHub() {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const [pharmPending, pharmDisp, labPend, labRes, radPend, radRep] = await Promise.all([
+      const [pharmPending, pharmGiven, labPend, labRes, radPend, radRep] = await Promise.all([
         supabase
           .from("medication_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", [
-            "Ordered",
-            "Pending",
-            "Pending Verification",
-            "ORDERED",
-            "PENDING",
-            "PENDING_PHARMACY",
-            "PENDING_VERIFICATION",
-            "HELD_SAFETY_REVIEW",
-          ]),
+          .in("status", [...MED_STATUSES.waiting]),
         supabase
           .from("medication_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["Dispensed", "DISPENSED", "Administered", "ADMINISTERED"]),
+          .in("status", [...MED_STATUSES.given]),
         supabase
           .from("lab_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", [
-            "Ordered",
-            "ORDERED",
-            "Pending",
-            "PENDING",
-            "Pending Collection",
-            "Processing",
-            "PROCESSING",
-          ]),
+          .in("status", [...LAB_STATUSES.waiting, ...LAB_STATUSES.active]),
         supabase
           .from("lab_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["Reported", "Resulted", "Completed"]),
+          .in("status", [...LAB_STATUSES.resulted]),
         supabase
           .from("radiology_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["ordered", "Ordered", "ORDERED", "pending", "Pending", "PENDING"]),
+          .in("status", [...RAD_STATUSES.waiting]),
         supabase
           .from("radiology_orders")
           .select("id", { count: "exact", head: true })
           .eq("facility_name", facility)
-          .in("status", ["Reported", "REPORTED", "reported", "Completed"]),
+          .in("status", [...RAD_STATUSES.resulted]),
       ]);
       if (!active) return;
       // A count that could not be read is not zero.
-      const failed = [pharmPending, pharmDisp, labPend, labRes, radPend, radRep].some(
+      const failed = [pharmPending, pharmGiven, labPend, labRes, radPend, radRep].some(
         (r) => r.error,
       );
       setState(failed ? "failed" : "ready");
       if (failed) return;
       setCounts({
         pharmacyPending: pharmPending.count ?? 0,
-        pharmacyDispensed: pharmDisp.count ?? 0,
+        pharmacyGiven: pharmGiven.count ?? 0,
         labPending: labPend.count ?? 0,
         labResulted: labRes.count ?? 0,
         radPending: radPend.count ?? 0,
@@ -169,8 +153,8 @@ function AncillaryHub() {
             icon={<Pill className="h-6 w-6" />}
             accent="teal"
             pending={count(counts.pharmacyPending)}
-            done={count(counts.pharmacyDispensed)}
-            doneLabel="Dispensed"
+            done={count(counts.pharmacyGiven)}
+            doneLabel="Administered"
           />
           <TileCard
             to="/lab-board"

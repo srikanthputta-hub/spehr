@@ -1,4 +1,5 @@
 /** What the Admissions Desk home shows for today. Pure; "today" is the UTC day, like every time on the page. */
+import { isToday } from "@/lib/utc-day";
 
 export interface DeskPatient {
   mrn: string;
@@ -18,11 +19,6 @@ export interface BedTally {
   /** Cleaning, disinfecting, being made up: not usable yet. */
   turnover: number;
 }
-
-const utcDay = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 10) : "");
-
-export const isToday = (iso: string | null, now: Date): boolean =>
-  utcDay(iso) === now.toISOString().slice(0, 10);
 
 export function bedTally(statuses: ReadonlyArray<string | null>): BedTally {
   const t: BedTally = { total: statuses.length, available: 0, occupied: 0, turnover: 0 };
