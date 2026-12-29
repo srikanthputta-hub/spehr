@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
-import { chartTool, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { chartTool, chooseInUserMenu, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { NOW } from "./env";
 import { DIABETIC, HYPOXIC, PENICILLIN, STROKE } from "./mock/data";
 
 for (const width of [390, 1024, 1440]) {
@@ -66,4 +67,49 @@ test("a critical result nobody has acknowledged blocks the discharge", async ({ 
   await chartTool(page, "Discharge").click();
   const dialog = page.getByRole("dialog", { name: /Discharge patient/i });
   await expect(dialog.getByRole("alert")).toContainText(/blocked.*Potassium/);
+});
+
+test("a note is signed by the person signed in, with role and time; one without a signature says so", async ({
+  page,
+  backend,
+}) => {
+  backend.tables.provider_notes.push({
+    id: "unsigned",
+    patient_mrn: STROKE.mrn,
+    note_type: "Nursing Shift Note",
+    content: "Old note without a signature.",
+    author_name: null,
+    author_role: null,
+    signed_at: null,
+    created_at: NOW,
+  });
+  await openChart(page, STROKE.mrn);
+  await chooseInUserMenu(page, /Attending Physician/);
+  await openChart(page, STROKE.mrn);
+  await page.getByRole("button", { name: "Notes", exact: true }).click();
+  const unsigned = page.getByRole("article").filter({ hasText: "Old note without a signature." });
+  await expect(unsigned).toContainText("Author not recorded");
+  await expect(unsigned).toContainText("Not signed");
+
+  await page.getByRole("button", { name: "Add Clinical Note" }).click();
+  await page.getByPlaceholder(/Document clinical observations/).fill("Swallow screen passed.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await chartTool(page, "Sign 1").click();
+  const dialog = page.getByRole("dialog", { name: /Signature/ });
+  const signer = (await dialog.getByRole("strong").innerText()).replace(/ \(.*$/, "");
+  await dialog.getByLabel("Clinician PIN").fill("1234");
+  await dialog.getByRole("button", { name: "Verify & Sign" }).click();
+
+  const note = page.getByRole("article").filter({ hasText: "Swallow screen passed." });
+  await expect(note).toContainText(signer);
+  await expect(note).toContainText("Attending Physician");
+  await expect(note).toContainText(/Signed \d+ \w+ 2026/);
+  const [saved] = backend.writes.filter((w) => w.table === "provider_notes");
+  expect(saved.rows[0]).toMatchObject({
+    author_name: signer,
+    author_role: "Attending Physician",
+  });
+  expect(signer).not.toBe("");
+  expect(signer).not.toContain("Sarah Jenkins");
+  expect(Date.parse(String(saved.rows[0].signed_at))).toBeGreaterThanOrEqual(Date.parse(NOW));
 });
