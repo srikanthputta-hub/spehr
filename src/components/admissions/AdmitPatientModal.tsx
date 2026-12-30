@@ -25,15 +25,17 @@ import type { TerminologyHit } from "@/lib/terminology-search";
 export type { AdmitInput };
 
 export function AdmitPatientModal({
+  initialBed = "",
   onClose,
   onSubmit,
 }: {
+  initialBed?: string;
   onClose: () => void;
   onSubmit: (input: AdmitInput) => Promise<AdmitResult>;
 }) {
   const [intake, setIntake] = useState<IntakeRecord>(() => blankIntake());
   const [code, setCode] = useState<CodeStatus>("Full Code");
-  const [room, setRoom] = useState("");
+  const [room, setRoom] = useState(initialBed);
   const [mrn, setMrn] = useState("");
   const [freeBeds, setFreeBeds] = useState<string[] | null>(null);
   const [submitting, setSubmitting] = useState(false);

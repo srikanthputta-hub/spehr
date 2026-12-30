@@ -122,7 +122,7 @@ export function fillOffice(t: Tables): void {
 
   const ISOLATION = "Isolation Precaution Diagnoses";
   const id = "vs-isolation-precaution-diagnoses";
-  t.custom_value_sets.push({
+  const isolation: Row = {
     ...t.custom_value_sets.find((v) => v.system === "SNOMED CT"),
     id,
     name: ISOLATION,
@@ -133,13 +133,15 @@ export function fillOffice(t: Tables): void {
         system: "SNOMED CT",
       },
     ],
-  });
+  };
+  t.custom_value_sets.push(isolation);
   t.value_set_dependencies.push({
     ...t.value_set_dependencies[0],
     id: "dep-isolation",
     consumer: "Auto Admin — Isolation/Status Flags",
     value_set_name: ISOLATION,
     value_set_id: id,
+    custom_value_sets: isolation,
     lookup_mode: "by_name",
     purpose: "isolation",
   });
