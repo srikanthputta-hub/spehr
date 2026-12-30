@@ -94,7 +94,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
                 <Row k="Character" v={rec.hpiCharacter.join(", ")} />
                 <Row k="Aggravating" v={rec.hpiAggravating} />
                 <Row k="Alleviating" v={rec.hpiAlleviating} />
-                <Row k="Severity" v={`${rec.hpiSeverity}/10`} />
+                <Row k="Severity" v={rec.hpiSeverity == null ? "" : `${rec.hpiSeverity}/10`} />
               </dl>
             </Box>
           </div>
