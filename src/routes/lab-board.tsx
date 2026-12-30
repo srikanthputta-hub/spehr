@@ -15,7 +15,8 @@ import {
   QUEUE_HEIGHT,
   byUrgency,
   cappedNote,
-  patientColumns,
+  identityColumns,
+  nameColumn,
   readLists,
   waitColumn,
   type PatientLookup,
@@ -83,7 +84,13 @@ const testColumn: DataTableColumn<LabOrderRow> = {
   text: (o) => [o.test_type, labLoincFor(o)?.code].filter(Boolean).join(" "),
   cell: (o) => o.test_type,
   hideable: false,
-  className: "min-w-32 font-semibold text-ink",
+  className: "font-semibold text-ink sm:min-w-36",
+};
+const orderedBy: DataTableColumn<LabOrderRow> = {
+  id: "by",
+  header: "Ordered by",
+  value: (o) => o.requested_by || "Not recorded",
+  className: "whitespace-nowrap",
 };
 
 function openColumns(
@@ -99,20 +106,14 @@ function openColumns(
     tab === "collect"
       ? waitColumn("Waiting", orderedAt, now, "Ordered")
       : waitColumn("In process", collectedAt, now, "Collected or ordered"),
-    ...patientColumns<LabOrderRow>(patients),
+    nameColumn<LabOrderRow>(patients),
     testColumn,
-    {
-      id: "specimen",
-      header: "Specimen",
-      value: (o) => o.specimen || `Usually ${defaultSpecimen(o.test_type)}`,
-      className: "whitespace-nowrap",
-    },
     tab === "verify"
       ? {
           id: "result",
           header: "Result to verify",
           value: drafted,
-          className: "min-w-40 font-semibold text-ink",
+          className: "min-w-48 font-semibold text-ink",
         }
       : tab === "process"
         ? {
@@ -126,11 +127,13 @@ function openColumns(
                   : "Not entered",
           }
         : {
-            id: "by",
-            header: "Ordered by",
-            value: (o) => o.requested_by || "Not recorded",
+            id: "specimen",
+            header: "Specimen",
+            value: (o) => o.specimen || `${defaultSpecimen(o.test_type)}, usually`,
             className: "whitespace-nowrap",
           },
+    ...identityColumns<LabOrderRow>(patients),
+    orderedBy,
   ];
 }
 
@@ -145,7 +148,7 @@ function resultedColumns(patients: PatientLookup, now: number): DataTableColumn<
       cell: (o) => (o.resulted_at ? formatCellTime(o.resulted_at, now) : "Not recorded"),
       className: "whitespace-nowrap",
     },
-    ...patientColumns<LabOrderRow>(patients),
+    nameColumn<LabOrderRow>(patients),
     testColumn,
     {
       id: "result",
@@ -167,7 +170,7 @@ function resultedColumns(patients: PatientLookup, now: number): DataTableColumn<
           </span>
         );
       },
-      className: "min-w-40",
+      className: "min-w-48",
     },
     {
       id: "range",
@@ -178,12 +181,8 @@ function resultedColumns(patients: PatientLookup, now: number): DataTableColumn<
       },
       className: "whitespace-nowrap",
     },
-    {
-      id: "by",
-      header: "Ordered by",
-      value: (o) => o.requested_by || "Not recorded",
-      className: "whitespace-nowrap",
-    },
+    ...identityColumns<LabOrderRow>(patients),
+    orderedBy,
   ];
 }
 

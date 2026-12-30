@@ -67,11 +67,9 @@ export function resultLine(components: readonly LabComponent[]): string {
   if (components.length === 0) return "No result recorded";
   if (components.length === 1) return componentText(components[0]);
   const flagged = components.filter((c) => c.flag);
+  if (flagged.length === 0) return `${components.length} values, none flagged`;
   const rest = components.length - flagged.length;
-  return [
-    ...flagged.map((c) => `${c.name} ${componentText(c)}`),
-    rest > 0 && `${rest} ${flagged.length ? "others " : ""}without a flag`,
-  ]
+  return [...flagged.map((c) => `${c.name} ${componentText(c)}`), rest > 0 && `${rest} not flagged`]
     .filter(Boolean)
     .join("; ");
 }

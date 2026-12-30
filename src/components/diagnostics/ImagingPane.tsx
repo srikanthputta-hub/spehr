@@ -59,6 +59,12 @@ type Prior = Pick<
   ImagingOrderRow,
   "id" | "exam_type" | "impression" | "report_text" | "resulted_at" | "created_at"
 >;
+/**
+ * The composed report without its impression, which has a field of its own: written twice, the two could disagree. The
+ * line after it says that the result was phoned through, which only the radiologist who did it can say.
+ */
+const composedFindings = (report: string) => report.split(/\n+IMPRESSION:/)[0].trim();
+
 const PRIOR_LIMIT = 5;
 
 /** The patient's other reported studies, newest first: undefined while they are read, null when they could not be. */
@@ -272,7 +278,7 @@ function ReportForm({
             title="Fills in the report the simulation has composed for this study, to be read and changed"
             onClick={() =>
               onDraft({
-                findings: order.pending_report ?? "",
+                findings: composedFindings(order.pending_report ?? ""),
                 impression: order.pending_impression ?? "",
               })
             }

@@ -25,16 +25,18 @@ export const queueName = (o: QueueRow, patients: PatientLookup): string => {
   return p ? listName(p) : o.patient_name || "Name not recorded";
 };
 
-export function patientColumns<T extends QueueRow>(patients: PatientLookup): DataTableColumn<T>[] {
+export const nameColumn = <T extends QueueRow>(patients: PatientLookup): DataTableColumn<T> => ({
+  id: "patient",
+  header: "Patient",
+  value: (o) => queueName(o, patients),
+  hideable: false,
+  className: "whitespace-nowrap font-semibold text-ink",
+});
+
+/** Who the patient is, after what is to be done: the work must be in view on a phone, and the pane has these too. */
+export function identityColumns<T extends QueueRow>(patients: PatientLookup): DataTableColumn<T>[] {
   const of = (o: T) => patients?.get(o.patient_mrn);
   return [
-    {
-      id: "patient",
-      header: "Patient",
-      value: (o) => queueName(o, patients),
-      hideable: false,
-      className: "whitespace-nowrap font-semibold text-ink",
-    },
     {
       id: "agesex",
       header: "Age, sex",

@@ -14,7 +14,8 @@ import {
   QUEUE_HEIGHT,
   byUrgency,
   cappedNote,
-  patientColumns,
+  identityColumns,
+  nameColumn,
   readLists,
   waitColumn,
   type PatientLookup,
@@ -92,15 +93,16 @@ function columns(
   if (tab === "read")
     return [
       waitColumn("Waiting", orderedAt, now, "Ordered"),
-      ...patientColumns<ImagingOrderRow>(patients),
+      nameColumn<ImagingOrderRow>(patients),
       exam,
-      { id: "contrast", header: "Contrast", value: contrastWord, className: "whitespace-nowrap" },
       {
         id: "indication",
         header: "Indication",
         value: (o) => o.clinical_indication || "Not recorded",
         className: "min-w-36",
       },
+      { id: "contrast", header: "Contrast", value: contrastWord, className: "whitespace-nowrap" },
+      ...identityColumns<ImagingOrderRow>(patients),
     ];
   return [
     {
@@ -111,7 +113,7 @@ function columns(
       cell: (o) => (o.resulted_at ? formatCellTime(o.resulted_at, now) : "Not recorded"),
       className: "whitespace-nowrap",
     },
-    ...patientColumns<ImagingOrderRow>(patients),
+    nameColumn<ImagingOrderRow>(patients),
     exam,
     {
       id: "impression",
@@ -131,6 +133,7 @@ function columns(
       value: (o) => reportSigner(o.report_text) ?? "Not recorded",
       className: "whitespace-nowrap",
     },
+    ...identityColumns<ImagingOrderRow>(patients),
   ];
 }
 

@@ -40,7 +40,7 @@ describe("the result of an order", () => {
       "male",
     );
     expect(hasCritical(cbc)).toBe(true);
-    expect(resultLine(cbc)).toBe("WBC 28.5 10*3/uL CRITICAL; 2 others without a flag");
+    expect(resultLine(cbc)).toBe("WBC 28.5 10*3/uL CRITICAL; 2 not flagged");
   });
 });
 
