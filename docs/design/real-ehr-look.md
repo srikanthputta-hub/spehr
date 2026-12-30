@@ -1,13 +1,15 @@
 # Making SPEHR look and work like a real hospital record
 
 SPEHR is a simulation with synthetic patients. This is the plan for making it read as a credible hospital system of its
-own: not a copy of any vendor's product, and with the simulation notice on every screen and printout. It condenses four
+own: not a copy of any vendor's product, and with the simulation notice on every screen and printout. It condenses five
 audits, kept in `docs/design/real-ehr/`:
 
 1. `1-conventions.md`: what real systems have in common, with sources
 2. `2-clinical.md`: nursing, physician, chart, worklists
 3. `3-operations.md`: login, pharmacy, lab, radiology, admissions, finance, site manager
 4. `4-visual-system.md`: colours, type, spacing, frame, and the migration
+5. `5-epic-expanse.md`: how the two leading systems are laid out, and the nine things SPEHR takes from them. Where it
+   differs from 1 to 4, it wins
 
 ## What gives it away today
 

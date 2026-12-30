@@ -12,6 +12,7 @@ import {
   type Crumb,
   type NavModule,
   type RoleConfig,
+  moduleSearch,
 } from "./nav-config";
 import { signInForPath, signInFromStored, signInOf, type SignIn, type SignInId } from "./sign-in";
 import { hitName } from "./palette-search";
@@ -50,8 +51,6 @@ export function useShell(): ShellContextValue {
 
 /** The pages above the open one; none outside the shell (a chart in a frame, a test). */
 export const useCrumbs = (): Crumb[] => useContext(ShellContext)?.crumbs ?? [];
-
-const moduleSearch = (m: NavModule) => (m.tab ? { tab: m.tab } : {});
 
 /** Link props of a module. Several modules share a route, so only an exact match of the search params is current. */
 export const moduleLink = (m: NavModule) => ({

@@ -141,9 +141,8 @@ function CountButton({
   className?: string;
 }) {
   return (
-    <Button size="sm" variant="ghost" className={className} onClick={onClick} aria-label={label}>
-      {label}
-      {count > 0 && <span className="font-semibold tabular-nums">({count})</span>}
+    <Button size="sm" variant="ghost" className={className} onClick={onClick}>
+      {label} {count > 0 && <span className="font-semibold tabular-nums">({count})</span>}
     </Button>
   );
 }

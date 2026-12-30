@@ -3,7 +3,7 @@ import { STROKE } from "./mock/data";
 
 /** Every page and the name in its tab title. */
 export const ROUTES: { path: string; title: string }[] = [
-  { path: "/", title: "Network Hub" },
+  { path: "/", title: "Log in" },
   { path: "/admissions-board", title: "Admissions Desk" },
   { path: "/nursing-board", title: "Status Board" },
   { path: "/physician-board", title: "Physician Workspace" },

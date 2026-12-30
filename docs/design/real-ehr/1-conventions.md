@@ -8,14 +8,14 @@
 
 ## 1. Overall frame
 
-| Convention | Exact form | Source |
-|---|---|---|
-| Bar heights | App bar 50px (72px with icons over labels); workspace tab 33px; page header 41px; grid header 35px | [Terra][tf], [clinical header][tcl] [P] |
-| Patient strip, then content | CPRS: menu, one 60px strip (identity, visit/provider, care team, flags, reminders, postings), then the page. An optional second strip is 41px | [CPRS fFrame][cprs] [P] |
-| Chart tabs | CPRS order: Cover Sheet, Problems, Meds, Orders, Notes, Consults, Surgery, D/C Summ, Labs, Reports. Tabs sit at the **bottom**, 27px high | [CPRS fFrame][cprs] [P] |
-| Two banner models | Horizontal, full width, fixed ([CUI PAB-0009 to 0012][pat]) **or** a left patient column that stays put across activities ([Ottawa][ott]). Not both [G] | [P] / [X] |
-| Open patients | Closable tab per open chart, "LAST, First"; activities are a second tab level inside it | [G] |
-| Bottom | Status bar or pinned action bar (Sign, Close) | CPRS has a status bar [P]; action bar [G] |
+| Convention                  | Exact form                                                                                                                                              | Source                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Bar heights                 | App bar 50px (72px with icons over labels); workspace tab 33px; page header 41px; grid header 35px                                                      | [Terra][tf], [clinical header][tcl] [P]   |
+| Patient strip, then content | CPRS: menu, one 60px strip (identity, visit/provider, care team, flags, reminders, postings), then the page. An optional second strip is 41px           | [CPRS fFrame][cprs] [P]                   |
+| Chart tabs                  | CPRS order: Cover Sheet, Problems, Meds, Orders, Notes, Consults, Surgery, D/C Summ, Labs, Reports. Tabs sit at the **bottom**, 27px high               | [CPRS fFrame][cprs] [P]                   |
+| Two banner models           | Horizontal, full width, fixed ([CUI PAB-0009 to 0012][pat]) **or** a left patient column that stays put across activities ([Ottawa][ott]). Not both [G] | [P] / [X]                                 |
+| Open patients               | Closable tab per open chart, "LAST, First"; activities are a second tab level inside it                                                                 | [G]                                       |
+| Bottom                      | Status bar or pinned action bar (Sign, Close)                                                                                                           | CPRS has a status bar [P]; action bar [G] |
 
 **Yardstick [G]:** at most 3 bars and 150px above clinical content on lists; at most 4 bars and 200px in a chart, including the environment strip. No repeated title, role or facility.
 
@@ -46,23 +46,25 @@
 ## 4. Results, flowsheet, I&O, MAR
 
 **Results and flowsheets**
+
 - Parameters are rows; times are columns. The date prints only when it changes: Terra's example shows `Dec 20, 2010 / 21:00`, then `22:00`, `23:59` with the date hidden, then `Dec 21, 2010 / 00:15` ([source][tcl] [P]).
 - Terra's example runs oldest to newest, left to right; CUI timelines put the past left and draw a vertical "now" line, with a different background for the future (TLN-0160, 0170, [CUI timeline][tln] [P]). Newest-first is a site preference [G]; pick one everywhere.
 - Rows group under collapsible section bars (TLN-0810, 0820 [P]).
 
-| Flag | Terra default ([source][tcl] [P]) | Others |
-|---|---|---|
-| High | `#b53203` orange-brown, normal weight | CPRS `H` [P]; Niagara orange ([tip sheet][nia] [X]) |
-| Low | `#0053e6` **blue**, normal weight | CPRS `L` [P]; Niagara blue [X] |
-| Critical | `#c00` red, bold | CPRS `*` [P]; Niagara red [X] |
-| Unverified | `#78288c` purple | |
-| Entered in error | Grey, struck through | |
+| Flag             | Terra default ([source][tcl] [P])     | Others                                              |
+| ---------------- | ------------------------------------- | --------------------------------------------------- |
+| High             | `#b53203` orange-brown, normal weight | CPRS `H` [P]; Niagara orange ([tip sheet][nia] [X]) |
+| Low              | `#0053e6` **blue**, normal weight     | CPRS `L` [P]; Niagara blue [X]                      |
+| Critical         | `#c00` red, bold                      | CPRS `*` [P]; Niagara red [X]                       |
+| Unverified       | `#78288c` purple                      |                                                     |
+| Entered in error | Grey, struck through                  |                                                     |
 
 CPRS prints the key under the grid: `"L" = Abnormal Low, "H" = Abnormal High, "*" = Critical Value` ([fLabs][cprs] [P]). OpenMRS uses pale orange cells with one arrow and red-tinted cells with two arrows for critical ([source][om] [P]). **Rule:** letter or symbol plus colour, touching the value: `93 L`, not `93 % L`. Units belong in the row label, not every cell [G].
 
 - **I&O [G]:** Intake and Output sections, hourly columns, shift subtotals (e.g. 0700-1859), 24h total, net balance, all mL.
 
 **MAR**
+
 - Sections: Scheduled, Unscheduled, PRN, Continuous Infusions, Discontinued ([Munson][mun] [X]).
 - Left column holds the full order; time columns hold dose events. Status bar counts Overdue, Due, As Required, Begun (MEDa-0016 [CUI MAR][mar] [P]).
 - States: Next, Due, Overdue, Begun, Given, Given Early, Given Late. Example tolerance is 60 min either side, site-defined [P].
@@ -96,15 +98,15 @@ CPRS prints the key under the grid: `"L" = Abnormal Low, "H" = Abnormal High, "*
 
 ## 7. Typography, density, colour
 
-| Item | Value | Source |
-|---|---|---|
-| Base text | 14px / 1.43 Helvetica/Arial (Terra) | [terra-base][tc] [P] |
-| Secondary | 12.25px units and names; 11px result time | [Terra result][tcl] [P] |
-| Lab grid row | 15px at 12px type (CPRS default) | [fLabs][cprs] [P] |
-| Corner radius | Mostly 0 or 3px across Terra | [P] |
-| Monospace | None in Terra or OpenMRS component styles; CPRS uses Courier New for note and lab report text only | [P] |
-| Wide letterspacing | Effectively none (17 of about 1,280 stylesheets mention it, mostly 0.32px or less) | [P] |
-| Emoji | None in three Terra repos; one flag emoji in OpenMRS | [P] |
+| Item               | Value                                                                                              | Source                  |
+| ------------------ | -------------------------------------------------------------------------------------------------- | ----------------------- |
+| Base text          | 14px / 1.43 Helvetica/Arial (Terra)                                                                | [terra-base][tc] [P]    |
+| Secondary          | 12.25px units and names; 11px result time                                                          | [Terra result][tcl] [P] |
+| Lab grid row       | 15px at 12px type (CPRS default)                                                                   | [fLabs][cprs] [P]       |
+| Corner radius      | Mostly 0 or 3px across Terra                                                                       | [P]                     |
+| Monospace          | None in Terra or OpenMRS component styles; CPRS uses Courier New for note and lab report text only | [P]                     |
+| Wide letterspacing | Effectively none (17 of about 1,280 stylesheets mention it, mostly 0.32px or less)                 | [P]                     |
+| Emoji              | None in three Terra repos; one flag emoji in OpenMRS                                               | [P]                     |
 
 - **Red** means critical, overdue, or severe allergy. **Yellow/amber** means due, caution or abnormal. **Purple** means unverified in Terra. **Green** on every completed item is excess [G].
 - Panels are ruled boxes with a compact title bar (Terra); no gradients or decorative canvas (TLN-0050, 0060 [P]). No KPI tiles on working screens [G].
@@ -120,18 +122,18 @@ CPRS prints the key under the grid: `"L" = Abnormal Low, "H" = Abnormal High, "*
 
 ## 9. Vocabulary [G unless marked]
 
-| Use | Avoid |
-|---|---|
-| Sign, Pend, File, Accept | Submit, Save changes, Send to MAR |
-| Discontinue, Hold, Release Hold [P, CPRS] | Delete, Pause |
-| Verify; Return/Clarify; Intervention | Approve & Verify, Reject, auto-reject |
-| Pending Verification, Active, Completed | Approved, Dispatched |
-| Acknowledge, Reviewed | Dismiss, Got it |
-| Unsigned orders, Orders to sign | Basket, cart |
-| Inbox, Results to Review, Cosign | Notifications feed |
-| My Patients, Unit List, Census | Workspace, Dashboard, Command center |
-| Advisory with named rule | AI Engines, Risk 90/100, smart |
-| Last refreshed 2234 | Live, connected, auto-updating |
+| Use                                       | Avoid                                 |
+| ----------------------------------------- | ------------------------------------- |
+| Sign, Pend, File, Accept                  | Submit, Save changes, Send to MAR     |
+| Discontinue, Hold, Release Hold [P, CPRS] | Delete, Pause                         |
+| Verify; Return/Clarify; Intervention      | Approve & Verify, Reject, auto-reject |
+| Pending Verification, Active, Completed   | Approved, Dispatched                  |
+| Acknowledge, Reviewed                     | Dismiss, Got it                       |
+| Unsigned orders, Orders to sign           | Basket, cart                          |
+| Inbox, Results to Review, Cosign          | Notifications feed                    |
+| My Patients, Unit List, Census            | Workspace, Dashboard, Command center  |
+| Advisory with named rule                  | AI Engines, Risk 90/100, smart        |
+| Last refreshed 2234                       | Live, connected, auto-updating        |
 
 ## 10. Departmental work queues
 
@@ -148,14 +150,14 @@ Shared shape: queue tabs with counts, filter row, sortable dense grid, detail pa
 
 No vendor names, logos, icon sets, signature palettes or product names. Substitutes [G]:
 
-| Avoid | Use |
-|---|---|
-| Storyboard | Patient sidebar |
-| In Basket | Inbox |
-| Hyperspace, PowerChart | Clinical desktop, Chart |
-| Brain | Shift worklist |
-| SmartPhrase, dotphrase | Text shortcut |
-| BestPractice Advisory | Clinical advisory |
+| Avoid                             | Use                                |
+| --------------------------------- | ---------------------------------- |
+| Storyboard                        | Patient sidebar                    |
+| In Basket                         | Inbox                              |
+| Hyperspace, PowerChart            | Clinical desktop, Chart            |
+| Brain                             | Shift worklist                     |
+| SmartPhrase, dotphrase            | Text shortcut                      |
+| BestPractice Advisory             | Clinical advisory                  |
 | FirstNet, Willow, Beaker, Radiant | ED board, Pharmacy, Lab, Radiology |
 
 **Simulation marking** is authentic. One hospital-system wiki lists a green banner for training and grey for production ([Atlas][atlas] [X]; the application may not be an EHR), and an ophthalmology EHR labels its sandbox top-left ([Eyefinity][eye] [X]). I found no public source for a specific Epic or Oracle colour.
@@ -165,28 +167,28 @@ No vendor names, logos, icon sets, signature palettes or product names. Substitu
 
 Ranking and thresholds are my judgement [G].
 
-| # | Missing convention | Screenshot check |
-|---|---|---|
-| 1 | Density | Count patients at 1440x900: under 12 fails, 15+ passes |
-| 2 | Content starts high | First data row y > 200px on a list fails |
-| 3 | `LAST, First` names | Any "First Last" patient fails |
-| 4 | Local time | Search for "UTC": any hit fails |
-| 5 | No emoji | Any emoji fails |
-| 6 | No AI/startup words | "AI Engines", "Live", "Risk 90/100" fail |
-| 7 | Complete, constant patient header | Name, age, sex, DOB, MRN, allergies, code status, bed, in the same order on every single-patient screen |
-| 8 | Time-column flowsheet and MAR | Times across, rows down; a card list fails |
-| 9 | One chrome system | More than one dark bar besides the simulation strip, or role/facility printed twice, fails |
-| 10 | Ruled grid, not cards | Radius > 4px, shadows or gaps between data blocks fail |
-| 11 | No KPI tiles on worklists | Big number plus icon tile fails |
-| 12 | Flag beside value, high and low differ | `H`/`L` touches number; critical is a third style |
-| 13 | Full order sentence | Dose, route, frequency on one untruncated line |
-| 14 | Quiet normals | Coloured pills on over 20% of rows fail |
-| 15 | Role columns on the unit board | New orders, overdue meds, code, isolation, RN all present |
-| 16 | One type family | Monospace outside report text, or letterspaced capitals, fail |
-| 17 | Clinical verbs | Sign/Pend/Discontinue/Verify; "Approve", "Submit", "basket" fail |
-| 18 | Author, time, state on every entry | Note, result and dose each show who, when, status |
-| 19 | Compressed dates | Same full date repeated down a column fails |
-| 20 | Tall man and unit safety | hydrALAZINE-type names, `units`, no `1.0 mg` |
+| #   | Missing convention                     | Screenshot check                                                                                        |
+| --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1   | Density                                | Count patients at 1440x900: under 12 fails, 15+ passes                                                  |
+| 2   | Content starts high                    | First data row y > 200px on a list fails                                                                |
+| 3   | `LAST, First` names                    | Any "First Last" patient fails                                                                          |
+| 4   | Local time                             | Search for "UTC": any hit fails                                                                         |
+| 5   | No emoji                               | Any emoji fails                                                                                         |
+| 6   | No AI/startup words                    | "AI Engines", "Live", "Risk 90/100" fail                                                                |
+| 7   | Complete, constant patient header      | Name, age, sex, DOB, MRN, allergies, code status, bed, in the same order on every single-patient screen |
+| 8   | Time-column flowsheet and MAR          | Times across, rows down; a card list fails                                                              |
+| 9   | One chrome system                      | More than one dark bar besides the simulation strip, or role/facility printed twice, fails              |
+| 10  | Ruled grid, not cards                  | Radius > 4px, shadows or gaps between data blocks fail                                                  |
+| 11  | No KPI tiles on worklists              | Big number plus icon tile fails                                                                         |
+| 12  | Flag beside value, high and low differ | `H`/`L` touches number; critical is a third style                                                       |
+| 13  | Full order sentence                    | Dose, route, frequency on one untruncated line                                                          |
+| 14  | Quiet normals                          | Coloured pills on over 20% of rows fail                                                                 |
+| 15  | Role columns on the unit board         | New orders, overdue meds, code, isolation, RN all present                                               |
+| 16  | One type family                        | Monospace outside report text, or letterspaced capitals, fail                                           |
+| 17  | Clinical verbs                         | Sign/Pend/Discontinue/Verify; "Approve", "Submit", "basket" fail                                        |
+| 18  | Author, time, state on every entry     | Note, result and dose each show who, when, status                                                       |
+| 19  | Compressed dates                       | Same full date repeated down a column fails                                                             |
+| 20  | Tall man and unit safety               | hydrALAZINE-type names, `units`, no `1.0 mg`                                                            |
 
 [cuiw]: https://digital.nhs.uk/blog/transformation-blog/2019/why-we-are-withdrawing-the-nhs-common-user-interface
 [tf]: https://github.com/cerner/terra-framework
