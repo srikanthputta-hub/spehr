@@ -1,5 +1,7 @@
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { open, railLink } from "./helpers";
+import { addAdminData } from "./mock/admin";
 
 const PASSCODE = "1998"; // a stand-in lock, shipped in the browser bundle; see src/hooks/useAdminUnlock.ts
 
@@ -17,23 +19,89 @@ test("/office shows nothing until the passcode is right", async ({ page, backend
   expect(backend.unknown).toEqual([]);
 });
 
-// The page heading names the section too, so each is recognised by something inside it.
-const SECTIONS: [link: string, heading: RegExp][] = [
-  ["Feature controls", /IT Admin Access Required/],
-  ["Users", /User Directory/],
-  ["Audit log", /Event Ledger/],
-  ["Admin analytics", /Network performance/],
-  ["Medical dictionary", /Value Set Library/],
-  ["FHIR interoperability", /^FHIR Interoperability/],
+// Each section is known by its own heading and by something only it shows.
+const SECTIONS: [link: string, heading: RegExp, inside: (page: Page) => Locator][] = [
+  [
+    "Feature controls",
+    /^Command Center$/,
+    (page) => page.getByRole("heading", { name: "IT Admin Access Required" }),
+  ],
+  ["Users", /^Users$/, (page) => page.getByRole("table", { name: "Staff directory" })],
+  ["Audit log", /^Audit log$/, (page) => page.getByRole("table", { name: "Audit log" })],
+  [
+    "Admin analytics",
+    /^Network Analytics$/,
+    (page) => page.getByRole("heading", { name: /Network performance/ }).first(),
+  ],
+  [
+    "Medical dictionary",
+    /^Medical Dictionary$/,
+    (page) => page.getByRole("heading", { name: /Value Set Library/ }).first(),
+  ],
+  [
+    "FHIR interoperability",
+    /^FHIR Interoperability$/,
+    (page) => page.getByRole("table", { name: "Admissions as FHIR records" }),
+  ],
 ];
-for (const [link, heading] of SECTIONS) {
+for (const [link, heading, inside] of SECTIONS) {
   test(`System Admin section "${link}" loads`, async ({ page }) => {
     await open(page, "/system-admin");
     await railLink(page, link).click();
-    await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(inside(page)).toBeVisible();
     await page.waitForLoadState("networkidle");
   });
 }
+
+test("the network settings stay locked until the passcode, then switch and save", async ({
+  page,
+  backend,
+}) => {
+  addAdminData(backend.tables);
+  await open(page, "/system-admin");
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Discharge all patients" })).toHaveCount(0);
+  await page.getByLabel("Passcode").fill(PASSCODE);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await expect(page.getByRole("switch", { name: /^Automation for the whole/ })).toBeChecked();
+  const nurse = page.getByRole("switch", { name: "Vitals entry for Registered nurse" });
+  await expect(nurse).toBeChecked();
+  await nurse.click();
+  await expect
+    .poll(() => backend.writes.filter((w) => w.table === "role_permissions"))
+    .toHaveLength(1);
+  await expect(nurse).not.toBeChecked();
+});
+
+test("a member of staff is changed beside the list", async ({ page, backend }) => {
+  addAdminData(backend.tables);
+  await open(page, "/system-admin?tab=users");
+  const table = page.getByRole("table", { name: "Staff directory" });
+  const row = table.locator("tbody tr").first();
+  await row.click();
+  const pane = page.getByRole("region", { name: /^Access of/ });
+  await expect(pane.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await pane.getByRole("switch", { name: "Account active" }).click();
+  await pane.getByRole("button", { name: "Save changes" }).click();
+  await expect(row.getByText("Suspended")).toBeVisible();
+  expect(backend.writes.filter((w) => w.table === "hospital_staff")).toHaveLength(1);
+});
+
+test("the audit log says which records it could not read", async ({ page, backend, problems }) => {
+  backend.fail("medication_orders");
+  await open(page, "/system-admin?tab=audit");
+  await expect(page.getByRole("alert")).toContainText("medication orders");
+  await expect(
+    page
+      .getByRole("table", { name: "Audit log" })
+      .getByText(/Lab ordered/)
+      .first(),
+  ).toBeVisible();
+  // The browser itself reports the failed requests.
+  expect(problems.every((p) => /status of 500/.test(p))).toBe(true);
+  problems.length = 0;
+});
 
 test("every Medical Dictionary section loads", async ({ page }) => {
   await open(page, "/system-admin?tab=dictionary");

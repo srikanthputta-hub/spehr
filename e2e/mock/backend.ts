@@ -43,6 +43,13 @@ export class Backend {
     return this.held.get(new URL(url).pathname.split("/").pop() ?? "");
   }
 
+  private readonly broken = new Set<string>();
+
+  /** Answers every read of a table with an error from now on. */
+  fail(table: string): void {
+    this.broken.add(table);
+  }
+
   handle(req: MockRequest): MockReply {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return { status: 204, headers: HEADERS, body: "" };
@@ -63,6 +70,7 @@ export class Backend {
   }
 
   private rest(req: MockRequest, table: string, q: URLSearchParams, body: unknown): MockReply {
+    if (this.broken.has(table)) return json(500, { message: "database is down" });
     const rows = (this.tables[table] ??= []);
     const prefer = req.headers["prefer"] ?? "";
     const single = (req.headers["accept"] ?? "").includes("vnd.pgrst.object");

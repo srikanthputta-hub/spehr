@@ -1,5 +1,6 @@
 import { test as base } from "../fixtures";
 import { open } from "../helpers";
+import { addAdminData } from "../mock/admin";
 import { fillCensus } from "./census";
 
 /**
@@ -7,6 +8,7 @@ import { fillCensus } from "./census";
  * SHOTS_DIR says where they go, SHOTS_ONLY (a pattern) which ones, SHOTS_SCALE how sharp (2 for people).
  */
 const RICH = "/patient/MRN-100002";
+const AUTHORING = "/system-admin?tab=dictionary&subtab=autoterm";
 const SCREENS: [name: string, path: string, role?: string][] = [
   ["gateway", "/"],
   ["nursing-board", "/nursing-board", "RN"],
@@ -34,6 +36,18 @@ const SCREENS: [name: string, path: string, role?: string][] = [
     (s) => [`admin-${s}`, `/system-admin?tab=${s}`, "EHR"] as [string, string, string],
   ),
   ["admin-controls", "/system-admin", "EHR"],
+  ["admin-controls-open", "/system-admin", "EHR"],
+  ["admin-attention", "/system-admin?tab=dictionary&subtab=autoterm&view=attention", "EHR"],
+  ["admin-packet", `${AUTHORING}&packet=heart-failure-conditions`, "EHR"],
+  ["admin-packet-authored", `${AUTHORING}&packet=opioid-medications`, "EHR"],
+  ...["crossmap", "audits", "safety", "matrix", "autoterm", "taxonomy"].map(
+    (s) =>
+      [`dictionary-${s}`, `/system-admin?tab=dictionary&subtab=${s}`, "EHR"] as [
+        string,
+        string,
+        string,
+      ],
+  ),
 ];
 const SIZES = { desktop: [1440, 900], phone: [390, 844] } as const;
 const only = new RegExp(process.env.SHOTS_ONLY ?? ".");
@@ -53,6 +67,9 @@ for (const [name, path, role] of SCREENS) {
   if (!only.test(name)) continue;
   test(name, async ({ page, backend }) => {
     fillCensus(backend.tables);
+    addAdminData(backend.tables);
+    if (name === "admin-controls-open")
+      await page.addInitScript(() => sessionStorage.setItem("spehr_admin_unlocked", "true"));
     await page.addInitScript((r) => {
       localStorage.setItem("spehr.theme", "light");
       if (r) localStorage.setItem("spehr.activeRole", r);
