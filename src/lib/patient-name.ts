@@ -9,3 +9,9 @@ export function listName(
   const parts = [p?.last_name?.trim(), p?.first_name?.trim()].filter(Boolean);
   return parts.length ? parts.join(", ") : empty;
 }
+
+/** The same for a name stored as one text, "Julia Anderson": admission writes the first name as its first word. */
+export function listNameOf(full: string | null | undefined, empty = "Unknown patient"): string {
+  const [first, ...rest] = (full ?? "").trim().split(/\s+/);
+  return listName({ first_name: first, last_name: rest.join(" ") }, empty);
+}

@@ -42,7 +42,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
               ["Character", joined(rec.hpiCharacter)],
               ["Worse with", joined([rec.hpiAggravating])],
               ["Better with", joined([rec.hpiAlleviating])],
-              ["Severity", `${rec.hpiSeverity} of 10`],
+              ["Severity", rec.hpiSeverity == null ? null : `${rec.hpiSeverity} of 10`],
             ]}
           />
         </Section>

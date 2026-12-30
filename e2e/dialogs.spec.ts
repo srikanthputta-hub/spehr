@@ -44,9 +44,11 @@ const DIALOGS: { name: string; open: (page: Page) => Promise<void> }[] = [
     open: async (page) => {
       await open(page, "/finance-board");
       await page
-        .getByRole("button", { name: /View Invoice/ })
-        .first()
+        .getByRole("table", { name: "Invoices awaiting payment" })
+        .getByRole("row")
+        .nth(1)
         .click();
+      await page.getByRole("button", { name: "Print statement" }).click();
     },
   },
   {

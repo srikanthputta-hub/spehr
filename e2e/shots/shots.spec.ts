@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { chartTool, open } from "../helpers";
 import { addAdminData } from "../mock/admin";
 import { fillCensus } from "./census";
+import { fillOffice } from "./office";
 
 /**
  * Pictures of every screen with a full census, for judging the look: `npm run shots`. Not a test: nothing is asserted.
@@ -119,6 +120,7 @@ for (const [name, path, role] of SCREENS) {
     addAdminData(backend.tables);
     if (name === "admin-controls-open")
       await page.addInitScript(() => sessionStorage.setItem("spehr_admin_unlocked", "true"));
+    fillOffice(backend.tables);
     await page.addInitScript((r) => {
       localStorage.setItem("spehr.theme", "light");
       if (r) localStorage.setItem("spehr.activeRole", r);

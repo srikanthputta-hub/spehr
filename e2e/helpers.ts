@@ -68,8 +68,8 @@ export async function chooseInBar(page: Page, menu: "role" | "facility", name: R
 export async function openBooking(page: Page) {
   await open(page, "/admissions-board");
   await railLink(page, "Scheduling").click();
-  await page.getByRole("button", { name: /Book Appointment/ }).click();
-  return page.getByRole("dialog", { name: /Book Appointment/ });
+  await page.getByRole("button", { name: /Book appointment/ }).click();
+  return page.getByRole("dialog", { name: /Book appointment/ });
 }
 
 /** The page itself must not scroll sideways; a table inside it may. */
