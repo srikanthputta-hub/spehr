@@ -4,7 +4,7 @@ import { screeningRows } from "@/lib/care-gaps";
 import { useAllergyStatus } from "@/hooks/useAllergyStatus";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { codeStatus } from "@/lib/code-status";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { attendingFor } from "@/lib/medical-staff";
 import { FLAG_TEXT, VITAL_INFO, vitalFlag, vitalValue } from "@/lib/vitals";
 import { useChart, useChartVitals, type Loaded } from "@/components/chart/chart-context";
@@ -21,51 +21,34 @@ import { buildAnalytes, groupByPanel, RESULT_FLAG_TEXT } from "@/components/char
 import { signatureOf } from "@/components/chart/logic/notes";
 import { readDraft } from "@/components/chart/discharge-draft";
 import { FLOWSHEET_VITALS } from "@/components/chart/logic/trend";
+import { testStatus } from "@/components/chart/logic/orders";
+import { PrintDocument, PrintTable } from "@/components/print/PrintDocument";
+import { Button } from "@/components/ui/button";
 import type { MedOrderRow } from "@/components/chart/types";
 
+const NOTES_SHOWN = 5;
+
 const Block = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="mt-4">
-    <h2 className="mb-1 break-after-avoid border-b border-slate-400 pb-0.5 text-[13px] font-bold">
-      {title}
-    </h2>
+  <section className="mb-4 text-xs">
+    <h2 className="mb-0.5 text-sm font-bold">{title}</h2>
     {children}
   </section>
 );
 
-function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
-  return (
-    <table className="w-full border-collapse text-left text-[11px]">
-      <thead>
-        <tr>
-          {head.map((h) => (
-            <th key={h} className="border-b border-slate-300 py-0.5 pr-2 font-semibold">
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i} className="break-inside-avoid">
-            {r.map((c, j) => (
-              <td key={j} className="border-b border-slate-200 py-0.5 pr-2 align-top">
-                {c}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
+const loadProblem = (of: Loaded<unknown>, what: string) =>
+  of.error
+    ? `${what} could not be read or may be out of date.`
+    : of.rows === null
+      ? "Loading…"
+      : null;
 
 /** On paper a failed read must say so: a missing section would look like "none". */
-function State({ of, what, none }: { of: Loaded<unknown>; what: string; none: string }) {
-  if (of.error)
-    return <p className="text-[11px] font-bold">{what} could not be read or may be out of date.</p>;
-  if (of.rows === null) return <p className="text-[11px]">Loading…</p>;
-  return of.rows.length === 0 ? <p className="text-[11px]">{none}</p> : null;
+function State({ of, what }: { of: Loaded<unknown>; what: string }) {
+  const problem = loadProblem(of, what);
+  return problem && <p className="mb-1 text-xs font-bold">{problem}</p>;
 }
+/** What a table says when it has no rows; nothing where State already says that they were not read. */
+const none = (of: Loaded<unknown>, text: string) => (of.rows === null ? "" : text);
 
 /** The whole chart summary as one document, always black on white. Shown before printing so it can be checked. */
 export function PrintSummary({ onClose }: { onClose: () => void }) {
@@ -79,8 +62,6 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
   const meds = c.meds.rows ?? [];
   const { current, stopped, home } = marSections(meds);
   const inpatient = [...current, ...stopped];
-  const reported = (c.imaging.rows ?? []).filter((i) => i.impression || i.report_text);
-  const awaiting = (c.imaging.rows ?? []).filter((i) => !i.impression && !i.report_text);
   const gaps = c.careGaps?.length ? screeningRows(c.careGaps).rows : [];
   const given = (m: MedOrderRow) => {
     const times = givenTimes(m, c.doses.rows);
@@ -93,180 +74,184 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
     return a ? `${orderStatusText(m)}: ${alertReason(a)}` : orderStatusText(m);
   };
 
+  const results = { ...c.labs, rows: c.results };
+  const attending = attendingFor(p.facility_name, p.mrn, p.assigned_department).name;
+
   return (
-    <div className="mx-auto max-w-4xl" data-testid="print-summary">
+    <div className="mx-auto max-w-[210mm]" data-testid="print-summary">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-[13px] font-semibold"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to chart
-        </button>
-        <button
-          type="button"
-          disabled={!c.ready}
-          onClick={() => window.print()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-semibold text-primary-foreground disabled:opacity-50"
-        >
-          <Printer className="h-4 w-4" /> Print
-        </button>
+        <Button variant="outline" onClick={onClose}>
+          <ArrowLeft aria-hidden /> Back to chart
+        </Button>
+        <Button disabled={!c.ready} onClick={() => window.print()}>
+          <Printer aria-hidden /> Print
+        </Button>
       </div>
-      <article className="border border-slate-300 bg-white p-5 text-slate-900 print:border-0 print:p-0">
-        <h1 className="text-[16px] font-bold">Chart summary</h1>
-        <p className="text-[11px]">
-          {[p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient"} · MRN {p.mrn}{" "}
-          · DOB {formatDate(p.dob)} · {p.gender ?? "Sex not recorded"} · Printed{" "}
-          {formatDateTime(Date.now())}
-        </p>
-        <p className="mt-1 text-[11px]">
-          Admitted {formatDateTime(p.admission_time)}
-          {c.dischargedAt !== null && ` · Discharged ${formatDateTime(c.dischargedAt)}`} ·{" "}
-          {[p.facility_name, p.assigned_department, p.room].filter(Boolean).join(", ")} · Attending{" "}
-          {attendingFor(p.facility_name, p.mrn, p.assigned_department).name}
-          <br />
-          Chief complaint: {presentingComplaint(p.chief_complaint) || "not recorded"} · Code status:{" "}
-          <b>{codeStatus(p.code_status).text}</b>
-        </p>
-        <p className="mt-1 text-[12px]">
-          <b>Allergies:</b> {allergies.state === "none" ? "No known allergies" : allergies.text}
-        </p>
-
-        <Block title="Problems">
-          <Table
+      <div className="border border-line bg-surface p-5 sm:p-8 print:border-0 print:p-0">
+        <PrintDocument
+          title="Chart summary"
+          patient={{
+            ...p,
+            name: [p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient",
+            facility_name: p.facility_name ?? "Hospital not recorded",
+            charted_allergies: null,
+            allergy_text: allergies.state === "none" ? "No known allergies" : allergies.text,
+          }}
+        >
+          <Block title="This stay">
+            <p>
+              Chief complaint: {presentingComplaint(p.chief_complaint) || "not recorded"}. Code
+              status: <b>{codeStatus(p.code_status).text}</b>.{" "}
+              {[p.assigned_department, p.room].filter(Boolean).join(", ") ||
+                "No department recorded"}
+              . Attending: {attending}.
+            </p>
+          </Block>
+          <PrintTable
+            caption="Problems"
             head={["Problem", "ICD-10", "Type"]}
-            rows={c.problems.map((x) => [x.name, x.icd10 ?? "—", x.kind])}
+            empty="None recorded."
+            rows={c.problems.map((x) => ({
+              key: x.name,
+              cells: [<b key="n">{x.name}</b>, x.icd10 ?? "Not coded", x.kind],
+            }))}
           />
-        </Block>
-
-        <Block title="Inpatient medications">
-          <State
-            of={{ ...c.meds, rows: c.meds.rows && inpatient }}
-            what="Medications"
-            none="None ordered."
-          />
+          <State of={c.meds} what="Medications" />
           {c.doses.error && (
-            <p className="text-[11px] font-bold">
+            <p className="mb-1 text-xs font-bold">
               Repeat doses could not be read; doses may be missing.
             </p>
           )}
-          {inpatient.length > 0 && (
-            <Table
-              head={["Medication", "Dose, route, frequency", "Status", "Given", "Verified by"]}
-              rows={inpatient.map((m) => [
+          <PrintTable
+            caption="Inpatient medications"
+            head={["Medication", "Dose, route, frequency", "Status", "Given", "Verified by"]}
+            empty={none(c.meds, "None ordered.")}
+            rows={inpatient.map((m) => ({
+              key: m.id,
+              cells: [
                 <b key="n">{medName(m)}</b>,
-                [m.dose, m.route, m.frequency].filter(Boolean).join(" · "),
+                [m.dose, m.route, m.frequency].filter(Boolean).join(" "),
                 why(m),
                 given(m),
                 m.verified_by ?? "Not recorded",
-              ])}
-            />
-          )}
-        </Block>
-        <Block title="Home medications">
-          <p className="text-[11px]">
-            {home.length
-              ? home
-                  .map((m) => [medName(m), m.dose, m.route, m.frequency].filter(Boolean).join(" "))
-                  .join("; ")
-              : p.current_medications?.trim() || "None documented."}
-          </p>
-        </Block>
-
-        <Block title={`Vital signs${latest ? `, ${formatDateTime(latest.at)}` : ""}`}>
-          {latest ? (
-            <Table
-              head={["Vital sign", "Value", "Flag", "Reference"]}
-              rows={FLOWSHEET_VITALS.map((k) => {
-                const flag = vitalFlag(latest, k);
-                return [
-                  VITAL_INFO[k].label,
-                  `${vitalValue(latest, k)} ${VITAL_INFO[k].unit}`,
-                  <b key="f">{flag ? FLAG_TEXT[flag] : ""}</b>,
-                  `${VITAL_INFO[k].range} ${VITAL_INFO[k].unit}`,
-                ];
-              })}
-            />
-          ) : (
-            <p className="text-[11px]">No reading.</p>
-          )}
-        </Block>
-
-        <Block title="Laboratory results, latest of each test">
-          <State
-            of={{ ...c.labs, rows: c.results }}
-            what="Laboratory results"
-            none="None released."
+              ],
+            }))}
           />
-          {groups.length > 0 && (
-            <Table
-              head={["Test", "Result", "Flag", "Reference", "Previous", "Released"]}
-              rows={groups.flatMap((g) =>
-                g.analytes.map((a) => [
+          <Block title="Home medications">
+            <p>
+              {home.length
+                ? home
+                    .map((m) =>
+                      [medName(m), m.dose, m.route, m.frequency].filter(Boolean).join(" "),
+                    )
+                    .join("; ")
+                : p.current_medications?.trim() || "None documented."}
+            </p>
+          </Block>
+          <PrintTable
+            caption={`Vital signs${latest ? `, ${formatDateTime(latest.at)}` : ""}`}
+            head={["Vital sign", "Value", "Flag", "Reference"]}
+            empty="No reading."
+            rows={
+              latest
+                ? FLOWSHEET_VITALS.map((k) => {
+                    const flag = vitalFlag(latest, k);
+                    return {
+                      key: k,
+                      cells: [
+                        VITAL_INFO[k].label,
+                        `${vitalValue(latest, k)} ${VITAL_INFO[k].unit}`,
+                        <b key="f">{flag ? FLAG_TEXT[flag] : ""}</b>,
+                        `${VITAL_INFO[k].range} ${VITAL_INFO[k].unit}`,
+                      ],
+                    };
+                  })
+                : []
+            }
+          />
+          <State of={results} what="Laboratory results" />
+          <PrintTable
+            caption="Laboratory results, latest of each test"
+            head={["Test", "Result", "Flag", "Reference", "Previous", "Released"]}
+            empty={none(results, "None released.")}
+            rows={groups.flatMap((g) =>
+              g.analytes.map((a) => ({
+                key: a.key,
+                cells: [
                   a.name,
                   `${a.latest.text} ${a.latest.unit}`,
                   <b key="f">{a.latest.flag ? RESULT_FLAG_TEXT[a.latest.flag] : ""}</b>,
                   a.latest.ref ? `${a.latest.ref} ${a.latest.unit}` : "Not given",
-                  a.previous?.text ?? "—",
-                  formatDateTime(a.latest.at),
-                ]),
-              )}
+                  a.previous?.text ?? "First result",
+                  formatDateTime(a.latest.at, { empty: "Time not recorded" }),
+                ],
+              })),
+            )}
+          />
+          <State of={c.imaging} what="Imaging" />
+          <PrintTable
+            caption="Imaging"
+            head={["Study", "Reported", "Report"]}
+            empty={none(c.imaging, "None ordered.")}
+            rows={(c.imaging.rows ?? []).map((i) => ({
+              key: i.id,
+              cells: [
+                <b key="n">{i.exam_type ?? "Exam not recorded"}</b>,
+                formatDateTime(i.resulted_at, { empty: "Not yet reported" }),
+                i.impression ?? i.report_text ?? testStatus(i.status),
+              ],
+            }))}
+          />
+          <State of={c.alerts} what="Safety alerts" />
+          <PrintTable
+            caption="Safety alerts"
+            head={["Alert", "Reason", "Decision"]}
+            empty={none(c.alerts, "No safety alert.")}
+            rows={(c.alerts.rows ?? []).map((a) => ({
+              key: a.id,
+              cells: [
+                a.kind,
+                alertReason(a),
+                <b key="d">
+                  {a.status === "Pending Review" ? "Awaiting review" : a.status}
+                  {a.decided_by && ` by ${a.decided_by}`}
+                </b>,
+              ],
+            }))}
+          />
+          {gaps.length > 0 && (
+            <PrintTable
+              caption="Care gaps"
+              head={["Care", "Status"]}
+              empty=""
+              rows={gaps.map((g) => ({ key: g.label, cells: [g.label, g.status] }))}
             />
           )}
-        </Block>
-
-        <Block title="Imaging">
-          <State of={c.imaging} what="Imaging" none="None ordered." />
-          {reported.map((i) => (
-            <p key={i.id} className="break-inside-avoid text-[11px]">
-              <b>{i.exam_type}</b> ({formatDateTime(i.resulted_at)}):{" "}
-              {i.impression ?? i.report_text}
-            </p>
-          ))}
-          {awaiting.length > 0 && (
-            <p className="text-[11px]">
-              Not yet reported: {awaiting.map((i) => i.exam_type).join(", ")}
-            </p>
+          {(filed || draft) && (
+            <Block title={filed ? "Discharge summary" : "Discharge summary: unsigned draft"}>
+              <p className="whitespace-pre-wrap">{filed || draft}</p>
+            </Block>
           )}
-        </Block>
-
-        <Block title="Safety alerts and care gaps">
-          <State of={c.alerts} what="Safety alerts" none="No safety alert." />
-          {(c.alerts.rows ?? []).map((a) => (
-            <p key={a.id} className="break-inside-avoid text-[11px]">
-              <b>{a.status === "Pending Review" ? "Awaiting review" : a.status}</b>, {a.kind}:{" "}
-              {alertReason(a)}
-            </p>
-          ))}
-          {gaps.map((g) => (
-            <p key={g.label} className="text-[11px]">
-              Care gap, {g.status.toLowerCase()}: {g.label}
-            </p>
-          ))}
-        </Block>
-
-        {(filed || draft) && (
-          <Block title={filed ? "Discharge summary" : "Discharge summary: unsigned draft"}>
-            <p className="whitespace-pre-wrap text-[11px]">{filed || draft}</p>
+          <Block title="Notes">
+            <State of={c.notes} what="Notes" />
+            {c.notes.rows?.length === 0 && <p>No note.</p>}
+            {(c.notes.rows ?? []).slice(0, NOTES_SHOWN).map((n) => {
+              const { signed, author } = signatureOf(n);
+              return (
+                <div key={n.id} className="mb-2">
+                  <b>{n.note_type ?? "Note"}</b>, {author},{" "}
+                  {signed ? `signed ${formatDateTime(n.signed_at)}` : "not signed"}
+                  <p className="whitespace-pre-wrap">{n.content}</p>
+                </div>
+              );
+            })}
+            {(c.notes.rows?.length ?? 0) > NOTES_SHOWN && (
+              <p>{c.notes.rows!.length - NOTES_SHOWN} more notes are in the chart.</p>
+            )}
           </Block>
-        )}
-
-        <Block title="Notes">
-          <State of={c.notes} what="Notes" none="No note." />
-          {(c.notes.rows ?? []).slice(0, 5).map((n) => (
-            <div key={n.id} className="mb-2 text-[11px]">
-              <b>{n.note_type ?? "Note"}</b>, {n.author_name ?? "author not recorded"},{" "}
-              {signatureOf(n).signed ? formatDateTime(n.signed_at) : "not signed"}
-              <p className="whitespace-pre-wrap">{n.content}</p>
-            </div>
-          ))}
-          {(c.notes.rows?.length ?? 0) > 5 && (
-            <p className="text-[11px]">
-              {c.notes.rows!.length - 5} earlier notes are in the chart.
-            </p>
-          )}
-        </Block>
-      </article>
+          <p className="text-xs text-ink-3">Printed {formatDateTime(Date.now())}.</p>
+        </PrintDocument>
+      </div>
     </div>
   );
 }

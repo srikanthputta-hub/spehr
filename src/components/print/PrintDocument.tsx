@@ -19,6 +19,8 @@ export interface PrintPatient {
   environmental_allergies?: string | null;
   /** Active rows of the allergies table; null when they were not read. */
   charted_allergies: ChartedAllergy[] | null;
+  /** What the page says about allergies, where the caller already worked it out. */
+  allergy_text?: string;
 }
 
 /** The identifiers every printed page must carry, so a loose sheet can be matched to its patient. */
@@ -32,13 +34,14 @@ function patientIdentifiers(p: PrintPatient): [string, string][] {
     p.discharge_time
       ? ["Discharged", formatDateTime(p.discharge_time)]
       : ["Room", p.room?.trim() || "—"],
-    ["Allergies", allergyStatus(p, p.charted_allergies).text],
+    ["Allergies", p.allergy_text ?? allergyStatus(p, p.charted_allergies).text],
   ];
 }
 
 /**
  * A clinical document: facility letterhead, patient identifiers, content. It is one table because a browser repeats a
- * table's header and footer on every printed page, so each sheet names the patient and says the data is synthetic. Styles for paper are under [data-print-document] in styles.css.
+ * table's header and footer on every printed page, so each sheet names the patient and says
+ * the data is synthetic. Page numbers and the other styles for paper are in styles.css.
  */
 export function PrintDocument({
   title,
@@ -65,7 +68,7 @@ export function PrintDocument({
     >
       <thead>
         <tr>
-          <th className="pb-4 font-normal">
+          <th className="pb-3 font-normal">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 border-b-2 border-ink pb-2">
               <div>
                 <p className="text-xl font-bold leading-tight">{patient.facility_name}</p>
@@ -74,10 +77,10 @@ export function PrintDocument({
               <h1 className="text-base font-semibold">{title}</h1>
             </div>
             {notice && <p className="mt-2 text-xs font-semibold text-warning">{notice}</p>}
-            <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 border-b border-line-strong pb-2 text-xs sm:grid-cols-4 print:grid-cols-4">
+            <dl className="mt-1.5 grid grid-cols-2 gap-x-6 gap-y-1 border-b border-line-strong pb-1.5 text-xs sm:grid-cols-4 print:grid-cols-4">
               {patientIdentifiers(patient).map(([label, value]) => (
                 <div key={label} className={label === "Allergies" ? "col-span-2" : undefined}>
-                  <dt className="text-[11px] text-ink-3">{label}</dt>
+                  <dt className="text-2xs text-ink-3">{label}</dt>
                   <dd className="font-semibold">{value}</dd>
                 </div>
               ))}
@@ -94,7 +97,7 @@ export function PrintDocument({
       </tbody>
       <tfoot>
         <tr>
-          <td className="pt-6 text-center text-[11px] text-ink-3">{SYNTHETIC_FOOTER}</td>
+          <td className="pt-3 text-center text-2xs text-ink-3">{SYNTHETIC_FOOTER}</td>
         </tr>
       </tfoot>
     </table>
@@ -114,10 +117,10 @@ export function PrintTable({
   empty: string;
 }) {
   return (
-    <section className="mb-6">
-      <h2 className="mb-1 text-sm font-bold">{caption}</h2>
+    <section className="mb-4">
+      <h2 className="mb-0.5 text-sm font-bold">{caption}</h2>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">{empty}</p>
+        <p className="text-xs text-ink-2">{empty}</p>
       ) : (
         <div
           role="region"
@@ -125,11 +128,11 @@ export function PrintTable({
           tabIndex={0}
           className="overflow-x-auto print:overflow-visible"
         >
-          <table aria-label={caption} className="w-full border-collapse text-[13px] tabular-nums">
+          <table aria-label={caption} className="w-full border-collapse text-xs tabular-nums">
             <thead>
               <tr className="border-b border-ink">
                 {head.map((h) => (
-                  <th key={h} scope="col" className="py-1 pr-3 text-left text-xs font-semibold">
+                  <th key={h} scope="col" className="py-1 pr-3 text-left font-semibold">
                     {h}
                   </th>
                 ))}
@@ -137,9 +140,9 @@ export function PrintTable({
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.key} className="border-b border-line-strong align-top">
+                <tr key={r.key} className="border-b border-line align-top">
                   {r.cells.map((c, i) => (
-                    <td key={i} className="py-1.5 pr-3">
+                    <td key={i} className="py-1 pr-3">
                       {c}
                     </td>
                   ))}

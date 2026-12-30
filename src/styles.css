@@ -750,6 +750,7 @@ tr:focus-visible {
     :is(
       [data-testid="print-letterhead"],
       [data-testid="print-footer"],
+      [data-testid="patient-banner"],
       [data-testid="simulation-strip"]
     ) {
     display: none;
@@ -772,6 +773,10 @@ tr:focus-visible {
   }
   @page {
     margin: 12mm 12mm 14mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font: 8pt sans-serif;
+    }
   }
 }
 

@@ -64,7 +64,7 @@ export function DischargeDialog({
           }}
           placeholder="Condition at discharge, hospital course, follow-up and return precautions."
         />
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-ink-3">
           Kept in this browser tab until the discharge, and included in the printed chart summary.
         </p>
       </div>

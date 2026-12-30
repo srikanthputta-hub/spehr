@@ -1,11 +1,66 @@
-import { useEffect, useState } from "react";
-import { EmptyState } from "@/components/common/EmptyState";
-import { CardSkeleton } from "@/components/common/LoadingSkeleton";
+import { useCallback, useEffect, useState } from "react";
+import { DataGate } from "@/components/chart/DataGate";
+import { medName, statusText } from "@/components/chart/logic/mar";
+import { testStatus } from "@/components/chart/logic/orders";
+import { groupClass, tdClass, thClass } from "@/components/chart/styles";
+import type { MedRow, PatientRecord } from "@/components/chart/types";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { StatusBadge } from "@/components/common/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import type { PatientRecord } from "@/components/chart/types";
+import { formatDateTime } from "@/lib/format";
+import { listName } from "@/lib/patient-name";
 
+interface Open {
+  id: string;
+  kind: "Laboratory" | "Medications";
+  name: string;
+  status: string;
+  at: string | null;
+}
+
+async function loadOpen(mrn: string): Promise<Open[]> {
+  const [labs, meds] = await Promise.all([
+    supabase
+      .from("lab_orders")
+      .select("id, test_type, status, created_at")
+      .eq("patient_mrn", mrn)
+      .in("status", ["Ordered", "Processing", "ORDERED", "PROCESSING"])
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("medication_orders")
+      .select("*")
+      .eq("patient_mrn", mrn)
+      .in("status", [
+        "Ordered",
+        "Pending Verification",
+        "Dispensed",
+        "ORDERED",
+        "PENDING_VERIFICATION",
+        "DISPENSED",
+      ])
+      .order("created_at", { ascending: false }),
+  ]);
+  const failed = labs.error ?? meds.error;
+  if (failed) throw new Error(failed.message);
+  return [
+    ...(labs.data ?? []).map((l) => ({
+      id: l.id,
+      kind: "Laboratory" as const,
+      name: l.test_type ?? "Laboratory test",
+      status: testStatus(l.status),
+      at: l.created_at,
+    })),
+    ...(meds.data ?? []).map((m) => ({
+      id: m.id,
+      kind: "Medications" as const,
+      name: [medName(m as MedRow), m.dose].filter(Boolean).join(" "),
+      status: statusText(m.status),
+      at: m.created_at,
+    })),
+  ];
+}
+
+/** Laboratory tests and medications of this patient that somebody still has to finish. */
 export function WorkloadDialog({
   patient,
   onClose,
@@ -13,137 +68,71 @@ export function WorkloadDialog({
   patient: PatientRecord;
   onClose: () => void;
 }) {
-  const fullName =
-    `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
-  const [loading, setLoading] = useState(true);
-  const [labs, setLabs] = useState<
-    Array<{ id: string; test_type: string | null; status: string | null }>
-  >([]);
-  const [meds, setMeds] = useState<
-    Array<{ id: string; name: string | null; dose: string | null; status: string | null }>
-  >([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      const [labsRes, medsRes] = await Promise.all([
-        supabase
-          .from("lab_orders")
-          .select("id, test_type, status")
-          .eq("patient_mrn", patient.mrn)
-          .in("status", ["Ordered", "Processing", "ORDERED", "PROCESSING"])
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("medication_orders")
-          .select("*")
-          .eq("patient_mrn", patient.mrn)
-          .in("status", [
-            "Ordered",
-            "Pending Verification",
-            "Dispensed",
-            "ORDERED",
-            "PENDING_VERIFICATION",
-            "DISPENSED",
-          ])
-          .order("created_at", { ascending: false }),
-      ]);
-      if (cancelled) return;
-      setLabs(
-        (labsRes.data ?? []).map((r) => ({
-          id: r.id,
-          test_type: r.test_type ?? null,
-          status: r.status ?? null,
-        })),
-      );
-      setMeds(
-        (medsRes.data ?? []).map((r) => ({
-          id: r.id,
-          name: r.medication_name ?? r.drug_name ?? r.drug ?? r.name ?? null,
-          dose: r.dose ?? null,
-          status: r.status ?? null,
-        })),
-      );
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [patient.mrn]);
-
-  const total = labs.length + meds.length;
+  const { mrn } = patient;
+  const [rows, setRows] = useState<Open[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    loadOpen(mrn).then(
+      (r) => {
+        setRows(r);
+        setError(null);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [mrn]);
+  useEffect(load, [load]);
 
   return (
     <ModalDialog
-      title={`Current Workload — ${fullName}`}
-      size="lg"
+      title={`Open work: ${listName(patient)}`}
+      size="xl"
       onClose={onClose}
       footer={
-        <>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded border border-border bg-card hover:bg-muted"
-          >
-            Close
-          </button>
-        </>
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
       }
     >
-      <div className="space-y-4">
-        {loading ? (
-          <CardSkeleton lines={4} />
-        ) : total === 0 ? (
-          <EmptyState description={`No pending labs or medication orders for ${fullName}.`} />
-        ) : (
-          <>
-            <section>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5">
-                Pending Labs · {labs.length}
-              </div>
-              {labs.length === 0 ? (
-                <div className="text-xs text-muted-foreground italic px-1">None</div>
-              ) : (
-                <ul className="divide-y divide-border border border-border rounded">
-                  {labs.map((l) => (
-                    <li
-                      key={l.id}
-                      className="px-3 py-1.5 flex items-center justify-between text-xs"
-                    >
-                      <span className="text-foreground">{l.test_type ?? "—"}</span>
-                      <StatusBadge status="warning" label={l.status ?? "—"} />
-                    </li>
+      <DataGate
+        data={{ rows, error, reload: load }}
+        what="Open work"
+        empty="No laboratory test or medication order is waiting."
+      >
+        {(open) => (
+          <table className="w-full" aria-label="Open work">
+            <thead>
+              <tr>
+                <th className={thClass}>Order</th>
+                <th className={thClass}>Status</th>
+                <th className={thClass}>Ordered</th>
+              </tr>
+            </thead>
+            {(["Laboratory", "Medications"] as const).map((kind) => {
+              const mine = open.filter((o) => o.kind === kind);
+              return (
+                <tbody key={kind}>
+                  <tr>
+                    <th colSpan={3} scope="rowgroup" className={groupClass}>
+                      {kind} ({mine.length})
+                    </th>
+                  </tr>
+                  {mine.map((o) => (
+                    <tr key={o.id}>
+                      <th scope="row" className={`${tdClass} text-left font-semibold`}>
+                        {o.name}
+                      </th>
+                      <td className={tdClass}>{o.status}</td>
+                      <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
+                        {formatDateTime(o.at)}
+                      </td>
+                    </tr>
                   ))}
-                </ul>
-              )}
-            </section>
-            <section>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5">
-                Pending Medications · {meds.length}
-              </div>
-              {meds.length === 0 ? (
-                <div className="text-xs text-muted-foreground italic px-1">None</div>
-              ) : (
-                <ul className="divide-y divide-border border border-border rounded">
-                  {meds.map((m) => (
-                    <li
-                      key={m.id}
-                      className="px-3 py-1.5 flex items-center justify-between text-xs"
-                    >
-                      <span className="text-foreground">
-                        <span className="font-medium">{m.name ?? "—"}</span>
-                        {m.dose ? (
-                          <span className="text-muted-foreground ml-1">· {m.dose}</span>
-                        ) : null}
-                      </span>
-                      <StatusBadge status="warning" label={m.status ?? "—"} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </>
+                </tbody>
+              );
+            })}
+          </table>
         )}
-      </div>
+      </DataGate>
     </ModalDialog>
   );
 }

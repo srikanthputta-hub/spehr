@@ -7,20 +7,17 @@ import { DischargeLauncher } from "@/components/chart/DischargeLauncher";
 import { EncounterView } from "@/components/chart/EncounterView";
 import { HealthMgmtView } from "@/components/chart/HealthMgmtView";
 import { HistoryProblemsView } from "@/components/chart/HistoryProblemsView";
+import { HomeMedications } from "@/components/chart/HomeMedications";
 import { MarSection } from "@/components/chart/MarGrid";
 import { NotesView } from "@/components/chart/NotesView";
 import { NurseView } from "@/components/chart/NurseView";
 import { OrderList } from "@/components/chart/OrderList";
-import { OrdersLauncher } from "@/components/chart/OrdersLauncher";
-import { DietActivity, MicrobiologyList } from "@/components/chart/OtherClinical";
+import { DietActivity } from "@/components/chart/OtherClinical";
 import { PatientInvoicesPanel } from "@/components/chart/PatientInvoicesPanel";
-import { RadiologyView } from "@/components/chart/RadiologyView";
-import { ResultsReview } from "@/components/chart/ResultsReview";
-import { anchorOffset } from "@/components/chart/styles";
+import { ResultsTab } from "@/components/chart/ResultsTab";
 import { SummaryPage } from "@/components/chart/SummaryPage";
 import type { ChartTab } from "@/components/chart/tabs";
-import { VitalsFlowsheet } from "@/components/chart/VitalsFlowsheet";
-import { Card } from "@/components/chart/WidgetHeader";
+import { cn } from "@/lib/utils";
 
 const HOLD_MS = 5_000;
 
@@ -43,7 +40,8 @@ export function ChartTabContent({
     const opening = first.current;
     first.current = false;
     const page = top.current?.closest("main");
-    if (!section) {
+    // Results show one section at a time, so there is nothing to scroll to.
+    if (!section || tab === "results") {
       if (!opening) page?.scrollIntoView();
       return;
     }
@@ -65,72 +63,48 @@ export function ChartTabContent({
   }, [tab, section, visit]);
 
   return (
-    <div ref={top} className="space-y-3" data-testid={`chart-tab-${tab}`}>
+    <div
+      ref={top}
+      className={cn(
+        tab !== "summary" &&
+          "min-h-[calc(100vh-14rem)] border border-line bg-surface text-ink print:min-h-0",
+      )}
+      data-testid={`chart-tab-${tab}`}
+    >
       {tab === "summary" && <SummaryPage />}
-      {tab === "results" && (
+      {tab === "results" && <ResultsTab section={section} visit={visit} />}
+      {tab === "medications" && (
         <>
-          <ResultsReview />
-          <Card id="imaging" title="Imaging">
-            <RadiologyView />
-          </Card>
-          <Card id="microbiology" title="Microbiology">
-            <MicrobiologyList />
-          </Card>
-          <VitalsFlowsheet />
+          <MarSection visit={visit} />
+          <HomeMedications />
         </>
       )}
-      {tab === "medications" && <MarSection />}
       {tab === "orders" && (
         <>
-          <Card id="place-orders" title="Place orders">
-            <OrdersLauncher />
-          </Card>
-          <Card id="order-list" title="Order list">
-            <OrderList />
-          </Card>
-          <Card id="diet-activity" title="Diet and activity">
-            <DietActivity />
-          </Card>
-          <Card id="discharge" title="Discharge">
-            <DischargeLauncher />
-          </Card>
+          <OrderList />
+          <DietActivity />
+          <DischargeLauncher />
         </>
       )}
       {tab === "notes" && (
         <>
-          <Card id="provider-notes" title="Provider notes">
-            <div className="p-3">
-              <NotesView mrn={patient.mrn} patient={patient} />
-            </div>
-          </Card>
-          <div id="nursing" className={anchorOffset}>
-            <NurseView patient={patient} />
-          </div>
+          <NotesView />
+          <NurseView patient={patient} />
         </>
       )}
       {tab === "history" && (
         <>
+          <HistoryProblemsView patient={patient} />
+          <HealthMgmtView patient={patient} />
+          <AdmissionCaseHistory patient={patient} />
           <ChartTimeline />
-          <div id="problems" className={anchorOffset}>
-            <HistoryProblemsView patient={patient} />
-          </div>
-          <div id="health-management" className={anchorOffset}>
-            <HealthMgmtView patient={patient} />
-          </div>
-          <div id="case-history" className={anchorOffset}>
-            <AdmissionCaseHistory patient={patient} />
-          </div>
         </>
       )}
       {tab === "administrative" && (
         <>
-          <div id="demographics" className={anchorOffset}>
-            <AdministrativeView patient={patient} />
-          </div>
+          <AdministrativeView patient={patient} />
           <EncounterView />
-          <Card id="invoices" title="Invoices and payment (MySPEHR)">
-            <PatientInvoicesPanel mrn={patient.mrn} />
-          </Card>
+          <PatientInvoicesPanel mrn={patient.mrn} />
         </>
       )}
     </div>

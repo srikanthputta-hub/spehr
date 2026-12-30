@@ -36,7 +36,7 @@ export function useChartShortcuts(onAction: (a: NonNullable<ShortcutAction>) => 
 }
 
 const Key = ({ children }: { children: string }) => (
-  <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[12px]">
+  <kbd className="rounded-sm border border-line-strong bg-surface-2 px-1.5 py-0.5 text-xs">
     {children}
   </kbd>
 );
@@ -44,7 +44,7 @@ const Key = ({ children }: { children: string }) => (
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {
   return (
     <ModalDialog title="Keyboard shortcuts" size="sm" onClose={onClose}>
-      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-[13px]">
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 text-sm">
         {CHART_TABS.map((t) => (
           <div key={t.key} className="contents">
             <dt>
