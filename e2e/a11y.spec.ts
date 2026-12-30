@@ -9,10 +9,17 @@ import { PENICILLIN } from "./mock/data";
  * A report for now; E2E_A11Y_STRICT=1 makes a finding fail the run.
  */
 const DIR = "e2e-results/a11y";
+const CHART = `/patient/${PENICILLIN.mrn}`;
 const SCREENS = {
   gateway: "/",
   nursing: "/nursing-board",
-  chart: `/patient/${PENICILLIN.mrn}`,
+  chart: CHART,
+  ...Object.fromEntries(
+    ["results", "vitals", "imaging", "mar", "orders", "notes", "history", "administrative"].map(
+      (tab) => [`chart-${tab}`, `${CHART}#${tab}`],
+    ),
+  ),
+  "print-mar": `/print/${PENICILLIN.mrn}?doc=mar`,
   physician: "/physician-board",
   lab: "/lab-board",
   pharmacy: "/pharmacy-queue",
