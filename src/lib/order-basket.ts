@@ -5,7 +5,6 @@
  */
 import { deriveContrastFromText } from "@/lib/billing-pricing";
 import { drugDefaults } from "@/lib/drug-defaults";
-import { imagingCodesLine } from "@/lib/imaging-codes";
 import {
   imagingExamFor,
   placeImagingOrder,
@@ -105,21 +104,21 @@ export function itemDetail(i: OrderItem): string {
     return [i.dose, i.route, i.frequency, i.duration && `for ${i.duration}`, i.indication]
       .filter(Boolean)
       .join(" · ");
-  if (i.kind === "lab")
-    return [i.priority, i.specimen, i.loinc && `LOINC ${i.loinc}`].filter(Boolean).join(" · ");
-  return [i.priority, imagingCodes(i), i.indication].filter(Boolean).join(" · ");
+  if (i.kind === "lab") return [i.priority, i.specimen].filter(Boolean).join(" · ");
+  return [i.priority, takesContrast(i.exam) && contrastText(i.contrast), i.indication]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-/** "SNOMED 169071000 · CPT 74177 · With contrast" */
-export const imagingCodes = (i: ImagingItem): string =>
-  imagingCodesLine({
-    snomed_code: i.exam.snomed,
-    exam_type: i.exam.exam,
-    modality: i.exam.modality,
-    contrast: i.contrast,
-  });
+export const takesContrast = (e: { modality: string }) =>
+  e.modality === "CT" || e.modality === "MRI";
 
-export const takesContrast = (e: ImagingExam) => e.modality === "CT" || e.modality === "MRI";
+export const contrastText = (contrast: boolean | null): string =>
+  contrast === null
+    ? "contrast: radiologist decides"
+    : contrast
+      ? "with contrast"
+      : "without contrast";
 
 export const SPECIMENS = [
   "Serum",

@@ -33,15 +33,13 @@ export function PreventiveScreeningList({ mrn }: { mrn: string }) {
   }, [mrn]);
   const { source, rows } = screeningRows(gaps);
   return (
-    <ul className="divide-y divide-border text-[12px]" data-source={source}>
+    <ul className="divide-y divide-line text-sm" data-source={source}>
       {rows.map((r) => (
-        <li key={r.label} className="px-3 py-2 flex justify-between gap-2" title={r.title}>
+        <li key={r.label} className="flex justify-between gap-2 px-2 py-1" title={r.title}>
           <span>{r.label}</span>
           <span
             className={
-              r.tone === "due"
-                ? `${warningText} whitespace-nowrap`
-                : "text-muted-foreground font-semibold whitespace-nowrap"
+              r.tone === "due" ? `${warningText} whitespace-nowrap` : "whitespace-nowrap text-ink-2"
             }
           >
             {r.status}

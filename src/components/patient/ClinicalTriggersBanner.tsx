@@ -1,22 +1,14 @@
 /**
- * Phase 4 — Auto Doc / Auto Admin additive suggestion banners.
- *
- * Loads three published value sets via the value-set-dependency registry
- * and renders small, dismissible, informational banners whenever the
- * patient's coded diagnoses or procedures match:
- *
- *  - "Specialist Consult Triggers" → suggest a specialist consult
- *  - "Isolation Precaution Diagnoses" → suggest Contact / Droplet / Airborne
- *  - "Inpatient-Only Procedures (Starter Set)" → suggest inpatient status
+ * What the patient's diagnoses and procedures suggest: a specialist consult, isolation precautions, inpatient status.
+ * Each comes from a published value set and is one line that can be dismissed; none changes the admission.
  *
  * Diagnoses are the union of conditions.snomed_code and the admission codes on patients.snomed_codes
  * (src/lib/patient-codes.ts): most scenario codes live only on the patient row.
- *
- * Purely additive — never replaces existing routing / admission logic.
  */
 import { consultHitsFor, isolationHitsFor, loadDiagnosisCodesForMrn } from "@/lib/patient-codes";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ShieldAlert, Stethoscope, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { toastWithUndo } from "@/components/worklists/undo-toast";
 import {
@@ -145,72 +137,80 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   const iso = useDismissable(mrn, "isolation");
   const inp = useDismissable(mrn, "inpatient");
 
-  if (!consultHits.length && !isolationHits.length && !inpatientHits.length) return null;
+  const shown =
+    (consultHits.length > 0 && !consult.dismissed) ||
+    (isolationHits.length > 0 && !iso.dismissed) ||
+    (inpatientHits.length > 0 && !inp.dismissed);
+  if (!shown) return null;
 
   return (
-    <div className="space-y-1.5 px-3 pt-2">
-      {consultHits.length > 0 && !consult.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
-          <Stethoscope className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            {consultHits.map((c) => (
-              <div key={c.code}>
-                Consider <strong>{c.recommended_specialty ?? "specialist"}</strong> consult —{" "}
-                {c.display} is a specialist-consult trigger diagnosis.
-              </div>
-            ))}
-          </div>
-          <button
-            onClick={consult.dismissWithUndo}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+    <div className="border-b border-line text-sm text-ink">
       {isolationHits.length > 0 && !iso.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-warning/60 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
-          <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            {isolationHits.map((c) => (
-              <div key={c.code} className="flex items-center gap-2">
-                <span className="inline-flex items-center rounded-full border border-warning/60 bg-card px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
-                  {c.precaution_type ?? "Contact"} precautions
-                </span>
-                <span>{c.display}</span>
-              </div>
-            ))}
-          </div>
-          <button
-            onClick={iso.dismiss}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <Line warning onDismiss={iso.dismiss} label="isolation precautions">
+          {isolationHits.map((c) => (
+            <span key={c.code} className="mr-3">
+              <strong>{c.precaution_type ?? "Contact"} precautions</strong> {c.display}
+            </span>
+          ))}
+        </Line>
+      )}
+      {consultHits.length > 0 && !consult.dismissed && (
+        <Line onDismiss={consult.dismissWithUndo} label="consult suggestion">
+          {consultHits.map((c) => (
+            <span key={c.code} className="mr-3">
+              Consider a <strong>{c.recommended_specialty ?? "specialist"}</strong> consult for{" "}
+              {c.display}.
+            </span>
+          ))}
+        </Line>
       )}
       {inpatientHits.length > 0 && !inp.dismissed && (
-        <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            {inpatientHits.map((c) => (
-              <div key={c.code}>
-                Recommend <strong>inpatient status</strong> (not observation) — {c.display} is on
-                the Inpatient-Only Procedures starter list.
-              </div>
-            ))}
-          </div>
-          <button
-            onClick={inp.dismissWithUndo}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <Line onDismiss={inp.dismissWithUndo} label="inpatient status suggestion">
+          {inpatientHits.map((c) => (
+            <span key={c.code} className="mr-3">
+              <strong>Inpatient status</strong> is recommended, not observation, for {c.display}.
+            </span>
+          ))}
+        </Line>
       )}
     </div>
+  );
+}
+
+function Line({
+  warning = false,
+  label,
+  onDismiss,
+  children,
+}: {
+  warning?: boolean;
+  label: string;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 px-3 py-0.5",
+        warning ? "border-l-[3px] border-l-warning bg-warning-soft" : "bg-surface",
+      )}
+    >
+      <div className="min-w-0 flex-1">{children}</div>
+      <DismissButton label={`Dismiss ${label}`} onClick={onDismiss} />
+    </div>
+  );
+}
+
+/** The cross at the end of a one-line banner. */
+export function DismissButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-ink-2 hover:bg-surface-4"
+    >
+      <X className="h-3.5 w-3.5" aria-hidden />
+    </button>
   );
 }

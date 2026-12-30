@@ -66,18 +66,44 @@ export function WorkQueue({
         </div>
         {note && <div className="ml-auto px-1 text-xs text-ink-3">{note}</div>}
       </div>
-      <div
-        className={cn(
-          detail && "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]",
-        )}
-      >
-        <div className="min-w-0">{children}</div>
-        {detail && (
-          <DetailPane label={detailLabel} onClose={onCloseDetail}>
-            {detail}
-          </DetailPane>
-        )}
-      </div>
+      <ListWithDetail detail={detail} detailLabel={detailLabel} onCloseDetail={onCloseDetail}>
+        {children}
+      </ListWithDetail>
+    </div>
+  );
+}
+
+/** A list and, while something is selected, the pane beside it. For a list that has no views to choose from. */
+export function ListWithDetail({
+  children,
+  detail,
+  detailLabel,
+  onCloseDetail,
+  wide = false,
+}: {
+  children: ReactNode;
+  detail?: ReactNode;
+  detailLabel: string;
+  onCloseDetail?: () => void;
+  /** For a pane that is worked in, not only read. It is also always chosen by a person, never opened by the page. */
+  wide?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        detail && "lg:grid",
+        detail &&
+          (wide
+            ? "lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_500px]"
+            : "lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]"),
+      )}
+    >
+      <div className="min-w-0">{children}</div>
+      {detail && (
+        <DetailPane label={detailLabel} onClose={onCloseDetail} reveal={wide}>
+          {detail}
+        </DetailPane>
+      )}
     </div>
   );
 }
@@ -85,14 +111,17 @@ export function WorkQueue({
 function DetailPane({
   label,
   onClose,
+  reveal,
   children,
 }: {
   label: string;
   onClose?: () => void;
+  /** Scroll a phone to the first item too: a person chose it. */
+  reveal: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const first = useRef(!reveal);
   useEffect(() => {
     // The item a page opens with must not pull a phone past the list; one that is chosen later must be seen.
     if (first.current) {

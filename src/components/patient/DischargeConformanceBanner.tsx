@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { DismissButton } from "@/components/patient/ClinicalTriggersBanner";
 import { toastWithUndo } from "@/components/worklists/undo-toast";
 
 type State = { count: number; at: string; dismissed: boolean } | null;
@@ -58,21 +58,14 @@ export default function DischargeConformanceBanner({ mrn }: { mrn: string }) {
   };
 
   return (
-    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-warning/50 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
-      <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-warning" />
-      <div className="flex-1">
-        <span className="font-semibold">
-          ⚠ {state.count} non-conformant code{state.count === 1 ? "" : "s"} detected
-        </span>
-        <span className="ml-1">— review before sharing externally.</span>
-      </div>
-      <button
-        onClick={dismiss}
-        className="rounded p-0.5 text-foreground hover:bg-muted"
-        aria-label="Dismiss conformance warning"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
+    <div className="flex items-center gap-2 border-b border-l-[3px] border-line border-l-warning bg-warning-soft px-3 py-0.5 text-sm text-ink">
+      <p className="min-w-0 flex-1">
+        <strong>
+          {state.count} code{state.count === 1 ? " does" : "s do"} not conform.
+        </strong>{" "}
+        Review before sharing outside the hospital.
+      </p>
+      <DismissButton label="Dismiss conformance warning" onClick={dismiss} />
     </div>
   );
 }
