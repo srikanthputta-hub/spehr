@@ -20,7 +20,7 @@ async function render(path: string, collapsed: boolean) {
         <FacilityProvider>
           <ShellProvider>
             <NavRail collapsed={collapsed} />
-            <TopBar collapsed={collapsed} onToggle={() => {}} />
+            <TopBar navOpen={!collapsed} onToggle={() => {}} />
           </ShellProvider>
         </FacilityProvider>
       ),

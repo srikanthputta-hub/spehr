@@ -136,7 +136,7 @@ export function NavRail({ collapsed }: { collapsed: boolean }) {
         data-testid="nav-rail"
         data-collapsed={collapsed}
         className={cn(
-          "sticky top-[calc(var(--sim-strip-h)+var(--app-bar-h))] z-30 hidden h-[calc(100vh-var(--sim-strip-h)-var(--app-bar-h))] shrink-0 flex-col border-r border-border bg-card md:flex print:hidden",
+          "sticky top-[calc(var(--sim-strip-h)+var(--app-bar-h)+var(--tab-row-h))] z-30 hidden h-[calc(100vh-var(--sim-strip-h)-var(--app-bar-h)-var(--tab-row-h))] shrink-0 flex-col border-r border-border bg-card md:flex print:hidden",
           collapsed ? "w-12" : "w-[200px]",
         )}
       >
