@@ -12,5 +12,6 @@ export const criticalText =
 export const warningText =
   "text-[color-mix(in_oklab,var(--warning)_62%,var(--foreground))] font-semibold";
 export const linkButton = "cursor-pointer rounded-sm text-xs text-teal hover:underline";
-/** Lets an anchor stop below the pinned banner and tabs. */
-export const anchorOffset = "scroll-mt-[calc(var(--sim-strip-h)+8rem)]";
+/** Lets an anchor stop below what is pinned: the banner, actions and tabs, or from 1024 px only the tabs. */
+export const anchorOffset =
+  "scroll-mt-[calc(var(--sim-strip-h)+9rem)] lg:scroll-mt-[calc(var(--sim-strip-h)+2.75rem)]";

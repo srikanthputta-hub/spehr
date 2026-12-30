@@ -13,7 +13,7 @@ export interface CarePlanRow {
 /** What is charted beside what the simulated care plan for the diagnosis suggests, so the two are never mixed up. */
 export function CarePlanTable({ rows, label }: { rows: CarePlanRow[]; label: string }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table aria-label={label} className="w-full min-w-[520px] table-fixed">
         <colgroup>
           <col className="w-44" />

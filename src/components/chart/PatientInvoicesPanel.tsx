@@ -91,7 +91,7 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
         empty="No invoices have been generated for this patient yet."
       >
         {(invoices) => (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[520px]" aria-label="Invoices">
               <thead>
                 <tr>

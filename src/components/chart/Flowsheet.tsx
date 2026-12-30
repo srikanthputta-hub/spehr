@@ -79,7 +79,12 @@ export function Flowsheet({
   const id = useId();
   const name = "sticky left-0 z-[1] border-r border-line-strong";
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label}, by time`}>
+    <div
+      className="relative overflow-x-auto"
+      tabIndex={0}
+      role="region"
+      aria-label={`${label}, by time`}
+    >
       <table
         aria-label={label}
         data-testid={testId}

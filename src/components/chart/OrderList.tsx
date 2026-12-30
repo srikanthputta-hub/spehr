@@ -77,7 +77,12 @@ export function OrderList() {
                 {show === "active" ? "No active order." : "No order is completed or stopped."}
               </EmptyLine>
             ) : (
-              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Order list">
+              <div
+                className="relative overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Order list"
+              >
                 <table className="w-full min-w-[720px]" data-testid="order-list">
                   <thead>
                     <tr>

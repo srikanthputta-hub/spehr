@@ -112,44 +112,46 @@ export function VitalTrendsCard() {
       {series.length === 0 ? (
         <EmptyLine>No reading yet.</EmptyLine>
       ) : (
-        <table className="w-full" data-testid="vital-trends">
-          <thead>
-            <tr>
-              <th className={thClass}>Vital sign</th>
-              <th className={thClass}>Trend</th>
-              <th className={thClass}>Lowest to highest</th>
-              <th className={cn(thClass, "text-right")}>Reference</th>
-            </tr>
-          </thead>
-          <tbody>
-            {FLOWSHEET_VITALS.map((k) => {
-              const points = vitalPoints(series, k);
-              const values = points.map((p) => p.value);
-              const second = points.map((p) => p.second).filter((v) => v !== undefined);
-              return (
-                <tr key={k}>
-                  <th scope="row" className={cn(tdClass, "text-left font-semibold")}>
-                    {VITAL_INFO[k].label}
-                  </th>
-                  <td className={tdClass}>
-                    <Sparkline
-                      data={points}
-                      range={vitalRanges(k)[0]}
-                      label={`${VITAL_INFO[k].label}${k === "bp" ? " systolic" : ""}: ${direction(values) ?? "one reading"} over the last ${TREND_HOURS} hours or since admission`}
-                    />
-                  </td>
-                  <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>
-                    {span(values)}
-                    {second.length > 0 && ` / ${span(second)}`}
-                  </td>
-                  <td className={cn(tdClass, "whitespace-nowrap text-right text-xs text-ink-3")}>
-                    {VITAL_INFO[k].range}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="relative overflow-x-auto">
+          <table className="w-full" data-testid="vital-trends">
+            <thead>
+              <tr>
+                <th className={thClass}>Vital sign</th>
+                <th className={thClass}>Trend</th>
+                <th className={thClass}>Low to high</th>
+                <th className={cn(thClass, "text-right")}>Reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {FLOWSHEET_VITALS.map((k) => {
+                const points = vitalPoints(series, k);
+                const values = points.map((p) => p.value);
+                const second = points.map((p) => p.second).filter((v) => v !== undefined);
+                return (
+                  <tr key={k}>
+                    <th scope="row" className={cn(tdClass, "text-left font-semibold")}>
+                      {VITAL_INFO[k].label}
+                    </th>
+                    <td className={tdClass}>
+                      <Sparkline
+                        data={points}
+                        range={vitalRanges(k)[0]}
+                        label={`${VITAL_INFO[k].label}${k === "bp" ? " systolic" : ""}: ${direction(values) ?? "one reading"} over the last ${TREND_HOURS} hours or since admission`}
+                      />
+                    </td>
+                    <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>
+                      {span(values)}
+                      {second.length > 0 && ` / ${span(second)}`}
+                    </td>
+                    <td className={cn(tdClass, "whitespace-nowrap text-right text-xs text-ink-3")}>
+                      {VITAL_INFO[k].range}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
   );

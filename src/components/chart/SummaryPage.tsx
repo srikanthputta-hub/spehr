@@ -44,7 +44,7 @@ export function SummaryPage() {
         <ConditionFlagChips mrn={patient.mrn} />
       </div>
       {report === "overview" ? (
-        <div className="grid items-start gap-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2">
             <ProblemsCard />
             <ActiveMedsCard />

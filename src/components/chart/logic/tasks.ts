@@ -15,6 +15,12 @@ export interface ChartTask {
   anchor: string;
 }
 
+/** A stored result usually starts with its test's name, which is then not said twice. */
+const resultLine = (r: CriticalResult) => {
+  const [name, text] = [r.test_name ?? "", r.result_text ?? ""];
+  return text.toLowerCase().startsWith(name.toLowerCase()) ? text : `${name} ${text}`.trim();
+};
+
 /** Doses calculated to fall due within this time are listed. */
 export const LOOK_AHEAD_MS = 4 * 3_600_000;
 const DONE = /^(reported|resulted|completed|final|cancell?ed|rejected|entered.in.error)$/i;
@@ -34,7 +40,7 @@ export function buildTasks(input: {
   const ctx = { repeats: input.repeats, alerts: input.alerts, stop: null };
   const out: ChartTask[] = input.criticals.map((r) => ({
     id: `critical-${r.result_id}`,
-    title: `Acknowledge critical result: ${[r.test_name, r.result_text].filter(Boolean).join(" ")}`,
+    title: `Acknowledge critical result: ${resultLine(r)}`,
     detail: "Read it back on the Worklists page",
     due: criticalDueAt(r),
     urgent: true,

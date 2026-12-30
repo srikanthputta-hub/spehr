@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { anchorOffset } from "@/components/chart/styles";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,7 +43,7 @@ export function ListReader({
           ref={pane}
           role="region"
           aria-label={readerLabel}
-          className="min-w-0 scroll-mt-[calc(var(--sim-strip-h)+9rem)] px-4 py-3"
+          className={cn("min-w-0 px-4 py-3", anchorOffset)}
         >
           {reader}
         </div>

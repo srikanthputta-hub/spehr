@@ -21,7 +21,7 @@ export function MicrobiologyList() {
         empty="No microbiology ordered."
       >
         {(rows) => (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[560px]" aria-label="Microbiology">
               <thead>
                 <tr>

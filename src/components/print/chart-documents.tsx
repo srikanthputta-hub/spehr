@@ -8,8 +8,8 @@ import { formatDateTime } from "@/lib/format";
 import { resultForSex } from "@/lib/sex-specific-labs";
 
 export const CHART_DOCUMENTS = {
-  mar: "Medication Administration Record",
-  results: "Results Report",
+  mar: "Medication administration record",
+  results: "Results report",
 } as const;
 export type ChartDocument = keyof typeof CHART_DOCUMENTS;
 

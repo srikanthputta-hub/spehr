@@ -10,6 +10,7 @@ import {
   groupByPanel,
   RESULT_FLAG_TEXT,
   type Analyte,
+  type ResultPoint,
 } from "@/components/chart/logic/results";
 import { TrendPane, WithPane } from "@/components/chart/TrendPane";
 import { Section } from "@/components/chart/WidgetHeader";
@@ -28,6 +29,11 @@ const trendPoints = (a: Analyte) =>
       value: p.value!,
       flag: p.flag ? RESULT_FLAG_TEXT[p.flag] : "",
     }));
+
+/** The report is one line of value, flag and range, all of which already stand beside it. */
+const saysNoMore = (p: ResultPoint) =>
+  p.value !== null &&
+  /^[^[\n]*\[[A-Za-z ]+\]\s*\((?:reference|ref)[^)\n]*\)$/i.test((p.row.result_value ?? "").trim());
 
 /** Released results by collection. A test opens its trend, a value its report. `panel` narrows it to one group. */
 export function ResultsReview({ panel }: { panel?: string }) {
@@ -180,9 +186,11 @@ function TestPane({
                 {formatDateTime(p.at, { empty: "Time not recorded" })}
               </span>
             </div>
-            <p className="whitespace-pre-wrap text-xs text-ink-2">
-              {resultForSex(p.row.test_type, p.row.result_value, patient.gender)}
-            </p>
+            {!saysNoMore(p) && (
+              <p className="whitespace-pre-wrap text-xs text-ink-2">
+                {resultForSex(p.row.test_type, p.row.result_value, patient.gender)}
+              </p>
+            )}
             <p className="text-xs text-ink-3">
               {testStatus(p.row.status)} · Ordered by {p.row.ordered_by ?? "not recorded"}
             </p>

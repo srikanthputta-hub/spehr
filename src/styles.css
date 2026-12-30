@@ -737,6 +737,7 @@ tr:focus-visible {
     :is(
       [data-testid="print-letterhead"],
       [data-testid="print-footer"],
+      [data-testid="patient-banner"],
       [data-testid="simulation-strip"]
     ) {
     display: none;
