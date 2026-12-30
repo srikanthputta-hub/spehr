@@ -121,6 +121,12 @@ export function addAdminData(t: Tables): void {
     permission("RN", "discharge_authority", "Discharge patients"),
     permission("MD", "order_entry", "Order entry"),
   ];
+  // Admitted a moment ago, so that their coding still waits for review.
+  t.patients = t.patients.map((p) =>
+    ["MRN-100002", "MRN-100003"].includes(String(p.mrn))
+      ? { ...p, admission_time: hoursAgo(0.01) }
+      : p,
+  );
   t.nlp_audit_logs = [
     ["MRN-100001", "Sudden left-sided weakness and slurred speech", "422504002", "I63.9"],
     ["MRN-100002", "Productive cough and fever for three days", "385093006", "J18.9"],
@@ -213,7 +219,7 @@ export function addAdminData(t: Tables): void {
   t.value_set_audit_findings = [
     {
       id: "88888888-0000-4000-8000-000000000001",
-      kind: "unbound_value_set",
+      kind: "unbound_matches_data",
       value_set_name: "Loop Diuretics",
       headline: "Loop Diuretics is published but no screen uses it",
       detail: "The set holds 4 RxNorm codes. No consumer looks it up.",

@@ -31,7 +31,7 @@ export function FacilitySelect({
       aria-label="Facility"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="max-sm:w-32"
+      className="w-56 max-sm:w-32"
     >
       {all && <option value="all">All facilities</option>}
       {FACILITIES.map((f) => (

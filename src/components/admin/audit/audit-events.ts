@@ -168,7 +168,8 @@ function labEvents(l: Lab): AuditEvent[] {
       key: `lab-${l.id}-resulted`,
       time: Date.parse(resulted),
       ...author(null),
-      what: `Lab resulted: ${words(test, l.result_value)}`,
+      // Most results already start with the name of the test.
+      what: `Lab resulted: ${l.result_value?.startsWith(test) ? l.result_value : words(test, l.result_value)}`,
     });
   return events;
 }

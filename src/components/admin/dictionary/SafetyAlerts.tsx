@@ -220,7 +220,8 @@ export function SafetyAlerts({ facility }: { facility: string }) {
         autoDecisionFor(a) === "Rejected" ? "Simulation rejects" : "Simulation overrides",
       cell: (a) => (
         <span className="block whitespace-nowrap">
-          {autoDecisionFor(a) === "Rejected" ? "Simulation rejects" : "Simulation overrides"}{" "}
+          {autoDecisionFor(a) === "Rejected" ? "Simulation rejects" : "Simulation overrides"}
+          {", "}
           <SlaCountdown
             compact
             autoResolveAt={a.auto_resolve_at}

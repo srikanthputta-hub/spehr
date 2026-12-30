@@ -181,7 +181,11 @@ function Leaf({ leaf, onDelete }: { leaf: TaxonomyLeaf; onDelete: () => void }) 
       <td className={`${cell} break-all pl-12 tabular-nums text-ink max-sm:pl-8`}>{leaf.code}</td>
       <td className={cell}>{leaf.display}</td>
       <td className={`${cell} max-sm:hidden`}>
-        {retired ? <StatusBadge status="warning" label={leaf.status} /> : leaf.status}
+        {retired ? (
+          <StatusBadge status="warning" label={leaf.status} />
+        ) : (
+          <span className="first-letter:uppercase inline-block">{leaf.status}</span>
+        )}
       </td>
       <td className={`${cell} max-md:hidden`}>{leaf.recentlyUsed && "Latest admissions"}</td>
       <td className={`${cell} text-right`}>

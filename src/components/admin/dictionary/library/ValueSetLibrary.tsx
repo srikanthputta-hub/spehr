@@ -245,7 +245,12 @@ export function ValueSetLibrary() {
       hideable: false,
       className: "min-w-44 font-semibold text-ink",
     },
-    { id: "oid", header: "OID / Identifier", value: (r) => r.oid ?? "Not recorded" },
+    {
+      id: "oid",
+      header: "OID / Identifier",
+      value: (r) => r.oid ?? "Not recorded",
+      className: "text-xs",
+    },
     { id: "vocabulary", header: "Vocabulary", value: (r) => r.vocabulary },
     { id: "type", header: "Type", value: (r) => typeLabel(r.type) },
     { id: "codes", header: "Codes", align: "right", value: (r) => r.codes.length },
@@ -288,10 +293,27 @@ export function ValueSetLibrary() {
     { id: "steward", header: "Steward", value: (r) => r.steward ?? "Not recorded" },
     {
       id: "fhir",
-      header: "On FHIR server",
+      header: "FHIR server",
       value: (r) => r.fhir_published_at,
       text: (r) => (r.fhir_published_at ? formatDateTime(r.fhir_published_at) : "No"),
-      cell: (r) => (r.fhir_published_at ? `Since ${formatDate(r.fhir_published_at)}` : "No"),
+      cell: (r) => (
+        <span className="inline-flex items-center">
+          {r.fhir_published_at ? formatDate(r.fhir_published_at) : "No"}
+          {r.status === "published" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-1.5"
+              disabled={publishing === r.id}
+              title="Publish to FHIR server"
+              aria-label={`Publish ${r.name} to the FHIR server`}
+              onClick={() => void publishToFhir(r)}
+            >
+              <CloudUpload aria-hidden />
+            </Button>
+          )}
+        </span>
+      ),
       className: "whitespace-nowrap",
     },
     {
@@ -309,24 +331,11 @@ export function ValueSetLibrary() {
       className: "whitespace-nowrap",
       cell: (r) => (
         <span className="inline-flex items-center">
-          {r.status === "published" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-6"
-              disabled={publishing === r.id}
-              title="Publish to FHIR server"
-              aria-label={`Publish ${r.name} to the FHIR server`}
-              onClick={() => void publishToFhir(r)}
-            >
-              <CloudUpload aria-hidden />
-            </Button>
-          )}
           {isVsacOid(r.oid) && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-6"
+              className="h-6 px-1.5"
               {...gate(STEWARD, () => setAsking({ what: "resync", set: r }))}
               aria-label={`Re-sync ${r.name} from VSAC`}
               title={
@@ -338,13 +347,13 @@ export function ValueSetLibrary() {
               <RefreshCw aria-hidden />
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="h-6" onClick={() => setOpenId(r.id)}>
+          <Button size="sm" variant="ghost" className="h-6 px-1.5" onClick={() => setOpenId(r.id)}>
             Open
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-6"
+            className="h-6 px-1.5"
             title="Delete"
             aria-label={`Delete ${r.name}`}
             onClick={() => setAsking({ what: "delete", set: r })}

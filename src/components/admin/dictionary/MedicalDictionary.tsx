@@ -147,7 +147,9 @@ export function MedicalDictionary({
                 </Button>
               </span>
             )}
-            <FacilitySelect all value={facility} onChange={setFacility} />
+            {["matrix", "safety", "taxonomy"].includes(subtab) && (
+              <FacilitySelect all value={facility} onChange={setFacility} />
+            )}
             <Button size="sm" variant="outline" onClick={() => setSearching(true)}>
               Search Terminology
             </Button>

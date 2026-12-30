@@ -16,7 +16,10 @@ const GROUPS: Array<{ kind: string; label: string }> = [
   { kind: "unbound_matches_data", label: "Sets nothing uses yet" },
   { kind: "inert_binding", label: "Bound, but never matches" },
   { kind: "subset_duplicate", label: "Duplicates" },
+  { kind: "other", label: "Other" },
 ];
+/** The group of a finding: one of a kind this list does not know is still listed. */
+const groupOf = (f: AuditFinding) => (GROUPS.some((g) => g.kind === f.kind) ? f.kind : "other");
 
 /**
  * What stands between a published value set and being used. Kept current by the Auto Terminologist's usage audit;
@@ -69,7 +72,7 @@ export function ToWireList({
         <EmptyNote testId="to-wire-empty">Every published value set is in use.</EmptyNote>
       )}
       {GROUPS.map((g) => {
-        const inGroup = shown.filter((f) => f.kind === g.kind);
+        const inGroup = shown.filter((f) => groupOf(f) === g.kind);
         if (inGroup.length === 0) return null;
         return (
           <div key={g.kind}>

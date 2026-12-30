@@ -163,7 +163,7 @@ export function NetworkSettings({ adminName }: { adminName: string }) {
             <Button
               size="sm"
               variant="outline"
-              className="text-critical hover:text-critical"
+              className="text-critical hover:text-critical max-sm:h-auto max-sm:whitespace-normal"
               onClick={() => void dischargeAll()}
               disabled={discharging}
             >
@@ -193,8 +193,10 @@ function Setting({
         <div className="font-semibold text-ink">{name}</div>
         <div className="max-w-4xl text-xs">{description}</div>
       </td>
-      <td className="w-20 border-b border-line px-2 text-right text-ink">{state}</td>
-      <td className="w-44 border-b border-line px-3 text-right max-sm:w-auto">{children}</td>
+      <td className="w-20 border-b border-line px-2 text-right text-ink max-sm:w-8 max-sm:px-0">
+        {state}
+      </td>
+      <td className="w-44 border-b border-line px-3 text-right max-sm:w-28">{children}</td>
     </tr>
   );
 }

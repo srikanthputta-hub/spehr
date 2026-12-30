@@ -141,7 +141,7 @@ export function AuditLog() {
         title="Audit log"
         subtitle={
           read?.automation
-            ? `Automation is ${read.automation.on ? "on" : "off"}, set by ${read.automation.by ?? "somebody not recorded"}`
+            ? `Automation is ${read.automation.on ? "on" : "off"}, ${read.automation.by ? `set by ${read.automation.by}` : "who set it is not recorded"}`
             : undefined
         }
       />
