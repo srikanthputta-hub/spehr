@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { chooseInBar, open } from "./helpers";
+import { fillCensus } from "./shots/census";
 import { CITY, DIABETIC, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN, STROKE } from "./mock/data";
 
 const at = (facility: string) => PEOPLE.filter((p) => p.facility === facility);
@@ -77,9 +78,9 @@ test("a limit on resuscitation and every alert are on the board, and nobody is c
 test("the old task list opens the medication worklist", async ({ page }) => {
   await open(page, "/tasks");
   await expect(page).toHaveURL(/\/worklists\?tab=medication/);
-  await expect(page.getByRole("button", { name: "Medication due" })).toHaveAttribute(
-    "aria-current",
-    "page",
+  await expect(page.getByRole("button", { name: /^Medication due/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
   await expect(
     page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Task list/ }),
@@ -101,4 +102,33 @@ test("alerts that could not be read are named on both boards", async ({ page, pr
   // The browser reports the refused request itself; nothing else may go wrong.
   expect(problems.filter((p) => !p.includes("value_set_uses"))).toEqual([]);
   problems.length = 0;
+});
+
+test("doses are ticked and recorded for one patient at a time", async ({ page, backend }) => {
+  fillCensus(backend.tables);
+  await open(page, "/worklists?tab=medication");
+  const all = (mrn: string) =>
+    page.getByRole("checkbox", { name: `Select every dose of ${mrn} that can be given` });
+  await all("MRN-600007").check();
+  await expect(page.getByRole("button", { name: "Mark given (1)" })).toBeVisible();
+  await all("MRN-600010").check();
+  await expect(all("MRN-600007")).not.toBeChecked();
+  await page.getByRole("button", { name: "Mark given (1)" }).click();
+  await expect(page.getByTestId("dose-patient")).toContainText("MRN-600010");
+  await expect(page.getByTestId("dose-patient")).toContainText("Latex");
+});
+
+test("the shift shows late, given and coming work by patient and hour", async ({
+  page,
+  backend,
+}) => {
+  fillCensus(backend.tables);
+  await open(page, "/worklists?tab=shift");
+  const table = page.getByRole("table", { name: "Shift by hour" });
+  await expect(table.getByRole("columnheader", { name: "22:00 now" })).toBeVisible();
+  await expect(table.getByRole("row", { name: /MRN-600007/ })).toContainText("17:28 Overdue");
+  const tobias = table.getByRole("row", { name: /MRN-100002/ });
+  await expect(tobias).toContainText(/21:34\s+Given\s*Lisinopril/);
+  await expect(tobias).toContainText(/Collect\s*C-Reactive Protein/);
+  await expect(tobias).toContainText(/Held\s*Amoxicillin/);
 });

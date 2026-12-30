@@ -5,7 +5,6 @@
  */
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useLiveRead } from "@/hooks/useWorklists";
 import { useActiveStaff, type StaffRole } from "@/lib/facility-context";
@@ -37,26 +36,21 @@ export function ChecklistView({
   const pending = state.pending.length;
 
   return (
-    <fieldset className="space-y-2 text-sm">
-      <legend className="mb-1 text-xs font-semibold text-foreground">
-        Before discharge (all required)
-      </legend>
+    <fieldset className="text-sm text-ink">
+      <legend className="mb-1 font-semibold">Before discharge (all required)</legend>
       {criticals > 0 && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-critical/40 bg-critical-soft px-3 py-2 text-critical"
+          className="mb-1 border-l-[3px] border-l-critical bg-critical-soft px-2 py-1"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
-            <span className="font-semibold">
-              Discharge blocked: {criticals} critical {criticals === 1 ? "result" : "results"} not
-              acknowledged.
-            </span>{" "}
-            {state.criticals.map((c) => `${c.test_name} ${c.result_text}`).join("; ")}.{" "}
-            <Link to="/worklists" search={{ tab: "critical" }} className="font-semibold underline">
-              Acknowledge with read-back
-            </Link>
-          </div>
+          <span className="font-semibold text-critical">
+            Discharge blocked: {criticals} critical {criticals === 1 ? "result" : "results"} not
+            acknowledged.
+          </span>{" "}
+          {state.criticals.map((c) => `${c.test_name} ${c.result_text}`).join("; ")}.{" "}
+          <Link to="/worklists" search={{ tab: "critical" }} className="font-semibold underline">
+            Acknowledge with read-back
+          </Link>
         </div>
       )}
       {DISCHARGE_ITEMS.map((item) => {
@@ -67,7 +61,7 @@ export function ChecklistView({
           !done && ((isResults && criticals > 0) || (isFollowUp && followUp.trim() === ""));
         const inputId = `discharge-${item.key}`;
         return (
-          <div key={item.key} className="rounded-md border border-border px-3 py-2">
+          <div key={item.key} className="border-t border-line py-1 last:border-b">
             <div className="flex items-start gap-2">
               <input
                 id={inputId}
@@ -84,17 +78,17 @@ export function ChecklistView({
                 }
               />
               <div className="min-w-0 flex-1">
-                <label htmlFor={inputId} className="font-medium text-foreground">
+                <label htmlFor={inputId} className="font-semibold">
                   {item.label}
                   {isResults && ` (${pending} pending)`}
                 </label>
                 {done ? (
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-ink-2">
                     {done.actor}, {formatDateTime(done.created_at)}
                     {done.detail ? `: ${done.detail}` : ""}{" "}
                     <button
                       type="button"
-                      className="font-semibold text-info underline disabled:opacity-50"
+                      className="font-semibold text-teal underline disabled:opacity-50"
                       disabled={busy !== null}
                       aria-label={`Undo: ${item.label}`}
                       onClick={() => onToggle(item.key, false, null)}
@@ -103,7 +97,7 @@ export function ChecklistView({
                     </button>
                   </div>
                 ) : (
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-ink-2">
                     {isResults && pending > 0 ? `${state.pending.join(", ")}. ` : ""}
                     {item.help}
                   </div>
@@ -115,13 +109,13 @@ export function ChecklistView({
                       value={followUp}
                       onChange={(e) => setFollowUp(e.target.value)}
                       placeholder={item.detail ?? undefined}
-                      className="h-8"
+                      className="h-7"
                     />
                     {state.appointments.map((a) => (
                       <button
                         key={a.id}
                         type="button"
-                        className="block text-left text-xs text-info underline"
+                        className="block text-left text-xs text-teal underline"
                         onClick={() =>
                           setFollowUp(`${a.text}, ${formatDateTime(a.start_time)} (${a.status})`)
                         }

@@ -66,12 +66,12 @@ const event = (over: Partial<TaskEvent> = {}): TaskEvent => ({
 });
 
 describe("due times", () => {
-  it("says OVERDUE in words, only once the time has passed", () => {
+  it("says Overdue in words, only once the time has passed", () => {
     expect(dueState(NOW, NOW)).toEqual({ overdue: false, label: "Due now" });
     expect(dueState(NOW + 12 * 60_000, NOW).label).toBe("Due in 12 min");
     expect(dueState(NOW - 65 * 60_000, NOW)).toEqual({
       overdue: true,
-      label: "OVERDUE by 1 h 05 min",
+      label: "Overdue by 1 h 05 min",
     });
   });
   it("counts criticals overdue after 30 minutes, and discharged patients apart", () => {
@@ -91,6 +91,16 @@ describe("read-back", () => {
     expect(readBackProblem(critical(), "Troponin 29.3")).toMatch(/2\.93/);
     expect(readBackProblem(critical(), "Ann Lee, troponin 2.93")).toBeNull();
     expect(readBackProblem(critical({ result_text: "Positive" }), "culture positive")).toBeNull();
+  });
+  it("must repeat the value, not a number in the name of the test", () => {
+    const r = critical({ result_text: "CO2 40 mmol/L" });
+    expect(readBackProblem(r, "CO2 read back")).toMatch(/CO2 40/);
+    expect(readBackProblem(r, "CO2 40")).toBeNull();
+  });
+  it("must repeat every critical value of a panel", () => {
+    const r = critical({ result_text: "Potassium 6.9 mmol/L, Glucose 612 mg/dL" });
+    expect(readBackProblem(r, "potassium 6.9")).toMatch(/\(Glucose 612 mg\/dL\)/);
+    expect(readBackProblem(r, "potassium 6.9, glucose 612")).toBeNull();
   });
   it("must say the imaging finding", () => {
     const r = critical({ result_kind: "imaging", result_text: "Hemorrhage. Critical result." });
@@ -274,7 +284,7 @@ describe("handoff", () => {
       criticals: [{ text: "Troponin I 2.93 ng/mL", due: dueState(NOW - 60_000, NOW) }],
       pendingResults: ["BNP"],
     });
-    expect(s.recommendation[0]).toMatch(/critical result.*2\.93.*OVERDUE by 1 min/);
+    expect(s.recommendation[0]).toMatch(/critical result.*2\.93.*Overdue by 1 min/);
     expect(s.recommendation.at(-1)).toBe("Follow up pending: BNP");
     expect(buildSbar({ ...base, vitals: null }).recommendation).toEqual(["No open work recorded"]);
     expect(buildSbar({ ...base, vitals: null }).assessment[0]).toBe("Vital signs: no reading");

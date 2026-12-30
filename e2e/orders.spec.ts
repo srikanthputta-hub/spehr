@@ -77,7 +77,7 @@ test("stroke order set: dismissing needs a reason, which is recorded", async ({
   await dialog.getByRole("button", { name: /Dismiss/ }).click();
   const confirm = dialog.getByRole("button", { name: /Confirm dismissal/ });
   await expect(confirm).toBeDisabled();
-  await dialog.getByLabel(/Why is this protocol not needed/).fill("Goals of care");
+  await dialog.getByLabel(/Why is this order set not needed/).fill("Goals of care");
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   expect(backend.writes.find((w) => w.table === "cds_overrides")?.rows[0]).toMatchObject({
