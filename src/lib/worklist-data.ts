@@ -151,7 +151,8 @@ export async function recordTask(input: {
 
 /** Statuses after which a laboratory or imaging order has nothing left to report. */
 const FINISHED = /^(reported|resulted|completed|final|cancel|discontinu|rejected)/i;
-export const stillPending = (r: { status: string | null }) => !FINISHED.test((r.status ?? "").trim());
+export const stillPending = (r: { status: string | null }) =>
+  !FINISHED.test((r.status ?? "").trim());
 
 export interface DischargeState {
   admissionTime: string | null;
