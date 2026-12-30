@@ -19,12 +19,8 @@ import { formatCellTime, formatDateTime, formatTime } from "@/lib/format";
 import { bannerAgeSex } from "@/lib/patient-banner";
 import { listName, listNameOf } from "@/lib/patient-name";
 import { utcDayRange } from "@/lib/utc-day";
-import {
-  APPOINTMENT_COLUMNS,
-  AppointmentStatus,
-  setAppointmentStatus,
-  type Appointment,
-} from "./appointments";
+import { AppointmentStatus } from "./AppointmentStatus";
+import { APPOINTMENT_COLUMNS, setAppointmentStatus, type Appointment } from "./appointments";
 
 interface Admission {
   mrn: string;

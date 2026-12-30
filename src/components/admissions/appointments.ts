@@ -2,7 +2,6 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { appointmentStatusLabel } from "@/lib/appointment-booking";
-import { cn } from "@/lib/utils";
 
 export type Appointment = Pick<
   Database["public"]["Tables"]["fhir_appointments"]["Row"],
@@ -26,20 +25,6 @@ export const APPOINTMENT_COLUMNS =
 export const isRequest = (status: string) => status === "proposed" || status === "pending";
 /** Over: seen, cancelled or not come. */
 export const CLOSED_STATUSES = ["fulfilled", "cancelled", "noshow"];
-
-/** Only a request that waits for the desk is coloured; the word says the same. */
-export function AppointmentStatus({ status }: { status: string }) {
-  return (
-    <span
-      className={cn(
-        isRequest(status) && "font-semibold text-warning",
-        CLOSED_STATUSES.includes(status) && "text-ink-3",
-      )}
-    >
-      {appointmentStatusLabel(status)}
-    </span>
-  );
-}
 
 /** Where an appointment came from. A filled-in sample must not read as one that a person at the desk entered. */
 export function bookedBy(a: Pick<Appointment, "accepted_by" | "origin">): string {

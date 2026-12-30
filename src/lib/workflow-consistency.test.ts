@@ -5,9 +5,10 @@ import {
   APPT_STATUSES,
   appointmentStatusLabel,
   endFromDuration,
+  fromTimeInput,
   nextQuarterHour,
   patientSearchFilters,
-  toLocalInput,
+  toTimeInput,
 } from "./appointment-booking";
 import { templateForDepartment, templateForPresentation } from "./auto-doc-catalog";
 import { composeCharges } from "./billing-pricing";
@@ -91,9 +92,14 @@ describe("booking an appointment", () => {
     expect(endFromDuration("", 30)).toBe("");
   });
 
+  it("reads the form in UTC, whatever the zone of the computer", () => {
+    expect(fromTimeInput("2026-12-22T09:00")).toBe("2026-12-22T09:00:00.000Z");
+    expect(fromTimeInput("")).toBe("");
+  });
+
   it("starts at the next quarter hour", () => {
-    expect(toLocalInput(nextQuarterHour(new Date(2026, 11, 22, 9, 1)))).toBe("2026-12-22T09:15");
-    expect(toLocalInput(nextQuarterHour(new Date(2026, 11, 22, 9, 15)))).toBe("2026-12-22T09:15");
+    expect(toTimeInput(nextQuarterHour(new Date("2026-12-22T09:01:00Z")))).toBe("2026-12-22T09:15");
+    expect(toTimeInput(nextQuarterHour(new Date("2026-12-22T09:15:00Z")))).toBe("2026-12-22T09:15");
   });
 
   it("shows words, not codes, for every status", () => {
