@@ -759,6 +759,10 @@ tr:focus-visible {
   }
   @page {
     margin: 12mm 12mm 14mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font: 8pt sans-serif;
+    }
   }
 }
 

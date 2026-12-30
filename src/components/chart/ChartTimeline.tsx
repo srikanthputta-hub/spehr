@@ -107,7 +107,7 @@ export function ChartTimeline() {
                     <td className={cn(tdClass, "w-28 align-top text-ink-2 max-sm:hidden")}>
                       {e.type}
                     </td>
-                    <td className={tdClass}>
+                    <td className={cn(tdClass, "align-top")}>
                       <span className="font-semibold">{e.title}</span>{" "}
                       {e.critical && e.type === "Alert" ? (
                         <span className={cn("text-xs", criticalText)}>Awaiting review</span>

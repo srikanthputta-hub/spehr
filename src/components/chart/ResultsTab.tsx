@@ -64,7 +64,7 @@ export function ResultsTab({ section, visit }: { section: string | null; visit: 
     groups.some((g) => g.id === group) || SECTIONS.includes(group) ? group : "laboratory";
 
   return (
-    <div className="lg:grid lg:grid-cols-[190px_minmax(0,1fr)]">
+    <div className="lg:grid lg:min-h-[calc(100vh-14rem)] lg:grid-cols-[190px_minmax(0,1fr)] print:block print:min-h-0">
       <nav
         aria-label="Result groups"
         className="border-line bg-surface max-lg:flex max-lg:flex-wrap max-lg:border-b lg:border-r print:hidden"

@@ -32,7 +32,7 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
     if (error) throw new Error(error.message);
     return data;
   };
-  const [p, charted, meds, labs, imaging] = await Promise.all([
+  const [p, charted, meds, repeats, labs, imaging] = await Promise.all([
     read(
       supabase
         .from("patients")
@@ -51,6 +51,15 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
             .select("*")
             .or(`patient_mrn.eq.${mrn},mrn.eq.${mrn}`)
             .order("created_at"),
+        )
+      : null,
+    doc === "mar"
+      ? read(
+          supabase
+            .from("mar_logs")
+            .select("id, medication_order_id, given_at, given_by")
+            .eq("patient_mrn", mrn)
+            .not("medication_order_id", "is", null),
         )
       : null,
     doc === "results"
@@ -81,6 +90,7 @@ async function loadDocument(mrn: string, doc: ChartDocument) {
   return {
     patient: { ...p, name, charted_allergies: charted },
     meds,
+    repeats,
     labs,
     imaging,
     readAt: new Date().toISOString(),
@@ -114,8 +124,10 @@ function PrintPage() {
                 replace
                 aria-current={d === doc ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-8 items-center rounded-md px-3 text-xs font-medium",
-                  d === doc ? "bg-navy text-white" : "text-ink-2 hover:bg-accent",
+                  "inline-flex min-h-8 items-center border-b-2 px-3 text-sm",
+                  d === doc
+                    ? "border-teal font-semibold text-ink"
+                    : "border-transparent text-ink-2 hover:text-ink",
                 )}
               >
                 {CHART_DOCUMENTS[d]}
@@ -126,7 +138,7 @@ function PrintPage() {
             <Printer aria-hidden /> Print
           </Button>
         </div>
-        <div className="rounded-lg border border-line bg-surface p-5 sm:p-8 print:rounded-none print:border-0 print:p-0">
+        <div className="border border-line bg-surface p-5 sm:p-8 print:border-0 print:p-0">
           {isPending ? (
             <CardSkeleton lines={8} className="border-0 p-0" />
           ) : error ? (
@@ -139,7 +151,7 @@ function PrintPage() {
           ) : (
             <PrintDocument title={CHART_DOCUMENTS[doc]} patient={data.patient}>
               {doc === "mar" ? (
-                <MarPrint orders={data.meds ?? []} />
+                <MarPrint orders={data.meds ?? []} repeats={data.repeats ?? []} />
               ) : (
                 <ResultsPrint
                   labs={data.labs ?? []}

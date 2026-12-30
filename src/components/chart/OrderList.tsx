@@ -38,7 +38,7 @@ export function OrderList() {
       title="Orders"
       actions={
         <span id="place-orders" className="print:hidden">
-          <Button size="sm" onClick={openOrders}>
+          <Button size="sm" className="h-6" onClick={openOrders}>
             <Plus aria-hidden /> Place or change orders
           </Button>
         </span>
@@ -78,7 +78,7 @@ export function OrderList() {
               </EmptyLine>
             ) : (
               <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Order list">
-                <table className="w-full min-w-[640px]" data-testid="order-list">
+                <table className="w-full min-w-[720px]" data-testid="order-list">
                   <thead>
                     <tr>
                       <th className={cn(thClass, "w-1/2")}>Order</th>
@@ -130,7 +130,7 @@ function Line({ line }: { line: OrderLine }) {
       <>
         <MedStatusBadge order={m} />
         {m.verified_by && (
-          <span className="text-xs text-ink-3"> · verified by {m.verified_by}</span>
+          <span className="text-xs text-ink-3 max-md:hidden"> · verified by {m.verified_by}</span>
         )}
       </>
     );

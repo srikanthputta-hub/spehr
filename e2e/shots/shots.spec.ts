@@ -14,9 +14,19 @@ const SCREENS: [name: string, path: string, role?: string][] = [
   ["tasks", "/tasks", "RN"],
   ["physician-board", "/physician-board", "MD"],
   ["chart-summary", RICH, "MD"],
-  ...["laboratory", "vitals", "mar", "order-list", "provider-notes"].map(
-    (s) => [`chart-${s}`, `${RICH}#${s}`, "MD"] as [string, string, string],
-  ),
+  ...[
+    "laboratory",
+    "vitals",
+    "imaging",
+    "microbiology",
+    "mar",
+    "order-list",
+    "provider-notes",
+    "nursing",
+    "problems",
+    "timeline",
+    "demographics",
+  ].map((s) => [`chart-${s}`, `${RICH}#${s}`, "MD"] as [string, string, string]),
   ["admissions-home", "/admissions-board", "Reception"],
   ...["admit", "roster", "scheduling", "beds"].map(
     (s) =>

@@ -14,7 +14,7 @@ export function DischargeLauncher() {
       title="Discharge"
       actions={
         dischargedAt === null && (
-          <Button size="sm" variant="outline" onClick={openDischarge}>
+          <Button size="sm" variant="outline" className="h-6" onClick={openDischarge}>
             Start discharge
           </Button>
         )

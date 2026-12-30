@@ -124,7 +124,7 @@ export function MarRow({ m, grid, now }: { m: MedOrderRow; grid: MarGrid; now: n
             {isNow && (
               <span
                 aria-hidden
-                className="pointer-events-none absolute inset-y-0 w-px bg-teal"
+                className="pointer-events-none absolute inset-y-0 w-0.5 bg-teal"
                 style={{ left: `${((now - start) / grid.colMs) * 100}%` }}
               />
             )}

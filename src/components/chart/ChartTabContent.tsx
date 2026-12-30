@@ -65,7 +65,10 @@ export function ChartTabContent({
   return (
     <div
       ref={top}
-      className={cn(tab !== "summary" && "border border-b-0 border-line bg-surface text-ink")}
+      className={cn(
+        tab !== "summary" &&
+          "min-h-[calc(100vh-14rem)] border border-line bg-surface text-ink print:min-h-0",
+      )}
       data-testid={`chart-tab-${tab}`}
     >
       {tab === "summary" && <SummaryPage />}
