@@ -83,11 +83,23 @@ const sum = (rows: readonly InvoiceRow[]) => rows.reduce((s, r) => s + cents(r.t
 export function invoiceTotals(rows: readonly InvoiceRow[]) {
   const balanced = rows.filter((r) => r.status === "balanced");
   return {
+    outstanding: sum(rows.filter((r) => r.status === "issued")),
     billed: sum(rows),
     collected: sum(balanced),
     autoPaid: sum(balanced.filter((r) => r.payment_origin === "auto-pay-timeout")),
   };
 }
+
+/**
+ * How an invoice was settled. "auto-pay-timeout" is a change of status three hours after discharge without an answer: no
+ * payment was collected.
+ */
+export const paidBy = (origin: string | null): string =>
+  ({
+    "auto-pay-timeout": "Settled by the simulation, no payment on file",
+    "patient-portal": "Patient, through the portal",
+    staff: "Staff",
+  })[origin ?? ""] ?? "Not recorded";
 
 /** What is still to be paid: nothing once the invoice is balanced. */
 export const balanceDue = (i: Pick<InvoiceRow, "status" | "total">): number =>

@@ -87,7 +87,12 @@ describe("invoice totals", () => {
       inv("3", { status: "balanced", total: 10 }),
       inv("4", { status: "balanced", total: 5, payment_origin: "auto-pay-timeout" }),
     ];
-    expect(invoiceTotals(rows)).toEqual({ billed: 15.3, collected: 15, autoPaid: 5 });
+    expect(invoiceTotals(rows)).toEqual({
+      outstanding: 0.3,
+      billed: 15.3,
+      collected: 15,
+      autoPaid: 5,
+    });
   });
 
   it("owe nothing once paid", () => {
