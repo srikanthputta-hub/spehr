@@ -210,6 +210,7 @@ function AncillaryServices() {
         )),
       className: "whitespace-nowrap",
     },
+    { id: "attention", header: "Needs attention", cell: attention },
     {
       id: "oldest",
       header: "Oldest wait",
@@ -233,7 +234,6 @@ function AncillaryServices() {
       cell: (d) => number(d, (l) => l.inProcess ?? "Not recorded"),
       className: "whitespace-nowrap",
     },
-    { id: "attention", header: "Needs attention", cell: attention },
     {
       id: "done",
       header: "Completed today",
