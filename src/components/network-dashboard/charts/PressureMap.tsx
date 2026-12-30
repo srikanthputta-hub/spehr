@@ -70,7 +70,7 @@ export function PressureMap({
                 type="button"
                 onClick={() => onSelect(s.key)}
                 aria-pressed={on}
-                aria-label={`${s.name}: ${pct(s.census, s.beds)} occupied, ${pct(s.late, s.census)} past target. Compare it`}
+                aria-label={`${s.short}: ${pct(s.census, s.beds)} occupied, ${pct(s.late, s.census)} past target. Compare it`}
                 className="absolute z-10 -translate-x-1/2 translate-y-1/2 rounded-full"
                 style={{ left: `${x.at(s.occupancy)}%`, bottom: `${y.at(s.lateShare)}%` }}
               >

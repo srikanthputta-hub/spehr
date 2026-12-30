@@ -243,7 +243,7 @@ export function ValueSetLibrary() {
       header: "Value Set Name",
       value: (r) => r.name,
       hideable: false,
-      className: "min-w-44 font-semibold text-ink",
+      className: "min-w-40 font-semibold text-ink",
     },
     {
       id: "oid",
@@ -268,7 +268,7 @@ export function ValueSetLibrary() {
           )}
           {r.status === "draft" && (
             <RowButton title="Submit for review" onClick={() => submit(r)}>
-              Submit ▸
+              Submit
             </RowButton>
           )}
           {r.status === "review" && (
@@ -276,7 +276,7 @@ export function ValueSetLibrary() {
               title="Approve and publish, or request changes"
               onClick={() => setAsking({ what: "publish", set: r })}
             >
-              Decide ▸
+              Decide
             </RowButton>
           )}
           {r.status === "published" && (
@@ -284,7 +284,7 @@ export function ValueSetLibrary() {
               title="Ask for this set to be retired. A person decides on the Auto Terminologist board."
               onClick={() => setAsking({ what: "deprecate", set: r })}
             >
-              Request Deprecation ▸
+              Request Deprecation
             </RowButton>
           )}
         </span>
@@ -303,7 +303,7 @@ export function ValueSetLibrary() {
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-1.5"
+              className="h-6 px-1"
               disabled={publishing === r.id}
               title="Publish to FHIR server"
               aria-label={`Publish ${r.name} to the FHIR server`}
@@ -335,7 +335,7 @@ export function ValueSetLibrary() {
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-1.5"
+              className="h-6 px-1"
               {...gate(STEWARD, () => setAsking({ what: "resync", set: r }))}
               aria-label={`Re-sync ${r.name} from VSAC`}
               title={
@@ -347,13 +347,13 @@ export function ValueSetLibrary() {
               <RefreshCw aria-hidden />
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="h-6 px-1.5" onClick={() => setOpenId(r.id)}>
+          <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => setOpenId(r.id)}>
             Open
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-1.5"
+            className="h-6 px-1"
             title="Delete"
             aria-label={`Delete ${r.name}`}
             onClick={() => setAsking({ what: "delete", set: r })}

@@ -174,10 +174,10 @@ export function Flow(p: PageProps) {
                   type="button"
                   onClick={() => dispatch({ type: "focusFacility", key: x.key })}
                   aria-pressed={!!f.fac?.includes(x.key)}
-                  aria-label={`${x.name}: ${b.occupied} occupied, ${b.turnover} in turnover, ${open} free. Filter the page`}
+                  aria-label={`${x.name} ${b.occupied} of ${b.total} occupied, ${open} free, ${b.turnover} in turnover. Filter the page`}
                   className={`rounded text-left hover:bg-nd-hover ${facs.includes(x) ? "" : "opacity-30"}`}
                 >
-                  <span className="block text-sm font-semibold">{x.name}</span>
+                  <span className="block text-sm font-semibold">{x.name}</span>{" "}
                   <span className="mb-2 block text-xs text-nd-ink-2">
                     {b.occupied} of {b.total} occupied, {open} free
                   </span>

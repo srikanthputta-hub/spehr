@@ -217,10 +217,10 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
                         type="button"
                         onClick={() => dispatch({ type: "focusFacility", key: r.key })}
                         aria-pressed={!!f.fac?.includes(r.key)}
-                        aria-label={`${r.name}, ${plural(n, "result")}, ${critical} critical. Filter the page`}
+                        aria-label={`${r.short} ${critical} critical of ${plural(n, "result")}. Filter the page`}
                         className="grid w-full grid-cols-[88px_1fr_66px] items-center gap-2.5 rounded py-1.5 text-left text-xs hover:bg-nd-hover"
                       >
-                        <span className="truncate">{r.short}</span>
+                        <span className="truncate">{r.short}</span>{" "}
                         <span className="flex h-4 gap-0.5">
                           {r.flags.map(
                             (x) =>

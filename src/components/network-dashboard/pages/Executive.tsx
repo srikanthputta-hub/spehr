@@ -147,11 +147,11 @@ export function Executive({
                       type="button"
                       onClick={() => dispatch({ type: "focusFacility", key: x.key })}
                       aria-pressed={!!f.fac?.includes(x.key)}
-                      aria-label={`${x.name}, ${n} patients, ${of} beds. Filter the page`}
+                      aria-label={`${x.name} ${n} / ${of} beds occupied. Filter the page`}
                       title={x.specialty}
                       className="grid w-full grid-cols-[168px_1fr_48px] items-center gap-2.5 rounded text-left hover:bg-nd-hover"
                     >
-                      <span className="truncate font-medium">{x.name}</span>
+                      <span className="truncate font-medium">{x.name}</span>{" "}
                       <span className="h-3 overflow-hidden rounded bg-nd-mark-soft">
                         <i
                           className="block h-full rounded"

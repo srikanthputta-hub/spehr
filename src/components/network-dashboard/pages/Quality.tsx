@@ -171,7 +171,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
                     type="button"
                     onClick={() => dispatch({ type: "focusFacility", key: x.key })}
                     aria-pressed={!!f.fac?.includes(x.key)}
-                    aria-label={`${x.name}. Filter the page`}
+                    aria-label={`${x.short}. Filter the page`}
                     title={x.name}
                     className="w-full truncate rounded hover:bg-nd-hover"
                   >
