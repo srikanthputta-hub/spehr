@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { AdmitInput, AdmitResult } from "@/lib/admit-patient";
 import { autoFillIntake, blankIntake, type IntakeRecord } from "@/lib/intake-record";
 import type { CodeStatus } from "@/lib/patients";
+import { PatientSearch } from "../PatientSearch";
 import { Field, FieldGroup, FormSection, Select } from "../fields";
 import { TerminologyCombobox } from "../TerminologyCombobox";
 import { AllergySection } from "./AllergySection";
@@ -38,14 +39,18 @@ function problemOf(intake: IntakeRecord, mrn: string): [field: string, message: 
 
 /** The registration form of an admission: one page in sections, with the actions always in reach. */
 export function AdmitForm({
+  facility,
   initialBed = "",
   openBeds,
+  onOpenChart,
   onCancel,
   onSubmit,
 }: {
+  facility: string;
   initialBed?: string;
   /** The beds that were free when they were last read, offered while the bed is typed. */
   openBeds: string[];
+  onOpenChart: (mrn: string) => void;
   onCancel: () => void;
   onSubmit: (input: AdmitInput) => Promise<AdmitResult>;
 }) {
@@ -106,134 +111,149 @@ export function AdmitForm({
 
   const section = { intake, patch };
   return (
-    <form
-      ref={formRef}
-      aria-label="Admit patient"
-      noValidate
-      onSubmit={submit}
-      className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)]"
-    >
-      <nav aria-label="Sections of the form" className="hidden border-r border-line lg:block">
-        <ul className="sticky top-[var(--sim-strip-h)] py-2 text-sm">
-          {SECTIONS.map(([id, title]) => (
-            <li key={id}>
-              <a
-                href={`#${id}`}
-                className="block px-3 py-1 text-ink hover:bg-surface-3"
-                onClick={(e) => {
-                  // The address stays as it is: it holds the tab and the bed.
-                  e.preventDefault();
-                  document.getElementById(id)?.scrollIntoView({ block: "start" });
-                }}
-              >
-                {title}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
-      <div className="max-w-6xl min-w-0 border-r border-line">
-        <PatientSection {...section} mrn={mrn} setMrn={setMrn} />
-        <FormSection id="admit-visit" title="Visit">
-          <Field
-            label="Chief complaint, in the patient's own words"
-            required
-            htmlFor="admit-complaint"
-            className="col-span-2"
-            hint={
-              intake.chiefComplaintCode &&
-              `Coded as ${intake.chiefComplaintCode.system} ${intake.chiefComplaintCode.code}`
-            }
-          >
-            <TerminologyCombobox
-              id="admit-complaint"
-              name="chiefComplaint"
-              value={intake.chiefComplaint}
-              onChange={(text) =>
-                patch({
-                  chiefComplaint: text,
-                  chiefComplaintCode:
-                    text === intake.chiefComplaintCode?.display
-                      ? intake.chiefComplaintCode
-                      : undefined,
-                })
-              }
-              onSelect={(hit) => patch({ chiefComplaint: hit.display, chiefComplaintCode: hit })}
-              sabs="SNOMEDCT_US"
-              placeholder="e.g. Severe chest pain for the last two hours"
-            />
-          </Field>
-          <Field
-            label="Room and bed"
-            hint={openBeds.length > 0 ? `${openBeds.length} free` : undefined}
-          >
-            <Input
-              list="admit-open-beds"
-              autoComplete="off"
-              value={room}
-              onChange={(e) => setRoom(e.target.value)}
-              placeholder="Any free bed"
-            />
-            <datalist id="admit-open-beds">
-              {openBeds.map((b) => (
-                <option key={b} value={b} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Code status">
-            <Select value={code} onChange={(e) => setCode(e.target.value as CodeStatus)}>
-              {CODE_STATUSES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </Select>
-          </Field>
-          {freeBeds && (
-            <FieldGroup label="Choose a free bed" className="col-span-2 md:col-span-4">
-              {freeBeds.length === 0 && <p className="text-sm">No bed is free right now.</p>}
-              <div className="flex flex-wrap gap-1">
-                {freeBeds.map((b) => (
-                  <Button
-                    type="button"
-                    key={b}
-                    size="sm"
-                    variant={room === b ? "default" : "outline"}
-                    aria-pressed={room === b}
-                    onClick={() => setRoom(b)}
-                  >
-                    {b}
-                  </Button>
-                ))}
-              </div>
-            </FieldGroup>
-          )}
-        </FormSection>
-        <AllergySection {...section} />
-        <ContactSection {...section} />
-        <IllnessSection {...section} />
-        <PastHistorySection {...section} />
-
-        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 md:bottom-0 flex flex-wrap items-center gap-2 border-t border-line-strong bg-surface px-3 py-2">
-          <Button type="submit" size="sm" disabled={submitting}>
-            {submitting ? "Admitting…" : "Admit patient"}
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={fillSample}>
-            Fill sample data
-          </Button>
-          {error ? (
-            <p role="alert" className="text-sm font-semibold text-critical">
-              {error}
-            </p>
-          ) : (
-            <p className="text-xs text-ink-2">
-              <span className="font-semibold text-critical">*</span> Required
-            </p>
-          )}
+    <>
+      {/* Outside the form: Enter in the search must not admit anybody. */}
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-2">
+        <div className="w-full max-w-md">
+          <PatientSearch
+            facility={facility}
+            none="Register the patient below."
+            onChoose={(p) => onOpenChart(p.mrn)}
+          />
         </div>
+        <p className="max-w-xl text-xs text-ink-2">
+          Look first whether the patient is already on record. Choosing one opens the chart.
+        </p>
       </div>
-    </form>
+      <form
+        ref={formRef}
+        aria-label="Admit patient"
+        noValidate
+        onSubmit={submit}
+        className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)]"
+      >
+        <nav aria-label="Sections of the form" className="hidden border-r border-line lg:block">
+          <ul className="sticky top-[var(--sim-strip-h)] py-2 text-sm">
+            {SECTIONS.map(([id, title]) => (
+              <li key={id}>
+                <a
+                  href={`#${id}`}
+                  className="block px-3 py-1 text-ink hover:bg-surface-3"
+                  onClick={(e) => {
+                    // The address stays as it is: it holds the tab and the bed.
+                    e.preventDefault();
+                    document.getElementById(id)?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  {title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="max-w-6xl min-w-0 border-r border-line">
+          <PatientSection {...section} mrn={mrn} setMrn={setMrn} />
+          <FormSection id="admit-visit" title="Visit">
+            <Field
+              label="Chief complaint, in the patient's own words"
+              required
+              htmlFor="admit-complaint"
+              className="col-span-2"
+              hint={
+                intake.chiefComplaintCode &&
+                `Coded as ${intake.chiefComplaintCode.system} ${intake.chiefComplaintCode.code}`
+              }
+            >
+              <TerminologyCombobox
+                id="admit-complaint"
+                name="chiefComplaint"
+                value={intake.chiefComplaint}
+                onChange={(text) =>
+                  patch({
+                    chiefComplaint: text,
+                    chiefComplaintCode:
+                      text === intake.chiefComplaintCode?.display
+                        ? intake.chiefComplaintCode
+                        : undefined,
+                  })
+                }
+                onSelect={(hit) => patch({ chiefComplaint: hit.display, chiefComplaintCode: hit })}
+                sabs="SNOMEDCT_US"
+                placeholder="e.g. Severe chest pain for the last two hours"
+              />
+            </Field>
+            <Field
+              label="Room and bed"
+              hint={openBeds.length > 0 ? `${openBeds.length} free` : undefined}
+            >
+              <Input
+                list="admit-open-beds"
+                autoComplete="off"
+                value={room}
+                onChange={(e) => setRoom(e.target.value)}
+                placeholder="Any free bed"
+              />
+              <datalist id="admit-open-beds">
+                {openBeds.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="Code status">
+              <Select value={code} onChange={(e) => setCode(e.target.value as CodeStatus)}>
+                {CODE_STATUSES.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </Select>
+            </Field>
+            {freeBeds && (
+              <FieldGroup label="Choose a free bed" className="col-span-2 md:col-span-4">
+                {freeBeds.length === 0 && <p className="text-sm">No bed is free right now.</p>}
+                <div className="flex flex-wrap gap-1">
+                  {freeBeds.map((b) => (
+                    <Button
+                      type="button"
+                      key={b}
+                      size="sm"
+                      variant={room === b ? "default" : "outline"}
+                      aria-pressed={room === b}
+                      onClick={() => setRoom(b)}
+                    >
+                      {b}
+                    </Button>
+                  ))}
+                </div>
+              </FieldGroup>
+            )}
+          </FormSection>
+          <AllergySection {...section} />
+          <ContactSection {...section} />
+          <IllnessSection {...section} />
+          <PastHistorySection {...section} />
+
+          <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 md:bottom-0 flex flex-wrap items-center gap-2 border-t border-line-strong bg-surface px-3 py-2">
+            <Button type="submit" size="sm" disabled={submitting}>
+              {submitting ? "Admitting…" : "Admit patient"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={fillSample}>
+              Fill sample data
+            </Button>
+            {error ? (
+              <p role="alert" className="text-sm font-semibold text-critical">
+                {error}
+              </p>
+            ) : (
+              <p className="text-xs text-ink-2">
+                <span className="font-semibold text-critical">*</span> Required
+              </p>
+            )}
+          </div>
+        </div>
+      </form>
+    </>
   );
 }

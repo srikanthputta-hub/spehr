@@ -14,7 +14,7 @@ export function PrintMenu({ mrn, name }: { mrn: string; name: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Print for ${name}`}>
+        <Button size="sm" variant="ghost" className="h-6 px-1.5" aria-label={`Print for ${name}`}>
           <Printer aria-hidden />
         </Button>
       </DropdownMenuTrigger>

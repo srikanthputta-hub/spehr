@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./fixtures";
 import { open } from "./helpers";
 import type { Backend } from "./mock/backend";
+import { DIABETIC } from "./mock/data";
 
 // The code service knows the complaint; without a code the simulation reports an error after the admission.
 test.beforeEach(({ backend }) => {
@@ -96,6 +97,13 @@ test("a severity and medicines nobody asked about are not recorded", async ({ pa
   expect(admitted(backend)!.hpi_severity).toBeNull();
   await expect.poll(() => note(backend)).toContain("Severity not recorded");
   expect(note(backend)).toContain("Current Meds: Not recorded");
+});
+
+test("a patient who is already on record is found before the registration", async ({ page }) => {
+  await open(page, "/admissions-board?tab=admit");
+  await page.getByLabel(/Find patient/).fill("oyelaran");
+  await page.getByRole("button", { name: new RegExp(DIABETIC.mrn) }).click();
+  await expect(page).toHaveURL(new RegExp(`/patient/${DIABETIC.mrn}`));
 });
 
 test("the beds that are free are offered, and the bed board hands over its bed", async ({

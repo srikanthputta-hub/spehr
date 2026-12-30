@@ -17,9 +17,12 @@ export interface PatientHit {
 /** Finds a patient of this facility by name or MRN while something is typed. */
 export function PatientSearch({
   facility,
+  none,
   onChoose,
 }: {
   facility: string;
+  /** What to do when nobody matches. */
+  none: string;
   onChoose: (p: PatientHit) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -72,7 +75,7 @@ export function PatientSearch({
         >
           {found.hits.length === 0 && (
             <li className="px-2 py-1.5 text-ink-2">
-              No patient at {facility} matches. Enter the name below to book a new patient.
+              No patient at {facility} matches. {none}
             </li>
           )}
           {found.hits.map((p) => (

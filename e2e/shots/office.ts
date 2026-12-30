@@ -156,4 +156,24 @@ export function fillOffice(t: Tables): void {
       snomed_display: "Clostridioides difficile infection",
     }),
   );
+
+  t.patient_transfers = [
+    [inpatients[2], "St. Jude Medical Center", "Pending Approval", null],
+    [inpatients[7], "City Burn Center", "Pending Approval", null],
+    [inpatients[11], "City Burn Center", "Failed", "The deletion worker did not answer."],
+  ].map(([p, destination, status, failure], i) => ({
+    id: `office-transfer-${i}`,
+    patient_mrn: (p as Row).mrn,
+    patient_name: (p as Row).name,
+    source_facility: (p as Row).facility_name,
+    destination_facility: destination,
+    requesting_physician: DOCTORS[i % DOCTORS.length],
+    reason_for_transfer: ["Cardiac surgery is not offered here", "Burn unit", "Burn unit"][
+      i
+    ],
+    status,
+    created_at: new Date(Date.parse("2026-12-21T20:10:00.000Z") - i * 5_400_000).toISOString(),
+    approved_by: failure ? "Michael Chen" : null,
+    failure_reason: failure,
+  }));
 }

@@ -234,6 +234,7 @@ export function BookAppointment({
       <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <PatientSearch
+            none="Enter the name below to book a new patient."
             facility={facility}
             onChoose={(p) =>
               set({

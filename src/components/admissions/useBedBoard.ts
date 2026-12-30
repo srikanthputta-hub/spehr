@@ -36,7 +36,9 @@ interface BedBoardData {
 }
 
 /** Whose recorded diagnoses call for isolation, by the published value set. Null when that cannot be told. */
-async function loadPrecautions(patients: BedPatient[]): Promise<Record<string, string> | null> {
+export async function loadPrecautions(
+  patients: Pick<BedPatient, "mrn" | "snomed_codes">[],
+): Promise<Record<string, string> | null> {
   try {
     const sets = await loadPublishedValueSetsForConsumer({
       consumer: "Auto Admin — Isolation/Status Flags",
