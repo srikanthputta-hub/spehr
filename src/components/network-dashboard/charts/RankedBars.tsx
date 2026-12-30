@@ -50,7 +50,7 @@ export function RankedBars({
     <>
       <span className="truncate" title={title?.(i.key) ?? label(i.key)}>
         {label(i.key)}
-      </span>
+      </span>{" "}
       <span className="flex items-center gap-1.5">
         <span
           className="h-3 flex-none rounded-r"
@@ -80,7 +80,7 @@ export function RankedBars({
             <button
               type="button"
               aria-pressed={selected === i.key}
-              aria-label={`${label(i.key)}, ${format(i.value)} ${unit}. ${action}`}
+              aria-label={`${label(i.key)} ${format(i.value)} ${unit}. ${action}`}
               onClick={() => onSelect(i.key)}
               className={`${row} hover:bg-nd-hover`}
               style={grid}

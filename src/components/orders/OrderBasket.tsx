@@ -18,6 +18,7 @@ import type { OrderChart } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import type { SearchHit } from "@/lib/order-search";
 import { cn } from "@/lib/utils";
+import { listNameOf } from "@/lib/patient-name";
 import {
   addLines,
   clearResults,
@@ -235,11 +236,12 @@ export function OrderBasket({
           ref={reviewRef}
           tabIndex={-1}
           role="region"
-          aria-label={`Review ${lines.length} orders for ${patient.name}`}
+          aria-label={`Review ${lines.length} orders for ${listNameOf(patient.name)}`}
           className="border border-line-strong focus:outline-none"
         >
           <h3 className="border-b border-line bg-surface-3 px-2 py-1 font-semibold">
-            Review {lines.length} order{lines.length === 1 ? "" : "s"} for {patient.name}
+            Review {lines.length} order{lines.length === 1 ? "" : "s"} for{" "}
+            {listNameOf(patient.name)}
           </h3>
           <PatientFacts chart={chart} />
           <ul className="divide-y divide-line">

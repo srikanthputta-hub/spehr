@@ -61,14 +61,17 @@ export function MarkAuthoredPanel({ packet }: { packet: VsacPacket }) {
       aria-labelledby="mark-authored-heading"
       data-testid="mark-authored"
       data-field="mark_authored"
-      className="rounded-xl border-2 border-sky-300 bg-sky-50/50 p-4"
+      className="border-y border-line bg-surface"
     >
-      <h3 id="mark-authored-heading" className="text-base font-semibold text-slate-900">
+      <h3
+        id="mark-authored-heading"
+        className="border-b border-line bg-surface-3 px-3 py-1 text-sm font-semibold text-ink"
+      >
         Mark as authored
       </h3>
-      <form onSubmit={submit} className="mt-2 space-y-3" aria-describedby={hintId}>
-        <div className="space-y-1">
-          <label htmlFor={authorId} className="block text-xs font-semibold text-slate-700">
+      <form onSubmit={submit} className="max-w-2xl space-y-2 px-3 py-2" aria-describedby={hintId}>
+        <div className="space-y-0.5">
+          <label htmlFor={authorId} className="block text-xs font-semibold text-ink-2">
             Authored by
           </label>
           <input
@@ -82,8 +85,8 @@ export function MarkAuthoredPanel({ packet }: { packet: VsacPacket }) {
             disabled={busy}
           />
         </div>
-        <div className="space-y-1">
-          <label htmlFor={noteId} className="block text-xs font-semibold text-slate-700">
+        <div className="space-y-0.5">
+          <label htmlFor={noteId} className="block text-xs font-semibold text-ink-2">
             Note (optional)
           </label>
           <textarea
@@ -102,7 +105,7 @@ export function MarkAuthoredPanel({ packet }: { packet: VsacPacket }) {
             role="alert"
             data-testid="mark-authored-error"
             data-setup={String(error.setup)}
-            className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-800"
+            className="border-l-2 border-critical bg-critical-soft px-2 py-1 text-sm text-critical"
           >
             {error.text}
           </div>
@@ -117,7 +120,7 @@ export function MarkAuthoredPanel({ packet }: { packet: VsacPacket }) {
           >
             Mark as authored
           </button>
-          <span id={hintId} className="text-xs text-slate-600" data-testid="mark-authored-hint">
+          <span id={hintId} className="text-xs text-ink-2" data-testid="mark-authored-hint">
             {hint}
           </span>
         </div>

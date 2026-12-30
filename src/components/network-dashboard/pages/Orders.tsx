@@ -152,7 +152,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
     },
   ] as const;
   const flagEmpty =
-    "No lab result in this selection. Results appear when the lab simulator reports an order.";
+    "No lab result in this selection. Results appear when the simulated lab reports an order.";
   const flagTable: TableData = {
     head: ["Facility", ...flags.map((k) => FLAG[k].label), "Critical share"],
     rows: table.map((r) => [
@@ -173,7 +173,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <OrderMix rows={shownFacilities} sub={orderSub} link="Orders by facility" />
 
         <ChartCard
@@ -217,10 +217,10 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
                         type="button"
                         onClick={() => dispatch({ type: "focusFacility", key: r.key })}
                         aria-pressed={!!f.fac?.includes(r.key)}
-                        aria-label={`${r.name}, ${plural(n, "result")}, ${critical} critical. Filter the page`}
+                        aria-label={`${r.short} ${critical} critical of ${plural(n, "result")}. Filter the page`}
                         className="grid w-full grid-cols-[88px_1fr_66px] items-center gap-2.5 rounded py-1.5 text-left text-xs hover:bg-nd-hover"
                       >
-                        <span className="truncate">{r.short}</span>
+                        <span className="truncate">{r.short}</span>{" "}
                         <span className="flex h-4 gap-0.5">
                           {r.flags.map(
                             (x) =>
@@ -280,7 +280,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
 
   const byKey = facilityRows(f, dispatch);
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup>
         <KpiCard label="Medication orders" value={int(sum(rows, "med"))} note={last} />
         <KpiCard
@@ -293,13 +293,13 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
           label="Medication, order to given"
           {...medTime}
           tag="Network only"
-          note="24h median, simulator rule"
+          note="24h median, simulated timing"
         />
         <KpiCard
           label="Imaging, order to report"
           {...radTime}
           tag="Network only"
-          note="24h median, simulator rule"
+          note="24h median, simulated timing"
         />
         <KpiCard
           label="Critical results"

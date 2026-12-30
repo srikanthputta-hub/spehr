@@ -25,7 +25,7 @@ import { Sparkline } from "@/components/chart/Sparkline";
 import { criticalText, tdClass, thClass, warningText } from "@/components/chart/styles";
 import { Card } from "@/components/chart/WidgetHeader";
 import { formatCellTime, formatDateTime } from "@/lib/format";
-import { VITAL_INFO } from "@/lib/vitals";
+import { VITAL_INFO, vitalFlag } from "@/lib/vitals";
 import { cn } from "@/lib/utils";
 
 const RESULTS_SHOWN = 10;
@@ -127,6 +127,12 @@ export function VitalTrendsCard() {
                 const points = vitalPoints(series, k);
                 const values = points.map((p) => p.value);
                 const second = points.map((p) => p.second).filter((v) => v !== undefined);
+                const flags = series.map((r) => vitalFlag(r, k) ?? "normal");
+                const outside = [
+                  flags.some((f) => f.endsWith("low")) && "L",
+                  flags.some((f) => f.endsWith("high")) && "H",
+                ].filter(Boolean);
+                const critical = flags.some((f) => f.startsWith("critical"));
                 return (
                   <tr key={k}>
                     <th scope="row" className={cn(tdClass, "text-left font-semibold")}>
@@ -139,9 +145,21 @@ export function VitalTrendsCard() {
                         label={`${VITAL_INFO[k].label}${k === "bp" ? " systolic" : ""}: ${direction(values) ?? "one reading"} over the last ${TREND_HOURS} hours or since admission`}
                       />
                     </td>
-                    <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>
+                    <td
+                      className={cn(
+                        tdClass,
+                        "whitespace-nowrap tabular-nums",
+                        outside.length > 0 && "font-bold text-warning",
+                        critical && "text-critical",
+                      )}
+                    >
                       {span(values)}
                       {second.length > 0 && ` / ${span(second)}`}
+                      {outside.length > 0 && (
+                        <span className="text-xs">
+                          {` ${outside.join(", ")}${critical ? " critical" : ""}`}
+                        </span>
+                      )}
                     </td>
                     <td className={cn(tdClass, "whitespace-nowrap text-right text-xs text-ink-3")}>
                       {VITAL_INFO[k].range}

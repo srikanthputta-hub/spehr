@@ -324,7 +324,6 @@
   --color-nd-mark: var(--nd-mark);
   --color-nd-mark-soft: var(--nd-mark-soft);
   --color-nd-accent: var(--nd-accent);
-  --color-nd-good: var(--nd-good);
   --color-nd-watch: var(--nd-watch);
   --color-nd-act: var(--nd-act);
 
@@ -348,10 +347,9 @@
  * theme-tokens.test.ts, which reads the values from this file, so keep them as plain oklch() or #hex.
  *
  * success / warning / critical carry clinical meaning and nothing else; info is neutral, because "Ordered" is not a
- * severity. Buttons, links and selection use the brand tokens (bar, navy, teal). The network dashboard has its own theme switch, so it restates the light values.
+ * severity. Buttons, links and selection use the brand tokens (bar, navy, teal).
  */
-:root,
-.nd-root {
+:root {
   color-scheme: light;
   --background: oklch(0.955 0.006 245);
   --foreground: oklch(0.24 0.02 250);
@@ -527,45 +525,33 @@
   }
 }
 
-/* Network dashboard tokens. Dark mode is <div class="nd-root dark">, so the app's own .dark tokens apply inside it
-   too; the rest of the page keeps the light theme. State text is the app's status colour pulled toward the ink
-   colour, which keeps it above 4.5:1 on both the card and the soft status backgrounds. */
+/* Network dashboard: the app's own surfaces, ink and status colours. Only the colours
+   of the charts are its own: one for each facility, and a blue that is none of theirs for everything else. */
 .nd-root {
-  color-scheme: light;
-  --nd-bg: #f5f7fa;
-  --nd-card: #ffffff;
-  --nd-ink: #131c2e;
-  --nd-ink-2: #56617a;
-  --nd-line: #e2e7ee;
-  --nd-line-2: #c4ccd8;
-  --nd-hover: #f0f3f8;
+  --nd-bg: var(--background);
+  --nd-card: var(--surface);
+  --nd-ink: var(--ink);
+  --nd-ink-2: var(--ink-2);
+  --nd-line: var(--line);
+  --nd-line-2: var(--line-strong);
+  --nd-hover: var(--surface-3);
   --nd-mark: #35527c;
   --nd-mark-soft: #dfe6f0;
   --nd-out: #9db3d3;
-  --nd-accent: #0b7a71;
+  --nd-accent: var(--teal);
   --nd-memorial: #0d9488;
   --nd-city: #2f6fdb;
   --nd-jude: #d9822b;
   --nd-county: #7c5cd6;
   --nd-srik: #c2427f;
-  --nd-good: color-mix(in oklab, var(--success) 82%, var(--nd-ink));
-  --nd-watch: color-mix(in oklab, var(--warning) 62%, var(--nd-ink));
-  --nd-act: color-mix(in oklab, var(--critical) 80%, var(--nd-ink));
+  --nd-watch: var(--warning);
+  --nd-act: var(--critical);
 }
 @media screen {
-  .nd-root.dark {
-    color-scheme: dark;
-    --nd-bg: #0d121c;
-    --nd-card: #161d2b;
-    --nd-ink: #eaeef6;
-    --nd-ink-2: #a3aec3;
-    --nd-line: #263044;
-    --nd-line-2: #3b475f;
-    --nd-hover: #1e2738;
+  .dark .nd-root {
     --nd-mark: #86a3d0;
     --nd-mark-soft: #26334a;
     --nd-out: #4a6390;
-    --nd-accent: #4cc9bc;
     --nd-memorial: #14a89a;
     --nd-city: #4f8ae8;
     --nd-jude: #d07a28;
@@ -808,36 +794,6 @@ tr:focus-visible {
   }
   80% {
     transform: translateX(6px);
-  }
-}
-
-@keyframes audit-drain {
-  from {
-    width: var(--audit-start, 100%);
-  }
-  to {
-    width: 0%;
-  }
-}
-
-@keyframes audit-drain-color {
-  0% {
-    background-color: var(--success);
-  }
-  66% {
-    background-color: var(--success);
-  }
-  67% {
-    background-color: var(--warning);
-  }
-  90% {
-    background-color: var(--warning);
-  }
-  91% {
-    background-color: var(--critical);
-  }
-  100% {
-    background-color: var(--critical);
   }
 }
 

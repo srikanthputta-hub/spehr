@@ -197,3 +197,14 @@ test("invoices that cannot be read are not shown as none", async ({ page, proble
   expect(problems.filter((p) => !p.includes("fhir_invoices"))).toEqual([]);
   problems.length = 0;
 });
+
+test("the 12-hour vital signs mark what is out of range, as the patient column does", async ({
+  page,
+}) => {
+  await openChart(page, PENICILLIN.mrn);
+  const row = (name: string) =>
+    page.getByTestId("vital-trends").getByRole("row", { name: new RegExp(`^${name}`) });
+  await expect(row("Temp")).toContainText("101.3 H");
+  await expect(row("SpO₂")).toContainText("93 L");
+  await expect(row("Pulse")).not.toContainText(/\b[HL]\b/);
+});

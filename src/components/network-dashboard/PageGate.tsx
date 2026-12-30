@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Loaded } from "./insights";
 import { utcTime } from "./format";
+import { toolbarButton } from "./tokens";
 
 /**
  * Loading and error states of a page's own data, inside the shell. After a failed refresh the last good figures stay,
@@ -26,7 +27,10 @@ export function PageGate<T extends { as_of: string }>({
     return (
       <>
         {load.failed && (
-          <p role="status" className="mb-3 rounded-md bg-warning-soft px-3 py-1.5 text-nd-watch">
+          <p
+            role="status"
+            className="mb-3 border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-nd-ink"
+          >
             Could not refresh the {what}. Showing data from {utcTime(data.as_of)} UTC.
           </p>
         )}
@@ -35,29 +39,22 @@ export function PageGate<T extends { as_of: string }>({
     );
   if (load?.failed)
     return (
-      <div
-        role="alert"
-        className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
-      >
+      <div role="alert" className="border border-nd-line bg-nd-card px-6 py-8 text-center">
         <p className="text-base font-semibold">The {what} could not be loaded</p>
         <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
           The page keeps retrying by itself. If this persists, check that the database function{" "}
           <code>{source}</code> is installed.
         </p>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-4 h-8 rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover"
-        >
+        <button type="button" onClick={onRetry} className={`${toolbarButton} mt-3`}>
           Try again
         </button>
       </div>
     );
-  const box = "animate-pulse rounded-lg border border-nd-line bg-nd-card";
+  const box = "border border-nd-line bg-nd-card";
   return (
-    <div aria-busy="true" className="grid grid-cols-12 gap-3">
+    <div aria-busy="true" className="grid grid-cols-12 gap-2">
       <span className="sr-only">Loading {what}</span>
-      <div className="col-span-12 grid grid-cols-2 gap-3 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-6">
+      <div className="col-span-12 grid grid-cols-2 gap-2 min-[640px]:grid-cols-3 min-[1100px]:grid-cols-6">
         {Array.from({ length: 6 }, (_, i) => (
           <div key={i} className={`${box} h-[92px]`} />
         ))}

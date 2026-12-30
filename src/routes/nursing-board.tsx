@@ -520,7 +520,7 @@ function Dashboard() {
                 {criticalAlertCount} critical
               </span>
             )}
-            <CohortCountsStrip facilityName={facility} variant="pill" />
+            <CohortCountsStrip facilityName={facility} />
             <Button size="sm" variant="outline" onClick={() => setBedBoardOpen(true)}>
               {bedCounts
                 ? `Beds: ${bedCounts.available} of ${bedCounts.total} open`

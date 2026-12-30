@@ -1,6 +1,7 @@
 import { test as base } from "../fixtures";
 import type { Locator, Page } from "@playwright/test";
 import { chartTool, open } from "../helpers";
+import { addAdminData } from "../mock/admin";
 import { fillCensus } from "./census";
 import { fillOffice } from "./office";
 
@@ -9,6 +10,7 @@ import { fillOffice } from "./office";
  * SHOTS_DIR says where they go, SHOTS_ONLY (a pattern) which ones, SHOTS_SCALE how sharp (2 for people).
  */
 const RICH = "/patient/MRN-100002";
+const AUTHORING = "/system-admin?tab=dictionary&subtab=autoterm";
 const SCREENS: [name: string, path: string, role?: string][] = [
   ["gateway", "/"],
   ["nursing-board", "/nursing-board", "RN"],
@@ -51,6 +53,21 @@ const SCREENS: [name: string, path: string, role?: string][] = [
     (s) => [`admin-${s}`, `/system-admin?tab=${s}`, "EHR"] as [string, string, string],
   ),
   ["admin-controls", "/system-admin", "EHR"],
+  ["dictionary-set", "/system-admin?tab=dictionary", "EHR"],
+  ["dictionary-coding", "/system-admin?tab=dictionary&subtab=audits", "EHR"],
+  ["admin-staff", "/system-admin?tab=users", "EHR"],
+  ["admin-controls-open", "/system-admin", "EHR"],
+  ["admin-attention", "/system-admin?tab=dictionary&subtab=autoterm&view=attention", "EHR"],
+  ["admin-packet", `${AUTHORING}&packet=heart-failure-conditions`, "EHR"],
+  ["admin-packet-authored", `${AUTHORING}&packet=opioid-medications`, "EHR"],
+  ...["crossmap", "audits", "safety", "matrix", "autoterm", "taxonomy"].map(
+    (s) =>
+      [`dictionary-${s}`, `/system-admin?tab=dictionary&subtab=${s}`, "EHR"] as [
+        string,
+        string,
+        string,
+      ],
+  ),
 ];
 /** What a person does before the picture, for screens that start with nothing selected. */
 const FIRST: Record<string, (page: Page) => Promise<void>> = {
@@ -63,6 +80,12 @@ const FIRST: Record<string, (page: Page) => Promise<void>> = {
     await pane.getByRole("button", { name: /^Orders/ }).click();
     await addOrders(page, pane);
   },
+  "dictionary-set": (page) =>
+    page.getByRole("table", { name: "Value sets" }).locator("tbody tr").nth(1).click(),
+  "dictionary-coding": (page) =>
+    page.getByRole("table", { name: "Coding to review" }).locator("tbody tr").first().click(),
+  "admin-staff": (page) =>
+    page.getByRole("table", { name: "Staff directory" }).locator("tbody tr").nth(2).click(),
   "order-dialog": async (page) => {
     await chartTool(page, "Orders").click();
     await addOrders(page, page.getByRole("dialog", { name: /Orders/ }));
@@ -94,6 +117,9 @@ for (const [name, path, role] of SCREENS) {
   if (!only.test(name)) continue;
   test(name, async ({ page, backend }) => {
     fillCensus(backend.tables);
+    addAdminData(backend.tables);
+    if (name === "admin-controls-open")
+      await page.addInitScript(() => sessionStorage.setItem("spehr_admin_unlocked", "true"));
     fillOffice(backend.tables);
     await page.addInitScript((r) => {
       localStorage.setItem("spehr.theme", "light");

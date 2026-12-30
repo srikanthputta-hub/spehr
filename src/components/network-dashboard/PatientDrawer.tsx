@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useNetworkPatients } from "@/hooks/useNetworkData";
 import { PATIENT_PAGE_SIZE } from "@/lib/network-dashboard.functions";
 import type { FacilityKey } from "@/lib/network-dashboard-search";
-import { FACILITIES } from "./tokens";
+import { FACILITIES, toolbarButton } from "./tokens";
 import { Swatch } from "./ChartCard";
 import type { Filters } from "./store";
 import { plural } from "./format";
@@ -56,24 +56,22 @@ export function PatientDrawer({
       : null,
   );
   const d = q.data;
-  const btn =
-    "h-8 rounded-md border border-nd-line bg-nd-card px-3 text-[12.5px] font-medium hover:bg-nd-hover disabled:opacity-50";
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,96vw)] flex-col overflow-y-auto border-l border-nd-line bg-nd-card p-5 text-[13px] text-nd-ink shadow-xl">
+        <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,96vw)] flex-col overflow-y-auto border-l border-nd-line bg-nd-card p-3 text-sm text-nd-ink shadow-md">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Dialog.Title className="text-[17px] font-semibold">
+              <Dialog.Title className="text-lg font-semibold">
                 {d ? plural(d.total, "admitted patient") : "Admitted patients"}
               </Dialog.Title>
               <Dialog.Description className="mb-3 text-nd-ink-2">
                 {scope}. Past target discharge first. Select a patient to open the chart.
               </Dialog.Description>
             </div>
-            <Dialog.Close className={btn} aria-label="Close">
+            <Dialog.Close className={toolbarButton} aria-label="Close">
               <X className="h-4 w-4" aria-hidden />
             </Dialog.Close>
           </div>
@@ -95,7 +93,7 @@ export function PatientDrawer({
           )}
           {d && d.rows.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12.5px]">
+              <table className="w-full text-left text-sm">
                 <thead className="text-xs text-nd-ink-2">
                   <tr>
                     {["Patient", "Facility", "Department", "Payer", "In bed", "Discharge"].map(
@@ -103,7 +101,7 @@ export function PatientDrawer({
                         <th
                           key={h}
                           scope="col"
-                          className="border-b border-nd-line-2 whitespace-nowrap py-1.5 pr-3 font-medium"
+                          className="border-b border-nd-line-2 whitespace-nowrap bg-surface-3 px-2 py-1 font-semibold"
                         >
                           {h}
                         </th>
@@ -117,17 +115,17 @@ export function PatientDrawer({
                     return (
                       <tr
                         key={r.mrn}
-                        className="hover:bg-nd-hover [&>*]:border-b [&>*]:border-nd-line [&>*]:py-1.5 [&>*]:pr-3"
+                        className="hover:bg-nd-hover [&>*]:border-b [&>*]:border-nd-line [&>*]:px-2 [&>*]:py-1"
                       >
                         <td>
                           <Link
                             to="/patient/$mrn"
                             params={{ mrn: r.mrn }}
-                            className="font-medium hover:underline"
+                            className="font-semibold text-nd-accent hover:underline"
                           >
                             {r.name}
                           </Link>
-                          <div className="whitespace-nowrap text-[11px] text-nd-ink-2">
+                          <div className="whitespace-nowrap text-xs text-nd-ink-2">
                             {r.mrn}
                             {r.room ? `, room ${r.room}` : ""}
                           </div>
@@ -159,7 +157,7 @@ export function PatientDrawer({
             <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
-                className={btn}
+                className={toolbarButton}
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PATIENT_PAGE_SIZE))}
               >
@@ -167,7 +165,7 @@ export function PatientDrawer({
               </button>
               <button
                 type="button"
-                className={btn}
+                className={toolbarButton}
                 disabled={offset + PATIENT_PAGE_SIZE >= d.total}
                 onClick={() => setOffset(offset + PATIENT_PAGE_SIZE)}
               >

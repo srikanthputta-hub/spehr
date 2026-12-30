@@ -120,7 +120,7 @@ export function Executive({
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <ChartCard
           title="Bed occupancy"
           link="Facility scorecard"
@@ -129,15 +129,15 @@ export function Executive({
           table={occupancy}
         >
           <div className="flex h-full flex-col gap-3.5">
-            <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-              <span className="text-[56px] font-semibold leading-none tracking-[-0.035em]">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-4xl font-semibold leading-none tabular-nums">
                 {partial ? int(admitted) : pct(admitted, beds)}
               </span>
-              <span className="pb-1.5 text-nd-ink-2">
+              <span className="text-nd-ink-2">
                 {partial ? "admitted patients match the filters" : occupancyNote}
               </span>
             </div>
-            <ul className="flex flex-1 flex-col justify-evenly gap-1.5 text-[12.5px]">
+            <ul className="flex flex-1 flex-col justify-evenly gap-1.5 text-sm">
               {FACILITIES.map((x) => {
                 const n = admittedAt(x.name);
                 const of = bedsAt(x.name);
@@ -147,11 +147,11 @@ export function Executive({
                       type="button"
                       onClick={() => dispatch({ type: "focusFacility", key: x.key })}
                       aria-pressed={!!f.fac?.includes(x.key)}
-                      aria-label={`${x.name}, ${n} patients, ${of} beds. Filter the page`}
+                      aria-label={`${x.name} ${n} / ${of} beds occupied. Filter the page`}
                       title={x.specialty}
-                      className="grid w-full grid-cols-[148px_1fr_48px] items-center gap-2.5 rounded text-left hover:bg-nd-hover"
+                      className="grid w-full grid-cols-[168px_1fr_48px] items-center gap-2.5 rounded text-left hover:bg-nd-hover"
                     >
-                      <span className="truncate font-medium">{x.name}</span>
+                      <span className="truncate font-medium">{x.name}</span>{" "}
                       <span className="h-3 overflow-hidden rounded bg-nd-mark-soft">
                         <i
                           className="block h-full rounded"
@@ -203,7 +203,7 @@ export function Executive({
           />
         </ChartCard>
 
-        <div className="col-span-12 flex min-w-0 flex-col gap-3 min-[1100px]:col-span-8">
+        <div className="col-span-12 flex min-w-0 flex-col gap-2 min-[1100px]:col-span-8">
           <ChartCard
             title="When patients arrive"
             sub={`Admissions by facility and hour, last ${f.win} hours. Times in UTC.`}
@@ -250,7 +250,7 @@ export function Executive({
     );
 
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup grid="grid-cols-2 min-[900px]:grid-cols-4">
         <KpiCard
           label="Bed occupancy, now"
@@ -285,7 +285,7 @@ export function Executive({
             admitted ? (
               <>
                 <span
-                  className={`font-semibold ${late / admitted > THRESHOLDS.pastTarget.watch ? "text-nd-act" : "text-nd-ink"}`}
+                  className={`font-semibold ${late / admitted > THRESHOLDS.pastTarget.watch ? "text-nd-watch" : ""}`}
                 >
                   {pct(late, admitted)}
                 </span>{" "}
