@@ -37,7 +37,7 @@ export function OrderList() {
       id="order-list"
       title="Orders"
       actions={
-        <span id="place-orders" className="print:hidden">
+        <span className="print:hidden">
           <Button size="sm" className="h-6" onClick={openOrders}>
             <Plus aria-hidden /> Place or change orders
           </Button>
