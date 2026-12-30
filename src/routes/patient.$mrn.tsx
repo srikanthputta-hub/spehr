@@ -27,6 +27,7 @@ import { ChartTabContent } from "@/components/chart/ChartTabContent";
 import { ChartToolbar } from "@/components/chart/ChartToolbar";
 import { DischargeDialog } from "@/components/chart/DischargeDialog";
 import { pendingStore } from "@/components/chart/pending-store";
+import { PatientColumn } from "@/components/chart/PatientColumn";
 import { PrintSummary } from "@/components/chart/PrintSummary";
 import { ShortcutHelp, useChartShortcuts } from "@/components/chart/ShortcutHelp";
 import { SignDialog } from "@/components/chart/SignDialog";
@@ -219,47 +220,82 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
 
   return (
     <main
-      className={`scroll-mt-[var(--sim-strip-h)] min-h-screen bg-background text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] ${PAPER}`}
+      className={`scroll-mt-[var(--sim-strip-h)] flex min-h-screen items-start bg-background print:block text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] ${PAPER}`}
     >
-      {/* Pinned together: who this chart belongs to, its tabs and its actions. */}
-      <header className="sticky top-[var(--sim-strip-h)] z-30">
-        <PatientBanner
-          name={listName(patient)}
-          mrn={patient.mrn}
-          age={patient.age}
-          gender={patient.gender}
-          dob={patient.dob}
-          allergies={patient.allergies}
-          environmentalAllergies={patient.environmental_allergies}
-          codeStatus={patient.code_status}
-          room={patient.room}
-          department={patient.assigned_department}
-          facility={patient.facility_name}
-          complaint={presentingComplaint(patient.chief_complaint)}
-        />
-        <div className="flex flex-col-reverse border-b border-line-strong bg-surface md:flex-row">
-          <ChartTabBar active={tab} onOpen={goTo} />
-          <ChartToolbar
-            workloadCount={workloadCount}
-            automationEnabled={automationEnabled}
-            goTo={goTo}
-            onOrders={actions.openOrders}
-            onDischarge={actions.openDischarge}
-            onSign={() =>
-              pendingStore.get().length === 0
-                ? toast.info("No unsigned changes — make an edit and click Save first")
-                : setSignOpen(true)
-            }
-            onWorkload={() => setWorkloadOpen(true)}
-            onRefresh={onRefresh}
-            onPrintSummary={() => {
-              setPrinting(true);
-              window.scrollTo({ top: 0 });
-            }}
-            onHelp={() => setHelpOpen(true)}
+      <ChartProvider patient={patient} actions={actions}>
+        <PatientColumn />
+        <div className="min-w-0 flex-1">
+          {/* Pinned together: who this chart belongs to, its tabs and its actions. */}
+          <header className="sticky top-[var(--sim-strip-h)] z-30">
+            <PatientBanner
+              name={listName(patient)}
+              mrn={patient.mrn}
+              age={patient.age}
+              gender={patient.gender}
+              dob={patient.dob}
+              allergies={patient.allergies}
+              environmentalAllergies={patient.environmental_allergies}
+              codeStatus={patient.code_status}
+              room={patient.room}
+              department={patient.assigned_department}
+              facility={patient.facility_name}
+              complaint={presentingComplaint(patient.chief_complaint)}
+            />
+            <div className="flex flex-col-reverse border-b border-line-strong bg-surface md:flex-row">
+              <ChartTabBar active={tab} onOpen={goTo} />
+              <ChartToolbar
+                workloadCount={workloadCount}
+                automationEnabled={automationEnabled}
+                goTo={goTo}
+                onOrders={actions.openOrders}
+                onDischarge={actions.openDischarge}
+                onSign={() =>
+                  pendingStore.get().length === 0
+                    ? toast.info("No unsigned changes — make an edit and click Save first")
+                    : setSignOpen(true)
+                }
+                onWorkload={() => setWorkloadOpen(true)}
+                onRefresh={onRefresh}
+                onPrintSummary={() => {
+                  setPrinting(true);
+                  window.scrollTo({ top: 0 });
+                }}
+                onHelp={() => setHelpOpen(true)}
+              />
+            </div>
+          </header>
+          <Protocol
+            open={protocolOpen}
+            patient={orderPatient}
+            onClose={() => setProtocolOpen(false)}
           />
+          {printing ? (
+            <div className="px-2 py-3 md:px-4 print:p-0">
+              <PrintSummary onClose={() => setPrinting(false)} />
+            </div>
+          ) : (
+            <>
+              <DischargeConformanceBanner mrn={patient.mrn} />
+              <SafetyAlertBanner mrn={patient.mrn} />
+              <ClinicalTriggersBanner mrn={patient.mrn} />
+              <div className="space-y-2 px-2 pb-8 pt-2 md:px-3">
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <div className="min-w-0 flex-1 basis-64 md:max-w-md lg:hidden">
+                    <ChartSearch
+                      mrn={patient.mrn}
+                      patient={patient}
+                      onOpen={(t) => goTo(SEARCH_PLACE[t])}
+                    />
+                  </div>
+                  <ProtocolButton />
+                </div>
+                <SectionLinks tab={tab} onOpen={goTo} />
+                <ChartTabContent tab={tab} section={section} visit={visit} />
+              </div>
+            </>
+          )}
         </div>
-      </header>
+      </ChartProvider>
 
       {ordersOpen && (
         <OrdersDialog
@@ -281,39 +317,6 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
       )}
       {signOpen && <SignDialog onClose={() => setSignOpen(false)} />}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
-
-      <ChartProvider patient={patient} actions={actions}>
-        <Protocol
-          open={protocolOpen}
-          patient={orderPatient}
-          onClose={() => setProtocolOpen(false)}
-        />
-        {printing ? (
-          <div className="px-2 py-3 md:px-4 print:p-0">
-            <PrintSummary onClose={() => setPrinting(false)} />
-          </div>
-        ) : (
-          <>
-            <DischargeConformanceBanner mrn={patient.mrn} />
-            <SafetyAlertBanner mrn={patient.mrn} />
-            <ClinicalTriggersBanner mrn={patient.mrn} />
-            <div className="space-y-2 px-2 pb-8 pt-2 md:px-3">
-              <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <div className="min-w-0 flex-1 basis-64 md:max-w-md">
-                  <ChartSearch
-                    mrn={patient.mrn}
-                    patient={patient}
-                    onOpen={(t) => goTo(SEARCH_PLACE[t])}
-                  />
-                </div>
-                <ProtocolButton />
-              </div>
-              <SectionLinks tab={tab} onOpen={goTo} />
-              <ChartTabContent tab={tab} section={section} visit={visit} />
-            </div>
-          </>
-        )}
-      </ChartProvider>
     </main>
   );
 }
