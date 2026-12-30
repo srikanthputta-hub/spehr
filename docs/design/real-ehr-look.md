@@ -39,7 +39,7 @@ audits, kept in `docs/design/real-ehr/`:
 ## What stays SPEHR's own
 
 The layout follows what hospital systems have in common; the identity does not. The S Group seal is in the application
-bar and large on the login screen with "Empowering your health"; midnight navy and verdigris come from it; chart actions
+bar and large on the login page, which keeps its original dark design by the owner's choice; midnight navy and verdigris come from it; chart actions
 keep their icons and the signed-in person their initials. Nothing on screen claims a certification or a security state
 that the simulation does not have.
 
@@ -53,7 +53,7 @@ All steps are done. Pull requests #195 to #199 hold them, with a list of what ch
 | 1    | Colours, type, shared controls; application bar, page bar, navigation, chart header                  |
 | 2    | Nursing board, chart summary                                                                         |
 | 3    | Pharmacy as a work queue with a verification pane, then laboratory and radiology on the same pattern |
-| 4    | Login: choose facility, department and role on one plain screen                                      |
+| 4    | Login: a plain screen was built, then the original page came back by the owner's choice              |
 | 5    | Physician list, results and vital signs by time, medication administration record, notes             |
 | 6    | Finance queues, bed board, admissions, scheduling, site operations                                   |
 | 7    | Administration, terminology and analytics on the same frame and tables                               |

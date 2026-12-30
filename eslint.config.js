@@ -47,6 +47,8 @@ export default tseslint.config(
       // Paper and the strip over every page keep one look in both themes.
       "src/components/PrintFrame.tsx",
       "src/components/SimulationStrip.tsx",
+      // The login page has a look of its own, dark in both themes.
+      "src/routes/index.tsx",
       // On no screen at present.
       "src/components/PatientCommsInbox.tsx",
       "src/components/PatientReportedVitals.tsx",
