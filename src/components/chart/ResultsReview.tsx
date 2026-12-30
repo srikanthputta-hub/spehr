@@ -1,149 +1,63 @@
-import { Fragment, useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
-import { formatDateTime } from "@/lib/format";
-import { labLoincFor } from "@/lib/lab-loinc-map";
-import { resultForSex } from "@/lib/sex-specific-labs";
-import { LabStatusBadge, refText, ResultValue } from "@/components/chart/badges";
-import { useChart } from "@/components/chart/chart-context";
+import { useMemo, useState } from "react";
+import { ResultValue } from "@/components/chart/badges";
+import { useChart, useMinuteClock } from "@/components/chart/chart-context";
 import { DataGate, EmptyLine } from "@/components/chart/DataGate";
+import { FlagLegend, Flowsheet } from "@/components/chart/Flowsheet";
+import { resultColumns } from "@/components/chart/logic/flowsheet";
+import { testStatus } from "@/components/chart/logic/orders";
 import {
   buildAnalytes,
   groupByPanel,
-  isCriticalFlag,
   RESULT_FLAG_TEXT,
   type Analyte,
+  type ResultPoint,
 } from "@/components/chart/logic/results";
-import { direction } from "@/components/chart/logic/trend";
-import { Sparkline } from "@/components/chart/Sparkline";
-import { tdClass, thClass } from "@/components/chart/styles";
-import { TrendChart } from "@/components/chart/TrendChart";
-import { Card } from "@/components/chart/WidgetHeader";
+import { TrendPane, WithPane } from "@/components/chart/TrendPane";
+import { Section } from "@/components/chart/WidgetHeader";
+import { formatCellTime, formatDate, formatDateTime, formatTime } from "@/lib/format";
+import { labLoincFor } from "@/lib/lab-loinc-map";
+import { resultForSex } from "@/lib/sex-specific-labs";
 import { cn } from "@/lib/utils";
 
-const COLS = 5;
+const clock = (t: number) => formatTime(t).replace(" UTC", "");
 
-function numeric(a: Analyte) {
-  return a.points
+const trendPoints = (a: Analyte) =>
+  a.points
     .filter((p) => p.value !== null && p.at)
     .map((p) => ({
       t: Date.parse(p.at!),
       value: p.value!,
       flag: p.flag ? RESULT_FLAG_TEXT[p.flag] : "",
     }));
-}
 
-function AnalyteRow({ a }: { a: Analyte }) {
-  const { patient } = useChart();
-  const [open, setOpen] = useState(false);
-  const r = a.latest;
-  const points = numeric(a);
-  const way = direction(points.map((p) => p.value));
-  const loinc = labLoincFor(r.row);
-  const detailId = `result-${r.row.id}`;
-  return (
-    <Fragment>
-      <tr
-        className={cn(isCriticalFlag(r.flag) && "bg-critical-soft")}
-        data-flag={r.flag ?? undefined}
-        data-testid="analyte-row"
-      >
-        <td className={cn(tdClass, "p-0")}>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={detailId}
-            onClick={() => setOpen((v) => !v)}
-            className="flex w-full items-center gap-1 px-2 py-1.5 text-left font-semibold hover:underline"
-          >
-            <ChevronRight
-              className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
-              aria-hidden
-            />
-            {a.name}
-          </button>
-        </td>
-        <td className={tdClass}>
-          <ResultValue result={r} />
-          <span className="block text-[11px] text-muted-foreground md:hidden">{refText(r)}</span>
-        </td>
-        <td className={cn(tdClass, "hidden whitespace-nowrap md:table-cell")}>
-          {r.ref ? `${r.ref}${r.unit ? ` ${r.unit}` : ""}` : "Not given"}
-        </td>
-        <td className={tdClass}>
-          {points.length > 1 ? (
-            <div className="flex items-center gap-2">
-              <Sparkline
-                data={points}
-                range={r.range}
-                label={`${a.name}: ${points.length} results, ${way}`}
-              />
-              <span className="whitespace-nowrap text-[12px] text-muted-foreground">
-                {way}
-                {a.change !== null && a.change !== 0 && ` (${a.change > 0 ? "+" : ""}${a.change})`}
-              </span>
-            </div>
-          ) : (
-            <span className="text-[12px] text-muted-foreground">One result</span>
-          )}
-        </td>
-        <td className={cn(tdClass, "whitespace-nowrap text-muted-foreground")}>
-          {formatDateTime(r.at)}
-        </td>
-      </tr>
-      {open && (
-        <tr id={detailId}>
-          <td colSpan={COLS} className="border-b border-border bg-muted/40 p-3">
-            {points.length > 1 && (
-              <div className="mb-3 max-w-2xl">
-                <TrendChart points={points} ranges={[r.range]} unit={r.unit} names={[a.name]} />
-              </div>
-            )}
-            <div className="mb-2 text-[12px] text-muted-foreground">
-              LOINC: {loinc ? `${loinc.code} ${loinc.display}` : "not coded"}
-            </div>
-            <ul className="space-y-2">
-              {[...a.points].reverse().map((p) => (
-                <li
-                  key={p.row.id}
-                  className="rounded-md border border-border bg-card p-2 text-[13px]"
-                >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-muted-foreground">{formatDateTime(p.at)}</span>
-                    <ResultValue result={p} />
-                    <LabStatusBadge status={p.row.status} />
-                    <span className="text-muted-foreground">
-                      Ordered by {p.row.ordered_by ?? "not recorded"}
-                    </span>
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-[12px] text-muted-foreground">
-                    {resultForSex(p.row.test_type, p.row.result_value, patient.gender)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </td>
-        </tr>
-      )}
-    </Fragment>
-  );
-}
+/** The report is one line of value, flag and range, all of which already stand beside it. */
+const saysNoMore = (p: ResultPoint) =>
+  p.value !== null &&
+  /^[^[\n]*\[[A-Za-z ]+\]\s*\((?:reference|ref)[^)\n]*\)$/i.test((p.row.result_value ?? "").trim());
 
-/** Released results by panel, one line per test with its trend; a line opens to the chart and the full reports. */
-export function ResultsReview() {
+/** Released results by collection. A test opens its trend, a value its report. `panel` narrows it to one group. */
+export function ResultsReview({ panel }: { panel?: string }) {
   const { labs, results, patient } = useChart();
+  const now = useMinuteClock();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [open, setOpen] = useState<{ test: string; result: string | null } | null>(null);
   const analytes = useMemo(
-    () => buildAnalytes(results ?? [], patient.gender),
-    [results, patient.gender],
+    () => buildAnalytes(results ?? [], patient.gender).filter((a) => !panel || a.panel === panel),
+    [results, patient.gender, panel],
   );
   const flagged = analytes.filter((a) => a.points.some((p) => p.flag));
-  const groups = groupByPanel(flaggedOnly ? flagged : analytes);
+  const shown = flaggedOnly ? flagged : analytes;
+  const columns = resultColumns(shown);
+  const chosen = shown.find((a) => a.key === open?.test);
+  const waiting = (labs.rows ?? []).filter((l) =>
+    ["Ordered", "In progress"].includes(testStatus(l.status)),
+  );
+
   return (
-    <Card
-      id="laboratory"
-      title="Laboratory results"
+    <Section
+      title={panel ?? "Laboratory results"}
       actions={
-        <label className="flex items-center gap-1.5 text-[12px] text-foreground">
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink">
           <input
             type="checkbox"
             checked={flaggedOnly}
@@ -154,46 +68,135 @@ export function ResultsReview() {
       }
     >
       <DataGate
-        data={{ ...labs, rows: results }}
+        data={{ ...labs, rows: results && analytes }}
         what="Laboratory results"
-        empty="No laboratory result has been released for this patient."
+        empty={
+          panel
+            ? "No result of this group has been released for this patient."
+            : "No laboratory result has been released for this patient."
+        }
       >
         {() =>
-          groups.length === 0 ? (
+          shown.length === 0 ? (
             <EmptyLine>Every released result is within its reference range.</EmptyLine>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px]" data-testid="results-review">
-                <thead>
-                  <tr>
-                    <th className={thClass}>Test</th>
-                    <th className={thClass}>Latest result</th>
-                    <th className={cn(thClass, "hidden md:table-cell")}>Reference range</th>
-                    <th className={thClass}>Trend this admission</th>
-                    <th className={thClass}>Released</th>
-                  </tr>
-                </thead>
-                {groups.map((g) => (
-                  <tbody key={g.panel}>
-                    <tr>
-                      <th
-                        colSpan={COLS}
-                        scope="rowgroup"
-                        className="border-b border-border bg-muted/60 px-2 py-1 text-left text-[12px] font-semibold"
-                      >
-                        {g.panel}
-                      </th>
-                    </tr>
-                    {g.analytes.map((a) => (
-                      <AnalyteRow key={a.key} a={a} />
-                    ))}
-                  </tbody>
-                ))}
-              </table>
-            </div>
+            <WithPane
+              pane={
+                chosen && (
+                  <TestPane analyte={chosen} result={open!.result} onClose={() => setOpen(null)} />
+                )
+              }
+            >
+              <Flowsheet
+                label="Laboratory results"
+                testId="results-review"
+                nameHeader="Test"
+                columns={columns.map((c, i) => ({
+                  key: String(i),
+                  day: c.to === null ? "Time not" : formatDate(c.to).slice(0, 6),
+                  time:
+                    c.to === null
+                      ? "recorded"
+                      : c.from !== null && clock(c.from) !== clock(c.to)
+                        ? `${clock(c.from)}–${clock(c.to)}`
+                        : clock(c.to),
+                }))}
+                groups={groupByPanel(shown).map((g) => ({
+                  title: panel ? null : g.panel,
+                  rows: g.analytes.map((a) => ({
+                    key: a.key,
+                    name: a.name,
+                    unit: a.latest.unit,
+                    ref: a.latest.ref,
+                    cells: columns.map((c) => {
+                      const p = c.cells.get(a.key);
+                      return p
+                        ? {
+                            id: p.row.id,
+                            text: p.text,
+                            flag: p.flag,
+                            about: `Report of ${a.name}, ${formatDateTime(p.at, { empty: "time not recorded" })}`,
+                          }
+                        : null;
+                    }),
+                  })),
+                }))}
+                selected={chosen?.key ?? null}
+                onRow={(test) =>
+                  setOpen(open?.test === test && !open.result ? null : { test, result: null })
+                }
+                onCell={(test, result) => setOpen({ test, result })}
+              />
+              <FlagLegend>Choose a test for its trend, a value for its report.</FlagLegend>
+            </WithPane>
           )
         }
       </DataGate>
-    </Card>
+      {waiting.length > 0 && !panel && (
+        <p className="border-t border-line px-2 py-1 text-xs text-ink-2">
+          <span className="font-semibold">Waiting for a result:</span>{" "}
+          {waiting
+            .map(
+              (l) =>
+                `${l.test_type ?? "Test"} (${testStatus(l.status).toLowerCase()} ${formatCellTime(l.ordered_at ?? l.created_at, now)})`,
+            )
+            .join(", ")}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/** One test: its trend, then every result with who ordered it and the report as the laboratory wrote it. */
+function TestPane({
+  analyte: a,
+  result,
+  onClose,
+}: {
+  analyte: Analyte;
+  /** The result whose value was chosen; its report is marked. */
+  result: string | null;
+  onClose: () => void;
+}) {
+  const { patient } = useChart();
+  const loinc = labLoincFor(a.latest.row);
+  return (
+    <TrendPane
+      title={a.name}
+      reference={`${a.latest.ref ? `Reference ${a.latest.ref} ${a.latest.unit}` : "No reference range given"} · ${loinc ? `LOINC ${loinc.code}` : "Not coded"}`}
+      points={trendPoints(a)}
+      ranges={[a.latest.range]}
+      unit={a.latest.unit}
+      names={[a.name]}
+      onClose={onClose}
+    >
+      <ul data-testid="test-reports">
+        {[...a.points].reverse().map((p) => (
+          <li
+            key={p.row.id}
+            aria-current={p.row.id === result || undefined}
+            className={cn(
+              "border-b border-line px-3 py-1.5 text-sm last:border-0",
+              p.row.id === result && "bg-teal-soft",
+            )}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <ResultValue result={p} />
+              <span className="text-xs tabular-nums text-ink-2">
+                {formatDateTime(p.at, { empty: "Time not recorded" })}
+              </span>
+            </div>
+            {!saysNoMore(p) && (
+              <p className="whitespace-pre-wrap text-xs text-ink-2">
+                {resultForSex(p.row.test_type, p.row.result_value, patient.gender)}
+              </p>
+            )}
+            <p className="text-xs text-ink-3">
+              {testStatus(p.row.status)} · Ordered by {p.row.ordered_by ?? "not recorded"}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </TrendPane>
   );
 }

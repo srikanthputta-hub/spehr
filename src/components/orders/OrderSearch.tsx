@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
-import { Loader2, Search, Star } from "lucide-react";
+import { Search, Star } from "lucide-react";
 import { useAutoApiEnabled } from "@/hooks/useAutomationEnabled";
 import {
   BUILT_IN_HITS,
@@ -13,14 +13,6 @@ import {
 import { favoriteKey, itemDetail, type OrderItem } from "@/lib/order-basket";
 import { cn } from "@/lib/utils";
 import type { Favorites } from "./useFavorites";
-
-const TYPE_CLS: Record<SearchHit["type"], string> = {
-  Medication: "bg-blue-100 text-blue-900",
-  Lab: "bg-violet-100 text-violet-900",
-  Imaging: "bg-cyan-100 text-cyan-900",
-  Panel: "bg-violet-100 text-violet-900",
-  "Order set": "bg-slate-200 text-slate-900",
-};
 
 type Section = { title: string | null; hits: SearchHit[] };
 
@@ -108,7 +100,7 @@ export function OrderSearch({
   return (
     <div>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" />
+        <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-ink-3" />
         <input
           ref={inputRef}
           value={query}
@@ -134,10 +126,10 @@ export function OrderSearch({
               if (hits[at]) add(hits[at]);
             }
           }}
-          className="h-9 w-full rounded border border-slate-400 bg-white pl-8 pr-8 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="h-8 w-full rounded-md border border-input bg-surface pl-8 pr-20 text-sm text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         />
         {searching && (
-          <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-slate-500" />
+          <span className="absolute right-2.5 top-2 text-xs text-ink-3">Searching…</span>
         )}
       </div>
       <div
@@ -146,14 +138,14 @@ export function OrderSearch({
         role="listbox"
         aria-label="Orders to add"
         className={cn(
-          "max-h-60 overflow-y-auto rounded-b border-x border-b border-slate-200",
+          "max-h-64 overflow-y-auto border-x border-b border-line-strong bg-surface",
           hits.length === 0 && "hidden",
         )}
       >
         {sections.map((s) => (
           <div key={s.title ?? "hits"} role="group" aria-label={s.title ?? "Results"}>
             {s.title && (
-              <div className="bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+              <div className="border-b border-line bg-surface-3 px-2 py-0.5 text-xs font-semibold text-ink-2">
                 {s.title}
               </div>
             )}
@@ -164,8 +156,8 @@ export function OrderSearch({
                 <div
                   key={h.key}
                   className={cn(
-                    "flex items-center border-b border-slate-100 last:border-0",
-                    i === at ? "bg-blue-50" : "hover:bg-slate-50",
+                    "flex items-center border-b border-line last:border-0",
+                    i === at ? "bg-teal-soft" : "hover:bg-surface-3",
                   )}
                 >
                   <div
@@ -174,21 +166,12 @@ export function OrderSearch({
                     aria-selected={i === at}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => add(h)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1"
                   >
-                    <span
-                      className={cn(
-                        "w-[74px] shrink-0 rounded px-1 py-0.5 text-center text-[10px] font-semibold",
-                        TYPE_CLS[h.type],
-                      )}
-                    >
-                      {h.type}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium text-slate-900">
-                        {h.label}
-                      </span>
-                      <span className="block truncate text-[11px] text-slate-600">{h.detail}</span>
+                    <span className="w-[68px] shrink-0 text-xs text-ink-3">{h.type}</span>
+                    <span className="min-w-0 text-sm">
+                      <span className="font-semibold">{h.label}</span>{" "}
+                      <span className="text-ink-2">{h.detail}</span>
                     </span>
                   </div>
                   {h.lines.length === 1 && (
@@ -201,12 +184,12 @@ export function OrderSearch({
         ))}
       </div>
       {q.length >= 2 && remote.query === q && remote.failed && (
-        <p className="mt-1 text-[11px] text-slate-600">
+        <p className="mt-1 text-xs text-ink-2">
           The national drug and test lists could not be reached. Showing this hospital's own lists.
         </p>
       )}
       {q.length < 2 && favorites.error && (
-        <p className="mt-1 text-[11px] text-slate-600">{favorites.error}</p>
+        <p className="mt-1 text-xs text-ink-2">{favorites.error}</p>
       )}
     </div>
   );
@@ -228,9 +211,9 @@ export function StarButton({ item, favorites }: { item: OrderItem; favorites: Fa
       title={on ? "Remove from my favourites" : "Add to my favourites"}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => favorites.toggle(item)}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded text-slate-500 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+      className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink"
     >
-      <Star className={cn("h-4 w-4", on && "fill-amber-400 text-amber-600")} />
+      <Star className={cn("h-4 w-4", on && "fill-current text-ink")} />
     </button>
   );
 }

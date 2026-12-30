@@ -168,9 +168,7 @@ export function fillOffice(t: Tables): void {
     source_facility: (p as Row).facility_name,
     destination_facility: destination,
     requesting_physician: DOCTORS[i % DOCTORS.length],
-    reason_for_transfer: ["Cardiac surgery is not offered here", "Burn unit", "Burn unit"][
-      i
-    ],
+    reason_for_transfer: ["Cardiac surgery is not offered here", "Burn unit", "Burn unit"][i],
     status,
     created_at: new Date(Date.parse("2026-12-21T20:10:00.000Z") - i * 5_400_000).toISOString(),
     approved_by: failure ? "Michael Chen" : null,

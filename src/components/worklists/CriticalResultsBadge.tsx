@@ -24,15 +24,15 @@ export function criticalBadge(
   return {
     tone: "critical",
     count: c.open,
-    text: `critical result${c.open === 1 ? "" : "s"} not acknowledged${c.overdue ? `, ${c.overdue} OVERDUE` : ""}${late}`,
+    text: `critical result${c.open === 1 ? "" : "s"} not acknowledged${c.overdue ? `, ${c.overdue} overdue` : ""}${late}`,
   };
 }
 
 const TONES = {
   critical: "border-critical-line bg-critical-soft text-critical",
-  unknown: "border-warning-line bg-warning-soft text-foreground",
-  clear: "border-border bg-card text-muted-foreground",
-  loading: "border-border bg-card text-muted-foreground",
+  unknown: "border-warning-line bg-warning-soft text-ink",
+  clear: "border-line bg-surface text-ink-2",
+  loading: "border-line bg-surface text-ink-2",
 };
 
 /** Board strip with the red count of unacknowledged critical results; opens the worklist. */

@@ -10,8 +10,8 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   const { chart, chartError } = useBasket(patient.mrn);
   const dob = !chart ? (chartError ? "not read" : "reading…") : formatDate(chart.dob);
   return (
-    <p className="mb-3 text-sm text-foreground" data-testid="ordered-for">
-      <strong>{patient.name}</strong> · MRN {patient.mrn} · Born {dob} ·{" "}
+    <p className="mb-2 text-sm text-ink" data-testid="ordered-for">
+      <strong className="font-semibold">{patient.name}</strong> · {patient.mrn} · Born {dob} ·{" "}
       <span className={chart?.hasAllergies ? "font-semibold text-critical" : undefined}>
         Allergies:{" "}
         {chart?.allergies ?? (chartError ? "could not be read, check the chart" : "reading…")}
@@ -20,7 +20,7 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   );
 }
 
-/** The order basket in a window. Closing it keeps unsigned orders. */
+/** Order entry in a window. Closing it keeps unsigned orders. */
 export function OrdersDialog({
   patient,
   automationEnabled,
@@ -45,7 +45,7 @@ export function OrdersDialog({
             ? "Automation is on: signed orders move on by themselves unless the safety check holds them. Unsigned orders are kept when you close this window."
             : "Automation is off: signed orders wait in their department's queue. Unsigned orders are kept when you close this window."
       }
-      size="4xl"
+      size="6xl"
       onClose={onClose}
     >
       <OrderedFor patient={patient} />

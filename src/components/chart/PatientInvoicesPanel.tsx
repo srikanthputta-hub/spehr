@@ -1,35 +1,40 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/common/EmptyState";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
-import { StatusBadge } from "@/components/common/StatusBadge";
+import { DataGate } from "@/components/chart/DataGate";
+import { tdClass, thClass } from "@/components/chart/styles";
+import { Section } from "@/components/chart/WidgetHeader";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+interface Invoice {
+  id: string;
+  invoice_no: string;
+  status: string;
+  total: number | string | null;
+  currency: string | null;
+  issued_at: string | null;
+  paid_at: string | null;
+}
+
+/** "balanced" is the stored word for paid; any other status is shown as it is stored. */
+const statusWord = (s: string | null) =>
+  s === "balanced" ? "Paid" : s ? s.charAt(0).toUpperCase() + s.slice(1) : "Not recorded";
 
 export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
-  const [rows, setRows] = useState<
-    Array<{
-      id: string;
-      invoice_no: string;
-      status: string;
-      total: number | string | null;
-      currency: string | null;
-      issued_at: string | null;
-      paid_at: string | null;
-    }>
-  >([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<Invoice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const load = async () => {
-    setLoading(true);
-    const { data } = await supabase
+    const { data, error: failed } = await supabase
       .from("fhir_invoices")
       .select("id,invoice_no,status,total,currency,issued_at,paid_at")
       .eq("mrn", mrn)
       .order("issued_at", { ascending: false });
-    setRows(data ?? []);
-    setLoading(false);
+    setError(failed?.message ?? null);
+    if (!failed) setRows(data ?? []);
   };
   useEffect(() => {
     void load();
@@ -78,55 +83,64 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
     }
   };
 
-  if (loading)
-    return (
-      <div className="px-3 py-2">
-        <TableSkeleton rows={3} columns={4} />
-      </div>
-    );
-  if (rows.length === 0)
-    return <EmptyState description="No invoices have been generated for this patient yet." />;
   return (
-    <table className="w-full text-[13px]">
-      <thead className="bg-muted text-muted-foreground">
-        <tr>
-          <th className="text-left px-3 py-1.5">Invoice #</th>
-          <th className="text-left px-3 py-1.5">Status</th>
-          <th className="text-right px-3 py-1.5">Total</th>
-          <th className="text-right px-3 py-1.5">Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => {
-          const amount = Number(r.total ?? 0);
-          const currency = r.currency ?? "USD";
-          return (
-            <tr key={r.id} className="border-t border-border">
-              <td className="px-3 py-1.5 font-mono">{r.invoice_no}</td>
-              <td className="px-3 py-1.5">
-                <StatusBadge
-                  status={r.status === "balanced" ? "success" : "warning"}
-                  label={r.status ?? "—"}
-                />
-              </td>
-              <td className="px-3 py-1.5 text-right font-mono">{formatMoney(amount, currency)}</td>
-              <td className="px-3 py-1.5 text-right">
-                {r.status === "balanced" ? (
-                  <span className="text-success">Paid</span>
-                ) : (
-                  <button
-                    disabled={payingId === r.id}
-                    onClick={() => pay(r.id, amount, currency)}
-                    className="px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    {payingId === r.id ? "Paying…" : "Pay Invoice"}
-                  </button>
-                )}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <Section id="invoices" title="Invoices">
+      <DataGate
+        data={{ rows, error, reload: () => void load() }}
+        what="Invoices"
+        empty="No invoices have been generated for this patient yet."
+      >
+        {(invoices) => (
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[520px]" aria-label="Invoices">
+              <thead>
+                <tr>
+                  <th className={thClass}>Invoice</th>
+                  <th className={thClass}>Issued</th>
+                  <th className={thClass}>Status</th>
+                  <th className={cn(thClass, "text-right")}>Total</th>
+                  <th className={thClass}>Payment</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((r) => {
+                  const amount = Number(r.total ?? 0);
+                  const currency = r.currency ?? "USD";
+                  return (
+                    <tr key={r.id}>
+                      <th scope="row" className={cn(tdClass, "text-left font-semibold")}>
+                        {r.invoice_no}
+                      </th>
+                      <td className={cn(tdClass, "tabular-nums")}>
+                        {formatDate(r.issued_at, { empty: "Not recorded" })}
+                      </td>
+                      <td className={tdClass}>{statusWord(r.status)}</td>
+                      <td className={cn(tdClass, "text-right tabular-nums")}>
+                        {r.total === null ? "Not recorded" : formatMoney(amount, currency)}
+                      </td>
+                      <td className={tdClass}>
+                        {r.status === "balanced" ? (
+                          formatDate(r.paid_at, { empty: "Date not recorded" })
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6"
+                            disabled={payingId === r.id}
+                            onClick={() => pay(r.id, amount, currency)}
+                          >
+                            {payingId === r.id ? "Recording…" : "Record payment"}
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DataGate>
+    </Section>
   );
 }

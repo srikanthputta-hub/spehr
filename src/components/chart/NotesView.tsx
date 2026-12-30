@@ -1,36 +1,56 @@
-import { Brain, Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { differentialNote } from "@/lib/clinical-scenarios";
-import { formatDateTime } from "@/lib/format";
-import { useChart } from "@/components/chart/chart-context";
+import { formatCellTime, formatDateTime } from "@/lib/format";
+import { useChart, useMinuteClock } from "@/components/chart/chart-context";
+import { DataGate, EmptyLine } from "@/components/chart/DataGate";
+import { ListReader, ListRow, ReaderHead } from "@/components/chart/ListReader";
 import { signatureOf } from "@/components/chart/logic/notes";
-import { DataGate } from "@/components/chart/DataGate";
 import { pendingStore } from "@/components/chart/pending-store";
-import { panelClass } from "@/components/chart/styles";
-import type { PatientRecord } from "@/components/chart/types";
+import type { NoteRow } from "@/components/chart/types";
+import { Section } from "@/components/chart/WidgetHeader";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
-export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecord }) {
-  const { notes } = useChart();
-  const [showForm, setShowForm] = useState(false);
-  const [noteType, setNoteType] = useState("Progress Note");
-  const [content, setContent] = useState("");
+const NOTE_TYPES = [
+  "Progress Note",
+  "Nursing Shift Note",
+  "SBAR Handoff",
+  "Care Plan Update",
+  "Discharge Note",
+];
+const NEW = "new";
+const SUPPORT = "support";
 
-  const saveDraft = () => {
-    if (!content.trim()) {
+/** Notes on the left, the chosen one on the right; a new one is written where the others are read. */
+export function NotesView() {
+  const { notes, patient } = useChart();
+  const now = useMinuteClock();
+  const [open, setOpen] = useState<string | null>(null);
+  const [type, setType] = useState("");
+  const [draft, setDraft] = useState({ type: NOTE_TYPES[0], content: "" });
+
+  const rows = notes.rows ?? [];
+  const types = [...new Set(rows.map((n) => n.note_type ?? "Note"))].sort();
+  const listed = rows.filter((n) => !type || (n.note_type ?? "Note") === type);
+  const current =
+    rows.find((n) => n.id === open) ?? listed.find((n) => signatureOf(n).signed) ?? listed[0];
+  const showing = open === NEW || open === SUPPORT ? open : (current?.id ?? null);
+
+  const save = () => {
+    const content = draft.content.trim();
+    if (!content) {
       toast.error("Note content is required");
       return;
     }
-    const snapshotType = noteType;
-    const snapshotContent = content.trim();
     pendingStore.add({
-      label: `${snapshotType} note`,
+      label: draft.type,
       commit: async (signer) => {
         const { error } = await supabase.from("provider_notes").insert({
-          patient_mrn: mrn,
-          note_type: snapshotType,
-          content: snapshotContent,
+          patient_mrn: patient.mrn,
+          note_type: draft.type,
+          content,
           author_name: signer.name,
           author_role: signer.role,
           author_id: signer.name,
@@ -41,115 +61,173 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
         notes.reload();
       },
     });
-    toast.success("Draft saved — click Sign on the toolbar to commit");
-    setShowForm(false);
-    setContent("");
-    setNoteType("Progress Note");
+    toast.success("Draft saved. Choose Sign above to file it.");
+    setDraft({ type: NOTE_TYPES[0], content: "" });
+    setOpen(null);
   };
 
   return (
-    <div className="space-y-3">
-      {/* Rule-based text from the clinical scenario library, not a signed note */}
-      <div className="rounded-md border border-border bg-muted/50 p-3">
-        <div className="mb-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
-            <Brain className="h-3 w-3" /> Differential · Decision support, unsigned
-          </span>
-        </div>
-        <p className="text-[13px] leading-relaxed text-foreground whitespace-pre-wrap">
-          {differentialNote(patient)}
-        </p>
-      </div>
-
-      <div className="flex justify-end">
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded bg-primary text-primary-foreground px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-primary/90 transition"
-        >
-          <Plus className="h-3.5 w-3.5" /> Add Clinical Note
-        </button>
-      </div>
-
-      {showForm ? (
-        <div className={`${panelClass} p-3 space-y-2`}>
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] uppercase tracking-widest text-muted-foreground font-bold w-24">
-              Note Type
+    <Section
+      id="provider-notes"
+      title="Notes"
+      actions={
+        <>
+          {types.length > 1 && (
+            <label className="flex items-center gap-1 text-xs">
+              Type
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value)}
+                className="h-6 rounded-md border border-line-strong bg-surface px-1 text-ink"
+              >
+                <option value="">All ({rows.length})</option>
+                {types.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             </label>
-            <select
-              value={noteType}
-              onChange={(e) => setNoteType(e.target.value)}
-              className="flex-1 h-8 rounded border border-border px-2 text-[13px] bg-card"
-            >
-              <option>Progress Note</option>
-              <option>Nursing Shift Note</option>
-              <option>SBAR Handoff</option>
-              <option>Care Plan Update</option>
-              <option>Discharge Note</option>
-            </select>
-          </div>
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            rows={6}
-            placeholder="Document clinical observations, interventions, and patient response…"
-            className="w-full rounded border border-border p-2 text-[13px] font-sans focus:outline-none focus:ring-1 focus:ring-[var(--teal,#13b5b1)]"
-          />
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={() => setShowForm(false)}
-              className="rounded border border-border bg-card px-3 h-8 text-[11px] font-semibold text-foreground hover:bg-muted"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={saveDraft}
-              className="inline-flex items-center gap-1.5 rounded bg-emerald-700 text-white px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-800"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" /> Save
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className={notes.rows?.length ? "" : panelClass}>
-        <DataGate
-          data={notes}
-          what="Notes"
-          empty="No provider notes have been documented for this patient yet."
-        >
-          {(rows) => (
-            <div className="space-y-2">
-              {rows.map((n) => {
-                const { signed, author } = signatureOf(n);
-                return (
-                  <article key={n.id} className={`${panelClass} p-3`}>
-                    <header className="flex items-center justify-between border-b border-border pb-1.5 mb-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-primary text-primary-foreground px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
-                          {n.note_type ?? "Note"}
-                        </span>
-                        <span className="text-[13px] font-semibold text-foreground truncate">
-                          {author}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {n.author_role ?? ""}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono shrink-0">
-                        {signed && <ShieldCheck className="h-3 w-3 text-success" />}
-                        {signed ? `Signed ${formatDateTime(n.signed_at)}` : "Not signed"}
-                      </div>
-                    </header>
-                    <p className="text-[13px] text-foreground whitespace-pre-wrap leading-relaxed">
-                      {n.content}
-                    </p>
-                  </article>
-                );
-              })}
-            </div>
           )}
-        </DataGate>
+          <Button size="sm" className="h-6 print:hidden" onClick={() => setOpen(NEW)}>
+            New note
+          </Button>
+        </>
+      }
+    >
+      <ListReader
+        label="Notes"
+        chosen={showing}
+        readerLabel="Note"
+        list={
+          <>
+            {(open === NEW || draft.content) && (
+              <ListRow
+                current={open === NEW}
+                onChoose={() => setOpen(NEW)}
+                title={draft.type}
+                end="Draft"
+                detail="Being written, not saved"
+              />
+            )}
+            <DataGate
+              data={{ ...notes, rows: notes.rows && listed }}
+              what="Notes"
+              empty="No provider notes have been documented for this patient yet."
+            >
+              {(shown) =>
+                shown.map((n) => {
+                  const { signed, author } = signatureOf(n);
+                  return (
+                    <ListRow
+                      key={n.id}
+                      current={showing === n.id}
+                      onChoose={() => setOpen(n.id)}
+                      title={n.note_type ?? "Note"}
+                      end={signed ? formatCellTime(n.signed_at, now) : "Not signed"}
+                      detail={[author, n.author_role].filter(Boolean).join(", ")}
+                    />
+                  );
+                })
+              }
+            </DataGate>
+            <ListRow
+              current={open === SUPPORT}
+              onChoose={() => setOpen(SUPPORT)}
+              title="Differential"
+              detail="Decision support from the simulation, not a note"
+            />
+          </>
+        }
+        reader={
+          open === NEW ? (
+            <Editor
+              draft={draft}
+              onChange={setDraft}
+              onSave={save}
+              onCancel={() => {
+                setDraft({ type: NOTE_TYPES[0], content: "" });
+                setOpen(null);
+              }}
+            />
+          ) : open === SUPPORT ? (
+            <>
+              <ReaderHead title="Differential">
+                Decision support from the simulation. Not a note, and signed by nobody.
+              </ReaderHead>
+              <p className="max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed">
+                {differentialNote(patient)}
+              </p>
+            </>
+          ) : current ? (
+            <Note note={current} />
+          ) : (
+            <EmptyLine>{notes.rows ? "No note to read." : "Notes are not loaded."}</EmptyLine>
+          )
+        }
+        print={rows.map((n) => (
+          <Note key={n.id} note={n} />
+        ))}
+      />
+    </Section>
+  );
+}
+
+function Note({ note: n }: { note: NoteRow }) {
+  const { signed, author } = signatureOf(n);
+  return (
+    <article className="text-ink">
+      <ReaderHead title={n.note_type ?? "Note"}>
+        {[author, n.author_role].filter(Boolean).join(", ")} ·{" "}
+        {signed ? `Signed ${formatDateTime(n.signed_at)}` : "Not signed"}
+      </ReaderHead>
+      <p className="max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed">{n.content}</p>
+    </article>
+  );
+}
+
+function Editor({
+  draft,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  draft: { type: string; content: string };
+  onChange: (d: { type: string; content: string }) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="max-w-[80ch] space-y-2">
+      <label className="flex items-center gap-2 text-sm font-semibold">
+        Note type
+        <select
+          value={draft.type}
+          onChange={(e) => onChange({ ...draft, type: e.target.value })}
+          className="h-8 rounded-md border border-line-strong bg-surface px-2 font-normal"
+        >
+          {NOTE_TYPES.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+      </label>
+      <Textarea
+        autoFocus
+        aria-label="Note"
+        rows={14}
+        value={draft.content}
+        onChange={(e) => onChange({ ...draft, content: e.target.value })}
+        placeholder="Document clinical observations, interventions, and patient response."
+        className="bg-surface shadow-none"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-ink-2">Filed after you sign it with your PIN.</p>
+        <span className="flex gap-2">
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button onClick={onSave}>Save draft</Button>
+        </span>
       </div>
     </div>
   );

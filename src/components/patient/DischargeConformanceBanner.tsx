@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { NoticeStrip } from "@/components/patient/NoticeStrip";
 import { toastWithUndo } from "@/components/worklists/undo-toast";
 
 type State = { count: number; at: string; dismissed: boolean } | null;
@@ -58,21 +58,12 @@ export default function DischargeConformanceBanner({ mrn }: { mrn: string }) {
   };
 
   return (
-    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-warning/50 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
-      <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-warning" />
-      <div className="flex-1">
-        <span className="font-semibold">
-          ⚠ {state.count} non-conformant code{state.count === 1 ? "" : "s"} detected
-        </span>
-        <span className="ml-1">— review before sharing externally.</span>
-      </div>
-      <button
-        onClick={dismiss}
-        className="rounded p-0.5 text-foreground hover:bg-muted"
-        aria-label="Dismiss conformance warning"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
+    <NoticeStrip tone="warning" dismissLabel="Dismiss conformance warning" onDismiss={dismiss}>
+      <span className="font-semibold">
+        {state.count} code{state.count === 1 ? "" : "s"} in the discharge documents{" "}
+        {state.count === 1 ? "does" : "do"} not conform.
+      </span>{" "}
+      Review before sharing them outside the hospital.
+    </NoticeStrip>
   );
 }
