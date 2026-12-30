@@ -1,6 +1,7 @@
 import { test as base } from "../fixtures";
 import { open } from "../helpers";
 import { fillCensus } from "./census";
+import { fillOffice } from "./office";
 
 /**
  * Pictures of every screen with a full census, for judging the look: `npm run shots`. Not a test: nothing is asserted.
@@ -53,6 +54,7 @@ for (const [name, path, role] of SCREENS) {
   if (!only.test(name)) continue;
   test(name, async ({ page, backend }) => {
     fillCensus(backend.tables);
+    fillOffice(backend.tables);
     await page.addInitScript((r) => {
       localStorage.setItem("spehr.theme", "light");
       if (r) localStorage.setItem("spehr.activeRole", r);

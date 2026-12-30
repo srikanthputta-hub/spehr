@@ -112,12 +112,6 @@ function invoiceColumns(tab: Tab, patients: AccountPatients, now: number): Colum
       className: "whitespace-nowrap",
     },
     {
-      id: "diagnosis",
-      header: "Primary ICD-10",
-      value: primaryDiagnosis,
-      className: "min-w-44",
-    },
-    {
       id: "stay",
       header: "Stay",
       value: (i) => {
@@ -133,6 +127,12 @@ function invoiceColumns(tab: Tab, patients: AccountPatients, now: number): Colum
       className: "whitespace-nowrap",
     },
     time("issued", "Issued", (i) => i.issued_at),
+    {
+      id: "diagnosis",
+      header: "Primary ICD-10",
+      value: primaryDiagnosis,
+      className: "whitespace-nowrap",
+    },
   ];
 }
 

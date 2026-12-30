@@ -18,14 +18,12 @@ export function InvoiceStatement({
   invoice,
   facility,
   patient,
-  name,
   items,
   onClose,
 }: {
   invoice: InvoiceRow;
   facility: string;
   patient: BilledPatient;
-  name: string;
   items: ChargeItemRow[];
   onClose: () => void;
 }) {
@@ -50,7 +48,7 @@ export function InvoiceStatement({
             <Printer aria-hidden /> Print
           </Button>
         </div>
-        <article data-print-document="" className="px-8 py-6 text-sm text-ink print:p-0">
+        <article data-print-document="" className="bg-surface px-8 py-6 text-sm text-ink print:p-0">
           <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 border-b-2 border-ink pb-2">
             <div>
               <p className="text-xl font-bold leading-tight">{facility}</p>
@@ -61,7 +59,7 @@ export function InvoiceStatement({
           <div className="my-4 grid gap-x-8 gap-y-3 sm:grid-cols-2 print:grid-cols-2">
             <div>
               <p className="text-xs text-ink-2">Bill to</p>
-              <p className="font-semibold">{name}</p>
+              <p className="font-semibold">{invoice.patient_name ?? "Name not recorded"}</p>
               <p>{patient.address || "Address not recorded"}</p>
             </div>
             <dl className="grid grid-cols-[8rem_1fr] gap-x-2">

@@ -146,7 +146,7 @@ export function InvoicePane({
             <thead>
               <tr className="text-left text-xs text-ink-2">
                 <th className="py-0.5 pr-2 font-semibold">Charge</th>
-                <th className="py-0.5 pr-2 text-right font-semibold">Quantity and rate</th>
+                <th className="py-0.5 pr-2 text-right font-semibold">Qty × rate</th>
                 <th className="py-0.5 text-right font-semibold">Amount</th>
               </tr>
             </thead>
@@ -184,7 +184,6 @@ export function InvoicePane({
           invoice={invoice}
           facility={facility}
           patient={p}
-          name={name}
           items={detail.items}
           onClose={() => setStatement(false)}
         />

@@ -27,7 +27,7 @@ export function SummaryLine({
     <div className="flex min-h-8 flex-wrap items-center gap-x-5 gap-y-0.5 border-b border-line bg-surface px-3 py-0.5 text-sm">
       <dl aria-label={label} className="flex flex-wrap items-center gap-x-5 gap-y-0.5">
         {figures.map((f) => (
-          <div key={f.label} className="whitespace-nowrap">
+          <div key={f.label} className="sm:whitespace-nowrap">
             <dt className="inline text-ink-2">{f.label} </dt>
             <dd
               className={cn(
