@@ -236,7 +236,7 @@ export function Flow(p: PageProps) {
 
         <ChartCard
           title="Patient records retired per day"
-          sub="Removed by the retention job after discharge, by UTC day, last 90 days"
+          sub="Removed some time after discharge, by UTC day, last 90 days"
           tag="Network only"
           className="col-span-12 min-[1100px]:col-span-5"
           table={retired}
@@ -355,7 +355,7 @@ export function Flow(p: PageProps) {
         />
         <ReportTable
           title="Patient records retired per day"
-          sub="Removed by the retention job after discharge, by UTC day, last 90 days"
+          sub="Removed some time after discharge, by UTC day, last 90 days"
           tag="Network only"
           table={retired}
           bars={[1]}

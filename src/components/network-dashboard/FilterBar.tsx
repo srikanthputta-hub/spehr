@@ -6,7 +6,7 @@ import { Swatch } from "./ChartCard";
 
 const group = "inline-flex h-7 max-w-full overflow-x-auto rounded border border-input bg-nd-card";
 const seg =
-  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2 text-xs font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink";
+  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2 text-xs font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-teal-soft aria-pressed:font-semibold aria-pressed:text-nd-ink";
 const select =
   "h-7 min-w-0 max-w-[190px] flex-1 rounded border border-input bg-nd-card px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-55 sm:flex-none";
 
@@ -86,7 +86,7 @@ export function FilterBar({
                 ? "History is kept by facility. Choose 24 hours or less to filter."
                 : undefined
             }
-            className={`${select} ${f.dept ? "!bg-nd-mark-soft font-semibold" : ""}`}
+            className={`${select} ${f.dept ? "!bg-teal-soft font-semibold" : ""}`}
             value={f.dept ?? ""}
             onChange={(e) =>
               e.target.value !== (f.dept ?? "") &&
@@ -106,7 +106,7 @@ export function FilterBar({
                 ? "History is kept by facility. Choose 24 hours or less to filter."
                 : undefined
             }
-            className={`${select} ${f.payer ? "!bg-nd-mark-soft font-semibold" : ""}`}
+            className={`${select} ${f.payer ? "!bg-teal-soft font-semibold" : ""}`}
             value={f.payer ?? ""}
             onChange={(e) =>
               e.target.value !== (f.payer ?? "") &&

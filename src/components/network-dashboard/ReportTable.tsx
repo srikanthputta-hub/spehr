@@ -162,7 +162,7 @@ export function ReportTable({
             {order.map((i) => {
               const r = all[i];
               const { color, selected, onSelect } = row?.(i) ?? {};
-              const back = selected ? "bg-nd-mark-soft" : "bg-nd-card group-hover:bg-nd-hover";
+              const back = selected ? "bg-teal-soft" : "bg-nd-card group-hover:bg-nd-hover";
               const name = cell?.(i, 0) ?? shown(r[0]);
               return (
                 <tr key={i} className="group">

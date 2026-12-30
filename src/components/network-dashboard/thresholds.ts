@@ -80,7 +80,7 @@ export function attentionItems(
             : `${hit.length} facilities have over ${limit} of patients past target discharge`,
         detail:
           hit.length === 1
-            ? `${hit[0].free} of ${hit[0].beds} beds not occupied. The discharge worker runs every 15 minutes.`
+            ? `${hit[0].free} of ${hit[0].beds} beds not occupied. The simulation discharges patients every 15 minutes.`
             : `${hit.map((s) => `${s.short} ${s.late} of ${s.census}`).join(", ")}.`,
         go: { to: "patients", fac: hit.map((s) => s.key) },
       });

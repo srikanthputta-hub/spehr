@@ -152,7 +152,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
     },
   ] as const;
   const flagEmpty =
-    "No lab result in this selection. Results appear when the lab simulator reports an order.";
+    "No lab result in this selection. Results appear when the simulated lab reports an order.";
   const flagTable: TableData = {
     head: ["Facility", ...flags.map((k) => FLAG[k].label), "Critical share"],
     rows: table.map((r) => [
@@ -293,13 +293,13 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
           label="Medication, order to given"
           {...medTime}
           tag="Network only"
-          note="24h median, simulator rule"
+          note="24h median, simulated timing"
         />
         <KpiCard
           label="Imaging, order to report"
           {...radTime}
           tag="Network only"
-          note="24h median, simulator rule"
+          note="24h median, simulated timing"
         />
         <KpiCard
           label="Critical results"

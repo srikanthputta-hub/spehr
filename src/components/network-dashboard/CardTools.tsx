@@ -10,7 +10,7 @@ import {
 } from "./export";
 
 const tool =
-  "grid h-6 w-6 place-items-center rounded text-nd-ink-2 hover:bg-nd-hover hover:text-nd-ink aria-pressed:bg-nd-mark-soft aria-pressed:text-nd-ink";
+  "grid h-6 w-6 place-items-center rounded text-nd-ink-2 hover:bg-nd-hover hover:text-nd-ink aria-pressed:bg-teal-soft aria-pressed:text-nd-ink";
 
 /** "View as table" and "Download CSV", for one card. Hidden on the wall display. */
 export function CardTools({

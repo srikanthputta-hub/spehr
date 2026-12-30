@@ -240,7 +240,7 @@ export function DashboardView(p: ViewProps) {
                       type="button"
                       aria-pressed={view === id}
                       onClick={() => dispatch({ type: "view", view: id })}
-                      className="inline-flex h-6.5 items-center gap-1.5 border-r border-input px-2 text-xs font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
+                      className="inline-flex h-6.5 items-center gap-1.5 border-r border-input px-2 text-xs font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-teal-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden />
                       {label}

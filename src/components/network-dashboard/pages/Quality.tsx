@@ -151,7 +151,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
             unit="alerts"
             roomy
             labelWidth={190}
-            empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
+            empty="No safety alert in this selection. One is raised when a rule matches a patient."
           />
         </ChartCard>
 
@@ -284,7 +284,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
           sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
           table={ruleTable}
           bars={[1]}
-          empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
+          empty="No safety alert in this selection. One is raised when a rule matches a patient."
         />
         <ReportTable
           title="Open alerts"

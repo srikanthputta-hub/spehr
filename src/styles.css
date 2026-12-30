@@ -525,8 +525,8 @@
   }
 }
 
-/* Network dashboard: the app's own surfaces, ink and status colours. Only the colours that tell the facilities apart,
-   and the lighter partner of a two-part chart, are its own. */
+/* Network dashboard: the app's own surfaces, ink and status colours. Only the colours
+   of the charts are its own: one for each facility, and a blue that is none of theirs for everything else. */
 .nd-root {
   --nd-bg: var(--background);
   --nd-card: var(--surface);
@@ -535,8 +535,8 @@
   --nd-line: var(--line);
   --nd-line-2: var(--line-strong);
   --nd-hover: var(--surface-3);
-  --nd-mark: var(--teal);
-  --nd-mark-soft: var(--teal-soft);
+  --nd-mark: #35527c;
+  --nd-mark-soft: #dfe6f0;
   --nd-out: #9db3d3;
   --nd-accent: var(--teal);
   --nd-memorial: #0d9488;
@@ -549,6 +549,8 @@
 }
 @media screen {
   .dark .nd-root {
+    --nd-mark: #86a3d0;
+    --nd-mark-soft: #26334a;
     --nd-out: #4a6390;
     --nd-memorial: #14a89a;
     --nd-city: #4f8ae8;

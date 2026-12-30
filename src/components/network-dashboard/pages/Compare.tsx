@@ -72,7 +72,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
             type="button"
             aria-pressed={x.key === focus}
             onClick={() => pick(x.key)}
-            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-sm font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
+            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-sm font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-teal-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
           >
             <Swatch color={x.color} />
             {x.name}

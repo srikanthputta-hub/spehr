@@ -163,7 +163,7 @@ describe("Quality and safety", () => {
       cohorts: [],
     };
     const e = html(view({ page: "quality" }, { quality: { data: empty } }));
-    expect(e).toContain("The safety alerts engine writes one when a rule matches");
+    expect(e).toContain("One is raised when a rule matches");
     expect(e).toContain("no lab result recorded yet");
     expect(e).not.toMatch(/NaN|Infinity|undefined/);
   });
@@ -219,7 +219,7 @@ describe("Orders and results", () => {
         },
       ),
     );
-    expect(e).toContain("Results appear when the lab simulator reports an order");
+    expect(e).toContain("Results appear when the simulated lab reports an order");
     expect(e).not.toMatch(/NaN|Infinity|undefined/);
   });
 });
