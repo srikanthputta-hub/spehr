@@ -15,8 +15,8 @@ import {
   PacketLink,
   RevisesLine,
   SetupNotFinishedNotice,
-  btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
+import { InlineError } from "@/components/common/InlineError";
 import { authoredContentOf, contentCaption } from "@/lib/packet-content";
 import {
   describeUseSpec,
@@ -31,6 +31,7 @@ import {
   EmptyNote,
   ShowMore,
   SummaryTile,
+  rowCls,
   useLimited,
 } from "@/components/admin/dictionary/board-ui";
 import { formatDate } from "@/lib/format";
@@ -65,7 +66,7 @@ function WhatItWillDo({ p }: { p: VsacPacket }) {
   const c = authoredContentOf(p);
   if (!c || !c.what_it_will_do) return null;
   return (
-    <div className="text-xs text-slate-700" data-testid="row-what-it-does">
+    <div className="text-xs text-ink-2" data-testid="row-what-it-does">
       {c.what_it_will_do}
     </div>
   );
@@ -81,7 +82,7 @@ function WillDrive({ p }: { p: VsacPacket }) {
   const text = willDriveFor(p);
   if (!text) return null;
   return (
-    <div className="text-xs text-slate-700" data-testid="row-will-drive">
+    <div className="text-xs text-ink-2" data-testid="row-will-drive">
       {text}
     </div>
   );
@@ -109,23 +110,16 @@ export function AuthoringBoard() {
   const retire = useRetirements();
 
   return (
-    <div data-testid="authoring-board" className="space-y-4">
+    <div data-testid="authoring-board">
       {state.kind === "loading" && (
-        <p className="text-sm text-slate-500" data-testid="board-loading" role="status">
+        <p className="p-3 text-sm text-ink-3" data-testid="board-loading" role="status">
           Loading…
         </p>
       )}
       {state.kind === "setup" && <SetupNotFinishedNotice detail={state.detail} />}
       {state.kind === "error" && (
-        <div
-          role="alert"
-          data-testid="board-error"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
-        >
-          <span>Could not load the board: {state.message}</span>
-          <button type="button" className={btnNeutral} onClick={reload}>
-            Try again
-          </button>
+        <div data-testid="board-error" className="p-2">
+          <InlineError message={`Could not load the board: ${state.message}`} onRetry={reload} />
         </div>
       )}
 
@@ -168,10 +162,11 @@ export function BoardLists({
   const finished = done.filter((p) => isFinishedStatus(p.status)).length;
 
   return (
-    <div className="space-y-4">
+    <div>
       <div
         data-testid="board-summary"
-        className="grid grid-cols-2 gap-3 md:grid-cols-4"
+        role="group"
+        className="grid grid-cols-2 divide-x divide-line border-b border-line bg-surface md:grid-cols-4"
         aria-label="Board summary"
       >
         <SummaryTile
@@ -179,7 +174,6 @@ export function BoardLists({
           label="To author"
           count={todo.length}
           hint={todo.length ? "Ready for the vs agent" : "Nothing waiting"}
-          tone="amber"
         />
         {counts && (
           <SummaryTile
@@ -187,7 +181,6 @@ export function BoardLists({
             label="To retire"
             count={counts.retire}
             hint="Unused sets proposed"
-            tone="rose"
           />
         )}
         {counts && (
@@ -196,7 +189,6 @@ export function BoardLists({
             label="To wire"
             count={counts.wire}
             hint="Between a set and its use"
-            tone="sky"
           />
         )}
         <SummaryTile
@@ -204,7 +196,6 @@ export function BoardLists({
           label="Authored packets"
           count={done.length}
           hint={`${finished} published, imported or bound; ${done.length - finished} still in VSAC`}
-          tone="emerald"
         />
       </div>
 
@@ -214,25 +205,20 @@ export function BoardLists({
         count={todo.length}
         title="To author"
         hint="Verified and ready: enter each exactly as listed in the VSAC Authoring Center."
-        tone="amber"
       >
         {todo.length === 0 ? (
           <EmptyNote testId="to-author-empty">Nothing to author right now.</EmptyNote>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul>
             {todo.map((p) => (
-              <li
-                key={p.id}
-                data-testid={`to-author-row-${p.slug}`}
-                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-sm"
-              >
+              <li key={p.id} data-testid={`to-author-row-${p.slug}`} className={rowCls}>
                 <div className="min-w-[14rem] flex-1">
-                  <div className="break-words font-semibold text-slate-900">
+                  <div className="break-words font-semibold text-ink">
                     <PacketKindChip p={p} />
                     {p.title}
                   </div>
                   <RevisesLine p={p} />
-                  <div className="text-xs text-slate-600" data-testid="row-caption">
+                  <div className="text-xs text-ink-2" data-testid="row-caption">
                     {captionFor(p)}
                   </div>
                   <WhatItWillDo p={p} />
@@ -254,27 +240,22 @@ export function BoardLists({
         count={done.length}
         title="Authored packets"
         hint="Authoring work entered in VSAC, newest first. A packet is not a library value set: several can update one set, and sets can be retired later."
-        tone="emerald"
         defaultOpen={done.length > 0 && done.length <= 8}
       >
         {done.length === 0 ? (
           <EmptyNote testId="authored-empty">Nothing has been authored yet.</EmptyNote>
         ) : (
           <>
-            <ul className="divide-y divide-slate-100">
+            <ul>
               {recent.shown.map((p) => (
-                <li
-                  key={p.id}
-                  data-testid={`authored-row-${p.slug}`}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
-                >
+                <li key={p.id} data-testid={`authored-row-${p.slug}`} className={rowCls}>
                   <div className="min-w-[14rem] flex-1">
-                    <div className="break-words font-semibold text-slate-900">
+                    <div className="break-words font-semibold text-ink">
                       <PacketKindChip p={p} />
                       {p.title}
                     </div>
                     <RevisesLine p={p} />
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-ink-3">
                       {p.authored_by ?? "author not recorded"} · {formatDay(p.authored_at)}
                       {authoredContentOf(p) && (
                         <span data-testid="authored-content-caption">
@@ -284,10 +265,7 @@ export function BoardLists({
                       )}
                     </div>
                   </div>
-                  <span
-                    data-testid="authored-status"
-                    className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
-                  >
+                  <span data-testid="authored-status" className="text-xs text-ink-2">
                     {authoredStatusLabel(p.status)}
                   </span>
                   <PacketLink slug={p.slug} title={p.title} />
@@ -304,7 +282,7 @@ export function BoardLists({
         )}
       </BoardSection>
 
-      <p className="px-1 text-xs text-slate-500" data-testid="board-footer">
+      <p className="px-3 py-1.5 text-xs text-ink-3" data-testid="board-footer">
         {verifying} being verified in the background ·{" "}
         {attention > 0 ? (
           <AttentionLink>{attention} need attention</AttentionLink>

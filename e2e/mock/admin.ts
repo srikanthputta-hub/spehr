@@ -143,12 +143,14 @@ export function addAdminData(t: Tables): void {
     standardized_output: {
       stream_a: [{ raw: raw_text, display: raw_text, snomed_code, icd10_code, validated: true }],
       stream_b: [{ raw: "Hypertension", display: "Hypertension", snomed_code: "38341003" }],
-      stream_c: [{ raw: "Lisinopril 10 mg", display: "lisinopril", rxnorm_code: "29046" }],
-      stream_e: { hr: "8867-4", spo2: "59408-5" },
+      stream_c: [
+        { raw: "Lisinopril 10 mg", display: "lisinopril", rxnorm_code: "29046", validated: false },
+      ],
+      stream_e: { heart_rate: "8867-4", spo2: "59408-5" },
     },
-    confidence_score: [94, 88, 71][n],
+    confidence_score: [0.94, 0.88, 0.71][n],
     status: ["approved", "pending", "needs_review"][n],
-    approved_by: n === 0 ? "Dr. Robert Patel" : null,
+    approved_by: n === 0 ? "human" : null,
     created_at: hoursAgo(0.01 * (n + 1)),
     updated_at: hoursAgo(0.01 * (n + 1)),
   }));

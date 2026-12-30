@@ -36,7 +36,7 @@ const SECTIONS: [link: string, heading: RegExp, inside: (page: Page) => Locator]
   [
     "Medical dictionary",
     /^Medical Dictionary$/,
-    (page) => page.getByRole("heading", { name: /Value Set Library/ }).first(),
+    (page) => page.getByRole("table", { name: "Value sets" }),
   ],
   [
     "FHIR interoperability",
@@ -99,6 +99,35 @@ test("the audit log says which records it could not read", async ({ page, backen
       .first(),
   ).toBeVisible();
   // The browser itself reports the failed requests.
+  expect(problems.every((p) => /status of 500/.test(p))).toBe(true);
+  problems.length = 0;
+});
+
+test("a person reads the codes of an admission and approves them", async ({ page, backend }) => {
+  addAdminData(backend.tables);
+  await open(page, "/system-admin?tab=dictionary");
+  await page.getByRole("button", { name: "NLP Audit Logs" }).first().click();
+  const table = page.getByRole("table", { name: "Coding to review" });
+  await table.locator("tbody tr").last().click();
+  const pane = page.getByRole("region", { name: /^Coding of/ });
+  await expect(pane.getByRole("heading", { name: "Medications" })).toBeVisible();
+  await expect(pane.getByRole("button", { name: "Re-code" })).toBeEnabled();
+  await pane.getByRole("button", { name: "Approve" }).click();
+  await expect
+    .poll(() => backend.writes.filter((w) => w.table === "nlp_audit_logs").length)
+    .toBeGreaterThan(0);
+});
+
+test("a coding audit that cannot be read is not shown as empty", async ({
+  page,
+  backend,
+  problems,
+}) => {
+  backend.fail("nlp_audit_logs");
+  await open(page, "/system-admin?tab=dictionary");
+  await page.getByRole("button", { name: "NLP Audit Logs" }).first().click();
+  await expect(page.getByRole("alert")).toContainText("Could not read the coding audit");
+  await expect(page.getByText(/No coding waits/)).toHaveCount(0);
   expect(problems.every((p) => /status of 500/.test(p))).toBe(true);
   problems.length = 0;
 });

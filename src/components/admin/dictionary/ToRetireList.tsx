@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { keepValueSet, retireValueSet, type RetirementProposal } from "@/lib/value-set-retirement";
 import { btnDanger, btnNeutral } from "@/components/admin/dictionary/packet-ui";
-import { BoardSection, EmptyNote } from "@/components/admin/dictionary/board-ui";
+import { BoardSection, EmptyNote, rowCls } from "@/components/admin/dictionary/board-ui";
 
 const ACTOR = "vs agent (Claude)";
 
@@ -59,10 +59,9 @@ export function ToRetireList({
       count={rows === null ? null : rows.length}
       title="To retire"
       hint="Published sets nobody uses. Delete in VSAC if it is one of ours, then Retire in SPEHR."
-      tone="rose"
     >
       {problem && (
-        <p role="alert" className="py-2 text-sm text-red-700" data-testid="to-retire-error">
+        <p role="alert" className="px-3 py-2 text-sm text-critical" data-testid="to-retire-error">
           {problem}
         </p>
       )}
@@ -71,26 +70,20 @@ export function ToRetireList({
         <EmptyNote testId="to-retire-empty">Nothing to retire right now.</EmptyNote>
       )}
       {rows !== null && rows.length > 0 && (
-        <ul className="divide-y divide-slate-100">
+        <ul>
           {rows.map((r) => (
-            <li
-              key={r.requestId}
-              data-testid={`to-retire-row-${r.setId}`}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5"
-            >
+            <li key={r.requestId} data-testid={`to-retire-row-${r.setId}`} className={rowCls}>
               <div className="min-w-[14rem] flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="break-words text-sm font-semibold text-slate-900">{r.name}</span>
-                  <span className="text-xs text-slate-500">{daysAgo(r.proposedAt)}</span>
+                  <span className="break-words font-semibold text-ink">{r.name}</span>
+                  <span className="text-xs text-ink-3">{daysAgo(r.proposedAt)}</span>
                 </div>
-                {r.oid && (
-                  <div className="break-all font-mono text-[11px] text-slate-500">{r.oid}</div>
-                )}
-                <div className="line-clamp-2 text-xs text-slate-600" title={r.reason}>
+                {r.oid && <div className="break-all text-xs text-ink-3">{r.oid}</div>}
+                <div className="line-clamp-2 text-xs text-ink-2" title={r.reason}>
                   {shortReason(r.reason)}
                 </div>
                 {r.boundTo.length > 0 && (
-                  <div className="text-xs text-amber-800" data-testid="to-retire-bound">
+                  <div className="text-xs text-warning" data-testid="to-retire-bound">
                     Still bound to {r.boundTo.join(", ")}. Retiring it detaches them.
                   </div>
                 )}
@@ -98,7 +91,7 @@ export function ToRetireList({
               <div className="flex flex-wrap items-center gap-2">
                 {confirming === r.requestId ? (
                   <>
-                    <span className="text-xs text-slate-700">
+                    <span className="text-xs text-ink-2">
                       Deleted in VSAC (or not ours)? This marks it deprecated.
                     </span>
                     <button

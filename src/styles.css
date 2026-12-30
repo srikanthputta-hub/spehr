@@ -793,36 +793,6 @@ tr:focus-visible {
   }
 }
 
-@keyframes audit-drain {
-  from {
-    width: var(--audit-start, 100%);
-  }
-  to {
-    width: 0%;
-  }
-}
-
-@keyframes audit-drain-color {
-  0% {
-    background-color: var(--success);
-  }
-  66% {
-    background-color: var(--success);
-  }
-  67% {
-    background-color: var(--warning);
-  }
-  90% {
-    background-color: var(--warning);
-  }
-  91% {
-    background-color: var(--critical);
-  }
-  100% {
-    background-color: var(--critical);
-  }
-}
-
 @utility scroll-feed {
   max-height: 560px;
   overflow-y: auto;

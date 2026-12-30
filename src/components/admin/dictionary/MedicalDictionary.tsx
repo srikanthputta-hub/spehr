@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FacilitySelect, NativeSelect } from "@/components/admin/admin-ui";
 import { AutoApiManualBanner } from "@/components/admin/AutoApiManualBanner";
+import { downloadFhir } from "@/components/admin/download";
 import { BoardHeader } from "@/components/BoardShell";
 import { InlineError } from "@/components/common/InlineError";
 import { WorkQueue } from "@/components/common/WorkQueue";
@@ -11,10 +12,9 @@ import type { DictionarySubtabId } from "@/lib/system-admin-search";
 import { toFhirCodeSystem } from "@/lib/terminology-lookup";
 import { CODE_SYSTEMS } from "./code-systems";
 import { CrossMapStudio } from "./CrossMapStudio";
-import { LibraryTabs } from "./LibraryTabs";
+import { ValueSetLibrary } from "./library/ValueSetLibrary";
 import { LiveTerminologyMatrix } from "./LiveTerminologyMatrix";
-import NlpApprovalTrail from "./NlpApprovalTrail";
-import NlpAuditLogsPanel from "./NlpAuditLogsPanel";
+import { NlpAuditLogs } from "./NlpAuditLogs";
 import { SafetyAlerts } from "./SafetyAlerts";
 import { SearchTerminologyDialog } from "./SearchTerminologyDialog";
 import { TaxonomyTree } from "./TaxonomyTree";
@@ -31,17 +31,6 @@ const SECTIONS: { id: DictionarySubtabId; label: string }[] = [
   { id: "autoterm", label: "Auto Terminologist" },
   { id: "taxonomy", label: "Taxonomy Tree" },
 ];
-
-function downloadCodeSystem(system: string, fhir: unknown) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(fhir, null, 2)], { type: "application/fhir+json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `CodeSystem-${system.replace(/\s+/g, "_")}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 /** Value sets and code systems: the library, its authoring, and where the codes are used in the record. */
 export function MedicalDictionary({
@@ -85,7 +74,10 @@ export function MedicalDictionary({
 
   const exportFhir = () => {
     const entries = (rows ?? []).filter((r) => r.code_system === system);
-    downloadCodeSystem(system, toFhirCodeSystem(system, entries));
+    downloadFhir(
+      `CodeSystem-${system.replace(/\s+/g, "_")}.json`,
+      toFhirCodeSystem(system, entries),
+    );
     toast.success("FHIR CodeSystem exported", {
       description: `${system}, ${entries.length} concepts`,
     });
@@ -189,14 +181,9 @@ export function MedicalDictionary({
             />
           </div>
         )}
-        {subtab === "library" && <LibraryTabs />}
+        {subtab === "library" && <ValueSetLibrary />}
         {subtab === "crossmap" && <CrossMapStudio />}
-        {subtab === "audits" && (
-          <>
-            <NlpAuditLogsPanel />
-            <NlpApprovalTrail />
-          </>
-        )}
+        {subtab === "audits" && <NlpAuditLogs />}
         {subtab === "matrix" && <LiveTerminologyMatrix entries={rows ?? []} facility={facility} />}
         {subtab === "safety" && <SafetyAlerts facility={facility} />}
         {subtab === "autoterm" && <VsacAuthoringWorkspace packetSlug={packetSlug} view={view} />}
