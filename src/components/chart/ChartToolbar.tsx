@@ -2,11 +2,15 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   ChevronDown,
   ClipboardList,
+  FilePen,
+  FlaskConical,
   Keyboard,
   LogOut,
+  PenLine,
   Printer,
   RefreshCw,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,6 +24,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { usePendingChanges } from "@/components/chart/pending-store";
 import { CHART_TABS } from "@/components/chart/tabs";
+
+const ACTION_ICON = "text-teal max-xl:hidden";
 
 /** What can be done in this chart: order, write, discharge, sign, and the menu. Sits at the end of the tab row. */
 export function ChartToolbar({
@@ -55,6 +61,7 @@ export function ChartToolbar({
       className="flex shrink-0 items-center gap-1 px-2 max-md:h-11 max-md:border-b max-md:border-line md:border-l md:border-line print:hidden"
     >
       <Button size="sm" onClick={onOrders}>
+        <FlaskConical aria-hidden className="max-xl:hidden" />
         Orders
       </Button>
       <Button
@@ -65,13 +72,16 @@ export function ChartToolbar({
           toast.info("Opened Provider Notes — add or sign a note");
         }}
       >
+        <FilePen aria-hidden className={ACTION_ICON} />
         Document
       </Button>
       <Button size="sm" variant="ghost" className="max-lg:hidden" onClick={onDischarge}>
+        <LogOut aria-hidden className={ACTION_ICON} />
         Discharge
       </Button>
-      <CountButton label="Sign" count={pending.length} onClick={onSign} />
+      <CountButton icon={PenLine} label="Sign" count={pending.length} onClick={onSign} />
       <CountButton
+        icon={ClipboardList}
         label="Workload"
         count={workloadCount}
         onClick={onWorkload}
@@ -130,11 +140,13 @@ export function ChartToolbar({
 }
 
 function CountButton({
+  icon: Icon,
   label,
   count,
   onClick,
   className,
 }: {
+  icon: LucideIcon;
   label: string;
   count: number;
   onClick: () => void;
@@ -142,6 +154,7 @@ function CountButton({
 }) {
   return (
     <Button size="sm" variant="ghost" className={className} onClick={onClick}>
+      <Icon aria-hidden className={ACTION_ICON} />
       {label} {count > 0 && <span className="font-semibold tabular-nums">({count})</span>}
     </Button>
   );

@@ -169,6 +169,13 @@ function test(row: Row, column: string, expr: string): boolean {
     const source = want.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*");
     return new RegExp(`^${source}$`, op === "ilike" ? "is" : "s").test(String(has));
   }
+  // JSON: every wanted object is part of some object in the column's list.
+  if (op === "cs" && want.startsWith("["))
+    return (JSON.parse(want) as Row[]).every((w) =>
+      (Array.isArray(has) ? (has as Row[]) : []).some((h) =>
+        Object.entries(w).every(([k, v]) => h[k] === v),
+      ),
+    );
   if (op === "cs" || op === "ov") {
     const items = splitList(want).map(unquote);
     const list = (has as unknown[]).map(String);

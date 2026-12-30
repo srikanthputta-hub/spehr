@@ -53,6 +53,9 @@ describe("navigation rail", () => {
 
   it("names the signed-in person, role and facility in the top bar", async () => {
     const out = await render("/physician-board", false);
-    expect(out).toContain("Signed in as Dr. Robert Patel, Attending Physician, Memorial Hospital");
+    const text = out.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "");
+    expect(text).toContain(
+      "Signed in as Dr. Robert Patel Attending Physician at Memorial Hospital",
+    );
   });
 });

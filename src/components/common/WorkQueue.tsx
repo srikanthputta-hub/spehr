@@ -27,6 +27,7 @@ export function WorkQueue({
   detail,
   detailLabel,
   onCloseDetail,
+  wideDetail = false,
 }: {
   /** Names the group of views, e.g. "Medication orders". */
   label: string;
@@ -41,6 +42,8 @@ export function WorkQueue({
   detailLabel: string;
   /** Gives the item a close button. For a queue that opens with nothing selected. */
   onCloseDetail?: () => void;
+  /** More room beside the list for a pane that is read and written in, such as a report. */
+  wideDetail?: boolean;
 }) {
   return (
     <div>
@@ -72,7 +75,11 @@ export function WorkQueue({
       </div>
       <div
         className={cn(
-          detail && "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]",
+          detail && "lg:grid lg:grid-cols-[minmax(0,1fr)_380px]",
+          detail &&
+            (wideDetail
+              ? "xl:grid-cols-[minmax(0,1fr)_540px]"
+              : "xl:grid-cols-[minmax(0,1fr)_420px]"),
         )}
       >
         <div className="min-w-0">{children}</div>

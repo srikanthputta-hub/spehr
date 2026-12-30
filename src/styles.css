@@ -370,23 +370,24 @@
   --line: oklch(0.88 0.01 245);
   --line-strong: oklch(0.76 0.014 245);
 
-  /* Brand: one petrol blue. bar is the application bar; navy and teal-fill are button fills under white text in both
-     themes; teal is the same blue as text (links, focus). The old names stay until every screen has moved. */
-  --bar: oklch(0.33 0.055 238);
-  --bar-line: oklch(0.45 0.055 238);
-  --navy: oklch(0.43 0.085 236);
+  /* Brand, from the S Group seal: midnight navy for the application bar, verdigris for everything that can be pressed
+     or is selected. navy and teal-fill are button fills under white text in both themes; teal is the same colour as text
+     (links, focus). The old names stay until every screen has moved. */
+  --bar: oklch(0.255 0.066 256);
+  --bar-line: oklch(0.42 0.06 250);
+  --navy: oklch(0.47 0.085 195);
   --navy-ink: oklch(0.24 0.02 250);
-  --teal: oklch(0.43 0.085 236);
-  --teal-fill: oklch(0.43 0.085 236);
-  --teal-soft: oklch(0.925 0.028 232);
-  --teal-line: oklch(0.7 0.075 234);
+  --teal: oklch(0.47 0.085 195);
+  --teal-fill: oklch(0.47 0.085 195);
+  --teal-soft: oklch(0.94 0.03 195);
+  --teal-line: oklch(0.7 0.075 195);
   --violet-ink: oklch(0.42 0.022 250);
   --violet-soft: oklch(0.94 0.007 245);
   --violet-line: oklch(0.79 0.012 245);
 
-  --primary: oklch(0.43 0.085 236);
+  --primary: oklch(0.47 0.085 195);
   --primary-foreground: oklch(1 0 0);
-  --accent: oklch(0.94 0.018 234);
+  --accent: oklch(0.95 0.018 195);
   --accent-foreground: oklch(0.24 0.02 250);
   --secondary: oklch(0.94 0.007 245);
   --secondary-foreground: oklch(0.24 0.02 250);
@@ -396,7 +397,7 @@
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.88 0.01 245);
   --input: oklch(0.63 0.02 245);
-  --ring: oklch(0.43 0.085 236);
+  --ring: oklch(0.47 0.085 195);
 
   /* Clinical severity. */
   --success: oklch(0.445 0.095 152);
@@ -435,23 +436,22 @@
     --line: oklch(0.34 0.016 250);
     --line-strong: oklch(0.46 0.018 250);
 
-    --bar: oklch(0.27 0.045 238);
+    --bar: oklch(0.235 0.055 256);
+    --bar-line: oklch(0.4 0.05 250);
 
-    --bar-line: oklch(0.4 0.045 238);
-
-    --navy: oklch(0.46 0.085 236);
+    --navy: oklch(0.47 0.08 195);
     --navy-ink: oklch(0.94 0.006 250);
-    --teal: oklch(0.8 0.075 232);
-    --teal-fill: oklch(0.46 0.085 236);
-    --teal-soft: oklch(0.325 0.045 236);
-    --teal-line: oklch(0.56 0.075 235);
+    --teal: oklch(0.82 0.085 190);
+    --teal-fill: oklch(0.47 0.08 195);
+    --teal-soft: oklch(0.325 0.045 200);
+    --teal-line: oklch(0.56 0.075 195);
     --violet-ink: oklch(0.83 0.012 250);
     --violet-soft: oklch(0.3 0.016 250);
     --violet-line: oklch(0.45 0.018 250);
 
-    --primary: oklch(0.46 0.085 236);
+    --primary: oklch(0.47 0.08 195);
     --primary-foreground: oklch(1 0 0);
-    --accent: oklch(0.3 0.03 238);
+    --accent: oklch(0.3 0.03 200);
     --accent-foreground: oklch(0.94 0.006 250);
     --secondary: oklch(0.3 0.016 250);
     --secondary-foreground: oklch(0.94 0.006 250);
@@ -461,7 +461,7 @@
     --destructive-foreground: oklch(1 0 0);
     --border: oklch(0.34 0.016 250);
     --input: oklch(0.58 0.02 250);
-    --ring: oklch(0.8 0.075 232);
+    --ring: oklch(0.82 0.085 190);
 
     --success: oklch(0.8 0.11 152);
     --success-soft: oklch(0.285 0.04 154);
@@ -492,6 +492,19 @@
   --line: var(--color-slate-200);
   --line-strong: var(--color-slate-300);
 }
+/* The brand panel of the login screen: midnight, a faint grid and the glow of the seal. The same in both themes. */
+.brand-panel {
+  background-color: oklch(0.17 0.035 250);
+  background-image:
+    radial-gradient(circle at 50% 38%, oklch(0.42 0.075 195 / 0.55), transparent 62%),
+    linear-gradient(oklch(0.75 0.06 195 / 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(0.75 0.06 195 / 0.07) 1px, transparent 1px);
+  background-size:
+    auto,
+    48px 48px,
+    48px 48px;
+}
+
 /* A light panel inside such a bar (a white search box) goes back to dark text. */
 .on-dark .bg-white {
   --ink-3: oklch(0.5 0.03 258);
