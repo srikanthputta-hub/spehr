@@ -1,4 +1,5 @@
 import type { CodedItem } from "@/lib/coding-pipeline";
+import { VITALS_LOINC } from "@/lib/vitals-loinc-map";
 
 /**
  * A row of `nlp_audit_logs`: the text of one admission and the codes that were read from it. The two JSON columns hold
@@ -110,7 +111,7 @@ export function codedParts(row: CodingAudit): CodedPart[] {
     ([field, code]) => ({
       system: "LOINC",
       code,
-      display: field.replace(/_/g, " "),
+      display: VITALS_LOINC[field]?.display ?? field.replace(/_/g, " "),
       problem: null,
     }),
   );

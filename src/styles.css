@@ -347,10 +347,9 @@
  * theme-tokens.test.ts, which reads the values from this file, so keep them as plain oklch() or #hex.
  *
  * success / warning / critical carry clinical meaning and nothing else; info is neutral, because "Ordered" is not a
- * severity. Buttons, links and selection use the brand tokens (bar, navy, teal). The network dashboard has its own theme switch, so it restates the light values.
+ * severity. Buttons, links and selection use the brand tokens (bar, navy, teal).
  */
-:root,
-.nd-root {
+:root {
   color-scheme: light;
   --background: oklch(0.955 0.006 245);
   --foreground: oklch(0.24 0.02 250);

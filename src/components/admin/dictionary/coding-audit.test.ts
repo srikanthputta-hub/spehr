@@ -32,7 +32,7 @@ describe("codedParts", () => {
       { system: "SNOMED CT", code: "49727002", display: "Cough", problem: "Not in a value set" },
       { system: "ICD-10-CM", code: "R05.9", display: "", problem: null },
     ]);
-    expect(parts[4].codes[0]).toMatchObject({ system: "LOINC", display: "heart rate" });
+    expect(parts[4].codes[0]).toMatchObject({ system: "LOINC", display: "Heart rate" });
   });
 
   it("does not take a part that failed, or was not recorded, for one without codes", () => {

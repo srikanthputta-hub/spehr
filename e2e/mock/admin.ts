@@ -128,10 +128,31 @@ export function addAdminData(t: Tables): void {
       : p,
   );
   t.nlp_audit_logs = [
-    ["MRN-100001", "Sudden left-sided weakness and slurred speech", "422504002", "I63.9"],
-    ["MRN-100002", "Productive cough and fever for three days", "385093006", "J18.9"],
-    ["MRN-100003", "Worsening shortness of breath", "195951007", "J44.1"],
-  ].map(([patient_mrn, raw_text, snomed_code, icd10_code], n) => ({
+    [
+      "MRN-100001",
+      "Sudden left-sided weakness and slurred speech",
+      "422504002",
+      "Ischemic stroke",
+      "I63.9",
+      "Cerebral infarction, unspecified",
+    ],
+    [
+      "MRN-100002",
+      "Productive cough and fever for three days",
+      "385093006",
+      "Community acquired pneumonia",
+      "J18.9",
+      "Pneumonia, unspecified organism",
+    ],
+    [
+      "MRN-100003",
+      "Worsening shortness of breath",
+      "195951007",
+      "Acute exacerbation of chronic obstructive airways disease",
+      "J44.1",
+      "COPD with acute exacerbation",
+    ],
+  ].map(([patient_mrn, raw_text, snomed_code, snomed_display, icd10_code, icd10_display], n) => ({
     id: `66666666-0000-4000-8000-00000000000${n}`,
     patient_mrn,
     raw_text,
@@ -140,18 +161,23 @@ export function addAdminData(t: Tables): void {
         a: { source: "chief_complaint", status: "coded", count: 1 },
         b: { source: "pmh", status: "partial", count: 1 },
         c: { source: "medication_orders", status: "coded", count: 1 },
-        d: { source: "allergies", status: "not_present", count: 0 },
+        d: { source: "allergies", status: "coded", count: 0 },
         e: { source: "vitals", status: "coded", count: 5 },
         f: { source: "lab_results", status: "failed", count: 0 },
       },
       validation: { a: "passed", b: "needs_review" },
     },
     standardized_output: {
-      stream_a: [{ raw: raw_text, display: raw_text, snomed_code, icd10_code, validated: true }],
-      stream_b: [{ raw: "Hypertension", display: "Hypertension", snomed_code: "38341003" }],
-      stream_c: [
-        { raw: "Lisinopril 10 mg", display: "lisinopril", rxnorm_code: "29046", validated: false },
+      stream_a: [{ snomed_code, snomed_display, icd10_code, icd10_display, validated: true }],
+      stream_b: [
+        {
+          snomed_code: "38341003",
+          snomed_display: "Hypertensive disorder",
+          validated: false,
+          validation_reason: "Not in SPEHR Chronic Conditions",
+        },
       ],
+      stream_c: [{ rxnorm_code: "29046", rxnorm_display: "lisinopril", validated: true }],
       stream_e: { heart_rate: "8867-4", spo2: "59408-5" },
     },
     confidence_score: [0.94, 0.88, 0.71][n],
