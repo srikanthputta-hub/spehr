@@ -24,7 +24,7 @@ export function criticalBadge(
   return {
     tone: "critical",
     count: c.open,
-    text: `critical result${c.open === 1 ? "" : "s"} not acknowledged${c.overdue ? `, ${c.overdue} OVERDUE` : ""}${late}`,
+    text: `critical result${c.open === 1 ? "" : "s"} not acknowledged${c.overdue ? `, ${c.overdue} overdue` : ""}${late}`,
   };
 }
 

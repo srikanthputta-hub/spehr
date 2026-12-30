@@ -11,7 +11,9 @@ const RICH = "/patient/MRN-100002";
 const SCREENS: [name: string, path: string, role?: string][] = [
   ["gateway", "/"],
   ["nursing-board", "/nursing-board", "RN"],
-  ["worklists", "/worklists", "RN"],
+  ...["critical", "medication", "shift", "tasks", "pharmacy", "handoff"].map(
+    (s) => [`worklists-${s}`, `/worklists?tab=${s}`, "RN"] as [string, string, string],
+  ),
   ["tasks", "/tasks", "RN"],
   ["physician-board", "/physician-board", "MD"],
   ["physician-patient", "/physician-board", "MD"],

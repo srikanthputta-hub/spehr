@@ -26,7 +26,7 @@ export interface CensusRow {
   code: CodeStatusInfo;
   allergies: AllergyStatus;
   diagnosis: string;
-  /** The presenting complaint, when it says something the diagnosis does not. */
+  /** The presenting complaint, when it says something the diagnosis does not. Shown on hover. */
   complaint: string | null;
   admittedAt: string | null;
   reading: VitalsReading | null;
@@ -41,10 +41,10 @@ export interface CensusRow {
 }
 
 const VITALS: [VitalKey, string, string][] = [
-  ["hr", "HR", "w-[56px]"],
-  ["bp", "BP", "w-[80px]"],
-  ["rr", "RR", "w-[48px]"],
-  ["spo2", "SpO₂ %", "w-[62px]"],
+  ["hr", "HR", "w-[54px]"],
+  ["bp", "BP", "w-[78px]"],
+  ["rr", "RR", "w-[46px]"],
+  ["spo2", "SpO₂ %", "w-[60px]"],
   ["temp", "Temp °F", "w-[66px]"],
 ];
 const TH =
@@ -114,14 +114,16 @@ function Came({
       }
     >
       {criticals.length > 0 ? (
-        <span className="block font-bold text-critical">{criticals.length} critical</span>
+        <span className="block whitespace-nowrap font-bold text-critical">
+          {criticals.length} critical
+        </span>
       ) : fresh.length > 0 ? (
-        <span className="block font-bold text-ink">{fresh.length} new</span>
+        <span className="block whitespace-nowrap font-bold text-ink">{fresh.length} new</span>
       ) : (
         total > 0 && <span className="block text-ink-2">{total}</span>
       )}
       {pending.length > 0 && (
-        <span className="block text-xs text-ink-2">{pending.length} pending</span>
+        <span className="block whitespace-nowrap text-xs text-ink-2">{pending.length} pending</span>
       )}
     </span>
   );
@@ -161,7 +163,7 @@ export function CensusTable({
   const navigate = useNavigate();
   const open = (mrn: string) => navigate({ to: "/patient/$mrn", params: { mrn } }).catch(() => {});
   const withDue = rows.some((r) => r.due !== undefined);
-  const columns = 9 + (vitals ? VITALS.length + 1 : 0) + (withDue ? 1 : 0) + (onDischarge ? 1 : 0);
+  const columns = 8 + (vitals ? VITALS.length + 1 : 0) + (withDue ? 1 : 0) + (onDischarge ? 1 : 0);
   /** The one row Tab stops at. */
   const tabStop = rows.some((r) => r.mrn === selectedMrn) ? selectedMrn : rows[0]?.mrn;
   const onRowKeyDown = (e: KeyboardEvent<HTMLTableRowElement>, mrn: string) => {
@@ -187,16 +189,15 @@ export function CensusTable({
       aria-label={label}
       className={cn(
         "w-full table-fixed border-separate border-spacing-0 bg-surface text-sm tabular-nums",
-        vitals ? "min-w-[1160px]" : "min-w-[800px]",
+        vitals ? "min-w-[1220px]" : "min-w-[770px]",
       )}
     >
       <thead>
         <tr>
-          <th className={cn(TH, "w-[54px]")}>Bed</th>
-          <th className={cn(TH, "w-[176px]")}>Patient</th>
-          <th className={cn(TH, "w-[144px]")}>Code, allergies</th>
+          <th className={cn(TH, "w-[62px]")}>Bed, LOS</th>
+          <th className={cn(TH, "w-[148px]")}>Patient</th>
+          <th className={cn(TH, "w-[124px]")}>Code, allergies</th>
           <th className={TH}>Diagnosis</th>
-          <th className={cn(TH, "w-[48px]")}>LOS</th>
           {vitals && (
             <>
               {VITALS.map(([k, name, width]) => (
@@ -204,14 +205,14 @@ export function CensusTable({
                   {name}
                 </th>
               ))}
-              <th className={cn(TH, "w-[54px]")}>Taken</th>
+              <th className={cn(TH, "w-[50px]")}>Taken</th>
             </>
           )}
-          <th className={cn(TH, "w-[132px]")}>Alerts</th>
-          <th className={cn(TH, "w-[74px]")}>Results</th>
-          <th className={cn(TH, "w-[74px]")}>Imaging</th>
-          <th className={cn(TH, "w-[54px]")}>Notes</th>
-          {withDue && <th className={cn(TH, "w-[88px]")}>Due</th>}
+          <th className={cn(TH, "w-[126px]")}>Alerts</th>
+          <th className={cn(TH, "w-[78px]")}>Results</th>
+          <th className={cn(TH, "w-[78px]")}>Imaging</th>
+          <th className={cn(TH, "w-[52px]")}>Notes</th>
+          {withDue && <th className={cn(TH, "w-[72px]")}>Due</th>}
           {onDischarge && (
             <th className={cn(TH, "w-9")}>
               <span className="sr-only">Actions</span>
@@ -254,6 +255,12 @@ export function CensusTable({
                   )}
                 >
                   {r.bed?.trim() || "—"}
+                  <span
+                    className="block text-xs font-normal text-ink-2"
+                    title={`Admitted ${formatDateTime(r.admittedAt)}`}
+                  >
+                    {formatElapsed(r.admittedAt, now)}
+                  </span>
                 </td>
                 <td className={TD}>
                   <Link
@@ -301,21 +308,15 @@ export function CensusTable({
                       : r.allergies.text}
                   </span>
                 </td>
-                <td className={TD}>
-                  <span className="block truncate" title={r.diagnosis}>
+                <td className={cn(TD, "leading-4")}>
+                  <span
+                    className="line-clamp-2 break-words"
+                    title={[r.diagnosis, r.complaint && `Complaint: ${r.complaint}`]
+                      .filter(Boolean)
+                      .join("\n")}
+                  >
                     {r.diagnosis}
                   </span>
-                  {r.complaint && (
-                    <span className="block truncate text-xs text-ink-2" title={r.complaint}>
-                      {r.complaint}
-                    </span>
-                  )}
-                </td>
-                <td
-                  className={cn(TD, "whitespace-nowrap text-ink-2")}
-                  title={`Admitted ${formatDateTime(r.admittedAt)}`}
-                >
-                  {formatElapsed(r.admittedAt, now)}
                 </td>
                 {vitals && (
                   <>

@@ -251,7 +251,7 @@ export function OrderBasket({
         </div>
       ) : (
         // In a wide window the unsigned orders wait on the right; in a narrow pane they follow the search.
-        <div className="grid items-start gap-2 @3xl:grid-cols-[minmax(0,1fr)_400px] @3xl:gap-3">
+        <div className="grid items-start gap-2 @3xl:grid-cols-[minmax(0,1fr)_400px] @3xl:grid-rows-[auto_1fr] @3xl:gap-3">
           <OrderSearch inputRef={searchRef} favorites={favorites} onAdd={(h) => void add(h)} />
           <div className="min-w-0 space-y-2 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
             <Results results={results} signing={signing} onClear={() => clearResults(mrn)} />

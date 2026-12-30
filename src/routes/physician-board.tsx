@@ -135,7 +135,16 @@ function PhysicianBoard() {
       <BoardHeader
         title="Physician Workspace"
         subtitle={`${md.name} · ${md.ward}${census.data ? ` · ${patients.length} patients` : ""}`}
-        actions={<CohortCountsStrip facilityName={facility} variant="pill" />}
+        actions={
+          <>
+            {!selected && (
+              <span className="text-xs text-ink-3 max-lg:hidden">
+                Select a patient for the summary and orders. The name opens the chart.
+              </span>
+            )}
+            <CohortCountsStrip facilityName={facility} variant="pill" />
+          </>
+        }
       />
       <CriticalResultsBadge facility={facility} />
       {problems.length > 0 && (
@@ -162,11 +171,6 @@ function PhysicianBoard() {
           shown={listed.length}
           total={patients.length}
         />
-        {!selected && (
-          <span className="ml-auto text-xs text-ink-3 max-lg:hidden">
-            Select a patient for the summary and orders. The name opens the chart.
-          </span>
-        )}
       </div>
       <ListWithDetail
         wide

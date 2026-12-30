@@ -94,7 +94,7 @@ export function ListWithDetail({
         detail && "lg:grid",
         detail &&
           (wide
-            ? "lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_500px]"
+            ? "lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_460px]"
             : "lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]"),
       )}
     >

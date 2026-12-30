@@ -315,6 +315,7 @@ export function outcomeOf(status: string): { outcome: Outcome; message: string }
 export const alertText = (family: string | null | undefined): string =>
   (family ?? "")
     .split(" · Value Sets")[0]
+    .replace(/\s*\(value set: [^)]*\)/i, "")
     .replace(/^[^\p{L}\d]+/u, "")
     .trim();
 
