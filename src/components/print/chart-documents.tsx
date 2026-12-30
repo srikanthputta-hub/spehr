@@ -1,30 +1,35 @@
+import type { ReactNode } from "react";
+import { medName, medState, orderStatusText } from "@/components/chart/logic/mar";
+import { parseResult, RESULT_FLAG_TEXT } from "@/components/chart/logic/results";
+import type { GivenDoseRow, MedOrderRow } from "@/components/chart/types";
 import type { PrintPatient } from "@/components/print/PrintDocument";
 import { PrintTable } from "@/components/print/PrintDocument";
 import { formatDateTime } from "@/lib/format";
-import { labLoincFor } from "@/lib/lab-loinc-map";
 import { resultForSex } from "@/lib/sex-specific-labs";
 
 export const CHART_DOCUMENTS = {
-  mar: "Medication Administration Record",
-  results: "Results Report",
+  mar: "Medication administration record",
+  results: "Results report",
 } as const;
 export type ChartDocument = keyof typeof CHART_DOCUMENTS;
 
-export interface MarOrder {
-  id: string;
-  medication_name: string | null;
-  drug_name: string | null;
-  medication: string | null;
-  dose: string | null;
-  route: string | null;
-  frequency: string | null;
-  status: string | null;
-  administered_at: string | null;
-  administered_by: string | null;
-  verified_by: string | null;
-  created_at: string;
-  stopped_at?: string | null;
-}
+export type MarOrder = Pick<
+  MedOrderRow,
+  | "id"
+  | "medication_name"
+  | "drug_name"
+  | "medication"
+  | "dose"
+  | "route"
+  | "frequency"
+  | "status"
+  | "administered_at"
+  | "administered_by"
+  | "verified_by"
+  | "created_at"
+  | "stopped_at"
+  | "stopped_by"
+>;
 export interface LabOrder {
   id: string;
   test_type: string;
@@ -48,36 +53,53 @@ export interface ImagingStudy {
 }
 
 const is = (status: string | null, ...any: string[]) => any.includes((status ?? "").toLowerCase());
-const drugOf = (m: MarOrder) => m.medication_name ?? m.drug_name ?? m.medication ?? "—";
+const NOT_RECORDED = "Not recorded";
 const byTime = <T,>(rows: T[], at: (r: T) => string | null) =>
   [...rows].sort((a, b) => (at(a) ?? "").localeCompare(at(b) ?? ""));
+const drugCells = (m: MarOrder): ReactNode[] => [
+  <strong key="drug">{medName(m)}</strong>,
+  m.dose ?? NOT_RECORDED,
+  m.route ?? NOT_RECORDED,
+  m.frequency ?? NOT_RECORDED,
+];
 
-export function MarPrint({ orders }: { orders: MarOrder[] }) {
-  const given = byTime(
-    orders.filter((m) => is(m.status, "administered")),
-    (m) => m.administered_at,
-  );
-  const rest = byTime(
-    orders.filter((m) => !is(m.status, "administered")),
-    (m) => m.created_at,
-  );
+/** `repeats` are the doses after the first, which is recorded on the order itself. */
+export function MarPrint({ orders, repeats }: { orders: MarOrder[]; repeats: GivenDoseRow[] }) {
+  const home = orders.filter((m) => medState(m.status) === "home");
+  const given = orders.filter((m) => medState(m.status) === "active");
+  const rest = orders.filter((m) => !home.includes(m) && !given.includes(m));
+  const doses = given.flatMap((m) => [
+    { key: m.id, m, at: m.administered_at, by: m.administered_by },
+    ...repeats
+      .filter((r) => r.medication_order_id === m.id)
+      .map((r) => ({ key: r.id, m, at: r.given_at, by: r.given_by })),
+  ]);
   return (
     <>
       <PrintTable
         caption="Doses given"
         head={["Given at", "Medication", "Dose", "Route", "Frequency", "Given by"]}
         empty="No dose has been recorded as given."
-        rows={given.map((m) => ({
+        rows={byTime(doses, (d) => d.at).map((d) => ({
+          key: d.key,
+          cells: [
+            formatDateTime(d.at, { empty: "Time not recorded" }),
+            ...drugCells(d.m),
+            d.by ?? NOT_RECORDED,
+          ],
+        }))}
+      />
+      <PrintTable
+        caption="Orders"
+        head={["Ordered at", "Medication", "Dose", "Route", "Frequency", "Status", "Verified by"]}
+        empty="None."
+        rows={byTime(given, (m) => m.created_at).map((m) => ({
           key: m.id,
           cells: [
-            formatDateTime(m.administered_at, { empty: "Time not recorded" }),
-            <strong key="drug">{drugOf(m)}</strong>,
-            m.dose ?? "—",
-            m.route ?? "—",
-            m.stopped_at
-              ? `${m.frequency ?? "—"}, stopped ${formatDateTime(m.stopped_at)}`
-              : (m.frequency ?? "—"),
-            m.administered_by ?? "Not recorded",
+            formatDateTime(m.created_at),
+            ...drugCells(m),
+            orderStatusText(m),
+            m.verified_by ?? NOT_RECORDED,
           ],
         }))}
       />
@@ -85,20 +107,44 @@ export function MarPrint({ orders }: { orders: MarOrder[] }) {
         caption="Orders not given"
         head={["Ordered at", "Medication", "Dose", "Route", "Frequency", "Status"]}
         empty="No other medication order is on the chart."
-        rows={rest.map((m) => ({
+        rows={byTime(rest, (m) => m.created_at).map((m) => ({
           key: m.id,
-          cells: [
-            formatDateTime(m.created_at),
-            <strong key="drug">{drugOf(m)}</strong>,
-            m.dose ?? "—",
-            m.route ?? "—",
-            m.frequency ?? "—",
-            (m.status ?? "Unknown").replace(/_/g, " ").toLowerCase(),
-          ],
+          cells: [formatDateTime(m.created_at), ...drugCells(m), orderStatusText(m)],
         }))}
       />
+      {home.length > 0 && (
+        <PrintTable
+          caption="Home medications, not ordered in hospital"
+          head={["Medication", "Dose", "Route", "Frequency"]}
+          empty=""
+          rows={home.map((m) => ({ key: m.id, cells: drugCells(m) }))}
+        />
+      )}
     </>
   );
+}
+
+/** Value, flag and reference range of a result. A report that holds more than its own value is printed as written. */
+function resultCells(l: LabOrder, sex: string | null | undefined): ReactNode[] {
+  const text = resultForSex(l.test_type, l.result_value, sex)?.trim() ?? "";
+  const [first, ...rest] = text.split("\n");
+  const r = parseResult(l.test_type, l.result_value, sex);
+  if (r.value === null || !first.toLowerCase().startsWith(l.test_type.trim().toLowerCase()))
+    return [
+      <span key="text" className="whitespace-pre-wrap">
+        {text}
+      </span>,
+      "",
+      "",
+    ];
+  return [
+    <span key="value" className="whitespace-pre-wrap">
+      {r.text} {r.unit}
+      {rest.length > 0 && `\n${rest.join("\n")}`}
+    </span>,
+    <strong key="flag">{r.flag ? RESULT_FLAG_TEXT[r.flag] : ""}</strong>,
+    r.ref ? `${r.ref} ${r.unit}` : "Not given",
+  ];
 }
 
 export function ResultsPrint({
@@ -120,15 +166,14 @@ export function ResultsPrint({
     <>
       <PrintTable
         caption="Laboratory"
-        head={["Resulted at", "Test", "LOINC", "Result", "Ordered by"]}
+        head={["Resulted at", "Test", "Result", "Flag", "Reference", "Ordered by"]}
         empty="No laboratory result has been released."
         rows={byTime(released, (l) => l.resulted_at ?? l.created_at).map((l) => ({
           key: l.id,
           cells: [
             formatDateTime(l.resulted_at ?? l.created_at),
             <strong key="test">{l.test_type}</strong>,
-            labLoincFor(l)?.code ?? "Not coded",
-            resultForSex(l.test_type, l.result_value, patient.gender),
+            ...resultCells(l, patient.gender),
             l.requested_by,
           ],
         }))}
@@ -151,7 +196,7 @@ export function ResultsPrint({
         }))}
       />
       {waiting > 0 && (
-        <p className="text-sm">
+        <p className="text-xs">
           {waiting} {waiting === 1 ? "order is" : "orders are"} still waiting for a result and not
           shown.
         </p>

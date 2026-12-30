@@ -38,7 +38,7 @@ test("chart search finds a result and a note, and opens the section", async ({ p
   await expect(page.getByRole("button", { name: /Progress Note.*insulin/s })).toBeVisible();
   await box.fill("potassium 6.9");
   await page.getByRole("button", { name: /Potassium.*Results/s }).click();
-  await expect(page.getByRole("row", { name: /Potassium.*6\.9.*CRITICAL/s })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Potassium.*6\.9.*critical/s })).toBeVisible();
   await box.fill("zzzz");
   await expect(page.getByText(/No matches for/)).toBeVisible();
 });
@@ -89,18 +89,19 @@ test("a note is signed by the person signed in, with role and time; one without 
   await chooseInBar(page, "role", /Attending Physician/);
   await openChart(page, STROKE.mrn);
   await page.getByRole("button", { name: "Notes", exact: true }).click();
+  await page.getByRole("button", { name: /Nursing Shift Note/ }).click();
   const unsigned = page.getByRole("article").filter({ hasText: "Old note without a signature." });
   await expect(unsigned).toContainText("Author not recorded");
   await expect(unsigned).toContainText("Not signed");
 
-  await page.getByRole("button", { name: "Add Clinical Note" }).click();
+  await page.getByRole("button", { name: "New note" }).click();
   await page.getByPlaceholder(/Document clinical observations/).fill("Swallow screen passed.");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft" }).click();
   await chartTool(page, "Sign (1)").click();
-  const dialog = page.getByRole("dialog", { name: /Signature/ });
+  const dialog = page.getByRole("dialog", { name: /signature/ });
   const signer = (await dialog.getByRole("strong").innerText()).replace(/ \(.*$/, "");
   await dialog.getByLabel("Clinician PIN").fill("1234");
-  await dialog.getByRole("button", { name: "Verify & Sign" }).click();
+  await dialog.getByRole("button", { name: "Sign", exact: true }).click();
 
   const note = page.getByRole("article").filter({ hasText: "Swallow screen passed." });
   await expect(note).toContainText(signer);
@@ -114,4 +115,85 @@ test("a note is signed by the person signed in, with role and time; one without 
   expect(signer).not.toBe("");
   expect(signer).not.toContain("Sarah Jenkins");
   expect(Date.parse(String(saved.rows[0].signed_at))).toBeGreaterThanOrEqual(Date.parse(NOW));
+});
+
+test("a test opens its trend and a value its report", async ({ page }) => {
+  await open(page, `/patient/${DIABETIC.mrn}#laboratory`);
+  const row = page.getByRole("row", { name: /Potassium/ });
+  await row.getByRole("button", { name: "Potassium" }).click();
+  const pane = page.getByRole("region", { name: "Potassium: trend" });
+  await expect(pane).toContainText(/6\.9/);
+  await pane.getByRole("button", { name: "Close trend" }).click();
+  await expect(pane).toHaveCount(0);
+  await row.getByRole("button", { name: /6\.9/ }).click();
+  await expect(pane.locator("[aria-current]")).toContainText(/6\.9.*CRITICAL.*Ordered by/s);
+  // One group at a time: the chosen one replaces the others.
+  const groups = page.getByRole("navigation", { name: "Result groups" });
+  await groups.getByRole("button", { name: /Vital signs/ }).click();
+  await expect(page.getByRole("table", { name: "Vital signs" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("the medicines grid is filtered, and a held order says why in every filter it belongs to", async ({
+  page,
+}) => {
+  await open(page, `/patient/${PENICILLIN.mrn}#mar`);
+  const show = page.getByRole("group", { name: "Show orders" });
+  const held = page.getByTestId("mar-row").and(page.locator('[data-state="held"]'));
+  await expect(held).toContainText(/Amoxicillin.*Penicillin/s);
+  await expect(page.getByTestId("mar-grid")).toContainText(/Now \d\d:\d\d/);
+  await show.getByRole("button", { name: /^Scheduled/ }).click();
+  await expect(held).toHaveCount(1);
+  await show.getByRole("button", { name: /^As needed/ }).click();
+  await expect(held).toHaveCount(0);
+});
+
+test("the summary switches between reports", async ({ page }) => {
+  await openChart(page, DIABETIC.mrn);
+  const reports = page.getByRole("group", { name: "Summary report" });
+  await expect(page.getByRole("region", { name: "Tasks due" })).toBeVisible();
+  await reports.getByRole("button", { name: "Laboratory" }).click();
+  await expect(page.getByRole("table", { name: "Laboratory results" })).toBeVisible();
+  await reports.getByRole("button", { name: "Medicines" }).click();
+  await expect(
+    page.getByRole("region", { name: "Medication administration record" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tasks due" })).toHaveCount(0);
+});
+
+const TABS = [
+  "results",
+  "imaging",
+  "vitals",
+  "mar",
+  "orders",
+  "notes",
+  "history",
+  "administrative",
+];
+for (const width of [390, 1024])
+  test(`no tab scrolls the page sideways at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openChart(page, PENICILLIN.mrn);
+    for (const tab of TABS) {
+      await page.evaluate((t) => (window.location.hash = t), tab);
+      await page.waitForLoadState("networkidle");
+      await expectNoSidewaysScroll(page);
+    }
+  });
+
+test("invoices that cannot be read are not shown as none", async ({ page, problems }) => {
+  await page.route(/rest\/v1\/fhir_invoices/, (route) =>
+    route.fulfill({
+      status: 500,
+      headers: { "access-control-allow-origin": "*" },
+      json: { message: "down" },
+    }),
+  );
+  await open(page, `/patient/${PENICILLIN.mrn}#invoices`);
+  await expect(page.getByText("Invoices could not be read.")).toBeVisible();
+  await expect(page.getByText(/No invoices/)).toHaveCount(0);
+  // The browser logs the refused request; nothing else may be logged.
+  expect(problems.filter((p) => !p.includes("fhir_invoices"))).toEqual([]);
+  problems.length = 0;
 });

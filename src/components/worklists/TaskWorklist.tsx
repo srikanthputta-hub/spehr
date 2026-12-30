@@ -1,16 +1,13 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { ClipboardCheck } from "lucide-react";
-import { EmptyState } from "@/components/common/EmptyState";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { formatDateTime } from "@/lib/format";
-import { patientName, recordTask, type Actor, type UnitPatient } from "@/lib/worklist-data";
+import { formatCellTime } from "@/lib/format";
+import { patientName, recordTask, type Actor } from "@/lib/worklist-data";
 import type { TaskRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
+import { Due, Nothing, PatientCells, TD, TH, WorkTable, type Patients } from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
+/** The nursing tasks of a unit, longest overdue first, finished ones last. */
 export function TaskWorklist({
   tasks,
   patients,
@@ -20,15 +17,13 @@ export function TaskWorklist({
   onChanged,
 }: {
   tasks: TaskRow[];
-  patients: Map<string, UnitPatient>;
+  patients: Patients;
   actor: Actor;
   facility: string;
   now: number;
   onChanged: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const open = tasks.filter((t) => !t.done);
-  const overdue = open.filter((t) => t.dueAt !== null && now > t.dueAt).length;
 
   const record = (t: TaskRow, event: "done" | "undone") =>
     recordTask({
@@ -62,86 +57,50 @@ export function TaskWorklist({
     }
   };
 
+  if (tasks.length === 0)
+    return <Nothing>No nursing task applies to the patients on this unit.</Nothing>;
   return (
-    <Panel
-      title={`Tasks (${open.length} open)`}
-      note={
-        overdue > 0 ? <span className="font-semibold text-critical">{overdue} OVERDUE</span> : null
+    <WorkTable
+      label="Tasks"
+      head={
+        <>
+          <th className={TH}>Due</th>
+          <th className={TH}>Bed</th>
+          <th className={TH}>Patient</th>
+          <th className={TH}>Task</th>
+          <th className={TH}>Note</th>
+          <th className={TH}>
+            <span className="sr-only">Action</span>
+          </th>
+        </>
       }
     >
-      {tasks.length === 0 ? (
-        <EmptyState
-          icon={ClipboardCheck}
-          className="m-4"
-          description="No nursing task applies to the patients on this unit."
-        />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                <th className={TH}>Due</th>
-                <th className={TH}>Patient</th>
-                <th className={TH}>Task</th>
-                <th className={cn(TH, "text-right")}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.map((t) => {
-                const p = patients.get(t.mrn);
-                const late = !t.done && t.dueAt !== null && now > t.dueAt;
-                return (
-                  <tr
-                    key={t.id}
-                    className={cn(
-                      "border-b border-border last:border-0",
-                      late && "bg-critical-soft",
-                    )}
-                  >
-                    <td className={TD}>
-                      {t.done ? (
-                        <StatusBadge status="success" label="Done" />
-                      ) : (
-                        <DueBadge dueAt={t.dueAt} now={now} />
-                      )}
-                    </td>
-                    <td className={TD}>
-                      <Link
-                        to="/patient/$mrn"
-                        params={{ mrn: t.mrn }}
-                        className="font-semibold text-foreground underline-offset-2 hover:underline"
-                      >
-                        {p ? patientName(p) : t.mrn}
-                      </Link>
-                      <div className="text-xs text-muted-foreground">
-                        {t.mrn} · Room {p?.room ?? "—"}
-                      </div>
-                    </td>
-                    <td className={TD}>
-                      {t.label}
-                      <div className="text-xs text-muted-foreground">
-                        {t.done ? `${t.done.actor}, ${formatDateTime(t.done.created_at)}` : t.hint}
-                      </div>
-                    </td>
-                    <td className={cn(TD, "text-right")}>
-                      {!t.done && t.canMarkDone && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy === t.id}
-                          onClick={() => void markDone(t)}
-                        >
-                          Mark done
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
+      {tasks.map((t) => (
+        <tr key={t.id} className={cn(t.done && "text-ink-2")}>
+          <td className={cn(TD, "whitespace-nowrap")}>
+            {t.done ? (
+              `Done ${formatCellTime(t.done.created_at, now)}`
+            ) : (
+              <Due at={t.dueAt} now={now} />
+            )}
+          </td>
+          <PatientCells mrn={t.mrn} patients={patients} />
+          <td className={TD}>{t.label}</td>
+          <td className={cn(TD, "text-ink-2")}>{t.done ? `By ${t.done.actor}` : t.hint}</td>
+          <td className={cn(TD, "text-right")}>
+            {!t.done && t.canMarkDone && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy === t.id}
+                onClick={() => void markDone(t)}
+              >
+                Mark done
+              </Button>
+            )}
+          </td>
+        </tr>
+      ))}
+    </WorkTable>
   );
 }

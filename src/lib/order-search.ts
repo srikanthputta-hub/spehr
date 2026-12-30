@@ -9,7 +9,6 @@ import { dataOrderSetsFrom, ORDER_SETS } from "@/lib/cds-order-sets";
 import { drugDefaults, splitDrugForm } from "@/lib/drug-defaults";
 import { LAB_LOINC, lookupLabLoinc } from "@/lib/lab-loinc-map";
 import {
-  imagingCodes,
   imagingItem,
   itemDetail,
   itemFromOrderSet,
@@ -50,7 +49,7 @@ export const hitFor = (item: OrderItem, keywords = ""): SearchHit => ({
   key: itemKey(item),
   type: TYPE[item.kind],
   label: itemName(item),
-  detail: item.kind === "imaging" ? imagingCodes(item) : itemDetail(item),
+  detail: item.kind === "imaging" ? item.exam.bodyPart : itemDetail(item),
   lines: [{ item }],
   keywords,
 });

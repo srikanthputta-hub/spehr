@@ -25,8 +25,13 @@ export interface LiveRead<T> {
   refresh: () => Promise<void>;
 }
 
-/** Reads now, every 30 seconds, when the tab returns, and when one of `tables` changes. */
-export function useLiveRead<T>(key: string, load: () => Promise<T>, tables: string[]): LiveRead<T> {
+/** Reads now, every `pollMs`, when the tab returns, and when one of `tables` changes. */
+export function useLiveRead<T>(
+  key: string,
+  load: () => Promise<T>,
+  tables: string[],
+  pollMs = POLL_MS,
+): LiveRead<T> {
   const [state, setState] = useState<{ key: string; data: T | null; error: string | null }>({
     key,
     data: null,
@@ -54,7 +59,7 @@ export function useLiveRead<T>(key: string, load: () => Promise<T>, tables: stri
   const tableKey = tables.join(",");
   useEffect(() => {
     void refresh();
-    const id = setInterval(() => void refresh(), POLL_MS);
+    const id = setInterval(() => void refresh(), pollMs);
     const channel = supabase.channel(`worklist-${channelId}-${key}`);
     for (const table of tableKey.split(","))
       channel.on("postgres_changes", { event: "*", schema: "public", table }, soon);
@@ -65,7 +70,7 @@ export function useLiveRead<T>(key: string, load: () => Promise<T>, tables: stri
       clearInterval(id);
       supabase.removeChannel(channel);
     };
-  }, [refresh, soon, key, tableKey, channelId]);
+  }, [refresh, soon, key, tableKey, channelId, pollMs]);
 
   // The render between a key change and its first read must not show the previous facility.
   return state.key === key

@@ -43,8 +43,7 @@ export const CHART_TABS: TabDef[] = [
     label: "Orders",
     shortcut: "o",
     sections: [
-      { id: "place-orders", label: "Place orders" },
-      { id: "order-list", label: "Order list" },
+      { id: "order-list", label: "Orders" },
       { id: "diet-activity", label: "Diet and activity" },
       { id: "discharge", label: "Discharge" },
     ],
@@ -63,10 +62,10 @@ export const CHART_TABS: TabDef[] = [
     label: "History",
     shortcut: "h",
     sections: [
-      { id: "timeline", label: "Timeline" },
       { id: "problems", label: "Problems and history" },
       { id: "health-management", label: "Health management" },
       { id: "case-history", label: "Admission case history" },
+      { id: "timeline", label: "Timeline" },
     ],
   },
   {

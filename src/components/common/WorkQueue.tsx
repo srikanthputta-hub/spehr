@@ -24,6 +24,7 @@ export function WorkQueue({
   detail,
   detailLabel,
   onCloseDetail,
+  wideDetail = false,
 }: {
   /** Names the group of views, e.g. "Medication orders". */
   label: string;
@@ -37,6 +38,8 @@ export function WorkQueue({
   detail?: ReactNode;
   detailLabel: string;
   onCloseDetail?: () => void;
+  /** More room beside the list for a pane that is read and written in, such as a report. */
+  wideDetail?: boolean;
 }) {
   return (
     <div>
@@ -66,18 +69,51 @@ export function WorkQueue({
         </div>
         {note && <div className="ml-auto px-1 text-xs text-ink-3">{note}</div>}
       </div>
-      <div
-        className={cn(
-          detail && "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]",
-        )}
+      <ListWithDetail
+        detail={detail}
+        detailLabel={detailLabel}
+        onCloseDetail={onCloseDetail}
+        size={wideDetail ? "report" : "read"}
       >
-        <div className="min-w-0">{children}</div>
-        {detail && (
-          <DetailPane label={detailLabel} onClose={onCloseDetail}>
-            {detail}
-          </DetailPane>
-        )}
-      </div>
+        {children}
+      </ListWithDetail>
+    </div>
+  );
+}
+
+/** The width of the pane beside a list, from 1024 px and from 1280 px. */
+const PANE = {
+  read: "lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]",
+  work: "lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_460px]",
+  report: "lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_540px]",
+};
+
+/** A list and, while something is selected, the pane beside it. For a list that has no views to choose from. */
+export function ListWithDetail({
+  children,
+  detail,
+  detailLabel,
+  onCloseDetail,
+  size = "read",
+}: {
+  children: ReactNode;
+  detail?: ReactNode;
+  detailLabel: string;
+  onCloseDetail?: () => void;
+  /**
+   * "work" is for a pane that is worked in, not only read: it is always chosen by a person, so it comes into view when
+   * it opens. "report" has room for writing a report.
+   */
+  size?: keyof typeof PANE;
+}) {
+  return (
+    <div className={cn(detail && ["lg:grid", PANE[size]])}>
+      <div className="min-w-0">{children}</div>
+      {detail && (
+        <DetailPane label={detailLabel} onClose={onCloseDetail} reveal={size === "work"}>
+          {detail}
+        </DetailPane>
+      )}
     </div>
   );
 }
@@ -85,14 +121,17 @@ export function WorkQueue({
 function DetailPane({
   label,
   onClose,
+  reveal,
   children,
 }: {
   label: string;
   onClose?: () => void;
+  /** Scroll a phone to the first item too: a person chose it. */
+  reveal: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const first = useRef(!reveal);
   useEffect(() => {
     // The item a page opens with must not pull a phone past the list; one that is chosen later must be seen.
     if (first.current) {

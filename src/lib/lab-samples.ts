@@ -8,7 +8,7 @@
  */
 import { labFromScenario, scenarioForPatient, type Presentation } from "@/lib/clinical-scenarios";
 import { lookupLabLoinc, sameLabLoinc } from "@/lib/lab-loinc-map";
-import { sampleForSex, type LabFlag } from "@/lib/sex-specific-labs";
+import { sampleForSex, sexSpecificRange, type LabFlag } from "@/lib/sex-specific-labs";
 
 export interface LabValue {
   test: string;
@@ -36,6 +36,9 @@ const c = (
   hi: number,
   decimals = 0,
 ): Component => ({ name, unit, ref, lo, hi, decimals });
+
+/** A result that is still being entered: it has no flag until its value can be compared with the range. */
+export type LabEntry = Omit<LabValue, "flag"> & { flag: LabValue["flag"] | null };
 
 /** By LOINC code (lab-loinc-map.ts). */
 const COMPONENTS: Record<string, Component> = {
@@ -144,6 +147,14 @@ export function labComponents(test: LabTestRef): string[] {
 
 export const canSimulate = (test: LabTestRef): boolean => labComponents(test).length > 0;
 
+/** The empty lines of a report on this test, to be filled in by hand; none when the test has no known components. */
+export const blankLab = (test: LabTestRef, sex: string | null | undefined): LabEntry[] =>
+  labComponents(test).map((code) => {
+    const { name, unit, ref } = COMPONENTS[code];
+    const range = sexSpecificRange({ loinc: code, name }, sex)?.ref ?? ref;
+    return { test: name, value: "", unit, range, flag: null };
+  });
+
 const WORD: Record<LabFlag, LabValue["flag"]> = { L: "L", H: "H", N: "NORMAL", C: "CRITICAL" };
 
 /** The scenario behind a diagnosis, from the coded condition or whole words: "ischemic" is not "MI". */
@@ -188,13 +199,13 @@ export function simulateLab(
 }
 
 /** Why a report may not be released, or null. A report needs a value, a unit and a flag for every component. */
-export function releaseProblem(test: LabTestRef, results: readonly LabValue[] | null | undefined) {
+export function releaseProblem(test: LabTestRef, results: readonly LabEntry[] | null | undefined) {
   if (!results?.length) return `There is no result for ${test.test_type}.`;
   for (const r of results) {
     const missing = [
       !r.value?.trim() && "value",
       !r.unit?.trim() && "unit",
-      !Object.values(WORD).includes(r.flag) && "flag",
+      !(r.flag && Object.values(WORD).includes(r.flag)) && "flag",
     ].filter(Boolean);
     if (missing.length) return `${r.test || "A component"} has no ${missing.join(" and no ")}.`;
   }

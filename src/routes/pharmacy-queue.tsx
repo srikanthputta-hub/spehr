@@ -12,9 +12,10 @@ import {
   type QueueOrder,
 } from "@/components/pharmacy/OrderPane";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { useQueuePatients, type QueuePatient } from "@/hooks/useQueuePatients";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { supabase } from "@/integrations/supabase/client";
-import { allergyStatus, type AllergyStatus, type ChartedAllergy } from "@/lib/allergies";
+import { allergyStatus, type AllergyStatus } from "@/lib/allergies";
 import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
 import { formatCellTime, formatDateTime, formatElapsed } from "@/lib/format";
@@ -43,17 +44,6 @@ type DoneTab = keyof typeof DONE;
 type Tab = "verify" | "held" | DoneTab;
 const isDone = (tab: Tab): tab is DoneTab => tab === "given" || tab === "rejected";
 const DONE_LIMIT = 150;
-
-interface QueuePatient {
-  mrn: string;
-  first_name: string | null;
-  last_name: string | null;
-  age: number | null;
-  gender: string | null;
-  room: string | null;
-  allergies: string | null;
-  environmental_allergies: string | null;
-}
 
 interface ReviewRow {
   order: QueueOrder;
@@ -85,41 +75,6 @@ interface DoneRow {
 const HOME = "Memorial Hospital";
 const urgent = (o: QueueOrder) => /\b(stat|now)\b/i.test(o.frequency ?? "");
 const wait = (o: QueueOrder) => Date.parse(o.created_at ?? "") || 0;
-
-/** The names, beds and allergies behind the listed orders. A failed read of the allergies stays unknown. */
-function useQueuePatients(mrns: string[]) {
-  const [read, setRead] = useState<{
-    patients: Map<string, QueuePatient>;
-    charted: (ChartedAllergy & { mrn: string | null })[] | null;
-  } | null>(null);
-  const key = [...new Set(mrns)].sort().join(",");
-  useEffect(() => {
-    if (!key) return;
-    let current = true;
-    const list = key.split(",");
-    void Promise.all([
-      supabase
-        .from("patients")
-        .select("mrn, first_name, last_name, age, gender, room, allergies, environmental_allergies")
-        .in("mrn", list),
-      supabase
-        .from("allergies")
-        .select("mrn, substance, reaction")
-        .eq("status", "active")
-        .in("mrn", list),
-    ]).then(([p, a]) => {
-      if (current && !p.error)
-        setRead({
-          patients: new Map((p.data ?? []).map((r) => [r.mrn, r])),
-          charted: a.error ? null : a.data,
-        });
-    });
-    return () => {
-      current = false;
-    };
-  }, [key]);
-  return read;
-}
 
 const patientColumns = <T,>(
   of: (row: T) => { name: string; mrn: string | null; ageSex?: string; bed?: string | null },

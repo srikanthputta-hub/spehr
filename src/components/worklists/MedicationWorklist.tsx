@@ -1,13 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/common/EmptyState";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
-import { formatTime } from "@/lib/format";
+import { formatCellTime } from "@/lib/format";
+import { listName } from "@/lib/patient-name";
 import {
   giveDose,
   patientName,
@@ -17,27 +15,18 @@ import {
 } from "@/lib/worklist-data";
 import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
-
-type Patients = Map<string, UnitPatient>;
-
-function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
-  const p = patients.get(mrn);
-  return (
-    <td className={TD}>
-      <Link
-        to="/patient/$mrn"
-        params={{ mrn }}
-        className="font-semibold text-foreground underline-offset-2 hover:underline"
-      >
-        {p ? patientName(p) : mrn}
-      </Link>
-      <div className="text-xs text-muted-foreground">
-        {mrn} · Room {p?.room ?? "—"}
-      </div>
-    </td>
-  );
-}
+import {
+  Due,
+  ListBar,
+  ListTitle,
+  Nothing,
+  PatientCells,
+  PatientLink,
+  TD,
+  TH,
+  WorkTable,
+  type Patients,
+} from "./parts";
 
 function GiveDialog({
   doses,
@@ -107,23 +96,23 @@ function GiveDialog({
       }
     >
       <p className="mb-2 text-sm" data-testid="dose-patient">
-        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · MRN {mrn} · Room{" "}
+        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · {mrn} · Room{" "}
         {patient?.room ?? "—"}
         <span className={cn("block", allergies?.state !== "none" && "font-semibold text-critical")}>
           Allergies: {allergies?.text ?? "not read"}
         </span>
       </p>
-      <ul className="divide-y divide-border rounded-md border border-border">
+      <ul className="divide-y divide-line border-y border-line">
         {left.map((d) => (
-          <li key={d.key} className="px-3 py-2 text-sm">
-            {d.medication} <span className="text-muted-foreground">{d.detail}</span>
+          <li key={d.key} className="px-2 py-1 text-sm">
+            <span className="font-semibold">{d.medication}</span> {d.detail}
           </li>
         ))}
       </ul>
       {failed.length > 0 && (
         <div
           role="alert"
-          className="mt-3 rounded-md border border-critical/40 bg-critical-soft p-3"
+          className="mt-3 border-l-[3px] border-l-critical bg-critical-soft px-3 py-1.5"
         >
           <div className="text-sm font-semibold text-critical">Not recorded</div>
           <ul className="mt-1 list-disc pl-5 text-sm">
@@ -133,11 +122,15 @@ function GiveDialog({
           </ul>
         </div>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">Recorded as {nurse.name}.</p>
+      <p className="mt-3 text-xs text-ink-3">Recorded as {nurse.name}.</p>
     </ModalDialog>
   );
 }
 
+/**
+ * Doses due by patient. A box belongs to one patient: ticking a dose or a box of somebody else starts a new selection,
+ * so one confirmation never covers two people.
+ */
 export function MedicationWorklist({
   doses,
   patients,
@@ -162,153 +155,163 @@ export function MedicationWorklist({
   const due = doses.filter((d) => d.group === "due");
   const later = doses.filter((d) => d.group === "later").length;
   const never = doses.filter((d) => d.group === "not-for-administration");
-  const givable = due.filter((d) => !d.blocked);
   // A dose that was ticked and has since been held or given drops out by itself.
-  const isTicked = (d: DoseRow) => ticked.some((t) => t.key === d.key);
-  const chosen = givable.filter(isTicked);
-  const patientMrn = chosen[0]?.mrn;
-  const ofPatient = givable.filter((d) => d.mrn === patientMrn);
-  const overdue = due.filter((d) => d.dueAt !== null && now > d.dueAt).length;
+  const isTicked = (d: DoseRow) => !d.blocked && ticked.some((t) => t.key === d.key);
+  const chosen = due.filter(isTicked);
+  // Patients in the order of their most urgent dose.
+  const groups = [...new Set(due.map((d) => d.mrn))].map((mrn) => ({
+    mrn,
+    doses: due.filter((d) => d.mrn === mrn),
+  }));
 
   return (
-    <div className="space-y-4">
-      <Panel
-        title={`Medication due (${due.length})`}
-        note={
+    <>
+      <ListBar
+        right={
           <>
-            {overdue > 0 && (
-              <span className="font-semibold text-critical">{overdue} OVERDUE · </span>
+            {chosen.length > 0 && (
+              <span className="text-ink">
+                {listName(patients.get(chosen[0].mrn), chosen[0].mrn)}
+              </span>
             )}
-            Next {DOSE_HORIZON_HOURS} hours{later > 0 && ` · ${later} due later`}
+            <Button
+              size="sm"
+              disabled={!!canGive || chosen.length === 0}
+              title={canGive ?? undefined}
+              onClick={() => setConfirming(chosen)}
+            >
+              Mark given{chosen.length > 0 && ` (${chosen.length})`}
+            </Button>
           </>
         }
-        right={
-          <Button
-            size="sm"
-            disabled={!!canGive || chosen.length === 0}
-            title={canGive ?? undefined}
-            onClick={() => setConfirming(chosen)}
-          >
-            Mark given{chosen.length > 0 && ` (${chosen.length})`}
-          </Button>
-        }
       >
-        {canGive && (
-          <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-            {canGive}
-          </p>
-        )}
-        {due.length === 0 ? (
-          <EmptyState
-            icon={ClipboardCheck}
-            className="m-4"
-            description={`No dose is due in the next ${DOSE_HORIZON_HOURS} hours.`}
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
-                <tr>
-                  <th className={TH}>
-                    {/* Doses are recorded for one patient at a time, so this needs one ticked first. */}
+        {canGive ?? "Doses are recorded for one patient at a time."} Next {DOSE_HORIZON_HOURS} hours
+        {later > 0 && `, ${later} due later`}.
+      </ListBar>
+      {due.length === 0 ? (
+        <Nothing>No dose is due in the next {DOSE_HORIZON_HOURS} hours.</Nothing>
+      ) : (
+        <WorkTable
+          label="Medication due"
+          minWidth="sm:min-w-[720px]"
+          head={
+            <>
+              <th className={cn(TH, "w-8")}>
+                <span className="sr-only">Select</span>
+              </th>
+              <th className={cn(TH, "w-28 sm:w-56")}>Due</th>
+              <th className={TH}>Medication</th>
+              <th className={cn(TH, "hidden sm:table-cell")}>Last given</th>
+              <th className={TH}>Note</th>
+            </>
+          }
+        >
+          {groups.map((g) => {
+            const p = patients.get(g.mrn);
+            const allergies = p
+              ? allergyStatus(
+                  p,
+                  charted.filter((c) => c.mrn === g.mrn),
+                )
+              : null;
+            const givable = g.doses.filter((d) => !d.blocked);
+            return (
+              <Fragment key={g.mrn}>
+                <tr className="bg-surface-2">
+                  <td className={TD}>
                     <input
                       type="checkbox"
-                      aria-label={
-                        patientMrn
-                          ? `Select every dose of ${patientMrn} that can be given`
-                          : "Select a dose first to select every dose of that patient"
-                      }
-                      disabled={!!canGive || !patientMrn}
-                      checked={!!patientMrn && chosen.length === ofPatient.length}
-                      onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
+                      aria-label={`Select every dose of ${g.mrn} that can be given`}
+                      disabled={!!canGive || givable.length === 0}
+                      checked={givable.length > 0 && givable.every(isTicked)}
+                      onChange={(e) => setTicked(e.target.checked ? givable : [])}
                     />
-                  </th>
-                  <th className={TH}>Due</th>
-                  <th className={TH}>Patient</th>
-                  <th className={TH}>Medication</th>
-                  <th className={TH}>State</th>
+                  </td>
+                  <td colSpan={4} className={TD}>
+                    <span className="mr-3 font-semibold">{p?.room ?? "—"}</span>
+                    <PatientLink mrn={g.mrn} name={listName(p, g.mrn)} />
+                    <span className="ml-3 text-xs">
+                      Allergies:{" "}
+                      <span
+                        className={cn(
+                          allergies?.state === "recorded"
+                            ? "font-semibold text-critical"
+                            : allergies?.state !== "none" && "text-warning",
+                        )}
+                      >
+                        {allergies?.text ?? "not read"}
+                      </span>
+                    </span>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {due.map((d) => (
-                  <tr
-                    key={d.key}
-                    className={cn(
-                      "border-b border-border last:border-0",
-                      d.dueAt !== null && now > d.dueAt && "bg-critical-soft",
-                    )}
-                  >
+                {g.doses.map((d) => (
+                  <tr key={d.key}>
                     <td className={TD}>
                       <input
                         type="checkbox"
                         aria-label={`Select ${d.medication} for ${d.mrn}`}
                         disabled={!!canGive || !!d.blocked}
-                        checked={!d.blocked && isTicked(d)}
+                        checked={isTicked(d)}
                         onChange={() => setTicked(toggleDose(chosen, d))}
                       />
                     </td>
                     <td className={TD}>
                       {d.dueAt === null && !d.blocked ? (
-                        <span className="text-xs text-muted-foreground">When needed</span>
+                        <span className="text-ink-2">When needed</span>
                       ) : (
-                        <DueBadge dueAt={d.dueAt} now={now} />
-                      )}
-                      {d.dueAt !== null && (
-                        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                          {formatTime(d.dueAt)}
-                        </div>
+                        <Due at={d.dueAt} now={now} />
                       )}
                     </td>
-                    <PatientCell mrn={d.mrn} patients={patients} />
                     <td className={TD}>
-                      {d.medication}
-                      <div className="text-xs text-muted-foreground">{d.detail}</div>
+                      <span className="font-semibold">{d.medication}</span> {d.detail}
                     </td>
-                    <td className={cn(TD, "text-xs")}>
-                      {d.blocked ?? (d.kind === "first" ? "First dose, verified" : "Repeat dose")}
+                    <td className={cn(TD, "hidden whitespace-nowrap text-ink-2 sm:table-cell")}>
+                      {d.lastGivenAt ? formatCellTime(d.lastGivenAt, now) : "Not yet"}
                     </td>
+                    <td className={TD}>{d.blocked ?? (d.kind === "first" ? "First dose" : "")}</td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+              </Fragment>
+            );
+          })}
+        </WorkTable>
+      )}
 
       {never.length > 0 && (
-        <Panel
-          title={`Not for administration (${never.length})`}
-          note="Held, rejected and home medications cannot be marked given"
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
-                <tr>
-                  <th className={TH}>Patient</th>
-                  <th className={TH}>Medication</th>
-                  <th className={TH}>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {never.map((d) => (
-                  <tr key={d.key} className="border-b border-border last:border-0">
-                    <PatientCell mrn={d.mrn} patients={patients} />
-                    <td className={TD}>
-                      {d.medication}
-                      <div className="text-xs text-muted-foreground">{d.detail}</div>
-                    </td>
-                    <td className={TD}>
-                      <StatusBadge
-                        status={d.blocked?.startsWith("Home") ? "neutral" : "warning"}
-                        label={d.blocked ?? "Not for administration"}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
+        <>
+          <ListBar>
+            <ListTitle>Not for administration ({never.length})</ListTitle>
+            Held, rejected and home medications cannot be marked given.
+          </ListBar>
+          <WorkTable
+            label="Not for administration"
+            head={
+              <>
+                <th className={TH}>Bed</th>
+                <th className={TH}>Patient</th>
+                <th className={TH}>Medication</th>
+                <th className={TH}>Reason</th>
+              </>
+            }
+          >
+            {never.map((d) => (
+              <tr key={d.key}>
+                <PatientCells mrn={d.mrn} patients={patients} />
+                <td className={TD}>
+                  <span className="font-semibold">{d.medication}</span> {d.detail}
+                </td>
+                <td
+                  className={cn(
+                    TD,
+                    !d.blocked?.startsWith("Home") && "font-semibold text-critical",
+                  )}
+                >
+                  {d.blocked ?? "Not for administration"}
+                </td>
+              </tr>
+            ))}
+          </WorkTable>
+        </>
       )}
 
       {confirming && (
@@ -325,9 +328,15 @@ export function MedicationWorklist({
           onDone={onChanged}
         />
       )}
-    </div>
+    </>
   );
 }
+
+/** What waits for a pharmacist: orders on hold, then the unverified ones. */
+export const pharmacyRows = (doses: DoseRow[]) => [
+  ...doses.filter((d) => d.blocked?.startsWith("Held")),
+  ...doses.filter((d) => d.group === "unverified"),
+];
 
 /** Orders waiting for a pharmacist, longest wait first. Verification itself stays on the pharmacy queue. */
 export function PharmacyWorklist({
@@ -339,65 +348,49 @@ export function PharmacyWorklist({
   patients: Patients;
   now: number;
 }) {
-  const held = doses.filter((d) => d.blocked?.startsWith("Held"));
-  const waiting = doses.filter((d) => d.group === "unverified");
-  const rows = [...held, ...waiting];
+  const rows = pharmacyRows(doses);
   return (
-    <Panel
-      title={`Waiting for pharmacy (${rows.length})`}
-      note="Due time is when the first dose should reach the patient"
-      right={
-        <Button asChild size="sm" variant="outline">
-          <Link to="/pharmacy-queue">Open pharmacy queue</Link>
-        </Button>
-      }
-    >
+    <>
+      <ListBar
+        right={
+          <Button asChild size="sm" variant="outline">
+            <Link to="/pharmacy-queue">Open pharmacy queue</Link>
+          </Button>
+        }
+      >
+        The time is when the first dose should reach the patient.
+      </ListBar>
       {rows.length === 0 ? (
-        <EmptyState
-          icon={ClipboardCheck}
-          className="m-4"
-          description="No order is waiting for verification or on safety hold."
-        />
+        <Nothing>No order is waiting for verification or on safety hold.</Nothing>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                <th className={TH}>First dose</th>
-                <th className={TH}>Patient</th>
-                <th className={TH}>Medication</th>
-                <th className={TH}>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((d) => (
-                <tr
-                  key={d.key}
-                  className={cn(
-                    "border-b border-border last:border-0",
-                    d.dueAt !== null && now > d.dueAt && "bg-critical-soft",
-                  )}
-                >
-                  <td className={TD}>
-                    <DueBadge dueAt={d.dueAt} now={now} />
-                  </td>
-                  <PatientCell mrn={d.mrn} patients={patients} />
-                  <td className={TD}>
-                    {d.medication}
-                    <div className="text-xs text-muted-foreground">{d.detail}</div>
-                  </td>
-                  <td className={TD}>
-                    <StatusBadge
-                      status={d.group === "unverified" ? "neutral" : "warning"}
-                      label={d.blocked ?? ""}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <WorkTable
+          label="Waiting for pharmacy"
+          head={
+            <>
+              <th className={TH}>First dose</th>
+              <th className={TH}>Bed</th>
+              <th className={TH}>Patient</th>
+              <th className={TH}>Medication</th>
+              <th className={TH}>Status</th>
+            </>
+          }
+        >
+          {rows.map((d) => (
+            <tr key={d.key}>
+              <td className={TD}>
+                <Due at={d.dueAt} now={now} />
+              </td>
+              <PatientCells mrn={d.mrn} patients={patients} />
+              <td className={TD}>
+                <span className="font-semibold">{d.medication}</span> {d.detail}
+              </td>
+              <td className={cn(TD, d.group !== "unverified" && "font-semibold text-critical")}>
+                {d.blocked}
+              </td>
+            </tr>
+          ))}
+        </WorkTable>
       )}
-    </Panel>
+    </>
   );
 }
