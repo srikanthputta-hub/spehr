@@ -3,7 +3,6 @@ import type { Delta } from "./selectors";
 import { Sparkline } from "./charts/Sparkline";
 import { Tag } from "./ChartCard";
 
-/** Separate from the app's KpiTile, which leaves out sparklines on purpose. */
 export function KpiCard({
   label,
   value,

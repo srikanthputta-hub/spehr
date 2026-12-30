@@ -14,7 +14,6 @@ export function VitalSign({
   vital,
   unit = true,
   short = false,
-  dark = false,
   className,
 }: {
   reading: VitalsReading | null;
@@ -22,7 +21,6 @@ export function VitalSign({
   unit?: boolean;
   /** H or L only, for a narrow column. Bold red still marks a critical value, and a screen reader hears the word. */
   short?: boolean;
-  dark?: boolean;
   className?: string;
 }) {
   const info = VITAL_INFO[vital];
@@ -39,15 +37,7 @@ export function VitalSign({
     <span
       className={cn(
         "tabular-nums",
-        critical
-          ? dark
-            ? "font-extrabold text-red-300"
-            : "font-extrabold text-critical"
-          : text
-            ? dark
-              ? "font-bold text-amber-300"
-              : "font-bold text-warning"
-            : "",
+        critical ? "font-extrabold text-critical" : text ? "font-bold text-warning" : "",
         className,
       )}
       title={`${info.label}: reference ${info.range} ${info.unit}`}

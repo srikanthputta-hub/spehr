@@ -142,7 +142,7 @@ function PhysicianBoard() {
                 Select a patient for the summary and orders. The name opens the chart.
               </span>
             )}
-            <CohortCountsStrip facilityName={facility} variant="pill" />
+            <CohortCountsStrip facilityName={facility} />
           </>
         }
       />

@@ -2,6 +2,7 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { useBasket } from "@/components/orders/basket-store";
 import { OrderBasket } from "@/components/orders/OrderBasket";
 import { formatDate } from "@/lib/format";
+import { listNameOf } from "@/lib/patient-name";
 import type { SignOptions, SignResult } from "@/lib/order-basket";
 import type { OrderPatient } from "@/lib/order-placement";
 
@@ -11,7 +12,8 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   const dob = !chart ? (chartError ? "not read" : "reading…") : formatDate(chart.dob);
   return (
     <p className="mb-2 text-sm text-ink" data-testid="ordered-for">
-      <strong className="font-semibold">{patient.name}</strong> · {patient.mrn} · Born {dob} ·{" "}
+      <strong className="font-semibold">{listNameOf(patient.name)}</strong> · {patient.mrn} · Born{" "}
+      {dob} ·{" "}
       <span className={chart?.hasAllergies ? "font-semibold text-critical" : undefined}>
         Allergies:{" "}
         {chart?.allergies ?? (chartError ? "could not be read, check the chart" : "reading…")}
@@ -37,7 +39,7 @@ export function OrdersDialog({
 }) {
   return (
     <ModalDialog
-      title={`Orders: ${patient.name}`}
+      title={`Orders: ${listNameOf(patient.name)}`}
       description={
         automationEnabled === null
           ? "Unsigned orders are kept when you close this window."

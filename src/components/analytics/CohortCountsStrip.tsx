@@ -8,15 +8,11 @@ import {
   type HighAcuityPatient,
 } from "@/hooks/useCohortCounts";
 import { Button } from "@/components/ui/button";
-import { InfoHint } from "@/components/ui/info-hint";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-
-type Variant = "pill" | "card";
 
 interface Props {
   className?: string;
   facilityName?: string;
-  variant?: Variant;
 }
 
 function patientLabel(p: HighAcuityPatient): string {
@@ -87,27 +83,8 @@ function PatientList({
  * Pass `facilityName` to scope to a single facility; omit for the true
  * network-wide total (only appropriate on the Network Analytics page).
  */
-export default function CohortCountsStrip({
-  className = "",
-  facilityName,
-  variant = "pill",
-}: Props) {
+export default function CohortCountsStrip({ className = "", facilityName }: Props) {
   const tiles = useCohortTiles();
-  if (variant === "card") {
-    return (
-      <>
-        {tiles.map((t) => (
-          <CohortTileView
-            key={t.key}
-            tile={t}
-            className={className}
-            facilityName={facilityName}
-            variant={variant}
-          />
-        ))}
-      </>
-    );
-  }
   return (
     <section
       className={`flex${tiles.length > 1 ? " flex-wrap gap-2" : ""} ${className}`}
@@ -118,23 +95,13 @@ export default function CohortCountsStrip({
       }
     >
       {tiles.map((t) => (
-        <CohortTileView key={t.key} tile={t} facilityName={facilityName} variant={variant} />
+        <CohortTileView key={t.key} tile={t} facilityName={facilityName} />
       ))}
     </section>
   );
 }
 
-function CohortTileView({
-  tile,
-  className = "",
-  facilityName,
-  variant,
-}: {
-  tile: CohortTile;
-  className?: string;
-  facilityName?: string;
-  variant: Variant;
-}) {
+function CohortTileView({ tile, facilityName }: { tile: CohortTile; facilityName?: string }) {
   const { count, patients, loading } = useCohort(tile.valueSetName, facilityName);
   const noun = tile.label.toLowerCase();
   const urgent = cohortIsUrgent(tile.key, count);
@@ -144,36 +111,6 @@ function CohortTileView({
   const list = (
     <PatientList patients={patients} loading={loading} facilityName={facilityName} noun={noun} />
   );
-
-  if (variant === "card") {
-    return (
-      <Popover>
-        <div className={`relative ${className}`}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Currently admitted ${noun} patients — open list`}
-              className="h-full w-full rounded-md border border-line bg-surface p-3 text-left hover:border-line-strong"
-            >
-              <span
-                className={`flex items-center gap-1 text-lg font-semibold tabular-nums ${urgent ? "text-critical" : "text-ink"}`}
-              >
-                {display}
-                <ChevronDown className="h-4 w-4 text-ink-3" aria-hidden />
-              </span>
-              {/* the padding is for the hint, which sits on top: a button must not contain a button */}
-              <span className="block pr-7 text-sm text-ink">Admitted, {noun}</span>
-              <span className="block text-xs text-ink-3">{tile.subtitle}</span>
-            </button>
-          </PopoverTrigger>
-          <InfoHint className="absolute right-3 top-3" text={hintText} />
-        </div>
-        <PopoverContent align="start" className="w-80 p-0">
-          {list}
-        </PopoverContent>
-      </Popover>
-    );
-  }
 
   return (
     <Popover>
