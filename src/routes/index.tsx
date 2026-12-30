@@ -8,6 +8,7 @@ import {
   type SignIn,
   type SignInId,
 } from "@/components/shell/sign-in";
+import { closeAllCharts } from "@/components/shell/open-charts";
 import { moduleSearch } from "@/components/shell/nav-config";
 import { Button } from "@/components/ui/button";
 import { FACILITIES, STAFF_BY_FACILITY, useFacility, type Facility } from "@/lib/facility-context";
@@ -54,6 +55,7 @@ function LoginScreen() {
 
   const logIn = (id: SignInId) => {
     const signIn = signInOf(id);
+    closeAllCharts();
     if (id !== "EHR") setActiveRole(signIn.staff);
     else
       try {
