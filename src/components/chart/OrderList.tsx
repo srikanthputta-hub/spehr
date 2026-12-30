@@ -1,99 +1,156 @@
+import { useState, type ReactNode } from "react";
+import { Plus } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
-import { LabStatusBadge, MedStatusBadge, RadStatusBadge } from "@/components/chart/badges";
+import { MedStatusBadge } from "@/components/chart/badges";
 import { useChart } from "@/components/chart/chart-context";
-import { DataGate } from "@/components/chart/DataGate";
-import { medName, medState } from "@/components/chart/logic/mar";
-import { tdClass, thClass } from "@/components/chart/styles";
+import { DataGate, EmptyLine } from "@/components/chart/DataGate";
+import { medName } from "@/components/chart/logic/mar";
+import {
+  ORDER_KINDS,
+  orderLines,
+  testStatus,
+  type OrderLine,
+} from "@/components/chart/logic/orders";
+import { groupClass, tdClass, thClass } from "@/components/chart/styles";
+import { Section } from "@/components/chart/WidgetHeader";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { ReactNode } from "react";
 
-interface OrderLine {
-  id: string;
-  kind: "Medication" | "Laboratory" | "Imaging";
-  name: string;
-  detail: string;
-  status: ReactNode;
-  at: string | null;
-  by: string | null;
-}
+type Show = "active" | "done" | "all";
+const SHOW: { key: Show; label: string }[] = [
+  { key: "active", label: "Active" },
+  { key: "done", label: "Completed or stopped" },
+  { key: "all", label: "All" },
+];
+const matches = (l: OrderLine, s: Show) => s === "all" || l.open === (s === "active");
 
-/** Every order of the admission with its status, newest first. Values are on the Results tab. */
+/** Every order of the admission by kind, newest first. Values are on the Results tab. */
 export function OrderList() {
-  const { labs, meds, imaging } = useChart();
-  const lines: OrderLine[] = [
-    ...(meds.rows ?? [])
-      .filter((m) => medState(m.status) !== "home")
-      .map((m) => ({
-        id: m.id,
-        kind: "Medication" as const,
-        name: medName(m),
-        detail: [m.dose, m.route, m.frequency].filter(Boolean).join(" · "),
-        status: <MedStatusBadge order={m} />,
-        at: m.created_at,
-        by: m.ordering_physician,
-      })),
-    ...(labs.rows ?? []).map((l) => ({
-      id: l.id,
-      kind: "Laboratory" as const,
-      name: l.test_type ?? "Laboratory test",
-      detail: "",
-      status: <LabStatusBadge status={l.status} />,
-      at: l.ordered_at ?? l.created_at,
-      by: l.ordered_by,
-    })),
-    ...(imaging.rows ?? []).map((i) => ({
-      id: i.id,
-      kind: "Imaging" as const,
-      name: i.exam_type ?? "Imaging",
-      detail: "",
-      status: <RadStatusBadge status={i.status} />,
-      at: i.ordered_at ?? i.created_at,
-      by: i.requested_by,
-    })),
-  ].sort((a, b) => Date.parse(b.at ?? "") - Date.parse(a.at ?? "") || 0);
+  const { labs, meds, imaging, openOrders } = useChart();
+  const [show, setShow] = useState<Show>("active");
+  const lines = orderLines(meds.rows ?? [], labs.rows ?? [], imaging.rows ?? []);
+  const shown = lines.filter((l) => matches(l, show));
   const sources = [labs, meds, imaging];
 
   return (
-    <DataGate
-      data={{
-        rows: sources.some((s) => s.rows === null && !s.error) ? null : lines,
-        error: sources.find((s) => s.error)?.error ?? null,
-        reload: () => sources.forEach((s) => s.reload()),
-      }}
-      what="Some orders"
-      empty="Nothing has been ordered during this admission."
+    <Section
+      id="order-list"
+      title="Orders"
+      actions={
+        <span id="place-orders" className="print:hidden">
+          <Button size="sm" onClick={openOrders}>
+            <Plus aria-hidden /> Place or change orders
+          </Button>
+        </span>
+      }
     >
-      {(rows) => (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px]" data-testid="order-list">
-            <thead>
-              <tr>
-                <th className={thClass}>Order</th>
-                <th className={thClass}>Type</th>
-                <th className={thClass}>Status</th>
-                <th className={thClass}>Ordered</th>
-                <th className={thClass}>By</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.kind}-${r.id}`}>
-                  <td className={tdClass}>
-                    <span className="font-semibold">{r.name}</span>
-                    {r.detail && (
-                      <span className="block text-[12px] text-muted-foreground">{r.detail}</span>
-                    )}
-                  </td>
-                  <td className={tdClass}>{r.kind}</td>
-                  <td className={tdClass}>{r.status}</td>
-                  <td className={cn(tdClass, "whitespace-nowrap")}>{formatDateTime(r.at)}</td>
-                  <td className={tdClass}>{r.by ?? "Not recorded"}</td>
-                </tr>
+      <DataGate
+        data={{
+          rows: sources.some((s) => s.rows === null && !s.error) ? null : lines,
+          error: sources.find((s) => s.error)?.error ?? null,
+          reload: () => sources.forEach((s) => s.reload()),
+        }}
+        what="Some orders"
+        empty="Nothing has been ordered during this admission."
+      >
+        {() => (
+          <>
+            <div
+              role="group"
+              aria-label="Show orders"
+              className="flex flex-wrap gap-1 border-b border-line px-2 py-1 print:hidden"
+            >
+              {SHOW.map((s) => (
+                <Button
+                  key={s.key}
+                  size="sm"
+                  variant={show === s.key ? "default" : "outline"}
+                  aria-pressed={show === s.key}
+                  onClick={() => setShow(s.key)}
+                >
+                  {s.label} {lines.filter((l) => matches(l, s.key)).length}
+                </Button>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </DataGate>
+            </div>
+            {shown.length === 0 ? (
+              <EmptyLine>
+                {show === "active" ? "No active order." : "No order is completed or stopped."}
+              </EmptyLine>
+            ) : (
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Order list">
+                <table className="w-full min-w-[640px]" data-testid="order-list">
+                  <thead>
+                    <tr>
+                      <th className={cn(thClass, "w-1/2")}>Order</th>
+                      <th className={thClass}>Status</th>
+                      <th className={thClass}>Ordered</th>
+                      <th className={thClass}>Ordered by</th>
+                    </tr>
+                  </thead>
+                  {ORDER_KINDS.map(({ kind, title }) => {
+                    const rows = shown.filter((l) => l.kind === kind);
+                    if (rows.length === 0) return null;
+                    return (
+                      <tbody key={kind}>
+                        <tr>
+                          <th colSpan={4} scope="rowgroup" className={groupClass}>
+                            {title}
+                          </th>
+                        </tr>
+                        {rows.map((l) => (
+                          <Line key={l.key} line={l} />
+                        ))}
+                      </tbody>
+                    );
+                  })}
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </DataGate>
+    </Section>
+  );
+}
+
+function Line({ line }: { line: OrderLine }) {
+  let order: ReactNode;
+  let status: ReactNode;
+  if (line.med) {
+    const m = line.med;
+    order = (
+      <>
+        <span className="font-semibold">{medName(m)}</span>{" "}
+        {[m.dose, m.route, m.frequency, m.duration && `for ${m.duration}`]
+          .filter(Boolean)
+          .join(" ") || "Dose not recorded"}
+      </>
+    );
+    status = (
+      <>
+        <MedStatusBadge order={m} />
+        {m.verified_by && (
+          <span className="text-xs text-ink-3"> · verified by {m.verified_by}</span>
+        )}
+      </>
+    );
+  } else if (line.labs) {
+    order = (
+      <span className="font-semibold">
+        {line.labs.map((l) => l.test_type ?? "Laboratory test").join(", ")}
+      </span>
+    );
+    status = testStatus(line.labs[0].status);
+  } else {
+    order = <span className="font-semibold">{line.scan!.exam_type ?? "Imaging"}</span>;
+    status = testStatus(line.scan!.status);
+  }
+  return (
+    <tr className="hover:bg-surface-2">
+      <td className={tdClass}>{order}</td>
+      <td className={cn(tdClass, "text-xs text-ink-2")}>{status}</td>
+      <td className={cn(tdClass, "whitespace-nowrap tabular-nums")}>{formatDateTime(line.at)}</td>
+      <td className={tdClass}>{line.by ?? "Not recorded"}</td>
+    </tr>
   );
 }

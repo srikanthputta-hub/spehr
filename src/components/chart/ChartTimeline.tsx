@@ -13,7 +13,9 @@ import {
   filterEvents,
   type EventType,
 } from "@/components/chart/logic/timeline";
-import { Card } from "@/components/chart/WidgetHeader";
+import { criticalText, groupClass, tdClass } from "@/components/chart/styles";
+import { Section } from "@/components/chart/WidgetHeader";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Everything that happened, newest first, by day. Choosing types narrows the list; none chosen shows all. */
@@ -46,33 +48,31 @@ export function ChartTimeline() {
     });
 
   return (
-    <Card id="timeline" title="Timeline">
-      <div role="group" aria-label="Show event types" className="flex flex-wrap gap-1.5 px-3 pt-2">
+    <Section id="timeline" title="Timeline">
+      <div
+        role="group"
+        aria-label="Show event types"
+        className="flex flex-wrap gap-1 border-b border-line px-2 py-1 print:hidden"
+      >
+        <Button
+          size="sm"
+          variant={types.size === 0 ? "default" : "outline"}
+          aria-pressed={types.size === 0}
+          onClick={() => setTypes(new Set())}
+        >
+          All {events.length}
+        </Button>
         {EVENT_TYPES.map((t) => (
-          <button
+          <Button
             key={t}
-            type="button"
+            size="sm"
+            variant={types.has(t) ? "default" : "outline"}
             aria-pressed={types.has(t)}
             onClick={() => toggle(t)}
-            className={cn(
-              "h-7 rounded-full border border-border px-2.5 text-[12px] font-semibold",
-              types.has(t)
-                ? "bg-primary text-primary-foreground"
-                : "bg-card text-foreground hover:bg-muted",
-            )}
           >
             {t} {counts[t]}
-          </button>
+          </Button>
         ))}
-        {types.size > 0 && (
-          <button
-            type="button"
-            onClick={() => setTypes(new Set())}
-            className="h-7 px-1 text-[12px] font-semibold underline underline-offset-2"
-          >
-            Show all
-          </button>
-        )}
       </div>
       {failed.length > 0 && (
         <div className="p-2">
@@ -83,49 +83,45 @@ export function ChartTimeline() {
         </div>
       )}
       {!ready ? (
-        <div className="p-3">
+        <div className="p-2">
           <CardSkeleton lines={4} />
         </div>
       ) : shown.length === 0 ? (
         <EmptyLine>No events of this type.</EmptyLine>
       ) : (
-        <div className="px-3 pb-3" data-testid="chart-timeline">
+        <table className="w-full" data-testid="chart-timeline" aria-label="Timeline">
           {days.map((d) => (
-            <section key={d} aria-label={d}>
-              <h3 className="mt-3 border-b border-border pb-1 text-[12px] font-semibold">{d}</h3>
-              <ol>
-                {shown
-                  .filter((e) => formatDate(e.at, { empty: "Time not recorded" }) === d)
-                  .map((e) => (
-                    <li
-                      key={e.id}
-                      data-type={e.type}
-                      className="grid grid-cols-[72px_1fr] gap-x-2 border-b border-border/60 py-1.5 text-[13px] sm:grid-cols-[80px_110px_1fr]"
-                    >
-                      <span className="tabular-nums text-muted-foreground">
-                        {formatTime(e.at, { empty: "" })}
-                      </span>
-                      <span className="text-muted-foreground">{e.type}</span>
-                      <span className="col-start-2 min-w-0 sm:col-start-3">
-                        <span className="font-semibold">{e.title}</span>{" "}
-                        {e.critical && e.type === "Alert" ? (
-                          <span className="text-[12px] font-bold">Awaiting review</span>
-                        ) : (
-                          e.critical && <FlagText flag="critical" />
-                        )}
-                        {e.detail && (
-                          <span className="block text-[12px] text-muted-foreground">
-                            {e.detail}
-                          </span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-              </ol>
-            </section>
+            <tbody key={d}>
+              <tr>
+                <th colSpan={3} scope="rowgroup" className={groupClass}>
+                  {d}
+                </th>
+              </tr>
+              {shown
+                .filter((e) => formatDate(e.at, { empty: "Time not recorded" }) === d)
+                .map((e) => (
+                  <tr key={e.id} data-type={e.type}>
+                    <td className={cn(tdClass, "w-20 whitespace-nowrap align-top tabular-nums")}>
+                      {formatTime(e.at, { empty: "" })}
+                    </td>
+                    <td className={cn(tdClass, "w-28 align-top text-ink-2 max-sm:hidden")}>
+                      {e.type}
+                    </td>
+                    <td className={tdClass}>
+                      <span className="font-semibold">{e.title}</span>{" "}
+                      {e.critical && e.type === "Alert" ? (
+                        <span className={cn("text-xs", criticalText)}>Awaiting review</span>
+                      ) : (
+                        e.critical && <FlagText flag="critical" />
+                      )}{" "}
+                      {e.detail && <span className="text-ink-2">{e.detail}</span>}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
           ))}
-        </div>
+        </table>
       )}
-    </Card>
+    </Section>
   );
 }

@@ -1,6 +1,7 @@
 /** Open work for one patient, from what is already in the chart. Pure. */
 import { criticalDueAt, firstDoseDue, orderStage, type CriticalResult } from "@/lib/worklists";
 import { dosesFor, medName, nextDue, orderState, statusText } from "./mar";
+import { testStatus } from "./orders";
 import type { AlertRow, GivenDoseRow, LabRow, MedOrderRow, RadRow } from "../types";
 
 export interface ChartTask {
@@ -92,7 +93,7 @@ export function buildTasks(input: {
       out.push({
         id: `lab-${l.id}`,
         title: `Result pending: ${l.test_type ?? "laboratory test"}`,
-        detail: l.status ?? "Ordered",
+        detail: testStatus(l.status),
         due: null,
         urgent: false,
         anchor: "order-list",
@@ -102,7 +103,7 @@ export function buildTasks(input: {
       out.push({
         id: `rad-${i.id}`,
         title: `Report pending: ${i.exam_type ?? "imaging"}`,
-        detail: i.status ?? "Ordered",
+        detail: testStatus(i.status),
         due: null,
         urgent: false,
         anchor: "imaging",
