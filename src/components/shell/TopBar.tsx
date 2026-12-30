@@ -1,3 +1,4 @@
+import seal from "@/assets/spehr-seal-small.webp";
 import { useEffect, useState } from "react";
 import { ChevronDown, CircleUserRound, DoorOpen, LogOut, Menu, Search } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -84,6 +85,16 @@ function FacilityItems({ value, onChange }: { value: Facility; onChange: (f: Fac
   );
 }
 
+/** "Dr. Robert Patel" and "Sarah Jenkins, RN" are RP and SJ. */
+const initials = (name: string) =>
+  name
+    .replace(/,.*$/, "")
+    .replace(/^Dr\.?\s+/, "")
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2);
+
 const THEMES: [ThemeChoice, string][] = [
   ["system", "Match device"],
   ["light", "Light"],
@@ -97,14 +108,18 @@ function UserMenu() {
   const navigate = useNavigate();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        data-testid="user-menu"
-        aria-label={`Signed in as ${staffName}, ${role.label}, ${facility}. Change role or theme`}
-        className={cn(BAR_BUTTON, "text-left")}
-      >
-        <CircleUserRound className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="truncate font-semibold max-sm:hidden">{staffName}</span>
-        <span className="truncate opacity-85 max-lg:hidden">{role.label}</span>
+      <DropdownMenuTrigger data-testid="user-menu" className={cn(BAR_BUTTON, "text-left")}>
+        <span
+          aria-hidden
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-fill text-2xs font-bold"
+        >
+          {initials(staffName)}
+        </span>
+        {/* The name is read from what the button shows; what does not fit stays in it for a screen reader. */}
+        <span className="sr-only">Signed in as </span>
+        <span className="truncate font-semibold max-sm:sr-only">{staffName}</span>{" "}
+        <span className="truncate opacity-85 max-lg:sr-only">{role.label}</span>
+        <span className="sr-only"> at {facility}. Change role or theme</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -182,8 +197,15 @@ export function TopBar({ navOpen, onToggle }: { navOpen: boolean; onToggle: () =
       <Link
         {...moduleLink(home)}
         aria-label={`SPEHR home: ${home.label}`}
-        className="flex h-8 shrink-0 items-center rounded-md px-2 text-sm font-bold hover:bg-white/15"
+        className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-sm font-bold hover:bg-white/15"
       >
+        <img
+          src={seal}
+          alt=""
+          width={96}
+          height={96}
+          className="h-7 w-7 rounded-full ring-1 ring-white/30"
+        />
         SPEHR
       </Link>
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-bar-line max-sm:hidden" />
@@ -192,12 +214,13 @@ export function TopBar({ navOpen, onToggle }: { navOpen: boolean; onToggle: () =
         type="button"
         onClick={() => setPaletteOpen(true)}
         aria-keyshortcuts="Control+K Meta+K /"
-        aria-label="Search patients and pages"
         className="ml-auto flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-md border border-white/35 bg-white/10 px-2 text-xs hover:bg-white/20 sm:w-64 lg:mx-auto lg:w-80"
       >
         <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span className="hidden flex-1 truncate text-left sm:block">Find patient or page</span>
-        <kbd className="hidden font-sans text-2xs opacity-85 lg:block">Ctrl K</kbd>
+        <span className="flex-1 truncate text-left max-sm:sr-only">Find patient or page</span>
+        <kbd aria-hidden className="hidden font-sans text-2xs opacity-85 lg:block">
+          Ctrl K
+        </kbd>
       </button>
       <span className="px-1.5">
         <UtcClock />

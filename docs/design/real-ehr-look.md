@@ -29,12 +29,19 @@ audits, kept in `docs/design/real-ehr/`:
 | Frame                      | Application bar 40 px, tabs of open work 28 px, page bar 36 px, navigation 200 or 48 px. On a chart the patient column, 240 px, replaces the navigation; below 1024 px and on paper the patient banner does |
 | Density                    | Rows 28 px (one line) or 40 px (two lines). First row of a list no lower than 200 px                                                                                                                        |
 | Type                       | One family. 11, 12, 13, 16 and 20 px only. Sentence case                                                                                                                                                    |
-| Colour                     | One petrol blue for actions and selection. Red and amber only for clinical severity, always with a word or H / L                                                                                            |
+| Colour                     | Midnight navy bar and verdigris for actions and selection, both from the S Group seal. Red and amber only for clinical severity, always with a word or H / L                                                |
 | Names                      | "Anderson, Julia", then age and sex, then MRN, in that order everywhere                                                                                                                                     |
 | Times                      | "21:58" today, "20 Dec 21:58" before; the clock in the bar names the zone once                                                                                                                              |
 | Unknown is not none        | "Not recorded" for allergies, code status and assessments that nobody entered                                                                                                                               |
 | Words                      | Verify, Sign, Collect, Discontinue. No product, engine or database words                                                                                                                                    |
 | Drug, dose, result, status | Never cut off                                                                                                                                                                                               |
+
+## What stays SPEHR's own
+
+The layout follows what hospital systems have in common; the identity does not. The S Group seal is in the application
+bar and large on the login screen with "Empowering your health"; midnight navy and verdigris come from it; chart actions
+keep their icons and the signed-in person their initials. Nothing on screen claims a certification or a security state
+that the simulation does not have.
 
 ## Order of work
 
