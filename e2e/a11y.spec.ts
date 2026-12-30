@@ -27,6 +27,12 @@ const SCREENS = {
   pharmacy: "/pharmacy-queue",
   finance: "/finance-board",
   analytics: "/analytics",
+  "analytics-visuals": "/analytics?view=visuals",
+  "admin-controls": "/system-admin",
+  "admin-users": "/system-admin?tab=users",
+  "admin-audit": "/system-admin?tab=audit",
+  "admin-fhir": "/system-admin?tab=fhir_interop",
+  dictionary: "/system-admin?tab=dictionary",
 };
 
 for (const [name, path] of Object.entries(SCREENS)) {

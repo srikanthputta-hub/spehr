@@ -43,50 +43,53 @@ export function PacketTimeline({ packet }: { packet: VsacPacket }) {
       aria-labelledby="packet-timeline-heading"
       data-testid="packet-timeline"
       data-field="timeline"
-      className="rounded-lg border border-slate-200 bg-white p-4"
+      className="border-b border-line bg-surface"
     >
-      <h3 id="packet-timeline-heading" className="text-sm font-semibold text-slate-900">
+      <h3
+        id="packet-timeline-heading"
+        className="border-b border-line bg-surface-3 px-3 py-1 text-sm font-semibold text-ink"
+      >
         Event timeline
       </h3>
-      <p className="text-xs text-slate-500">
+      <p className="px-3 py-1 text-xs text-ink-3">
         Append-only audit trail and recorded decisions for this packet, newest first. The names
         shown are claimed identities: this app has no sign-in.
       </p>
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="px-3 py-1.5 text-sm text-critical">
           Could not load the timeline: {error}
         </p>
       ) : events === null ? (
-        <p role="status" className="mt-2 text-sm text-slate-500">
+        <p role="status" className="px-3 py-1.5 text-sm text-ink-3">
           Loading timeline…
         </p>
       ) : events.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-500 italic">No events recorded yet.</p>
+        <p className="px-3 py-1.5 text-sm text-ink-3">No events recorded yet.</p>
       ) : (
-        <ol className="mt-2 space-y-2">
+        <ol className="border-t border-line">
           {events.map((e) => (
             <li
               key={e.key}
               data-testid="timeline-event"
               data-operation={e.operation}
-              className="rounded-md border border-slate-100 bg-slate-50/60 p-2 text-sm"
+              className="border-b border-line px-3 py-1 text-sm last:border-b-0"
             >
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-ink">
                   {OPERATION_LABELS[e.operation] ?? e.operation}
                 </span>
-                <span className="text-xs text-slate-600">by {e.actor || "unknown"}</span>
-                <time className="text-xs text-slate-500" dateTime={e.at}>
+                <span className="text-xs text-ink-2">by {e.actor || "unknown"}</span>
+                <time className="text-xs text-ink-3" dateTime={e.at}>
                   {formatWhen(e.at)}
                 </time>
               </div>
-              {e.summary && <p className="mt-0.5 break-words text-slate-800">{e.summary}</p>}
+              {e.summary && <p className="break-words text-ink-2">{e.summary}</p>}
               {e.detail &&
               typeof e.detail === "object" &&
               Object.keys(e.detail as object).length > 0 ? (
-                <details className="mt-0.5">
-                  <summary className="cursor-pointer text-xs text-slate-500">Details</summary>
-                  <pre className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-700">
+                <details>
+                  <summary className="cursor-pointer text-xs text-ink-3">Details</summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-words text-xs text-ink-2">
                     {JSON.stringify(e.detail, null, 2)}
                   </pre>
                 </details>

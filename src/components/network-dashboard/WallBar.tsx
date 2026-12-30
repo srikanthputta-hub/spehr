@@ -161,17 +161,17 @@ export function WallBar({
     };
   }, []);
 
-  const square = `${toolbarButton} w-8 justify-center !px-0`;
+  const square = `${toolbarButton} w-7 !px-0`;
   return (
-    <div ref={bar} className="sticky top-0 z-30 -mx-4 mb-3 bg-nd-bg px-4 pt-3 sm:-mx-6 sm:px-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2.5">
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+    <div ref={bar} className="sticky top-0 z-30 bg-nd-card px-3 pt-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1.5">
+        <h1 className="text-lg font-semibold">{title}</h1>
         <span className="text-xs text-nd-ink-2">{scope}</span>
         <span className="text-xs text-nd-ink-2" role="status">
           {status}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <span className="mr-2 text-xl font-semibold tabular-nums">
+          <span className="mr-2 text-lg font-semibold tabular-nums">
             {clock} <span className="text-xs font-medium text-nd-ink-2">UTC</span>
           </span>
           <button
@@ -180,20 +180,16 @@ export function WallBar({
             aria-label="Previous page"
             onClick={() => go(-1)}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden />
+            <ChevronLeft aria-hidden />
           </button>
           <span className="text-xs tabular-nums text-nd-ink-2">
             {index + 1} of {count}
           </span>
           <button type="button" className={square} aria-label="Next page" onClick={() => go(1)}>
-            <ChevronRight className="h-4 w-4" aria-hidden />
+            <ChevronRight aria-hidden />
           </button>
           <button type="button" className={toolbarButton} onClick={() => setPaused(!paused)}>
-            {paused ? (
-              <Play className="h-[15px] w-[15px]" aria-hidden />
-            ) : (
-              <Pause className="h-[15px] w-[15px]" aria-hidden />
-            )}
+            {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
             {paused ? "Resume" : "Pause"}
           </button>
           <select
@@ -203,7 +199,7 @@ export function WallBar({
               setSeconds(Number(e.target.value));
               writeStored(INTERVAL_KEY, e.target.value);
             }}
-            className="h-8 rounded-md border border-nd-line bg-nd-card px-2 text-[12.5px] font-medium"
+            className="h-7 rounded border border-input bg-nd-card px-2 text-xs font-medium"
           >
             {INTERVALS.map((s) => (
               <option key={s} value={s}>
@@ -214,7 +210,7 @@ export function WallBar({
             ))}
           </select>
           <button ref={exit} type="button" className={toolbarButton} onClick={onExit}>
-            <Minimize2 className="h-[15px] w-[15px]" aria-hidden />
+            <Minimize2 aria-hidden />
             Exit
           </button>
         </div>

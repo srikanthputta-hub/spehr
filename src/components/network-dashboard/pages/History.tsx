@@ -51,7 +51,7 @@ export function History(p: HistoryPageProps) {
         h.points.length ? (
           <Body {...p} h={h} />
         ) : (
-          <div className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center">
+          <div className="border border-nd-line bg-nd-card px-6 py-14 text-center">
             <p className="text-base font-semibold">No history recorded yet</p>
             <p className="mx-auto mt-1 max-w-md text-nd-ink-2">
               A snapshot is taken every hour, two minutes past. The 24-hour window shows live
@@ -96,12 +96,7 @@ function Body({ h, filters: f, dims, dispatch }: HistoryPageProps & { h: History
     delta: (k, good) => {
       const d = historyDelta(h, f, k);
       if (d === null) return `No earlier ${h.days} days to compare`;
-      const tone =
-        !good || d === 0
-          ? "text-nd-ink"
-          : d > 0 === (good === "up")
-            ? "text-nd-good"
-            : "text-nd-act";
+      const tone = good && d !== 0 && d > 0 !== (good === "up") ? "text-nd-watch" : "";
       return (
         <>
           <span className={`font-semibold ${tone}`}>
@@ -117,7 +112,7 @@ function Body({ h, filters: f, dims, dispatch }: HistoryPageProps & { h: History
   const { kpis, charts } = PAGE[f.page](s);
   return (
     <>
-      <div className="mb-3 text-xs text-nd-ink-2">
+      <div className="mb-2 text-xs text-nd-ink-2">
         <p>
           {stamp(h.from!)} to {stamp(h.to!)} UTC,{" "}
           {h.step === 1 ? "by the hour" : h.step === 24 ? "by UTC day" : `by ${h.step} hours`}, from
@@ -125,15 +120,18 @@ function Body({ h, filters: f, dims, dispatch }: HistoryPageProps & { h: History
           {(f.dept || f.payer) && " Department and payer filters do not apply to history."}
         </p>
         {notes.length > 0 && (
-          <p role="status" className="mt-1.5 rounded-md bg-warning-soft px-3 py-1.5 text-nd-watch">
+          <p
+            role="status"
+            className="mt-1.5 border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-nd-ink"
+          >
             {notes.join(" ")}
           </p>
         )}
       </div>
       {f.view === "visuals" ? (
-        <div className="grid grid-cols-12 gap-3">{charts}</div>
+        <div className="grid grid-cols-12 gap-2">{charts}</div>
       ) : (
-        <div className="grid grid-cols-12 gap-3">
+        <div className="grid grid-cols-12 gap-2">
           {kpis}
           <FacilityTable rows={all} page={f.page} span={s.span} row={facilityRows(f, dispatch)} />
           <TableGrid>{charts}</TableGrid>

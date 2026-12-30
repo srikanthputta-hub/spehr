@@ -1,473 +1,443 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Download, Activity } from "lucide-react";
-import { runPopulationQuery, getCodedKeywordSuggestions } from "@/lib/auto-api.functions";
-import { supabase } from "@/integrations/supabase/client";
+import { EmptyState } from "@/components/common/EmptyState";
+import { InlineError } from "@/components/common/InlineError";
+import { Button } from "@/components/ui/button";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { InfoHint } from "@/components/ui/info-hint";
+import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
+import { getCodedKeywordSuggestions, runPopulationQuery } from "@/lib/auto-api.functions";
 import { FACILITY_NAMES, facilityOptionLabel } from "@/lib/facility-specialties";
-
-const FACILITIES = FACILITY_NAMES;
+import { formatCellTime, formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Field, NativeSelect } from "./admin-ui";
 
 const WINDOWS = [
   { label: "Last 6h", hours: 6 },
   { label: "Last 12h", hours: 12 },
   { label: "Last 24h", hours: 24 },
+  { label: "Last 7 days", hours: 24 * 7 },
 ];
 
 type CodeSystem = "SNOMED" | "ICD10" | "LOINC" | "RXNORM";
-const CODE_SYSTEMS: Array<{ value: CodeSystem; label: string }> = [
-  { value: "SNOMED", label: "SNOMED CT" },
-  { value: "ICD10", label: "ICD-10" },
-  { value: "LOINC", label: "LOINC" },
-  { value: "RXNORM", label: "RxNorm" },
+const CODE_SYSTEMS: { value: CodeSystem; label: string; example: string }[] = [
+  { value: "SNOMED", label: "SNOMED CT", example: "chest pain, sepsis" },
+  { value: "ICD10", label: "ICD-10", example: "pneumonia" },
+  { value: "LOINC", label: "LOINC", example: "lactate, troponin" },
+  { value: "RXNORM", label: "RxNorm", example: "aspirin, metformin" },
+];
+/** Without a keyword or a value set the query reads this many admissions at most. */
+const OPEN_LIMIT = 500;
+
+type Result = Awaited<ReturnType<typeof runPopulationQuery>>;
+type Suggestion = { code: string; display: string; count: number };
+type CohortRow = {
+  mrn: string;
+  name: string | null;
+  age: number | null;
+  gender: string | null;
+  facility_name: string | null;
+  chief_complaint: string | null;
+  admission_time: string | null;
+};
+
+const COLUMNS: DataTableColumn<CohortRow>[] = [
+  {
+    id: "mrn",
+    header: "MRN",
+    value: (r) => r.mrn,
+    cell: (r) => (
+      <Link to="/patient/$mrn" params={{ mrn: r.mrn }} className="text-teal hover:underline">
+        {r.mrn}
+      </Link>
+    ),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "name",
+    header: "Patient",
+    value: (r) => r.name ?? "Name not recorded",
+    className: "font-semibold text-ink",
+  },
+  { id: "age", header: "Age", align: "right", value: (r) => r.age, text: ageText, cell: ageText },
+  { id: "gender", header: "Sex", value: (r) => r.gender ?? "Not recorded" },
+  { id: "facility", header: "Facility", value: (r) => r.facility_name ?? "Not recorded" },
+  {
+    id: "complaint",
+    header: "Reason for admission",
+    value: (r) => r.chief_complaint ?? "Not recorded",
+    className: "min-w-56",
+  },
+  {
+    id: "admitted",
+    header: "Admitted",
+    value: (r) => r.admission_time,
+    text: (r) => formatDateTime(r.admission_time),
+    cell: (r) => formatCellTime(r.admission_time),
+    className: "whitespace-nowrap",
+  },
 ];
 
+function ageText(r: CohortRow) {
+  return r.age == null ? "Not recorded" : String(r.age);
+}
+
+const chip = (on: boolean) =>
+  cn(
+    "h-7 rounded-md border border-input bg-surface px-2 text-xs text-ink-2 hover:bg-surface-3",
+    on && "border-teal bg-teal-soft font-semibold text-ink",
+  );
+
+/** Finds the patients who have a code: by keyword in one code system, or by any code of a published value set. */
 export function PopulationHealth() {
   const run = useServerFn(runPopulationQuery);
-  const suggest = useServerFn(getCodedKeywordSuggestions);
   const [codeSystem, setCodeSystem] = useState<CodeSystem>("SNOMED");
   const [keyword, setKeyword] = useState("");
-  const [suggestions, setSuggestions] = useState<
-    Array<{ code: string; display: string; count: number }>
-  >([]);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [suggestLoading, setSuggestLoading] = useState(false);
-  const suggestTimer = useRef<number | null>(null);
-  const suggestReq = useRef(0);
   const [facilities, setFacilities] = useState<string[]>([]);
   const [windowHours, setWindowHours] = useState(24 * 7);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [valueSetId, setValueSetId] = useState("");
+  const { sets, failed: setsFailed } = usePublishedSets();
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<(Result & { capped: boolean }) | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [valueSetId, setValueSetId] = useState<string>("");
-  const [valueSets, setValueSets] = useState<
-    Array<{ id: string; name: string; codes_count: number }>
-  >([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from("custom_value_sets")
-        .select("id, name, codes")
-        .eq("status", "published")
-        .order("name", { ascending: true });
-      if (cancelled || !data) return;
-      setValueSets(
-        (data as any[]).map((v) => ({
-          id: v.id,
-          name: v.name,
-          codes_count: Array.isArray(v.codes) ? v.codes.length : 0,
-        })),
-      );
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (suggestTimer.current) window.clearTimeout(suggestTimer.current);
-    const term = keyword.trim();
-    if (term.length < 2) {
-      setSuggestions([]);
-      setSuggestOpen(false);
-      return;
-    }
-    suggestTimer.current = window.setTimeout(async () => {
-      const id = ++suggestReq.current;
-      setSuggestLoading(true);
-      try {
-        const r = await suggest({ data: { system: codeSystem, query: term } });
-        if (id !== suggestReq.current) return;
-        setSuggestions(r.items);
-        setSuggestOpen(true);
-      } finally {
-        if (id === suggestReq.current) setSuggestLoading(false);
-      }
-    }, 250);
-    return () => {
-      if (suggestTimer.current) window.clearTimeout(suggestTimer.current);
-    };
-  }, [keyword, codeSystem, suggest]);
-
-  const toggleFac = (f: string) =>
-    setFacilities((p) => (p.includes(f) ? p.filter((x) => x !== f) : [...p, f]));
+  const ranged = Boolean(fromDate || toDate);
 
   const submit = async () => {
     setLoading(true);
     setError(null);
+    const since = ranged
+      ? fromDate && new Date(`${fromDate}T00:00:00.000Z`).toISOString()
+      : new Date(Date.now() - windowHours * 3_600_000).toISOString();
+    const until = toDate && new Date(`${toDate}T23:59:59.999Z`).toISOString();
     try {
-      const useRange = Boolean(fromDate || toDate);
-      const since = useRange
-        ? fromDate
-          ? new Date(fromDate + "T00:00:00.000Z").toISOString()
-          : undefined
-        : windowHours > 0
-          ? new Date(Date.now() - windowHours * 3600_000).toISOString()
-          : undefined;
-      const until =
-        useRange && toDate ? new Date(toDate + "T23:59:59.999Z").toISOString() : undefined;
       const r = await run({
         data: {
           code_system: keyword.trim() ? codeSystem : undefined,
           keyword: keyword.trim() || undefined,
           facilities: facilities.length > 0 ? facilities : undefined,
-          since_iso: since,
-          until_iso: until,
+          since_iso: since || undefined,
+          until_iso: until || undefined,
           value_set_id: valueSetId || undefined,
         },
       });
-      setResult(r);
+      setResult({ ...r, capped: !keyword.trim() && !valueSetId && r.total >= OPEN_LIMIT });
     } catch (e) {
-      // Previously uncaught: the server function's rejection surfaced only
-      // as an "Uncaught (in promise)" console error, with the button's
-      // spinner just stopping and nothing else happening on screen. Any
-      // failure here — the Supabase env-var guard in auto-api.functions.ts,
-      // a network error, or anything else runPopulationQuery can throw —
-      // is now shown to the user instead of silently disappearing.
-      const message = e instanceof Error ? e.message : String(e);
-      setError(message);
+      setError(e instanceof Error ? e.message : String(e));
       setResult(null);
     } finally {
       setLoading(false);
     }
   };
-
-  const exportCsv = () => {
-    if (!result?.rows) return;
-    const headers = [
-      "mrn",
-      "name",
-      "age",
-      "gender",
-      "facility_name",
-      "chief_complaint",
-      "admission_time",
-    ];
-    const rows = [headers.join(",")];
-    for (const r of result.rows) {
-      rows.push(headers.map((h) => JSON.stringify(r[h] ?? "")).join(","));
-    }
-    const blob = new Blob([rows.join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `population-cohort-${Date.now()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const clearDates = () => {
+    setFromDate("");
+    setToDate("");
   };
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-        <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-navy-ink" />
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-              AUTO ADMIN · Population Health
-            </div>
-            <div className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1">
-              Cohort Query (Multi-Terminology + Facility Filter)
-              <InfoHint text="Choose a code system (SNOMED CT for conditions, ICD-10 for billing diagnoses, LOINC for lab tests, or RxNorm for medications), then type a keyword — the field autosuggests real coded terms actually present in the database for that system, each with its code and patient count. Alternatively, filter by a published value set instead of a single code. Results are scoped to the selected facilities and time window (as fine as the last 6 hours, since this environment's clinical data only spans about 36 hours)." />
-            </div>
-          </div>
-        </div>
+    <section aria-labelledby="cohort-query" className="border-t border-line-strong bg-surface">
+      <div className="flex items-center gap-1 border-b border-line bg-surface-3 px-3 py-1">
+        <h2 id="cohort-query" className="text-sm font-semibold text-ink">
+          Cohort query
+        </h2>
+        <InfoHint text="Choose a code system and type a keyword: the list offers the terms that patients here really have, each with its code and number of records. Or choose a published value set, which finds every patient with any of its codes. The result keeps to the chosen facilities and times." />
       </div>
-      <div className="p-5 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-[160px_1fr] gap-3">
-          <label className="text-[11px]">
-            <span className="font-semibold uppercase tracking-wider text-slate-500">
-              Code System
-            </span>
-            <select
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 px-3 py-2">
+        <Field label="Code system">
+          {(id) => (
+            <NativeSelect
+              id={id}
               value={codeSystem}
-              onChange={(e) => {
-                setCodeSystem(e.target.value as CodeSystem);
-                setSuggestions([]);
-                setSuggestOpen(false);
-              }}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+              onChange={(e) => setCodeSystem(e.target.value as CodeSystem)}
             >
               {CODE_SYSTEMS.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-[11px] relative">
-            <span className="font-semibold uppercase tracking-wider text-slate-500 inline-flex items-center gap-1">
-              Keyword
-              <InfoHint text="Type to see live coded terms actually present in the database for the selected system. Each suggestion shows its code and the number of records using it. Click one to fill the field with the exact display text." />
-            </span>
-            <div className="relative">
-              <input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                onFocus={() => suggestions.length > 0 && setSuggestOpen(true)}
-                onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
-                placeholder={
-                  codeSystem === "SNOMED"
-                    ? "e.g. chest pain, sepsis"
-                    : codeSystem === "ICD10"
-                      ? "e.g. pneumonia"
-                      : codeSystem === "LOINC"
-                        ? "e.g. lactate, troponin"
-                        : "e.g. aspirin, metformin"
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-              />
-              {suggestLoading && (
-                <Loader2 className="absolute right-2 top-3 h-4 w-4 animate-spin text-slate-400" />
-              )}
-              {suggestOpen && suggestions.length > 0 && (
-                <div className="absolute z-30 mt-1 w-full max-h-64 overflow-auto rounded-md border border-slate-200 bg-white shadow-lg">
-                  {suggestions.map((s) => (
-                    <button
-                      key={s.code + s.display}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setKeyword(s.display);
-                        setSuggestOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-slate-50 border-b border-slate-100 last:border-0"
-                    >
-                      <span className="truncate">
-                        <span className="font-mono text-slate-500">{s.code}</span>
-                        <span className="mx-1 text-slate-400">·</span>
-                        <span className="text-slate-900">{s.display}</span>
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-500 flex-shrink-0">
-                        ({s.count.toLocaleString()})
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </label>
-        </div>
-        <label className="text-[11px] block">
-          <span className="font-semibold uppercase tracking-wider text-slate-500">
-            Filter by published value set
-          </span>
-          <select
-            value={valueSetId}
-            onChange={(e) => setValueSetId(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
-          >
-            <option value="">None — use keyword search</option>
-            {valueSets.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} ({v.codes_count} codes)
-              </option>
-            ))}
-          </select>
-        </label>
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-            Facilities
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {FACILITIES.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => toggleFac(f)}
-                title={facilityOptionLabel(f)}
-                className={`text-[11px] px-2 py-1 rounded border ${facilities.includes(f) ? "bg-navy text-white border-navy-ink" : "bg-white text-slate-700 border-slate-300"}`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-            Time window
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {WINDOWS.map((w) => (
-              <button
-                key={w.label}
-                type="button"
-                onClick={() => {
-                  setWindowHours(w.hours);
-                  setFromDate("");
-                  setToDate("");
-                }}
-                className={`text-[11px] px-2 py-1 rounded border ${!fromDate && !toDate && windowHours === w.hours ? "bg-teal-fill text-white border-teal-fill" : "bg-white text-slate-700 border-slate-300"}`}
-              >
-                {w.label}
-              </button>
-            ))}
-            <span className="mx-1 text-[11px] text-slate-400">or</span>
-            <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
-              From
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1 text-[11px]"
-              />
-            </label>
-            <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
-              To
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1 text-[11px]"
-              />
-            </label>
-            {(fromDate || toDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFromDate("");
-                  setToDate("");
-                }}
-                className="text-[11px] px-2 py-1 rounded border border-slate-300 bg-white text-slate-600"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={submit}
-            className="inline-flex items-center gap-2 rounded-md bg-navy px-4 py-2 text-sm text-white disabled:opacity-60"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Activity className="h-4 w-4" />
-            )}
-            Run Cohort Query
-          </button>
-          {result && (
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm"
+            </NativeSelect>
+          )}
+        </Field>
+        <Field label="Keyword">
+          {(id) => (
+            <KeywordInput id={id} system={codeSystem} value={keyword} onChange={setKeyword} />
+          )}
+        </Field>
+        <Field
+          label="Filter by published value set"
+          hint={setsFailed ? "The value sets could not be read." : undefined}
+        >
+          {(id) => (
+            <NativeSelect
+              id={id}
+              className="w-72"
+              value={valueSetId}
+              onChange={(e) => setValueSetId(e.target.value)}
             >
-              <Download className="h-4 w-4" /> Export CSV
+              <option value="">None, use the keyword</option>
+              {sets.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} ({v.codes} codes)
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+        <div role="group" aria-label="Facilities" className="flex flex-wrap gap-1">
+          {FACILITY_NAMES.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={facilities.includes(f)}
+              title={facilityOptionLabel(f)}
+              onClick={() =>
+                setFacilities((all) => (all.includes(f) ? all.filter((x) => x !== f) : [...all, f]))
+              }
+              className={chip(facilities.includes(f))}
+            >
+              {f}
             </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Time window" className="flex flex-wrap items-center gap-1">
+          {WINDOWS.map((w) => (
+            <button
+              key={w.hours}
+              type="button"
+              aria-pressed={!ranged && windowHours === w.hours}
+              onClick={() => {
+                setWindowHours(w.hours);
+                clearDates();
+              }}
+              className={chip(!ranged && windowHours === w.hours)}
+            >
+              {w.label}
+            </button>
+          ))}
+          <DateField label="From" value={fromDate} onChange={setFromDate} />
+          <DateField label="To" value={toDate} onChange={setToDate} />
+          {ranged && (
+            <Button size="sm" variant="ghost" onClick={clearDates}>
+              Clear
+            </Button>
           )}
         </div>
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            Query failed: {error}
-          </div>
-        )}
-
-        {result && (
-          <div className="border-t border-slate-100 pt-3 space-y-2">
-            <div className="flex gap-6 text-[12px]">
-              <div>
-                <span className="text-slate-500">Cohort size:</span>{" "}
-                <span className="font-mono font-bold text-slate-900">{result.total}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">Avg age:</span>{" "}
-                <span className="font-mono">{result.avg_age}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">Gender:</span>{" "}
-                {Object.entries(result.gender_distribution as Record<string, number>).map(
-                  ([g, n]) => (
-                    <span key={g} className="font-mono mr-2">
-                      {g}={n}
-                    </span>
-                  ),
-                )}
-              </div>
-            </div>
-            {(result.top_loinc?.length > 0 ||
-              result.top_snomed?.length > 0 ||
-              result.top_rxnorm?.length > 0) && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {result.top_loinc?.length > 0 && (
-                  <div className="rounded-md border border-slate-200 bg-slate-50/60 p-2">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Top LOINC matches
-                    </div>
-                    <ul className="text-[11px] space-y-0.5">
-                      {result.top_loinc.map((x: any) => (
-                        <li key={x.label} className="flex justify-between gap-2">
-                          <span className="truncate">{x.label}</span>
-                          <span className="font-mono text-slate-500">{x.count}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {result.top_snomed?.length > 0 && (
-                  <div className="rounded-md border border-slate-200 bg-slate-50/60 p-2">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Top SNOMED / ICD-10 matches
-                    </div>
-                    <ul className="text-[11px] space-y-0.5">
-                      {result.top_snomed.map((x: any) => (
-                        <li key={x.label} className="flex justify-between gap-2">
-                          <span className="truncate">{x.label}</span>
-                          <span className="font-mono text-slate-500">{x.count}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {result.top_rxnorm?.length > 0 && (
-                  <div className="rounded-md border border-slate-200 bg-slate-50/60 p-2">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Top RxNorm matches
-                    </div>
-                    <ul className="text-[11px] space-y-0.5">
-                      {result.top_rxnorm.map((x: any) => (
-                        <li key={x.label} className="flex justify-between gap-2">
-                          <span className="truncate">{x.label}</span>
-                          <span className="font-mono text-slate-500">{x.count}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="max-h-96 overflow-auto border border-slate-200 rounded">
-              <table className="w-full text-[11px]">
-                <thead className="bg-slate-50 sticky top-0">
-                  <tr>
-                    <th className="text-left px-2 py-1.5">MRN</th>
-                    <th className="text-left px-2 py-1.5">Name</th>
-                    <th className="text-left px-2 py-1.5">Age</th>
-                    <th className="text-left px-2 py-1.5">Facility</th>
-                    <th className="text-left px-2 py-1.5">Chief Complaint</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(result.rows ?? []).map((r: any) => (
-                    <tr key={r.mrn}>
-                      <td className="px-2 py-1 font-mono">{r.mrn}</td>
-                      <td className="px-2 py-1">{r.name}</td>
-                      <td className="px-2 py-1">{r.age ?? "—"}</td>
-                      <td className="px-2 py-1">{r.facility_name}</td>
-                      <td className="px-2 py-1">{r.chief_complaint ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        <Button size="sm" disabled={loading} onClick={() => void submit()}>
+          {loading ? "Running…" : "Run cohort query"}
+        </Button>
       </div>
+      {error && (
+        <div className="px-3 pb-2">
+          <InlineError message={`Query failed: ${error}`} />
+        </div>
+      )}
+      {result && <CohortResult result={result} />}
+    </section>
+  );
+}
+
+function CohortResult({ result }: { result: Result & { capped: boolean } }) {
+  const top = [
+    ["Laboratory tests (LOINC)", result.top_loinc],
+    ["Conditions (SNOMED CT or ICD-10)", result.top_snomed],
+    ["Medications (RxNorm)", result.top_rxnorm],
+  ] as const;
+  return (
+    <div className="border-t border-line">
+      {result.incomplete && (
+        <p role="alert" className="border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-sm">
+          Part of the record could not be read, so patients may be missing from this result.
+        </p>
+      )}
+      <dl className="flex flex-wrap gap-x-6 px-3 py-1.5 text-sm [&_dd]:inline [&_dd]:font-semibold [&_dd]:text-ink [&_dt]:mr-1 [&_dt]:inline [&_dt]:text-ink-2">
+        <div>
+          <dt>Patients</dt>
+          <dd>
+            {result.total}
+            {result.capped && ", the newest only"}
+          </dd>
+        </div>
+        <div>
+          <dt>Mean age</dt>
+          <dd>{result.avg_age || "Not known"}</dd>
+        </div>
+        <div>
+          <dt>Sex</dt>
+          <dd>
+            {Object.entries(result.gender_distribution)
+              .map(([g, n]) => `${n} ${g}`)
+              .join(", ") || "Not known"}
+          </dd>
+        </div>
+      </dl>
+      <div className="flex flex-wrap border-t border-line empty:hidden">
+        {top
+          .filter(([, codes]) => codes.length > 0)
+          .map(([title, codes]) => (
+            <div
+              key={title}
+              className="min-w-72 flex-1 border-r border-line px-3 py-1.5 last:border-r-0"
+            >
+              <h3 className="text-xs font-semibold text-ink-2">{title}</h3>
+              <ul className="text-sm">
+                {codes.map((c) => (
+                  <li key={c.label} className="flex justify-between gap-2">
+                    <span className="min-w-0 break-words">{c.label}</span>
+                    <span className="tabular-nums text-ink-2">{c.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </div>
+      <DataTable
+        id="population-cohort"
+        label="Patients in the cohort"
+        columns={COLUMNS}
+        rows={result.rows as CohortRow[]}
+        rowKey={(r) => r.mrn}
+        csvName="population-cohort"
+        toolbar={
+          result.total > result.rows.length && (
+            <span className="text-xs text-ink-2">
+              First {result.rows.length} of {result.total}
+            </span>
+          )
+        }
+        empty={<EmptyState className="border-0" description="No patient matches this query." />}
+        scrollClassName="max-h-96"
+      />
     </div>
   );
+}
+
+function DateField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="ml-1 inline-flex items-center gap-1 text-xs text-ink-2">
+      {label}
+      <Input
+        type="date"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-7 w-34 px-1.5 text-xs"
+      />
+    </label>
+  );
+}
+
+/** A keyword field that offers the coded terms patients really have. */
+function KeywordInput({
+  id,
+  system,
+  value,
+  onChange,
+}: {
+  id: string;
+  system: CodeSystem;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const suggest = useServerFn(getCodedKeywordSuggestions);
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const [open, setOpen] = useState(false);
+  const request = useRef(0);
+
+  useEffect(() => {
+    const term = value.trim();
+    const mine = ++request.current;
+    setItems([]);
+    if (term.length < 2) return setOpen(false);
+    const timer = window.setTimeout(() => {
+      suggest({ data: { system, query: term } })
+        .then((r) => {
+          if (mine !== request.current) return;
+          setItems(r.items);
+          setOpen(true);
+        })
+        .catch((e) => console.error("[PopulationHealth] no suggestions:", e));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [value, system, suggest]);
+
+  return (
+    <div
+      className="relative"
+      onKeyDown={(e: KeyboardEvent) => e.key === "Escape" && setOpen(false)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+    >
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setOpen(items.length > 0)}
+        placeholder={`For example ${CODE_SYSTEMS.find((s) => s.value === system)!.example}`}
+        autoComplete="off"
+        className="h-7 w-72 max-w-full"
+      />
+      {open && items.length > 0 && (
+        <ul
+          aria-label="Terms in the record"
+          className="absolute z-30 max-h-64 w-96 max-w-[80vw] overflow-auto rounded border border-line-strong bg-surface shadow-md"
+        >
+          {items.map((s) => (
+            <li key={s.code + s.display}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(s.display);
+                  setOpen(false);
+                }}
+                className="flex w-full gap-2 px-2 py-1 text-left text-sm hover:bg-teal-soft"
+              >
+                <span className="shrink-0 tabular-nums text-ink-2">{s.code}</span>
+                <span className="min-w-0 flex-1 break-words">{s.display}</span>
+                <span className="shrink-0 tabular-nums text-ink-3">
+                  {s.count.toLocaleString("en-US")}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function usePublishedSets() {
+  const [sets, setSets] = useState<{ id: string; name: string; codes: number }[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let left = false;
+    void supabase
+      .from("custom_value_sets")
+      .select("id, name, codes")
+      .eq("status", "published")
+      .order("name", { ascending: true })
+      .then(({ data, error }) => {
+        if (left) return;
+        setFailed(!!error);
+        setSets(
+          (data ?? []).map((v) => ({
+            id: v.id,
+            name: v.name,
+            codes: Array.isArray(v.codes) ? v.codes.length : 0,
+          })),
+        );
+      });
+    return () => {
+      left = true;
+    };
+  }, []);
+  return { sets, failed };
 }

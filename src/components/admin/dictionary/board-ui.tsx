@@ -1,61 +1,27 @@
 import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 
 /**
- * Layout pieces for the Auto Terminologist board: a collapsible card, a summary tile and a "show more" helper.
- * Presentation only. Section content stays in the DOM when a card is collapsed.
+ * Layout of the Auto Terminologist board: a line of counts, then one list under the other. A closed list keeps its rows
+ * on the page, so that an agent reading the page still finds them.
  */
 
-export type Tone = "slate" | "amber" | "rose" | "sky" | "emerald";
-
-const TILE_TONE: Record<Tone, string> = {
-  slate: "border-slate-200 bg-white text-slate-900",
-  amber: "border-amber-300 bg-amber-50 text-amber-950",
-  rose: "border-rose-300 bg-rose-50 text-rose-950",
-  sky: "border-sky-300 bg-sky-50 text-sky-950",
-  emerald: "border-emerald-300 bg-emerald-50 text-emerald-950",
-};
-
-const PILL_TONE: Record<Tone, string> = {
-  slate: "bg-slate-100 text-slate-700",
-  amber: "bg-amber-100 text-amber-900",
-  rose: "bg-rose-100 text-rose-900",
-  sky: "bg-sky-100 text-sky-900",
-  emerald: "bg-emerald-100 text-emerald-900",
-};
-
-/** A count badge: "0" is quiet grey, anything else takes the section's tone. */
-export function CountPill({ n, tone }: { n: number | null; tone: Tone }) {
-  return (
-    <span
-      className={`inline-flex min-w-[1.75rem] items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold ${
-        n ? PILL_TONE[tone] : "bg-slate-100 text-slate-500"
-      }`}
-    >
-      {n ?? "…"}
-    </span>
-  );
-}
-
-/**
- * One collapsible card with a consistent header: title, count, one-line hint. Keeps `data-testid` and `data-count`
- * on the card so existing selectors and agents still find the list.
- */
+/** One list of the board: its name and count on a bar, a line on what it holds, and its rows. */
 export function BoardSection({
   id,
   testId,
   count,
   title,
   hint,
-  tone = "slate",
   defaultOpen = true,
   children,
 }: {
   id: string;
   testId: string;
+  /** Null while it is not known. */
   count: number | null;
   title: string;
   hint: string;
-  tone?: Tone;
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
@@ -65,39 +31,34 @@ export function BoardSection({
       data-testid={testId}
       data-count={count ?? 0}
       open={defaultOpen}
-      className="group scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm"
+      className="group scroll-mt-24 border-b border-line bg-surface"
     >
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-5 py-3.5 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-        <span
-          aria-hidden="true"
-          className="text-xs text-slate-400 transition-transform group-open:rotate-90"
-        >
-          ▶
-        </span>
-        <h2 className="text-base font-semibold text-navy-ink">{title}</h2>
-        <CountPill n={count} tone={tone} />
-        <span className="min-w-[12rem] flex-1 text-xs text-slate-500">{hint}</span>
+      <summary className="flex min-h-7 cursor-pointer list-none flex-wrap items-center gap-x-2 border-b border-line bg-surface-3 px-2 py-0.5 hover:bg-surface-4 [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="h-3.5 w-3.5 shrink-0 text-ink-3 group-open:rotate-90"
+          aria-hidden
+        />
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
+        <span className="text-sm font-semibold tabular-nums text-ink-2">{count ?? "…"}</span>
+        <span className="min-w-0 basis-48 grow text-xs text-ink-3">{hint}</span>
       </summary>
-      <div className="border-t border-slate-100 px-5 pb-4 pt-1">{children}</div>
+      {children}
     </details>
   );
 }
 
-/** A summary tile that jumps to its section (opening it first if it is collapsed). */
+/** A count that jumps to its list, and opens the list first if it is closed. */
 export function SummaryTile({
   targetId,
   label,
   count,
   hint,
-  tone,
 }: {
   targetId: string;
   label: string;
   count: number | null;
   hint: string;
-  tone: Tone;
 }) {
-  const active = !!count;
   return (
     <a
       href={`#${targetId}`}
@@ -107,15 +68,15 @@ export function SummaryTile({
         if (!el) return;
         e.preventDefault();
         if (el instanceof HTMLDetailsElement) el.open = true;
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        el.scrollIntoView({ block: "start" });
       }}
-      className={`block rounded-xl border px-4 py-3 transition-shadow hover:shadow-md ${
-        active ? TILE_TONE[tone] : TILE_TONE.slate
-      }`}
+      className="grid grid-cols-[1fr_auto] gap-x-2 px-3 py-1.5 hover:bg-teal-soft"
     >
-      <div className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</div>
-      <div className="mt-0.5 text-2xl font-bold leading-none">{count ?? "…"}</div>
-      <div className="mt-1 text-xs opacity-80">{hint}</div>
+      <div className="text-xs font-semibold text-ink-2">{label}</div>
+      <div className="row-span-2 self-center text-lg font-semibold tabular-nums text-ink">
+        {count ?? "…"}
+      </div>
+      <div className="text-xs text-ink-3">{hint}</div>
     </a>
   );
 }
@@ -147,18 +108,22 @@ export function ShowMore({
     <button
       type="button"
       onClick={toggle}
-      className="mt-2 rounded-md px-1 py-0.5 text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+      className="cursor-pointer px-3 py-1.5 text-xs font-semibold text-teal underline-offset-2 hover:underline"
     >
       {all ? "Show fewer" : `Show all (${hidden} more ${noun})`}
     </button>
   );
 }
 
-/** The quiet line shown when a section has nothing in it. */
+/** The quiet line shown when a list has nothing in it. */
 export function EmptyNote({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <p className="py-3 text-sm text-slate-500" data-testid={testId}>
+    <p className="px-3 py-2 text-sm text-ink-3" data-testid={testId}>
       {children}
     </p>
   );
 }
+
+/** One row of a board list: what it is on the left, what can be done with it on the right. */
+export const rowCls =
+  "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-3 py-1.5 text-sm last:border-b-0 hover:bg-teal-soft";

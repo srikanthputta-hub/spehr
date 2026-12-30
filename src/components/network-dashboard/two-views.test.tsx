@@ -62,8 +62,6 @@ const html = (f: Partial<Filters>, props: Partial<ViewProps> = {}) =>
       history={{ data: fixtureHistory7 }}
       dims={{ data: fixtureDims }}
       patients={patients}
-      theme="light"
-      onTheme={noop}
       {...props}
     />,
   );
@@ -171,7 +169,7 @@ describe("two dashboards", () => {
   });
   it("shows charts on the wall whatever view it was opened from", () => {
     const out = html({ page: "flow" }, { wall: { root: null, zoom: 1, onExit: noop } });
-    expect(out).toContain("City General Infirmary: 19 occupied");
+    expect(out).toContain("City General Infirmary 19 of 20 occupied");
     expect(out).not.toMatch(/data-opens|Key figures|Dashboard view/);
   });
   it("lists the patients past target discharge by name, on Capacity and flow only", () => {

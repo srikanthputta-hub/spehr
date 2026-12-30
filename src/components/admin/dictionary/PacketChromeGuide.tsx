@@ -1,4 +1,3 @@
-import { Bot } from "lucide-react";
 import { CHROME_RULES, CHROME_STEPS, chromePrompt } from "@/lib/vsac-chrome-guide";
 import { CopyButton } from "@/components/admin/dictionary/packet-ui";
 
@@ -16,15 +15,14 @@ export function PacketChromeGuide() {
     <details
       data-testid="chrome-guide"
       data-field="chrome_guide"
-      className="rounded-lg border border-sky-200 bg-sky-50/60 p-4"
+      className="border-b border-line bg-surface"
     >
-      <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-sky-900">
-        <Bot className="h-4 w-4" aria-hidden />
+      <summary className="cursor-pointer bg-surface-3 px-3 py-1 text-sm font-semibold text-ink">
         Using this with Claude in Chrome
       </summary>
-      <div className="mt-3 space-y-4 text-sm text-slate-800">
+      <div className="space-y-3 px-3 py-2 text-sm text-ink-2">
         <div>
-          <h4 className="font-semibold">Steps</h4>
+          <h4 className="font-semibold text-ink">Steps</h4>
           <ol className="mt-1 list-decimal space-y-1 pl-5" data-testid="chrome-steps">
             {CHROME_STEPS.map((s) => (
               <li key={s} className="break-words">
@@ -34,7 +32,7 @@ export function PacketChromeGuide() {
           </ol>
         </div>
         <div>
-          <h4 className="font-semibold text-red-800">Rules</h4>
+          <h4 className="font-semibold text-ink">Rules</h4>
           <ul className="mt-1 list-disc space-y-1 pl-5" data-testid="chrome-rules">
             {CHROME_RULES.map((r) => (
               <li key={r} className="break-words">
