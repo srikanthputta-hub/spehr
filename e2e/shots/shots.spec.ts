@@ -1,5 +1,6 @@
 import { test as base } from "../fixtures";
-import { open } from "../helpers";
+import type { Locator, Page } from "@playwright/test";
+import { chartTool, open } from "../helpers";
 import { fillCensus } from "./census";
 
 /**
@@ -10,13 +11,28 @@ const RICH = "/patient/MRN-100002";
 const SCREENS: [name: string, path: string, role?: string][] = [
   ["gateway", "/"],
   ["nursing-board", "/nursing-board", "RN"],
-  ["worklists", "/worklists", "RN"],
+  ...["critical", "medication", "shift", "tasks", "pharmacy", "handoff"].map(
+    (s) => [`worklists-${s}`, `/worklists?tab=${s}`, "RN"] as [string, string, string],
+  ),
   ["tasks", "/tasks", "RN"],
   ["physician-board", "/physician-board", "MD"],
+  ["physician-patient", "/physician-board", "MD"],
+  ["physician-orders", "/physician-board", "MD"],
+  ["order-dialog", RICH, "MD"],
   ["chart-summary", RICH, "MD"],
-  ...["laboratory", "vitals", "mar", "order-list", "provider-notes"].map(
-    (s) => [`chart-${s}`, `${RICH}#${s}`, "MD"] as [string, string, string],
-  ),
+  ...[
+    "laboratory",
+    "vitals",
+    "imaging",
+    "microbiology",
+    "mar",
+    "order-list",
+    "provider-notes",
+    "nursing",
+    "problems",
+    "timeline",
+    "demographics",
+  ].map((s) => [`chart-${s}`, `${RICH}#${s}`, "MD"] as [string, string, string]),
   ["admissions-home", "/admissions-board", "Reception"],
   ...["admit", "roster", "scheduling", "beds"].map(
     (s) =>
@@ -35,6 +51,30 @@ const SCREENS: [name: string, path: string, role?: string][] = [
   ),
   ["admin-controls", "/system-admin", "EHR"],
 ];
+/** What a person does before the picture, for screens that start with nothing selected. */
+const FIRST: Record<string, (page: Page) => Promise<void>> = {
+  "physician-patient": async (page) => {
+    await page.getByRole("table", { name: "My patients" }).getByText("MRN-100002").click();
+  },
+  "physician-orders": async (page) => {
+    const pane = page.getByRole("region", { name: /MRN-100002/ });
+    await page.getByRole("table", { name: "My patients" }).getByText("MRN-100002").click();
+    await pane.getByRole("button", { name: /^Orders/ }).click();
+    await addOrders(page, pane);
+  },
+  "order-dialog": async (page) => {
+    await chartTool(page, "Orders").click();
+    await addOrders(page, page.getByRole("dialog", { name: /Orders/ }));
+  },
+};
+async function addOrders(page: Page, box: Locator) {
+  for (const name of ["ampicillin", "magnesium", "chest"]) {
+    await box.getByRole("combobox", { name: "Search orders" }).fill(name);
+    await page.clock.runFor(400);
+    await box.getByRole("option").first().click();
+  }
+  await page.clock.runFor(1500);
+}
 const SIZES = { desktop: [1440, 900], phone: [390, 844] } as const;
 const only = new RegExp(process.env.SHOTS_ONLY ?? ".");
 /** 2 for pictures people will look at. */
@@ -61,6 +101,8 @@ for (const [name, path, role] of SCREENS) {
     // Some screens never stop asking, so this is a limit, not a condition.
     await page.waitForLoadState("networkidle", { timeout: 2500 }).catch(() => {});
     await page.clock.runFor(1500);
+    await FIRST[name]?.(page);
+    await page.clock.runFor(500);
     await page.evaluate(() => document.fonts.ready);
     for (const [size, [width, height]] of Object.entries(SIZES)) {
       await page.setViewportSize({ width, height });

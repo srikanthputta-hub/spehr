@@ -104,6 +104,8 @@ export function useBoardAlerts(
     severityOf,
     safetyMrns,
     tasksOf: (mrn: string) => rules?.byMrn.get(mrn)?.tasks ?? [],
+    /** Critical results of a patient that nobody has acknowledged. */
+    criticalsOf: (mrn: string) => criticals.data?.filter((c) => c.mrn === mrn) ?? [],
     /** What the board says when some alerts could not be read, or null. */
     problem: missing.length
       ? `Could not read: ${missing.join(", ")}. The alerts below may be incomplete.`

@@ -26,7 +26,7 @@ export interface DueState {
 }
 
 export function dueState(dueAt: number, now: number): DueState {
-  if (now > dueAt) return { overdue: true, label: `OVERDUE by ${durationText(now - dueAt)}` };
+  if (now > dueAt) return { overdue: true, label: `Overdue by ${durationText(now - dueAt)}` };
   const left = dueAt - now;
   return { overdue: false, label: left < MINUTE ? "Due now" : `Due in ${durationText(left)}` };
 }
@@ -67,10 +67,12 @@ export function criticalCounts(results: CriticalResult[], now: number) {
 }
 
 const NUMBER = /\d+(?:\.\d+)?/g;
+/** A value on its own: the 40 of "CO2 40 mmol/L", not the 2 that belongs to the name of the test. */
+const VALUE = /(?:^|\s)[<>=-]*(\d+(?:\.\d+)?)(?=$|[\s*%/])/;
 
 /**
  * What is wrong with a read-back, or null. The point of reading back is catching a misheard value, so a laboratory
- * read-back must repeat the value; an imaging one must say what was found.
+ * read-back must repeat every value; an imaging one must say what was found.
  */
 export function readBackProblem(
   r: Pick<CriticalResult, "result_kind" | "result_text">,
@@ -80,12 +82,17 @@ export function readBackProblem(
   if (!said) return "Enter the read-back.";
   if (r.result_kind === "imaging")
     return said.split(/\s+/).length < 3 ? "Repeat the finding in the read-back." : null;
-  const value = (r.result_text ?? "").trim();
-  const number = value.match(NUMBER)?.[0];
-  const matches = number
-    ? (said.match(NUMBER) ?? []).some((n) => Number(n) === Number(number))
-    : said.toLowerCase().includes(value.toLowerCase());
-  return matches ? null : `The read-back must repeat the value (${value}).`;
+  // A panel lists its critical values with commas between them.
+  const missing = (r.result_text ?? "")
+    .trim()
+    .split(/,\s+/)
+    .filter((value) => {
+      const number = value.match(VALUE)?.[1];
+      return number
+        ? !(said.match(NUMBER) ?? []).some((n) => Number(n) === Number(number))
+        : !said.toLowerCase().includes(value.toLowerCase());
+    });
+  return missing.length ? `The read-back must repeat the value (${missing.join(", ")}).` : null;
 }
 
 /* ------------------------------------------------ medication ------------------------------------------------ */
@@ -210,6 +217,9 @@ export interface DoseRow {
   status: string;
   kind: "first" | "repeat";
   dueAt: number | null;
+  /** The last dose recorded, and how many there were. */
+  lastGivenAt: number | null;
+  givenCount: number;
   /** Why it cannot be given now, or null. */
   blocked: string | null;
   /** Not a dose to give at all: held, rejected, a home medication, or not verified yet. */
@@ -262,6 +272,8 @@ export function buildDoses(
       medication: name,
       detail: [o.dose, o.route, o.frequency].filter(Boolean).join(" · "),
       status: o.status ?? "",
+      lastGivenAt: null,
+      givenCount: 0,
     };
 
     if (stage === "given") {
@@ -276,6 +288,8 @@ export function buildDoses(
           key: `${o.id}:next`,
           kind: "repeat",
           dueAt: null,
+          lastGivenAt: last || null,
+          givenCount: count,
           blocked: schedule
             ? "The time of the last dose is not recorded; check the chart"
             : "The frequency is not one this list can time; check the chart",
@@ -290,6 +304,8 @@ export function buildDoses(
         key: `${o.id}:${dueAt}`,
         kind: "repeat",
         dueAt,
+        lastGivenAt: last,
+        givenCount: count,
         blocked: alert
           ? "Safety alert open or upheld"
           : now < dueAt - EARLY_DOSE_MINUTES * MINUTE

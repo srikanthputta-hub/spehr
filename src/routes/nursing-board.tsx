@@ -18,7 +18,7 @@ import { allergyStatus, type ChartedAllergy } from "@/lib/allergies";
 import { codeStatus } from "@/lib/code-status";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
@@ -33,6 +33,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { worstSeverity } from "@/lib/clinical-alert";
 import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
 import { lastVitals, type VitalsPatient } from "@/lib/vitals";
+import { useChartMarkers } from "@/hooks/useChartMarkers";
 import { useVitalsClock } from "@/hooks/useVitals";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { nursingTaskCell } from "../../supabase/functions/_shared/operations-uses";
@@ -147,7 +148,7 @@ function Dashboard() {
   const [showOnlyMedsDue, setShowOnlyMedsDue] = useState(false);
   const [bedBoardOpen, setBedBoardOpen] = useState(false);
   const [bedCounts, setBedCounts] = useState<{ available: number; total: number } | null>(null);
-  const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
+  const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number | null>(null);
   // Codes per admitted patient (patients.snomed_codes); conditions are read by useBoardAlerts.
   const [codeRows, setCodeRows] = useState<Array<{ mrn: string; snomed_codes: string[] | null }>>(
     [],
@@ -180,7 +181,7 @@ function Dashboard() {
         .select("mrn", { count: "exact", head: true })
         .eq("facility_name", facility)
         .eq("status", "Admitted");
-      if (!cancelled) setAdmittedFacilityCount(count ?? 0);
+      if (!cancelled && count !== null) setAdmittedFacilityCount(count);
     };
     load();
     const ch = supabase
@@ -210,6 +211,10 @@ function Dashboard() {
   }, [facility]);
 
   const alerts = useBoardAlerts(facility, codeRows, vitalsNow);
+  const markers = useChartMarkers(
+    codeRows.map((p) => p.mrn),
+    vitalsNow,
+  );
 
   useEffect(() => {
     if (!ready) return;
@@ -235,7 +240,7 @@ function Dashboard() {
             .not("current_patient_mrn", "is", null);
           return { data: res.data, error: res.error };
         },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
       if (cancelled) return;
       if (bedErr) {
@@ -269,7 +274,7 @@ function Dashboard() {
               .in("mrn", mrns);
             return { data: res.data, error: res.error };
           },
-          { data: [], error: null },
+          { data: null, error: DATABASE_TIMEOUT },
         ),
         // No answer stays null: an allergy list that was not read must not look like an empty one.
         fetchWithTimeout<{ data: (ChartedAllergy & { mrn: string | null })[] | null }>(
@@ -501,7 +506,9 @@ function Dashboard() {
       <BoardHeader
         title="Status Board"
         subtitle={`${nurse.ward} · ${
-          loading ? "Loading vital signs…" : `${admittedFacilityCount} patients`
+          loading || admittedFacilityCount === null
+            ? "Loading vital signs…"
+            : `${admittedFacilityCount} patients`
         }`}
         actions={
           <>
@@ -523,9 +530,9 @@ function Dashboard() {
         }
       />
       <CriticalResultsBadge facility={facility} />
-      {alerts.problem && (
+      {(alerts.problem || markers.problem) && (
         <div className="border-b border-line bg-surface px-3 py-1">
-          <InlineError message={alerts.problem} />
+          <InlineError message={[alerts.problem, markers.problem].filter(Boolean).join(" ")} />
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1">
@@ -572,6 +579,8 @@ function Dashboard() {
                   : []),
                 ...alertsFor(boardPatient(p)),
               ],
+              markers: markers.markersOf(p.mrn),
+              criticals: alerts.criticalsOf(p.mrn),
               due: tasks.length ? (
                 <span title={tasks.map((t) => `${t.label}, ${t.dueHint}`).join("\n")}>
                   {nursingTaskCell(tasks)}

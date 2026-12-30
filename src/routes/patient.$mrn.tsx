@@ -251,7 +251,7 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
                 onDischarge={actions.openDischarge}
                 onSign={() =>
                   pendingStore.get().length === 0
-                    ? toast.info("No unsigned changes — make an edit and click Save first")
+                    ? toast.info("No unsigned changes. Make an edit and choose Save draft first")
                     : setSignOpen(true)
                 }
                 onWorkload={() => setWorkloadOpen(true)}

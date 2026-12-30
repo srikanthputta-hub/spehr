@@ -1,16 +1,11 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { CheckCircle2 } from "lucide-react";
-import { EmptyState } from "@/components/common/EmptyState";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { severityRowVariants } from "@/components/common/SeverityRow";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useLiveRead, useOpenCriticals } from "@/hooks/useWorklists";
-import { formatDateTime } from "@/lib/format";
+import { useLiveRead, type LiveRead } from "@/hooks/useWorklists";
+import { formatCellTime, formatDateTime } from "@/lib/format";
 import {
   acknowledgeCritical,
   loadRecentAcks,
@@ -25,7 +20,17 @@ import {
   type CriticalResult,
 } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, LiveSection, Panel, TD, TH } from "./parts";
+import {
+  Due,
+  ListBar,
+  ListTitle,
+  LiveSection,
+  Nothing,
+  PatientLink,
+  TD,
+  TH,
+  WorkTable,
+} from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 const ACTIONS = [
@@ -78,7 +83,14 @@ export function AcknowledgeDialog({
   return (
     <ModalDialog
       title="Acknowledge with read-back"
-      description={`${result.patient_name}, ${result.mrn}, room ${result.room ?? "—"}`}
+      description={[
+        result.patient_name,
+        result.mrn,
+        `room ${result.room ?? "—"}`,
+        result.department,
+      ]
+        .filter(Boolean)
+        .join(", ")}
       size="lg"
       onClose={onClose}
       onSubmit={(e) => {
@@ -97,10 +109,10 @@ export function AcknowledgeDialog({
       }
     >
       <div className="space-y-4">
-        <div className="rounded-md border border-critical/40 bg-critical-soft px-3 py-2">
-          <div className="text-xs font-semibold text-critical">CRITICAL · {result.test_name}</div>
-          <div className="text-base font-semibold text-foreground">{result.result_text}</div>
-          <div className="text-xs text-muted-foreground">
+        <div className="border-l-[3px] border-l-critical bg-critical-soft px-3 py-1.5">
+          <div className="text-xs font-semibold text-critical">Critical: {result.test_name}</div>
+          <div className="text-lg font-semibold text-ink">{result.result_text}</div>
+          <div className="text-xs text-ink-2">
             {result.reference_range ? `Reference ${result.reference_range} · ` : ""}
             Reported {formatDateTime(result.resulted_at)}
           </div>
@@ -118,7 +130,7 @@ export function AcknowledgeDialog({
           />
           <p
             id="ack-readback-note"
-            className={cn("text-xs", tried && problem ? "text-critical" : "text-muted-foreground")}
+            className={cn("text-xs", tried && problem ? "text-critical" : "text-ink-3")}
           >
             {tried && problem
               ? problem
@@ -146,7 +158,7 @@ export function AcknowledgeDialog({
             <p className="text-xs text-critical">Enter the action taken.</p>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-ink-3">
           Recorded as {actor.name} ({actor.role}) with the server's time.
         </p>
       </div>
@@ -154,99 +166,92 @@ export function AcknowledgeDialog({
   );
 }
 
+/** Left out on a phone, where the time, the patient and the value must fit; the dialog has them all. */
+const WIDE = "hidden sm:table-cell";
+
 export function CriticalTable({
+  label = "Critical results",
   results,
   now,
   onAcknowledge,
 }: {
+  label?: string;
   results: CriticalResult[];
   now: number;
   onAcknowledge: (r: CriticalResult) => void;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead className="border-b border-border bg-muted/50">
-          <tr>
-            <th className={TH}>Time left</th>
-            <th className={TH}>Patient</th>
-            <th className={TH}>Result</th>
-            <th className={TH}>Reported</th>
-            <th className={cn(TH, "text-right")}>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {results.map((r) => {
-            const overdue = now > criticalDueAt(r);
-            return (
-              <tr
-                key={`${r.result_kind}:${r.result_id}`}
-                className={cn(
-                  "border-b border-border last:border-0",
-                  overdue && "bg-critical-soft",
-                )}
-              >
-                <td
-                  className={cn(
-                    TD,
-                    severityRowVariants({ severity: overdue ? "critical" : "warning" }),
-                  )}
-                >
-                  <DueBadge dueAt={criticalDueAt(r)} now={now} />
-                </td>
-                <td className={TD}>
-                  <Link
-                    to="/patient/$mrn"
-                    params={{ mrn: r.mrn }}
-                    className="font-semibold text-foreground underline-offset-2 hover:underline"
-                  >
-                    {r.patient_name}
-                  </Link>
-                  <div className="text-xs text-muted-foreground">
-                    {r.mrn} · Room {r.room ?? "—"} · {r.department ?? "No unit"}
-                  </div>
-                </td>
-                <td className={cn(TD, "max-w-md")}>
-                  <StatusBadge
-                    status="critical"
-                    label={r.result_kind === "lab" ? "CRITICAL lab" : "CRITICAL imaging"}
-                  />
-                  <div className="mt-1">
-                    {r.test_name}: <span className="font-semibold">{r.result_text}</span>
-                  </div>
-                  {r.reference_range && (
-                    <div className="text-xs text-muted-foreground">
-                      Reference {r.reference_range}
-                    </div>
-                  )}
-                </td>
-                <td className={cn(TD, "whitespace-nowrap tabular-nums")}>
-                  {formatDateTime(r.resulted_at)}
-                </td>
-                <td className={cn(TD, "text-right")}>
-                  <Button size="sm" onClick={() => onAcknowledge(r)}>
-                    Acknowledge with read-back
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <WorkTable
+      label={label}
+      minWidth="sm:min-w-[960px]"
+      head={
+        <>
+          <th className={TH}>Acknowledge by</th>
+          <th className={cn(TH, WIDE)}>Bed</th>
+          <th className={TH}>Patient</th>
+          <th className={cn(TH, WIDE)}>Unit</th>
+          <th className={cn(TH, WIDE)}>Test</th>
+          <th className={TH}>Critical result</th>
+          <th className={cn(TH, WIDE)}>Reference</th>
+          <th className={cn(TH, WIDE)}>Reported</th>
+          <th className={TH}>
+            <span className="sr-only">Action</span>
+          </th>
+        </>
+      }
+    >
+      {results.map((r) => (
+        <tr key={`${r.result_kind}:${r.result_id}`}>
+          <td
+            className={cn(
+              TD,
+              now > criticalDueAt(r) && "border-l-[3px] border-l-critical pl-[5px]",
+            )}
+          >
+            <Due at={criticalDueAt(r)} now={now} />
+          </td>
+          <td className={cn(TD, WIDE, "whitespace-nowrap font-semibold")}>{r.room ?? "—"}</td>
+          <td className={cn(TD, "sm:whitespace-nowrap")}>
+            <PatientLink mrn={r.mrn} name={r.patient_name} />
+          </td>
+          <td className={cn(TD, WIDE)}>{r.department ?? "—"}</td>
+          <td className={cn(TD, WIDE)}>{r.test_name}</td>
+          <td className={cn(TD, "font-bold text-critical")}>
+            <span className="sm:hidden">{r.test_name} </span>
+            {r.result_text}
+            {r.result_kind === "lab" && " (critical)"}
+          </td>
+          <td className={cn(TD, WIDE, "text-ink-2")}>{r.reference_range ?? "—"}</td>
+          <td className={cn(TD, WIDE, "whitespace-nowrap")}>
+            {formatCellTime(r.resulted_at, now)}
+          </td>
+          <td className={cn(TD, "text-right")}>
+            <Button
+              size="sm"
+              className="h-auto min-h-7 whitespace-normal"
+              onClick={() => onAcknowledge(r)}
+            >
+              Acknowledge with read-back
+            </Button>
+          </td>
+        </tr>
+      ))}
+    </WorkTable>
   );
 }
 
 export function CriticalResultsWorklist({
   facility,
+  open,
   actor,
   now,
 }: {
   facility: string;
+  /** The open critical results, read by the page, which also counts them. */
+  open: LiveRead<CriticalResult[]>;
   actor: Actor;
   now: number;
 }) {
-  const open = useOpenCriticals(facility);
   const acks = useLiveRead(`acks:${facility}`, () => loadRecentAcks(facility), [
     "critical_result_acks",
   ]);
@@ -256,81 +261,76 @@ export function CriticalResultsWorklist({
   };
 
   return (
-    <div className="space-y-4">
+    <>
       <LiveSection read={open}>
         {(results) => {
           const admitted = results.filter((r) => isAdmitted(r.patient_status));
           const left = results.filter((r) => !isAdmitted(r.patient_status));
           return (
             <>
-              <Panel
-                title={`Admitted patients (${admitted.length})`}
-                note={`Acknowledge within ${CRITICAL_ACK_MINUTES} minutes of the report`}
-              >
-                {admitted.length ? (
-                  <CriticalTable results={admitted} now={now} onAcknowledge={setPicked} />
-                ) : (
-                  <EmptyState
-                    icon={CheckCircle2}
-                    className="m-4"
-                    description={`Every critical result on patients admitted at ${facility} is acknowledged.`}
-                  />
-                )}
-              </Panel>
+              {admitted.length ? (
+                <CriticalTable results={admitted} now={now} onAcknowledge={setPicked} />
+              ) : (
+                <Nothing>
+                  Every critical result on patients admitted at {facility} is acknowledged.
+                </Nothing>
+              )}
               {left.length > 0 && (
-                <div className="mt-4">
-                  <Panel
-                    title={`Discharged patients (${left.length})`}
-                    note="Discharged before anyone acknowledged the result. Contact the patient or their physician."
-                  >
-                    <CriticalTable results={left} now={now} onAcknowledge={setPicked} />
-                  </Panel>
-                </div>
+                <>
+                  <ListBar>
+                    <ListTitle>Discharged patients ({left.length})</ListTitle>
+                    Discharged before anyone acknowledged the result. Contact the patient or their
+                    physician.
+                  </ListBar>
+                  <CriticalTable
+                    label="Critical results of discharged patients"
+                    results={left}
+                    now={now}
+                    onAcknowledge={setPicked}
+                  />
+                </>
               )}
             </>
           );
         }}
       </LiveSection>
 
+      <ListBar>
+        <ListTitle>Recently acknowledged</ListTitle>
+      </ListBar>
       <LiveSection read={acks}>
-        {(rows) => (
-          <Panel title="Recently acknowledged">
-            {rows.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-muted-foreground">No acknowledgements yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="border-b border-border bg-muted/50">
-                    <tr>
-                      <th className={TH}>Result</th>
-                      <th className={TH}>Acknowledged by</th>
-                      <th className={TH}>Read-back</th>
-                      <th className={TH}>Action taken</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((a) => (
-                      <tr key={a.id} className="border-b border-border last:border-0">
-                        <td className={TD}>
-                          {a.result_summary}
-                          <div className="text-xs text-muted-foreground">{a.mrn}</div>
-                        </td>
-                        <td className={TD}>
-                          {a.acknowledged_by}
-                          <div className="text-xs tabular-nums text-muted-foreground">
-                            {formatDateTime(a.acknowledged_at)}
-                          </div>
-                        </td>
-                        <td className={TD}>{a.read_back_text}</td>
-                        <td className={TD}>{a.action_taken}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-        )}
+        {(rows) =>
+          rows.length === 0 ? (
+            <Nothing>No acknowledgements yet.</Nothing>
+          ) : (
+            <WorkTable
+              label="Recently acknowledged"
+              head={
+                <>
+                  <th className={TH}>Time</th>
+                  <th className={TH}>MRN</th>
+                  <th className={TH}>Result</th>
+                  <th className={TH}>Acknowledged by</th>
+                  <th className={TH}>Read-back</th>
+                  <th className={TH}>Action taken</th>
+                </>
+              }
+            >
+              {rows.map((a) => (
+                <tr key={a.id}>
+                  <td className={cn(TD, "whitespace-nowrap")}>
+                    {formatCellTime(a.acknowledged_at, now)}
+                  </td>
+                  <td className={cn(TD, "whitespace-nowrap")}>{a.mrn}</td>
+                  <td className={TD}>{a.result_summary}</td>
+                  <td className={TD}>{a.acknowledged_by}</td>
+                  <td className={TD}>{a.read_back_text}</td>
+                  <td className={TD}>{a.action_taken}</td>
+                </tr>
+              ))}
+            </WorkTable>
+          )
+        }
       </LiveSection>
 
       {picked && (
@@ -341,6 +341,6 @@ export function CriticalResultsWorklist({
           onDone={refresh}
         />
       )}
-    </div>
+    </>
   );
 }

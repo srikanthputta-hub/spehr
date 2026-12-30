@@ -1,4 +1,4 @@
-import { StatusBadge, type StatusBadgeProps } from "@/components/common/StatusBadge";
+import { StatusBadge } from "@/components/common/StatusBadge";
 import {
   isCriticalFlag,
   RESULT_FLAG_TEXT,
@@ -10,21 +10,11 @@ import { criticalText, warningText } from "@/components/chart/styles";
 import type { MedOrderRow } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 
-export function LabStatusBadge({ status }: { status: string | null }) {
-  const s = (status ?? "").toLowerCase();
-  const badgeStatus: StatusBadgeProps["status"] = /^(resulted|reported|completed|final)$/.test(s)
-    ? "success"
-    : s.includes("process") || s.includes("progress")
-      ? "info"
-      : "neutral";
-  return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
-}
-
 /** What is wrong or waiting stands out; an order running as intended is plain text. */
 export function MedStatusBadge({
   order,
 }: {
-  order: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by">;
+  order: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by" | "frequency">;
 }) {
   const state = orderState(order);
   const tone =
@@ -34,16 +24,6 @@ export function MedStatusBadge({
   ) : (
     <span className="shrink-0 text-xs text-ink-2">{orderStatusText(order)}</span>
   );
-}
-
-export function RadStatusBadge({ status }: { status: string | null }) {
-  const s = (status ?? "").toLowerCase();
-  const badgeStatus: StatusBadgeProps["status"] = /^(resulted|reported|completed|final)$/.test(s)
-    ? "success"
-    : s.includes("progress") || s.includes("read")
-      ? "info"
-      : "warning";
-  return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
 }
 
 /** H, L or CRITICAL beside a result, in words. Nothing for a normal one. */
@@ -70,7 +50,7 @@ export function ResultValue({ result }: { result: ParsedResult }) {
       >
         {result.text}
       </span>
-      {result.unit && <span className="text-2xs text-muted-foreground">{result.unit}</span>}
+      {result.unit && <span className="text-2xs text-ink-3">{result.unit}</span>}
       <FlagText flag={result.flag} />
     </span>
   );

@@ -44,10 +44,10 @@ export function ChartTabBar({
   );
 }
 
-/** Links to the sections of the open tab. */
+/** Links to the sections of the open tab. Results has its own list of groups instead. */
 export function SectionLinks({ tab, onOpen }: { tab: ChartTab; onOpen: (anchor: string) => void }) {
   const sections = CHART_TABS.find((t) => t.key === tab)?.sections ?? [];
-  if (sections.length < 2) return null;
+  if (tab === "results" || sections.length < 2) return null;
   return (
     <nav
       aria-label="Sections on this tab"

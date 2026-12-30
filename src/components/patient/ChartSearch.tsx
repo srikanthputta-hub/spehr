@@ -117,7 +117,7 @@ export function ChartSearch({
         }}
       >
         <label className="flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
-          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <Search className="h-4 w-4 shrink-0 text-ink-3" aria-hidden />
           <span className="sr-only">Search this chart</span>
           <input
             type="search"
@@ -131,41 +131,38 @@ export function ChartSearch({
               setOpen(true);
             }}
             placeholder="Search this chart"
-            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3"
           />
         </label>
       </form>
       {show && (
         <div
           data-testid="chart-search-results"
-          className="absolute left-0 top-full z-20 w-full lg:w-96 mt-1 max-h-[60vh] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg"
+          className="absolute left-0 top-full z-20 mt-1 w-full lg:w-96 max-h-[60vh] overflow-y-auto rounded-md border border-line-strong bg-surface text-ink shadow-lg"
         >
           {state === "error" ? (
-            <div className="flex items-center justify-between gap-2 px-3 py-3 text-[13px] text-foreground">
+            <div className="flex items-center justify-between gap-2 px-3 py-3 text-sm text-foreground">
               Could not search the chart.
               <button
                 type="button"
                 onClick={() => void load()}
-                className="rounded border border-border px-2 py-1 text-[12px] font-semibold"
+                className="rounded border border-line px-2 py-1 text-xs font-semibold"
               >
                 Retry
               </button>
             </div>
           ) : entries === null ? (
-            <div className="px-3 py-3 text-[13px] text-muted-foreground">
+            <div className="px-3 py-3 text-sm text-ink-3">
               <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" /> Searching…
             </div>
           ) : (
             <>
-              <div
-                role="status"
-                className="border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground"
-              >
+              <div role="status" className="border-b border-line px-3 py-1.5 text-2xs text-ink-3">
                 {hits.length === 0
                   ? `No matches for “${query.trim()}” in this chart`
                   : `${hits.length} ${hits.length === 1 ? "match" : "matches"}`}
               </div>
-              <ul className="divide-y divide-border">
+              <ul className="divide-y divide-line">
                 {hits.map((h) => (
                   <li key={h.id}>
                     <button
@@ -175,20 +172,16 @@ export function ChartSearch({
                         setOpen(false);
                         onOpen(h.tab);
                       }}
-                      className="block w-full px-3 py-2 text-left hover:bg-muted focus:bg-muted"
+                      className="block w-full cursor-pointer px-3 py-1 text-left hover:bg-surface-3 focus:bg-surface-3"
                     >
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate text-[13px] font-semibold text-foreground">
-                          {h.title}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                        <span className="min-w-0 text-sm font-semibold text-ink">{h.title}</span>
+                        <span className="shrink-0 text-2xs text-ink-3">
                           {h.section}
                           {h.at ? ` · ${formatDate(h.at)}` : ""}
                         </span>
                       </span>
-                      <span className="block truncate text-[12px] text-muted-foreground">
-                        {excerpt(h.detail, query)}
-                      </span>
+                      <span className="block text-xs text-ink-3">{excerpt(h.detail, query)}</span>
                     </button>
                   </li>
                 ))}
