@@ -490,17 +490,11 @@
   --line: var(--color-slate-200);
   --line-strong: var(--color-slate-300);
 }
-/* The brand panel of the login screen: midnight, a faint grid and the glow of the seal. The same in both themes. */
-.brand-panel {
-  background-color: oklch(0.17 0.035 250);
-  background-image:
-    radial-gradient(circle at 50% 38%, oklch(0.42 0.075 195 / 0.55), transparent 62%),
-    linear-gradient(oklch(0.75 0.06 195 / 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, oklch(0.75 0.06 195 / 0.07) 1px, transparent 1px);
-  background-size:
-    auto,
-    48px 48px,
-    48px 48px;
+
+/* The login page keeps the teal it always had. */
+.login-page {
+  --teal: oklch(0.5 0.088 195);
+  --teal-fill: oklch(0.5 0.088 195);
 }
 
 /* A light panel inside such a bar (a white search box) goes back to dark text. */
