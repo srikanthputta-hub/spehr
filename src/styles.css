@@ -339,6 +339,8 @@
   --sim-strip-h: 1.25rem;
   /* The application bar under it, from md up. */
   --app-bar-h: 2.5rem;
+  /* The open page and the open charts, from 768 px. */
+  --tab-row-h: 1.75rem;
 }
 
 /*

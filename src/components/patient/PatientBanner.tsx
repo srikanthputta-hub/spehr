@@ -40,8 +40,8 @@ function Item({
 }
 
 /**
- * Who this chart belongs to and what must never be missed about them. Shown at every width and on paper: two compact
- * lines below 768 px, a labelled strip above. Red marks recorded allergies and a limited or unclear code status only.
+ * Who this chart belongs to and what must never be missed about them: two compact lines below 768 px, a labelled strip
+ * from there and on paper. From 1024 px the patient column takes its place. Red marks recorded allergies and a limited or unclear code status only.
  */
 export function PatientBanner(p: PatientBannerProps) {
   const allergy = useAllergyStatus({
@@ -68,7 +68,7 @@ export function PatientBanner(p: PatientBannerProps) {
     <section
       aria-label="Patient banner"
       data-testid="patient-banner"
-      className="border-b border-line bg-surface text-foreground"
+      className="border-b border-line bg-surface text-foreground lg:hidden print:block"
     >
       <div className="px-3 py-1.5 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">
