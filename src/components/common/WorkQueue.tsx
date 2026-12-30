@@ -9,6 +9,9 @@ export interface QueueTab {
   count?: number | null;
 }
 
+/** `scrollClassName` of a DataTable that is the page's one list: down to the bottom of the window, in its own box. */
+export const PAGE_LIST = "max-h-[max(24rem,calc(100dvh-17rem))]";
+
 /**
  * The frame of every department queue: views with their counts on one line, the list under it, and the selected item
  * beside the list, so the list keeps its place while an item is worked on. Below `lg` the item comes after the list and
@@ -36,6 +39,7 @@ export function WorkQueue({
   children: ReactNode;
   detail?: ReactNode;
   detailLabel: string;
+  /** Gives the item a close button. For a queue that opens with nothing selected. */
   onCloseDetail?: () => void;
 }) {
   return (
@@ -92,9 +96,10 @@ function DetailPane({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const first = useRef(!onClose);
   useEffect(() => {
-    // The item a page opens with must not pull a phone past the list; one that is chosen later must be seen.
+    // The item a page opens with must not pull a phone past the list; one that is chosen must be seen. An item that can
+    // be closed was chosen.
     if (first.current) {
       first.current = false;
       return;
