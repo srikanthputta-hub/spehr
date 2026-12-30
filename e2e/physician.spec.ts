@@ -46,6 +46,7 @@ test("the selected patient is summarised and ordered for beside the list", async
 test("the list works from the keyboard, and the name opens the chart", async ({ page }) => {
   await open(page, "/physician-board");
   const rows = patients(page).locator("tbody tr");
+  await expect(row(page, DIABETIC.last)).toBeVisible();
   await rows.first().focus();
   await page.keyboard.press("ArrowDown");
   await expect(rows.nth(1)).toBeFocused();

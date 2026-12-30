@@ -89,7 +89,7 @@ export function ConfirmDischargeDialog({
           />
         </div>
         {children}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-ink-3">
           This removes the patient from the floor census, frees the bed and files the discharge
           summary. It cannot be undone.
         </p>

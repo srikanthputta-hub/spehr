@@ -128,7 +128,7 @@ test("the shift shows late, given and coming work by patient and hour", async ({
   await expect(table.getByRole("columnheader", { name: "22:00 now" })).toBeVisible();
   await expect(table.getByRole("row", { name: /MRN-600007/ })).toContainText("17:28 Overdue");
   const tobias = table.getByRole("row", { name: /MRN-100002/ });
-  await expect(tobias).toContainText(/21:34 Given\s*Lisinopril/);
+  await expect(tobias).toContainText(/21:34\s+Given\s*Lisinopril/);
   await expect(tobias).toContainText(/Collect\s*C-Reactive Protein/);
   await expect(tobias).toContainText(/Held\s*Amoxicillin/);
 });
