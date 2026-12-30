@@ -173,7 +173,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <OrderMix rows={shownFacilities} sub={orderSub} link="Orders by facility" />
 
         <ChartCard
@@ -280,7 +280,7 @@ function OrdersBody({ o, flow, filters: f, dispatch }: PageProps & { o: OrdersCu
 
   const byKey = facilityRows(f, dispatch);
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup>
         <KpiCard label="Medication orders" value={int(sum(rows, "med"))} note={last} />
         <KpiCard

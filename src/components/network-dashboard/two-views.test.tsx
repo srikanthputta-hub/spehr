@@ -62,8 +62,6 @@ const html = (f: Partial<Filters>, props: Partial<ViewProps> = {}) =>
       history={{ data: fixtureHistory7 }}
       dims={{ data: fixtureDims }}
       patients={patients}
-      theme="light"
-      onTheme={noop}
       {...props}
     />,
   );

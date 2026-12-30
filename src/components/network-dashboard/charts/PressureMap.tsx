@@ -27,7 +27,7 @@ export function PressureMap({
   const y = scale(stats.map((s) => s.lateShare));
   const limit = "absolute border-dashed border-nd-ink-2 opacity-60";
   return (
-    <div className="pb-9 pl-10 pr-4 pt-6 text-[11px] text-nd-ink-2">
+    <div className="pb-9 pl-10 pr-4 pt-6 text-xs text-nd-ink-2">
       <div className="relative" style={{ height: H - 60 }}>
         {y.ticks.map((t) => (
           <div

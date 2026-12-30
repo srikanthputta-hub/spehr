@@ -138,7 +138,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <ChartCard
           title="Alerts by rule"
           sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
@@ -246,7 +246,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
 
   const byKey = facilityRows(f, dispatch);
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup>
         <KpiCard label="Safety alerts" value={int(count(alerts))} note={period.alert ?? none} />
         <KpiCard

@@ -23,7 +23,7 @@ export const grid = <CartesianGrid vertical={false} stroke="var(--nd-line)" />;
 type TipRow = { label: string; value: string; color?: string };
 function Tip({ head, rows }: { head: string; rows: TipRow[] }) {
   return (
-    <div className="min-w-32 rounded-md border border-nd-line-2 bg-nd-card px-3 py-2 text-xs text-nd-ink shadow-lg">
+    <div className="min-w-32 rounded-md border border-nd-line-2 bg-nd-card px-3 py-2 text-xs text-nd-ink shadow-md">
       <div className="mb-1 text-nd-ink-2">{head}</div>
       {rows.map((r) => (
         <div key={r.label} className="flex items-center gap-2">

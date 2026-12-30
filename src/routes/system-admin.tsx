@@ -5,11 +5,10 @@ import { FeatureControls } from "@/components/admin/controls/FeatureControls";
 import { MedicalDictionary } from "@/components/admin/dictionary/MedicalDictionary";
 import { Interoperability } from "@/components/admin/interoperability/Interoperability";
 import { UserDirectory } from "@/components/admin/users/UserDirectory";
-import { BoardHeader } from "@/components/BoardShell";
+import { NetworkAnalytics } from "@/components/analytics/NetworkAnalytics";
 import { readAdminUnlocked } from "@/hooks/useAdminUnlock";
 import { titleHead } from "@/lib/page-title";
 import { parseSystemAdminSearch, type SystemAdminSearch } from "@/lib/system-admin-search";
-import { AnalyticsPage } from "./analytics";
 
 export const Route = createFileRoute("/system-admin")({
   head: titleHead("Command Center"),
@@ -32,12 +31,7 @@ function SystemAdminPage() {
     <main className="min-h-screen bg-background">
       {search.tab === "users" && <UserDirectory />}
       {search.tab === "audit" && <AuditLog />}
-      {search.tab === "analytics" && (
-        <>
-          <BoardHeader title="Network Analytics" />
-          <AnalyticsPage embedded />
-        </>
-      )}
+      {search.tab === "analytics" && <NetworkAnalytics />}
       {search.tab === "dictionary" && (
         <MedicalDictionary
           urlSubtab={search.subtab}

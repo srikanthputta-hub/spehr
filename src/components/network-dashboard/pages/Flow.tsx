@@ -106,7 +106,7 @@ export function Flow(p: PageProps) {
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <ChartCard
           title="Admissions and discharges by hour"
           sub={
@@ -154,7 +154,7 @@ export function Flow(p: PageProps) {
             <Legend
               items={[
                 { label: "Occupied (facility colour)", color: "var(--nd-mark)" },
-                { label: "In turnover", color: "var(--warning-soft)", outline: "var(--warning)" },
+                { label: "In turnover", color: "var(--nd-line)", outline: "var(--nd-line-2)" },
                 { label: "Free", color: "transparent", outline: "var(--nd-line-2)" },
               ]}
             />
@@ -177,8 +177,8 @@ export function Flow(p: PageProps) {
                   aria-label={`${x.name}: ${b.occupied} occupied, ${b.turnover} in turnover, ${open} free. Filter the page`}
                   className={`rounded text-left hover:bg-nd-hover ${facs.includes(x) ? "" : "opacity-30"}`}
                 >
-                  <span className="block text-[12.5px] font-semibold">{x.name}</span>
-                  <span className="mb-2 block text-[11.5px] text-nd-ink-2">
+                  <span className="block text-sm font-semibold">{x.name}</span>
+                  <span className="mb-2 block text-xs text-nd-ink-2">
                     {b.occupied} of {b.total} occupied, {open} free
                   </span>
                   <span className="grid grid-cols-5 gap-1">
@@ -190,7 +190,7 @@ export function Flow(p: PageProps) {
                           i < b.occupied
                             ? { background: x.color, borderColor: x.color }
                             : i < b.occupied + b.turnover
-                              ? { background: "var(--warning-soft)", borderColor: "var(--warning)" }
+                              ? { background: "var(--nd-line)", borderColor: "var(--nd-line-2)" }
                               : { borderColor: "var(--nd-line-2)" }
                         }
                       />
@@ -216,9 +216,7 @@ export function Flow(p: PageProps) {
                 head: (
                   <span title={x.specialty} className="block leading-tight">
                     <span className="block truncate font-medium text-nd-ink">{x.short}</span>
-                    <span className="hidden truncate text-[10.5px] sm:block">
-                      {x.specialtyShort}
-                    </span>
+                    <span className="hidden truncate text-2xs sm:block">{x.specialtyShort}</span>
                   </span>
                 ),
               }))}
@@ -280,7 +278,7 @@ export function Flow(p: PageProps) {
     ]),
   };
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup>
         <KpiCard
           label="Admitted now"

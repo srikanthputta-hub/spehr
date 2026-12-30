@@ -116,7 +116,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-3">
+      <div className="grid grid-cols-12 gap-2">
         <ChartCard
           title="Billed by hour"
           sub="By hour of discharge, stacked by facility. Times in UTC."
@@ -219,7 +219,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
     }),
   };
   return (
-    <div className="grid grid-cols-12 gap-3">
+    <div className="grid grid-cols-12 gap-2">
       <KpiGroup>
         <KpiCard
           label={`Billed, ${last}`}

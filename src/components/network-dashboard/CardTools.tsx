@@ -74,9 +74,9 @@ export function DataTable({
   table: TableData;
   hidden?: boolean;
 }) {
-  const line = "border-b border-nd-line px-2.5 py-1.5";
+  const line = "border-b border-nd-line px-2 py-1";
   const body: ReactNode = (
-    <table className="w-full text-[12.5px] tabular-nums">
+    <table className="w-full text-sm tabular-nums">
       <caption className="sr-only">{title}, as a table</caption>
       <thead>
         <tr>
@@ -84,7 +84,7 @@ export function DataTable({
             <th
               key={h}
               scope="col"
-              className={`sticky top-0 border-b border-nd-line-2 bg-nd-card px-2.5 py-1.5 text-xs font-medium text-nd-ink-2 ${i ? "text-right" : "pl-0 text-left"}`}
+              className={`sticky top-0 border-b border-nd-line-2 bg-surface-2 px-2 py-1 text-xs font-semibold text-nd-ink-2 ${i ? "text-right" : "text-left"}`}
             >
               {h}
             </th>
@@ -100,7 +100,7 @@ export function DataTable({
                   {cellText(c)}
                 </td>
               ) : (
-                <th key={i} scope="row" className={`${line} pl-0 text-left font-medium`}>
+                <th key={i} scope="row" className={`${line} text-left font-semibold`}>
                   {cellText(c)}
                 </th>
               ),
