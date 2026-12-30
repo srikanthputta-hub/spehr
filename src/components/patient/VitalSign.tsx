@@ -13,19 +13,22 @@ export function VitalSign({
   reading,
   vital,
   unit = true,
+  short = false,
   dark = false,
   className,
 }: {
   reading: VitalsReading | null;
   vital: VitalKey;
   unit?: boolean;
+  /** H or L only, for a narrow column. Bold red still marks a critical value, and a screen reader hears the word. */
+  short?: boolean;
   dark?: boolean;
   className?: string;
 }) {
   const info = VITAL_INFO[vital];
   if (!reading)
     return (
-      <span className={cn("font-mono text-slate-400", className)} title="No reading yet">
+      <span className={cn("text-ink-3", className)} title="No reading yet">
         —
       </span>
     );
@@ -35,7 +38,7 @@ export function VitalSign({
   return (
     <span
       className={cn(
-        "font-mono tabular-nums",
+        "tabular-nums",
         critical
           ? dark
             ? "font-extrabold text-red-300"
@@ -53,7 +56,13 @@ export function VitalSign({
     >
       {vitalValue(reading, vital)}
       {unit && <span className="text-[0.8em] font-normal"> {info.unit}</span>}
-      {text && <span className="text-[0.8em]"> {text}</span>}
+      {text && (
+        <span className="text-[0.8em]">
+          {" "}
+          {short ? text[0] : text}
+          {short && critical && <span className="sr-only"> critical</span>}
+        </span>
+      )}
     </span>
   );
 }

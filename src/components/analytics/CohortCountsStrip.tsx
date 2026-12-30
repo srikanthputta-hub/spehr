@@ -7,6 +7,7 @@ import {
   type CohortTile,
   type HighAcuityPatient,
 } from "@/hooks/useCohortCounts";
+import { Button } from "@/components/ui/button";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -186,34 +187,13 @@ function CohortTileView({
 
   return (
     <Popover>
-      <div className="relative inline-flex">
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex items-center gap-2.5 rounded-md border border-slate-300 bg-white px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-slate-50 transition-colors text-left"
-          >
-            {urgent ? (
-              <AlertTriangle className="h-4 w-4 text-red-700 flex-none" />
-            ) : (
-              <Users className="h-4 w-4 text-slate-500 flex-none" />
-            )}
-            <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
-                Admitted · {tile.label}
-                {/* room for the hint, which sits on top */}
-                <span className="ml-0.5 h-[18px] w-[18px]" aria-hidden />
-              </div>
-              <div
-                className={`text-lg font-bold tabular-nums flex items-center gap-1 ${urgent ? "text-red-700" : "text-slate-900"}`}
-              >
-                {display}
-                <ChevronDown className="h-3 w-3 text-slate-400" />
-              </div>
-            </div>
-          </button>
-        </PopoverTrigger>
-        <InfoHint className="absolute right-[13px] top-[9px]" text={hintText} />
-      </div>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="outline" title={hintText}>
+          {tile.label}:{" "}
+          <span className={urgent ? "font-bold text-critical" : "font-semibold"}>{display}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-2">
         {list}
       </PopoverContent>

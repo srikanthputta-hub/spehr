@@ -43,7 +43,7 @@ type Numbers = Omit<VitalsReading, "at">;
 
 export const VITAL_INFO: Record<VitalKey, { label: string; unit: string; range: string }> = {
   hr: { label: "Pulse", unit: "bpm", range: "60–100" },
-  bp: { label: "BP", unit: "mmHg", range: "90–129 / 60–79" },
+  bp: { label: "BP", unit: "mmHg", range: "90–140 / 60–90" },
   spo2: { label: "SpO₂", unit: "%", range: "95–100" },
   rr: { label: "Resp", unit: "/min", range: "12–20" },
   temp: { label: "Temp", unit: "°F", range: "97.0–100.4" },
@@ -155,16 +155,6 @@ const band = (v: number, critLow: number, low: number, high: number, critHigh: n
           ? "high"
           : "normal";
 
-/** ACC/AHA blood pressure category. Only stage 1 and above is marked; "elevated" is 120–129 with diastolic below 80. */
-export type BpCategory = "low" | "normal" | "elevated" | "stage1" | "stage2" | "crisis";
-export function bpCategory(sys: number, dia: number): BpCategory {
-  if (sys > 180 || dia > 120) return "crisis";
-  if (sys < 90) return "low";
-  if (sys >= 140 || dia >= 90) return "stage2";
-  if (sys >= 130 || dia >= 80) return "stage1";
-  return sys >= 120 ? "elevated" : "normal";
-}
-
 /** Flag for one vital sign; null when there is no reading. */
 export function vitalFlag(r: VitalsReading | null | undefined, k: VitalKey): VitalFlag | null {
   if (!r) return null;
@@ -177,13 +167,12 @@ export function vitalFlag(r: VitalsReading | null | undefined, k: VitalKey): Vit
       return band(r.rr, 9, 12, 20, 29);
     case "temp":
       return band(r.tempF, 95, 97, 100.4, 104);
-    case "bp": {
-      const c = bpCategory(r.sys, r.dia);
-      if (c === "crisis") return "critical-high";
-      if (c === "low") return "critical-low";
-      if (c === "stage1" || c === "stage2") return "high";
+    case "bp":
+      // The range of an inpatient chart. The outpatient stages (from 130/80) would mark half a ward.
+      if (r.sys > 180 || r.dia > 120) return "critical-high";
+      if (r.sys < 90) return "critical-low";
+      if (r.sys > 140 || r.dia > 90) return "high";
       return r.dia < 60 ? "low" : "normal";
-    }
   }
 }
 

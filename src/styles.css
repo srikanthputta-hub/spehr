@@ -12,10 +12,39 @@
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Ruled panels, not cards: 2 px on badges, 3 px on controls, 4 px at most on a panel or dialog. */
+  --radius-sm: 2px;
+  --radius: 3px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+  /* Only what floats (menus, dialogs: shadow-md and up) has a shadow. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  /* Type: 11 units and references, 12 labels, 13 body, 16 page title and patient name, 20 key figures. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.25rem;
+  --text-xl: 1rem;
+  --text-xl--line-height: 1.25rem;
+  --text-2xl: 1.25rem;
+  --text-2xl--line-height: 1.5rem;
+  --text-3xl: 1.25rem;
+  --text-3xl--line-height: 1.5rem;
+  --tracking-wide: 0em;
+  --tracking-wider: 0em;
+  --tracking-widest: 0em;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -36,6 +65,8 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   /* Brand tier (2 tokens) — the ONLY place brand hue appears. */
+  --color-bar: var(--bar);
+  --color-bar-line: var(--bar-line);
   --color-navy: var(--navy);
   --color-teal: var(--teal);
   --color-teal-soft: var(--teal-soft);
@@ -43,12 +74,16 @@
   /* Semantic/status tier (5 tokens + soft variants) — never brand hue. */
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
   --color-critical: var(--critical);
   --color-critical-soft: var(--critical-soft);
+  --color-critical-line: var(--critical-line);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-info-line: var(--info-line);
   --color-neutral: var(--neutral);
   --color-neutral-soft: var(--neutral-soft);
 
@@ -278,7 +313,6 @@
   --background-color-rose-600: var(--color-rose-700);
   --background-color-sky-600: var(--color-sky-700);
 
-
   /* Network dashboard. Defined under .nd-root only (see below). */
   --color-nd-bg: var(--nd-bg);
   --color-nd-card: var(--nd-card);
@@ -302,143 +336,147 @@
 /* Layout values, the same in both themes. */
 :root {
   /* Height of the simulation notice (SimulationStrip). Sticky headers and dialogs sit below it. */
-  --sim-strip-h: 1.5rem;
-  --radius: 0.625rem;
-}
-/* On a phone the strip is as tall as a finger, because it holds the theme switch. */
-@media (max-width: 767px) and (pointer: coarse) {
-  :root {
-    --sim-strip-h: 2.75rem;
-  }
+  --sim-strip-h: 1.25rem;
+  /* The application bar under it, from md up. */
+  --app-bar-h: 2.5rem;
+  /* The open page and the open charts, from 768 px. */
+  --tab-row-h: 1.75rem;
 }
 
 /*
  * Colour tokens. Every text/background pair in src/lib/theme-tokens.ts is checked for WCAG AA in both themes by
  * theme-tokens.test.ts, which reads the values from this file, so keep them as plain oklch() or #hex.
  *
- * success / warning / critical / info carry clinical severity and nothing else. Buttons, links and selection use the
- * brand tokens (navy, teal). The network dashboard has its own theme switch, so it restates the light values.
+ * success / warning / critical carry clinical meaning and nothing else; info is neutral, because "Ordered" is not a
+ * severity. Buttons, links and selection use the brand tokens (bar, navy, teal). The network dashboard has its own theme switch, so it restates the light values.
  */
 :root,
 .nd-root {
   color-scheme: light;
-  --background: oklch(0.985 0.003 240);
-  --foreground: oklch(0.22 0.04 260);
+  --background: oklch(0.955 0.006 245);
+  --foreground: oklch(0.24 0.02 250);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.04 260);
+  --card-foreground: oklch(0.24 0.02 250);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.04 260);
+  --popover-foreground: oklch(0.24 0.02 250);
 
   --surface: oklch(1 0 0);
-  --surface-2: oklch(0.984 0.003 248);
-  --surface-3: oklch(0.965 0.006 248);
-  --surface-4: oklch(0.925 0.012 256);
-  --ink: oklch(0.22 0.04 260);
-  --ink-2: oklch(0.4 0.035 258);
-  --ink-3: oklch(0.5 0.03 258);
-  --line: oklch(0.925 0.012 256);
-  --line-strong: oklch(0.86 0.02 254);
+  --surface-2: oklch(0.975 0.004 245);
+  --surface-3: oklch(0.955 0.006 245);
+  --surface-4: oklch(0.905 0.01 245);
+  --ink: oklch(0.24 0.02 250);
+  --ink-2: oklch(0.39 0.022 250);
+  --ink-3: oklch(0.475 0.022 250);
+  --line: oklch(0.88 0.01 245);
+  --line-strong: oklch(0.76 0.014 245);
 
-  /* Brand. navy and teal-fill are fills under white text in both themes; navy-ink and teal are their text forms. */
-  --navy: oklch(0.255 0.066 256);
-  --navy-ink: oklch(0.255 0.066 256);
-  --teal: oklch(0.5 0.088 195);
-  --teal-fill: oklch(0.5 0.088 195);
-  --teal-soft: oklch(0.94 0.03 195);
-  --teal-line: oklch(0.84 0.06 195);
-  --violet-ink: oklch(0.45 0.18 290);
-  --violet-soft: oklch(0.95 0.025 295);
-  --violet-line: oklch(0.86 0.06 295);
+  /* Brand: one petrol blue. bar is the application bar; navy and teal-fill are button fills under white text in both
+     themes; teal is the same blue as text (links, focus). The old names stay until every screen has moved. */
+  --bar: oklch(0.33 0.055 238);
+  --bar-line: oklch(0.45 0.055 238);
+  --navy: oklch(0.43 0.085 236);
+  --navy-ink: oklch(0.24 0.02 250);
+  --teal: oklch(0.43 0.085 236);
+  --teal-fill: oklch(0.43 0.085 236);
+  --teal-soft: oklch(0.925 0.028 232);
+  --teal-line: oklch(0.7 0.075 234);
+  --violet-ink: oklch(0.42 0.022 250);
+  --violet-soft: oklch(0.94 0.007 245);
+  --violet-line: oklch(0.79 0.012 245);
 
-  --primary: oklch(0.255 0.066 256);
-  --primary-foreground: oklch(0.99 0.003 240);
-  --accent: oklch(0.94 0.03 195);
-  --accent-foreground: oklch(0.255 0.066 256);
-  --secondary: oklch(0.96 0.01 240);
-  --secondary-foreground: oklch(0.24 0.04 260);
-  --muted: oklch(0.96 0.01 240);
-  --muted-foreground: oklch(0.5 0.03 258);
-  --destructive: oklch(0.52 0.2 27);
+  --primary: oklch(0.43 0.085 236);
+  --primary-foreground: oklch(1 0 0);
+  --accent: oklch(0.94 0.018 234);
+  --accent-foreground: oklch(0.24 0.02 250);
+  --secondary: oklch(0.94 0.007 245);
+  --secondary-foreground: oklch(0.24 0.02 250);
+  --muted: oklch(0.955 0.006 245);
+  --muted-foreground: oklch(0.475 0.022 250);
+  --destructive: oklch(0.505 0.195 27);
   --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.92 0.01 240);
-  --input: oklch(0.86 0.02 254);
-  --ring: oklch(0.5 0.088 195);
+  --border: oklch(0.88 0.01 245);
+  --input: oklch(0.63 0.02 245);
+  --ring: oklch(0.43 0.085 236);
 
   /* Clinical severity. */
-  --success: oklch(0.46 0.12 148);
-  --success-soft: oklch(0.95 0.035 150);
-  --success-line: oklch(0.86 0.07 150);
-  --warning: oklch(0.49 0.115 60);
-  --warning-soft: oklch(0.965 0.04 80);
-  --warning-line: oklch(0.86 0.09 78);
-  --critical: oklch(0.5 0.19 27);
-  --critical-soft: oklch(0.955 0.025 25);
-  --critical-line: oklch(0.86 0.07 25);
-  --info: oklch(0.47 0.11 240);
-  --info-soft: oklch(0.955 0.022 235);
-  --info-line: oklch(0.85 0.06 235);
-  --neutral: oklch(0.46 0.03 258);
-  --neutral-soft: oklch(0.95 0.008 258);
+  --success: oklch(0.445 0.095 152);
+  --success-soft: oklch(0.955 0.026 152);
+  --success-line: oklch(0.78 0.075 152);
+  --warning: oklch(0.465 0.105 65);
+  --warning-soft: oklch(0.955 0.05 88);
+  --warning-line: oklch(0.79 0.115 82);
+  --critical: oklch(0.475 0.185 27);
+  --critical-soft: oklch(0.95 0.026 25);
+  --critical-line: oklch(0.76 0.11 25);
+  --info: oklch(0.42 0.022 250);
+  --info-soft: oklch(0.94 0.007 245);
+  --info-line: oklch(0.79 0.012 245);
+  --neutral: oklch(0.42 0.022 250);
+  --neutral-soft: oklch(0.94 0.007 245);
 }
 
 @media screen {
   .dark {
     color-scheme: dark;
-    --background: oklch(0.17 0.02 260);
-    --foreground: oklch(0.94 0.008 250);
-    --card: oklch(0.215 0.024 260);
-    --card-foreground: oklch(0.94 0.008 250);
-    --popover: oklch(0.235 0.026 260);
-    --popover-foreground: oklch(0.94 0.008 250);
+    --background: oklch(0.185 0.012 250);
+    --foreground: oklch(0.94 0.006 250);
+    --card: oklch(0.23 0.014 250);
+    --card-foreground: oklch(0.94 0.006 250);
+    --popover: oklch(0.26 0.016 250);
+    --popover-foreground: oklch(0.94 0.006 250);
 
-    --surface: oklch(0.215 0.024 260);
-    --surface-2: oklch(0.24 0.025 260);
-    --surface-3: oklch(0.275 0.027 260);
-    --surface-4: oklch(0.34 0.028 260);
-    --ink: oklch(0.94 0.008 250);
-    --ink-2: oklch(0.84 0.015 252);
-    --ink-3: oklch(0.74 0.02 254);
-    --line: oklch(0.32 0.025 260);
-    --line-strong: oklch(0.42 0.028 260);
+    --surface: oklch(0.23 0.014 250);
+    --surface-2: oklch(0.215 0.013 250);
+    --surface-3: oklch(0.275 0.018 245);
+    --surface-4: oklch(0.34 0.016 250);
+    --ink: oklch(0.94 0.006 250);
+    --ink-2: oklch(0.84 0.01 250);
+    --ink-3: oklch(0.745 0.014 250);
+    --line: oklch(0.34 0.016 250);
+    --line-strong: oklch(0.46 0.018 250);
 
-    --navy: oklch(0.31 0.06 256);
-    --navy-ink: oklch(0.84 0.06 250);
-    --teal: oklch(0.78 0.1 195);
-    --teal-fill: oklch(0.49 0.085 195);
-    --teal-soft: oklch(0.3 0.045 195);
-    --teal-line: oklch(0.42 0.06 195);
-    --violet-ink: oklch(0.8 0.1 295);
-    --violet-soft: oklch(0.29 0.06 292);
-    --violet-line: oklch(0.42 0.08 292);
+    --bar: oklch(0.27 0.045 238);
 
-    --primary: oklch(0.84 0.06 250);
-    --primary-foreground: oklch(0.19 0.03 260);
-    --accent: oklch(0.32 0.045 200);
-    --accent-foreground: oklch(0.94 0.008 250);
-    --secondary: oklch(0.275 0.027 260);
-    --secondary-foreground: oklch(0.94 0.008 250);
-    --muted: oklch(0.265 0.025 260);
-    --muted-foreground: oklch(0.74 0.02 254);
-    --destructive: oklch(0.53 0.19 27);
+    --bar-line: oklch(0.4 0.045 238);
+
+    --navy: oklch(0.46 0.085 236);
+    --navy-ink: oklch(0.94 0.006 250);
+    --teal: oklch(0.8 0.075 232);
+    --teal-fill: oklch(0.46 0.085 236);
+    --teal-soft: oklch(0.325 0.045 236);
+    --teal-line: oklch(0.56 0.075 235);
+    --violet-ink: oklch(0.83 0.012 250);
+    --violet-soft: oklch(0.3 0.016 250);
+    --violet-line: oklch(0.45 0.018 250);
+
+    --primary: oklch(0.46 0.085 236);
+    --primary-foreground: oklch(1 0 0);
+    --accent: oklch(0.3 0.03 238);
+    --accent-foreground: oklch(0.94 0.006 250);
+    --secondary: oklch(0.3 0.016 250);
+    --secondary-foreground: oklch(0.94 0.006 250);
+    --muted: oklch(0.275 0.018 245);
+    --muted-foreground: oklch(0.745 0.014 250);
+    --destructive: oklch(0.51 0.18 27);
     --destructive-foreground: oklch(1 0 0);
-    --border: oklch(0.32 0.025 260);
-    --input: oklch(0.42 0.028 260);
-    --ring: oklch(0.78 0.1 195);
+    --border: oklch(0.34 0.016 250);
+    --input: oklch(0.58 0.02 250);
+    --ring: oklch(0.8 0.075 232);
 
-    --success: oklch(0.8 0.13 150);
-    --success-soft: oklch(0.29 0.045 152);
-    --success-line: oklch(0.42 0.07 152);
-    --warning: oklch(0.83 0.12 78);
-    --warning-soft: oklch(0.31 0.045 72);
-    --warning-line: oklch(0.45 0.07 74);
-    --critical: oklch(0.77 0.13 24);
+    --success: oklch(0.8 0.11 152);
+    --success-soft: oklch(0.285 0.04 154);
+    --success-line: oklch(0.46 0.065 154);
+    --warning: oklch(0.84 0.115 80);
+    --warning-soft: oklch(0.31 0.045 74);
+    --warning-line: oklch(0.5 0.08 76);
+    --critical: oklch(0.78 0.125 24);
     --critical-soft: oklch(0.3 0.065 22);
-    --critical-line: oklch(0.45 0.11 24);
-    --info: oklch(0.8 0.09 236);
-    --info-soft: oklch(0.29 0.045 242);
-    --info-line: oklch(0.42 0.065 242);
-    --neutral: oklch(0.8 0.015 256);
-    --neutral-soft: oklch(0.3 0.02 258);
+    --critical-line: oklch(0.5 0.12 24);
+    --info: oklch(0.83 0.012 250);
+    --info-soft: oklch(0.3 0.016 250);
+    --info-line: oklch(0.45 0.018 250);
+    --neutral: oklch(0.83 0.012 250);
+    --neutral-soft: oklch(0.3 0.016 250);
   }
 }
 
@@ -523,13 +561,32 @@
   }
 }
 /* Wall display: no controls inside the cards, and a line that shows when the next screen comes. */
-.nd-wall { top: var(--sim-strip-h) !important; }
-.nd-wall .nd-tools { display: none; }
-@keyframes nd-wall-progress { from { width: 0; } to { width: 100%; } }
-.nd-wall-progress { animation: nd-wall-progress linear both; }
-.nd-root :focus-visible { outline: 2px solid var(--nd-accent); outline-offset: 2px; }
+.nd-wall {
+  top: var(--sim-strip-h) !important;
+}
+.nd-wall .nd-tools {
+  display: none;
+}
+@keyframes nd-wall-progress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+.nd-wall-progress {
+  animation: nd-wall-progress linear both;
+}
+.nd-root :focus-visible {
+  outline: 2px solid var(--nd-accent);
+  outline-offset: 2px;
+}
 @media (prefers-reduced-motion: reduce) {
-  .nd-root * { animation: none !important; transition: none !important; }
+  .nd-root * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Inter, self-hosted from @fontsource-variable/inter (variable weight; latin and latin-ext subsets). */
@@ -539,8 +596,10 @@
   font-weight: 100 900;
   font-display: swap;
   src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
 }
 @font-face {
   font-family: "Inter";
@@ -548,8 +607,21 @@
   font-weight: 100 900;
   font-display: swap;
   src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* One type family. Classes from before the redesign asked for monospace and spaced capitals; until each screen is
+   edited they get the text font with even figures, and sentence case as written. Code keeps its font. */
+.font-mono:not(pre, code, textarea, pre *, code *) {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.uppercase:not(input),
+[class*="tracking-["] {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 /* A page that fills the window fills what is left under the simulation notice. */
@@ -560,19 +632,19 @@
 /* Keyboard focus is always visible. Dark bars get a light ring; everything else the brand ring. This sits outside the
    layers on purpose: a control styled with outline-none still shows it. */
 :where(
-    a,
-    button,
-    select,
-    input,
-    textarea,
-    summary,
-    tr,
-    [contenteditable="true"],
-    [role="tab"],
-    [role="button"],
-    [role="option"],
-    [tabindex="0"]
-  ):focus-visible {
+  a,
+  button,
+  select,
+  input,
+  textarea,
+  summary,
+  tr,
+  [contenteditable="true"],
+  [role="tab"],
+  [role="button"],
+  [role="option"],
+  [tabindex="0"]
+):focus-visible {
   outline: 2px solid var(--focus-ring, var(--ring));
   outline-offset: 2px;
 }
@@ -592,20 +664,43 @@ tr:focus-visible {
 /* In the base layer, so a class on one control (min-h-0, absolute) can still say otherwise. */
 @layer base {
   @media (max-width: 767px) and (pointer: coarse) {
-    :where(button, select, [role="tab"], input:not([type="checkbox"], [type="radio"], [type="range"])):where(
-        :not(.nd-root *, [data-sonner-toaster] *, [role="switch"], [role="checkbox"], [role="radio"], [data-hit-area])
-      ) {
+    :where(
+      button,
+      select,
+      [role="tab"],
+      input:not([type="checkbox"], [type="radio"], [type="range"])
+    ):where(
+      :not(
+        .nd-root *,
+        [data-sonner-toaster] *,
+        [role="switch"],
+        [role="checkbox"],
+        [role="radio"],
+        [data-hit-area]
+      )
+    ) {
       min-height: 44px;
     }
     :where(button, [role="tab"]):where(
-        :not(.nd-root *, [data-sonner-toaster] *, [role="switch"], [role="checkbox"], [role="radio"], [data-hit-area])
-      ) {
+      :not(
+        .nd-root *,
+        [data-sonner-toaster] *,
+        [role="switch"],
+        [role="checkbox"],
+        [role="radio"],
+        [data-hit-area]
+      )
+    ) {
       min-width: 44px;
     }
-    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(:not(.nd-root *)) {
+    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(
+      :not(.nd-root *)
+    ) {
       position: relative;
     }
-    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(:not(.nd-root *))::after {
+    :where([role="switch"], [role="checkbox"], [role="radio"], [data-hit-area]):where(
+        :not(.nd-root *)
+      )::after {
       content: "";
       position: absolute;
       left: 50%;
@@ -634,9 +729,12 @@ tr:focus-visible {
     position: static;
   }
   /* With a document open (invoice, discharge summary) only the document prints, not the board behind it. */
-  body:has([role="dialog"][data-state="open"]) .app-screen { display: none; }
+  body:has([role="dialog"][data-state="open"]) .app-screen {
+    display: none;
+  }
   /* A clinical document brings its own letterhead, and the chart around it stays off the paper. */
-  body:has([data-print-document]) :is(
+  body:has([data-print-document])
+    :is(
       [data-testid="print-letterhead"],
       [data-testid="print-footer"],
       [data-testid="simulation-strip"]
@@ -665,7 +763,9 @@ tr:focus-visible {
 }
 
 @layer base {
-  * { border-color: var(--color-border); }
+  * {
+    border-color: var(--color-border);
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -675,25 +775,52 @@ tr:focus-visible {
 }
 
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-8px); }
-  40% { transform: translateX(8px); }
-  60% { transform: translateX(-6px); }
-  80% { transform: translateX(6px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-6px);
+  }
+  80% {
+    transform: translateX(6px);
+  }
 }
 
 @keyframes audit-drain {
-  from { width: var(--audit-start, 100%); }
-  to { width: 0%; }
+  from {
+    width: var(--audit-start, 100%);
+  }
+  to {
+    width: 0%;
+  }
 }
 
 @keyframes audit-drain-color {
-  0%   { background-color: var(--success); }
-  66%  { background-color: var(--success); }
-  67%  { background-color: var(--warning); }
-  90%  { background-color: var(--warning); }
-  91%  { background-color: var(--critical); }
-  100% { background-color: var(--critical); }
+  0% {
+    background-color: var(--success);
+  }
+  66% {
+    background-color: var(--success);
+  }
+  67% {
+    background-color: var(--warning);
+  }
+  90% {
+    background-color: var(--warning);
+  }
+  91% {
+    background-color: var(--critical);
+  }
+  100% {
+    background-color: var(--critical);
+  }
 }
 
 @utility scroll-feed {
@@ -706,8 +833,13 @@ tr:focus-visible {
   scrollbar-width: thin;
   scrollbar-color: rgb(148 163 184 / 0.6) transparent;
 
-  &::-webkit-scrollbar { width: 8px; height: 8px; }
-  &::-webkit-scrollbar-track { background: transparent; }
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
   &::-webkit-scrollbar-thumb {
     background: rgb(148 163 184 / 0.55);
     border-radius: 9999px;
@@ -726,11 +858,14 @@ tr:focus-visible {
   scrollbar-width: thin;
   scrollbar-color: rgb(255 255 255 / 0.25) transparent;
 
-  &::-webkit-scrollbar { height: 6px; }
-  &::-webkit-scrollbar-track { background: transparent; }
+  &::-webkit-scrollbar {
+    height: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
   &::-webkit-scrollbar-thumb {
     background: rgb(255 255 255 / 0.25);
     border-radius: 9999px;
   }
 }
-

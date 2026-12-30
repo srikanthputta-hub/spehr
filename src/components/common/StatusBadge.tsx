@@ -12,14 +12,14 @@ import { cn } from "@/lib/utils";
  * / critical / info / neutral), never the brand hue.
  */
 const statusBadgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold leading-none transition-colors",
+  "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-2xs font-semibold leading-none transition-colors",
   {
     variants: {
       status: {
-        success: "border-success/30 bg-success-soft text-success",
-        warning: "border-warning/30 bg-warning-soft text-warning",
-        critical: "border-critical/30 bg-critical-soft text-critical",
-        info: "border-info/30 bg-info-soft text-info",
+        success: "border-success-line bg-success-soft text-success",
+        warning: "border-warning-line bg-warning-soft text-warning",
+        critical: "border-critical-line bg-critical-soft text-critical",
+        info: "border-info-line bg-info-soft text-info",
         neutral: "border-neutral/30 bg-neutral-soft text-neutral",
       },
     },

@@ -29,7 +29,8 @@ const DIALOGS: { name: string; open: (page: Page) => Promise<void> }[] = [
     name: "discharge from the nursing board",
     open: async (page) => {
       await open(page, "/nursing-board");
-      await page.getByRole("button", { name: /^Discharge Marcus/ }).click();
+      await page.getByRole("button", { name: /^Actions for .*Marcus/ }).click();
+      await page.getByRole("menuitem", { name: /^Discharge/ }).click();
     },
   },
   {

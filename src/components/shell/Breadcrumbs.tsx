@@ -1,39 +1,35 @@
 import { Fragment } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
-import { moduleLink, useShell } from "./shell-context";
+import { ChevronRight } from "lucide-react";
+import { moduleLink, useCrumbs } from "./shell-context";
 
+/** Links to the pages above the open one, before its heading in the page bar. The open page itself is the heading. */
 export function Breadcrumbs() {
-  const { crumbs } = useShell();
-  if (crumbs.length === 0) return null;
+  const above = useCrumbs().filter((c) => c.module);
+  if (above.length === 0) return null;
   return (
-    <Breadcrumb
+    <nav
+      aria-label="Breadcrumb"
       data-testid="breadcrumbs"
-      className="border-b border-border bg-card px-3 py-1.5 md:px-4 print:hidden"
+      className="shrink-0 text-xs max-sm:hidden"
     >
-      <BreadcrumbList className="flex-nowrap gap-1.5 text-xs sm:gap-1.5">
-        {crumbs.map((c, i) => (
-          <Fragment key={i}>
-            {i > 0 && <BreadcrumbSeparator />}
-            <BreadcrumbItem className={c.module ? "shrink-0" : "min-w-0"}>
-              {c.module ? (
-                <BreadcrumbLink asChild>
-                  <Link {...moduleLink(c.module)}>{c.label}</Link>
-                </BreadcrumbLink>
-              ) : (
-                <BreadcrumbPage className="truncate">{c.label}</BreadcrumbPage>
-              )}
-            </BreadcrumbItem>
+      <ol className="flex items-center gap-1">
+        {above.map((c) => (
+          <Fragment key={c.label}>
+            <li>
+              <Link
+                {...moduleLink(c.module!)}
+                className="text-ink-3 hover:text-ink hover:underline"
+              >
+                {c.label}
+              </Link>
+            </li>
+            <li aria-hidden>
+              <ChevronRight className="h-3 w-3 text-ink-3" />
+            </li>
           </Fragment>
         ))}
-      </BreadcrumbList>
-    </Breadcrumb>
+      </ol>
+    </nav>
   );
 }

@@ -61,14 +61,14 @@ test("a browser that remembers automation is off loads without a hydration error
   backend.tables.system_settings[0].automation_enabled = false;
   await page.addInitScript(() => localStorage.setItem("spehr_automation_enabled", "false"));
   await open(page, "/lab-board");
-  await expect(page.getByText("Manual Mode")).toBeVisible();
+  await expect(page.getByText("Automation off")).toBeVisible();
 });
 
 test("with automation off, a new browser changes no orders", async ({ page, backend }) => {
   backend.tables.system_settings[0].automation_enabled = false;
   for (const o of backend.tables.lab_orders) o.created_at = "2026-12-21T12:00:00.000Z";
   await open(page, "/nursing-board");
-  await expect(page.getByText("Manual Mode")).toBeVisible();
+  await expect(page.getByText("Automation off")).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(backend.writes.filter((w) => w.table === "lab_orders")).toEqual([]);
 });
@@ -83,11 +83,14 @@ test("the simulation waits until the automation setting is read, then runs when 
   const release = backend.hold("system_settings");
   const labWrites = () => backend.writes.filter((w) => w.table === "lab_orders").length;
   await open(page, "/nursing-board");
-  await expect(page.getByRole("cell", { name: /^MRN-/ }).first()).toBeVisible();
-  await expect(page.getByText("Checking mode")).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Unit census" }).getByText(/MRN-/).first(),
+  ).toBeVisible();
+  await expect(page.getByText("Checking automation")).toBeVisible();
   expect(labWrites()).toBe(0);
   release();
-  await expect(page.getByText("AI Engines")).toBeVisible();
+  await expect(page.getByText("Checking automation")).toBeHidden();
+  await expect(page.getByText("Automation off")).toBeHidden();
   await expect.poll(labWrites).toBeGreaterThan(0);
 });
 

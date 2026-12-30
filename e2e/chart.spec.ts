@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chartTool, chooseInUserMenu, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { chartTool, chooseInBar, expectNoSidewaysScroll, open, openChart } from "./helpers";
 import { NOW } from "./env";
 import { DIABETIC, HYPOXIC, PENICILLIN, STROKE } from "./mock/data";
 
@@ -10,7 +10,7 @@ for (const width of [390, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await openChart(page, PENICILLIN.mrn);
     const banner = page.getByRole("region", { name: "Patient banner" });
-    for (const text of [/Tobias Fenwick/, PENICILLIN.mrn, /Penicillin/])
+    for (const text of [/Fenwick, Tobias/, PENICILLIN.mrn, /Penicillin/])
       await expect(banner.getByText(text).filter({ visible: true }).first()).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expectNoSidewaysScroll(page);
@@ -22,11 +22,13 @@ for (const width of [390, 1024, 1440]) {
 test("a chart opens from the census", async ({ page }) => {
   await open(page, "/nursing-board");
   await page
-    .getByRole("row", { name: STROKE.mrn })
-    .getByRole("link", { name: /Open Chart/ })
+    .getByRole("table", { name: "Unit census" })
+    .getByRole("link", { name: "Marlowe, Edith" })
     .click();
   await expect(page).toHaveURL(new RegExp(STROKE.mrn));
-  await expect(page.getByRole("region", { name: "Patient banner" })).toContainText("Edith Marlowe");
+  await expect(page.getByRole("region", { name: "Patient banner" })).toContainText(
+    "Marlowe, Edith",
+  );
 });
 
 test("chart search finds a result and a note, and opens the section", async ({ page }) => {
@@ -84,7 +86,7 @@ test("a note is signed by the person signed in, with role and time; one without 
     created_at: NOW,
   });
   await openChart(page, STROKE.mrn);
-  await chooseInUserMenu(page, /Attending Physician/);
+  await chooseInBar(page, "role", /Attending Physician/);
   await openChart(page, STROKE.mrn);
   await page.getByRole("button", { name: "Notes", exact: true }).click();
   const unsigned = page.getByRole("article").filter({ hasText: "Old note without a signature." });
@@ -94,7 +96,7 @@ test("a note is signed by the person signed in, with role and time; one without 
   await page.getByRole("button", { name: "Add Clinical Note" }).click();
   await page.getByPlaceholder(/Document clinical observations/).fill("Swallow screen passed.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await chartTool(page, "Sign 1").click();
+  await chartTool(page, "Sign (1)").click();
   const dialog = page.getByRole("dialog", { name: /Signature/ });
   const signer = (await dialog.getByRole("strong").innerText()).replace(/ \(.*$/, "");
   await dialog.getByLabel("Clinician PIN").fill("1234");

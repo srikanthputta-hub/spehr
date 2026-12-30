@@ -5,7 +5,7 @@ import { CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { useLiveRead } from "@/hooks/useWorklists";
 import { loadOpenCriticals } from "@/lib/worklist-data";
 import { screeningRows } from "@/lib/care-gaps";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { formatCellTime, formatDateTime } from "@/lib/format";
 import { VITAL_INFO } from "@/lib/vitals";
 import { AllergiesWidget } from "@/components/chart/AllergiesWidget";
 import { FlagText, MedStatusBadge, refText, ResultValue } from "@/components/chart/badges";
@@ -50,18 +50,16 @@ function ProblemsCard() {
   const { problems } = useChart();
   return (
     <Card title="Problems" actions={<OpenLink to="problems" label="History" />}>
-      <ul className="divide-y divide-border text-[13px]" data-testid="problem-list">
+      <ul className="divide-y divide-border text-sm" data-testid="problem-list">
         {problems.map((p) => (
-          <li key={p.name} className="flex justify-between gap-2 px-3 py-1.5">
+          <li key={p.name} className="flex justify-between gap-2 px-2 py-1">
             <span className="min-w-0 font-semibold">
               {p.name}
               {p.icd10 && (
-                <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
-                  {p.icd10}
-                </span>
+                <span className="ml-1.5 text-2xs font-normal text-muted-foreground">{p.icd10}</span>
               )}
             </span>
-            <span className="shrink-0 text-[12px] text-muted-foreground">{p.kind}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{p.kind}</span>
           </li>
         ))}
       </ul>
@@ -79,36 +77,32 @@ function ActiveMedsCard() {
           return (
             <>
               {current.length === 0 && <EmptyLine>No active inpatient medication.</EmptyLine>}
-              <ul className="divide-y divide-border text-[13px]" data-testid="active-meds">
+              <ul className="divide-y divide-border text-sm" data-testid="active-meds">
                 {current.map((m) => {
                   const alert =
                     medState(m.status) === "held" ? alertFor(m, alerts.rows ?? []) : null;
                   return (
-                    <li key={m.id} className="px-3 py-1.5">
-                      <div className="flex items-start justify-between gap-2">
+                    <li key={m.id} className="px-2 py-1">
+                      <div className="flex items-baseline justify-between gap-2">
                         <span className="min-w-0">
-                          <span className="font-semibold">{medName(m)}</span>
-                          <span className="block text-[12px] text-muted-foreground">
-                            {[m.dose, m.route, m.frequency].filter(Boolean).join(" · ")}
-                          </span>
+                          <span className="font-semibold">{medName(m)}</span>{" "}
+                          {[m.dose, m.route, m.frequency].filter(Boolean).join(" ")}
                         </span>
                         <MedStatusBadge order={m} />
                       </div>
-                      {alert && (
-                        <p className={cn("text-[12px]", criticalText)}>{alertReason(alert)}</p>
-                      )}
+                      {alert && <p className={cn("text-xs", criticalText)}>{alertReason(alert)}</p>}
                     </li>
                   );
                 })}
               </ul>
               {home.length > 0 && (
-                <p className="border-t border-border px-3 py-1.5 text-[12px]">
+                <p className="border-t border-border px-2 py-1 text-xs">
                   <span className="text-muted-foreground">Home: </span>
                   {home.map((m) => [medName(m), m.dose].filter(Boolean).join(" ")).join(", ")}
                 </p>
               )}
               {stopped.length > 0 && (
-                <p className="border-t border-border px-3 py-1.5 text-[12px]">
+                <p className="border-t border-border px-2 py-1 text-xs">
                   <span className={warningText}>
                     {stopped.length} rejected or stopped, not given:
                   </span>{" "}
@@ -133,12 +127,12 @@ function VitalsCard() {
   return (
     <Card title="Vital signs" actions={<OpenLink to="vitals" label="Flowsheet" />}>
       <div data-testid="vitals-current">
-        <p className="px-3 pt-1.5 text-[12px] text-muted-foreground">
+        <p className="px-2 pt-1 text-xs text-muted-foreground">
           {latest
-            ? `${dischargedAt === null ? "Latest" : "Last before discharge"} ${formatDateTime(latest.at)}`
+            ? `${dischargedAt === null ? "Latest" : "Last before discharge"} ${formatCellTime(latest.at, now)}`
             : "No reading yet"}
         </p>
-        <table className="w-full text-[13px]">
+        <table className="w-full text-sm">
           <thead className="sr-only">
             <tr>
               <th>Vital sign</th>
@@ -152,20 +146,20 @@ function VitalsCard() {
               const points = vitalPoints(series, k);
               return (
                 <tr key={k} className="border-b border-border last:border-0">
-                  <th scope="row" className="py-1 pl-3 pr-1 text-left font-normal">
+                  <th scope="row" className="py-0.5 pl-2 pr-1 text-left font-normal">
                     {VITAL_INFO[k].label}
                   </th>
-                  <td className="whitespace-nowrap px-1 py-1">
+                  <td className="whitespace-nowrap px-1 py-0.5">
                     <VitalSign reading={latest} vital={k} />
                   </td>
-                  <td className="hidden px-1 py-1 min-[360px]:table-cell">
+                  <td className="hidden px-1 py-0.5 min-[360px]:table-cell">
                     <Sparkline
                       data={points}
                       range={vitalRanges(k)[0]}
                       label={`${VITAL_INFO[k].label}${k === "bp" ? " systolic" : ""}: ${direction(points.map((p) => p.value)) ?? "one reading"} over the last ${SPARK_HOURS} hours or since admission`}
                     />
                   </td>
-                  <td className="py-1 pl-1 pr-3 text-right text-[11px] text-muted-foreground">
+                  <td className="py-0.5 pl-1 pr-2 text-right text-2xs text-muted-foreground">
                     {VITAL_INFO[k].range}
                   </td>
                 </tr>
@@ -179,6 +173,7 @@ function VitalsCard() {
 }
 
 function ResultsCard() {
+  const now = useMinuteClock();
   const { labs, results, imaging, patient } = useChart();
   const analytes = useMemo(
     () => newAndCritical(buildAnalytes(results ?? [], patient.gender)),
@@ -191,12 +186,12 @@ function ResultsCard() {
   return (
     <Card title="New and critical results" actions={<OpenLink to="results" label="All results" />}>
       {imaging.error && (
-        <p className={cn("px-3 pt-2 text-[12px]", warningText)}>Imaging could not be read.</p>
+        <p className={cn("px-2 pt-1 text-xs", warningText)}>Imaging could not be read.</p>
       )}
       {urgentImaging.map((i) => (
-        <div key={i.id} className="border-b border-border bg-critical-soft px-3 py-1.5 text-[13px]">
+        <div key={i.id} className="border-b border-border bg-critical-soft px-2 py-1 text-sm">
           <span className="font-semibold">{i.exam_type}</span> <FlagText flag="critical" />
-          <span className="block text-[12px]">{i.impression}</span>
+          <span className="block text-xs">{i.impression}</span>
         </div>
       ))}
       <DataGate
@@ -205,20 +200,27 @@ function ResultsCard() {
         empty="No laboratory result has been released yet."
       >
         {() => (
-          <ul className="divide-y divide-border text-[13px]" data-testid="new-results">
+          <ul className="divide-y divide-border text-sm" data-testid="new-results">
             {shown.map((a) => (
               <li
                 key={a.key}
                 className={cn(
-                  "grid grid-cols-[1fr_auto] gap-x-2 px-3 py-1.5",
+                  "grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_4.5rem_auto] items-baseline gap-x-2 px-2 py-1",
                   isCriticalFlag(a.latest.flag) && "bg-critical-soft",
                 )}
               >
-                <span className="min-w-0">{a.name}</span>
+                <span className="truncate" title={a.name}>
+                  {a.name}
+                </span>
                 <ResultValue result={a.latest} />
-                <span className="text-[11px] text-muted-foreground">{refText(a.latest)}</span>
-                <span className="text-right text-[11px] text-muted-foreground">
-                  {formatDateTime(a.latest.at)}
+                <span className="truncate text-xs text-ink-3" title={refText(a.latest)}>
+                  {a.latest.ref ?? ""}
+                </span>
+                <span
+                  className="text-right text-xs tabular-nums text-ink-2"
+                  title={formatDateTime(a.latest.at)}
+                >
+                  {formatCellTime(a.latest.at, now)}
                 </span>
               </li>
             ))}
@@ -226,7 +228,7 @@ function ResultsCard() {
         )}
       </DataGate>
       {analytes.length > shown.length && (
-        <p className="border-t border-border px-3 py-1.5 text-[12px] text-muted-foreground">
+        <p className="border-t border-border px-2 py-1 text-xs text-muted-foreground">
           {analytes.length - shown.length} more on the Results tab
         </p>
       )}
@@ -243,14 +245,14 @@ function AlertsCard() {
           const open = rows.filter((a) => a.status === "Pending Review");
           const decided = rows.filter((a) => a.status !== "Pending Review");
           return (
-            <ul className="divide-y divide-border text-[13px]" data-testid="summary-alerts">
+            <ul className="divide-y divide-border text-sm" data-testid="summary-alerts">
               {open.length === 0 && (
-                <li className="px-3 py-1.5 text-muted-foreground">None awaiting review.</li>
+                <li className="px-2 py-1 text-muted-foreground">None awaiting review.</li>
               )}
               {[...open, ...decided].map((a) => (
                 <li
                   key={a.id}
-                  className={cn("px-3 py-1.5", a.status === "Pending Review" && "bg-critical-soft")}
+                  className={cn("px-2 py-1", a.status === "Pending Review" && "bg-critical-soft")}
                 >
                   <div className="flex flex-wrap justify-between gap-x-2">
                     <span className="font-semibold">
@@ -258,16 +260,16 @@ function AlertsCard() {
                     </span>
                     <span
                       className={cn(
-                        "text-[12px]",
+                        "text-xs",
                         a.status === "Pending Review" ? criticalText : "text-muted-foreground",
                       )}
                     >
                       {a.status === "Pending Review" ? "Awaiting review" : a.status}
                     </span>
                   </div>
-                  <p className="text-[12px]">{alertReason(a)}</p>
+                  <p className="text-xs">{alertReason(a)}</p>
                   {a.decided_by && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-2xs text-muted-foreground">
                       {a.status} by {a.decided_by}, {formatDateTime(a.decided_at)}
                     </p>
                   )}
@@ -292,13 +294,13 @@ function CareGapsCard() {
       ) : careGaps.length === 0 ? (
         <EmptyLine>No care gap rule applies to this patient&apos;s diagnoses.</EmptyLine>
       ) : (
-        <ul className="divide-y divide-border text-[13px]">
+        <ul className="divide-y divide-border text-sm">
           {screeningRows(careGaps).rows.map((r) => (
-            <li key={r.label} className="flex justify-between gap-2 px-3 py-1.5" title={r.title}>
+            <li key={r.label} className="flex justify-between gap-2 px-2 py-1" title={r.title}>
               <span>{r.label}</span>
               <span
                 className={cn(
-                  "shrink-0 text-[12px]",
+                  "shrink-0 text-xs",
                   r.tone === "due" ? warningText : "text-muted-foreground",
                 )}
               >
@@ -347,7 +349,7 @@ function TasksCard() {
   return (
     <Card title="Tasks due">
       {failed && (
-        <p className={cn("px-3 pt-2 text-[12px]", warningText)}>
+        <p className={cn("px-2 pt-1 text-xs", warningText)}>
           Some orders could not be read; this list may be incomplete.
         </p>
       )}
@@ -366,18 +368,16 @@ function TasksCard() {
           <EmptyLine>Nothing due in the next 4 hours and no order is waiting.</EmptyLine>
         )
       ) : (
-        <ul className="divide-y divide-border text-[13px]" data-testid="tasks-due">
+        <ul className="divide-y divide-border text-sm" data-testid="tasks-due">
           {suggestion && (
             <li>
               <button
                 type="button"
                 onClick={openProtocol}
-                className="block w-full px-3 py-1.5 text-left hover:bg-muted"
+                className="block w-full px-2 py-1 text-left hover:bg-muted"
               >
                 <span className="font-semibold">Review suggested order set</span>
-                <span className="block text-[12px]">
-                  {suggestion.label.replace(/^[^\p{L}]+/u, "")}
-                </span>
+                <span className="block text-xs">{suggestion.label.replace(/^[^\p{L}]+/u, "")}</span>
               </button>
             </li>
           )}
@@ -386,15 +386,15 @@ function TasksCard() {
               <button
                 type="button"
                 onClick={() => goTo(t.anchor)}
-                className="flex w-full justify-between gap-2 px-3 py-1.5 text-left hover:bg-muted"
+                className="flex w-full justify-between gap-2 px-2 py-1 text-left hover:bg-muted"
               >
                 <span className="min-w-0">
                   <span className={t.urgent ? criticalText : "font-semibold"}>{t.title}</span>
-                  <span className="block text-[12px] text-muted-foreground">{t.detail}</span>
+                  <span className="block text-xs text-muted-foreground">{t.detail}</span>
                 </span>
                 {t.due !== null && (
-                  <span className="shrink-0 text-[12px]">
-                    {t.due < now ? "Was due" : "Due"} {formatTime(t.due)}
+                  <span className="shrink-0 text-xs">
+                    {t.due < now ? "Was due" : "Due"} {formatCellTime(t.due, now)}
                   </span>
                 )}
               </button>
@@ -410,10 +410,10 @@ function TasksCard() {
 export function SummaryPage() {
   const { patient } = useChart();
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <ConditionFlagChips mrn={patient.mrn} />
-      <div className="grid items-start gap-3 lg:grid-cols-3">
-        <div className="min-w-0 space-y-3">
+      <div className="grid items-start gap-2 lg:grid-cols-3">
+        <div className="min-w-0 space-y-2">
           <ProblemsCard />
           <ActiveMedsCard />
           <Card title="Allergies">
@@ -423,11 +423,11 @@ export function SummaryPage() {
             />
           </Card>
         </div>
-        <div className="min-w-0 space-y-3">
+        <div className="min-w-0 space-y-2">
           <VitalsCard />
           <ResultsCard />
         </div>
-        <div className="min-w-0 space-y-3">
+        <div className="min-w-0 space-y-2">
           <AlertsCard />
           <TasksCard />
           <CareGapsCard />

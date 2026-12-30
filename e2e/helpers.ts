@@ -3,7 +3,7 @@ import { STROKE } from "./mock/data";
 
 /** Every page and the name in its tab title. */
 export const ROUTES: { path: string; title: string }[] = [
-  { path: "/", title: "Network Hub" },
+  { path: "/", title: "Log in" },
   { path: "/admissions-board", title: "Admissions Desk" },
   { path: "/nursing-board", title: "Status Board" },
   { path: "/physician-board", title: "Physician Workspace" },
@@ -41,9 +41,9 @@ export async function openChart(page: Page, mrn: string) {
   await expect(page.getByRole("region", { name: "Patient banner" })).toBeVisible();
 }
 
-/** The chart's toolbar comes before its tabs, and some names are in both. */
+/** Some names are both a chart tab and an action, so actions are looked up in their own toolbar. */
 export const chartTool = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true }).first();
+  page.getByRole("toolbar", { name: "Chart actions" }).getByRole("button", { name, exact: true });
 
 /** The order set suggested for the stroke patient, from her chart. */
 export async function openStrokeSet(page: Page) {
@@ -59,9 +59,9 @@ export async function openStrokeSet(page: Page) {
 export const railLink = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
 
-/** Facility and role are both chosen in the menu under the signed-in name. */
-export async function chooseInUserMenu(page: Page, name: RegExp) {
-  await page.getByRole("button", { name: /Change facility or role/ }).click();
+/** The role is chosen under the signed-in name, the facility in its own menu beside the product name. */
+export async function chooseInBar(page: Page, menu: "role" | "facility", name: RegExp) {
+  await page.getByRole("button", { name: new RegExp(`Change ${menu}`) }).click();
   await page.getByRole("menuitemradio", { name }).click();
 }
 
