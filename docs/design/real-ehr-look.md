@@ -11,7 +11,7 @@ audits, kept in `docs/design/real-ehr/`:
 5. `5-epic-expanse.md`: how the two leading systems are laid out, and the nine things SPEHR takes from them. Where it
    differs from 1 to 4, it wins
 
-## What gives it away today
+## What gave it away (December 2026, before this work)
 
 1. **Too little per screen.** 4 or 5 patients on the nursing board, 6 orders in pharmacy, 2 in radiology. A real unit
    list shows the whole unit.
@@ -45,17 +45,19 @@ that the simulation does not have.
 
 ## Order of work
 
-| Step | What                                                                                                              | State                                    |
-| ---- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| 0    | Safety and truth: 19 clinical and 28 departmental findings                                                        | In progress, two pull requests to `main` |
-| 1    | Colours, type, shared controls; application bar, page bar, navigation, chart header                               | Done on this branch                      |
-| 2    | Nursing board, chart summary                                                                                      | Done on this branch                      |
-| 3    | Pharmacy as a work queue with a verification pane, then laboratory and radiology on the same pattern              | Next                                     |
-| 4    | Login: choose facility, department and role on one plain screen                                                   | Next                                     |
-| 5    | Physician rounding list; results and vital signs by time; medication administration record; notes list and reader | After 3                                  |
-| 6    | Finance account queue, bed board, admissions, scheduling, site manager                                            | After 3                                  |
-| 7    | Administration, terminology and analytics onto the same frame and tables                                          | After 3                                  |
-| 8    | Remove the old components and add a lint rule so the old styles cannot come back                                  | Last                                     |
+All steps are done. Pull requests #195 to #199 hold them, with a list of what changed on each screen.
+
+| Step | What                                                                                                 |
+| ---- | ---------------------------------------------------------------------------------------------------- |
+| 0    | Safety and truth: 19 clinical and 28 departmental findings                                           |
+| 1    | Colours, type, shared controls; application bar, page bar, navigation, chart header                  |
+| 2    | Nursing board, chart summary                                                                         |
+| 3    | Pharmacy as a work queue with a verification pane, then laboratory and radiology on the same pattern |
+| 4    | Login: choose facility, department and role on one plain screen                                      |
+| 5    | Physician list, results and vital signs by time, medication administration record, notes             |
+| 6    | Finance queues, bed board, admissions, scheduling, site operations                                   |
+| 7    | Administration, terminology and analytics on the same frame and tables                               |
+| 8    | Old components removed; lint refuses palette classes and hex colours on screens                      |
 
 None of these steps needs a database change. Better later with new columns: medication priority and rejection reason,
 lab accession and received time, radiology reader, visit number and class, DRG.
