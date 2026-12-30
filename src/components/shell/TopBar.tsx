@@ -156,10 +156,14 @@ function UserMenu() {
 }
 
 /** The application bar: navigation toggle, facility, the one global search, the clock and who is signed in. */
-export function TopBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { signIn, setPaletteOpen } = useShell();
+export function TopBar({ navOpen, onToggle }: { navOpen: boolean; onToggle: () => void }) {
+  const { signIn, mrn, setPaletteOpen } = useShell();
   const home = signIn.home;
-  const toggleLabel = collapsed ? "Expand navigation" : "Collapse navigation";
+  const toggleLabel = mrn
+    ? "Open navigation"
+    : navOpen
+      ? "Collapse navigation"
+      : "Expand navigation";
   return (
     <header
       data-testid="top-bar"
@@ -168,7 +172,7 @@ export function TopBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: 
       <button
         type="button"
         onClick={onToggle}
-        aria-expanded={!collapsed}
+        aria-expanded={navOpen}
         aria-label={toggleLabel}
         title={toggleLabel}
         className={cn(BAR_BUTTON, "w-8 shrink-0 justify-center px-0 max-md:hidden")}
