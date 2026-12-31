@@ -226,7 +226,7 @@ test("admit: full beds are refused in the dialog, without a pop-up", async ({ pa
   expect(backend.writes.filter((w) => w.table === "patients")).toEqual([]);
 });
 
-test("admit: a patient who has a bed is not deleted when the beds cannot be read afterwards", async ({
+test("admit: the reserved bed is not looked up again, so a failed read afterwards changes nothing", async ({
   page,
   backend,
 }) => {
@@ -234,9 +234,11 @@ test("admit: a patient who has a bed is not deleted when the beds cannot be read
   const form = await admit(page);
   await form.getByRole("button", { name: /^Admit Patient/ }).click();
   await expect(page.getByText("Patient admitted")).toBeVisible();
-  await expect(page.getByText("Beds could not be checked")).toBeVisible();
-  await expect(page.getByText("No empty beds available")).toHaveCount(0);
-  expect(backend.tables.patients.find((p) => p.last_name === "Achterberg")).toBeTruthy();
+  await expect(page.getByText(/Beds could not be checked|No empty beds available/)).toHaveCount(0);
+  const patient = backend.tables.patients.find((p) => p.last_name === "Achterberg");
+  expect(patient).toBeTruthy();
+  const beds = backend.tables.bed_management.filter((b) => b.current_patient_mrn === patient!.mrn);
+  expect(beds).toHaveLength(1);
 });
 
 test("a phone shows who acknowledged a result and the action taken without scrolling sideways", async ({
