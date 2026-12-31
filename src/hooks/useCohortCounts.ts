@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { sortTiles, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
 import { patientSnomedCodes, type CodesClient } from "@/lib/patient-codes";
@@ -128,20 +128,22 @@ export function useCohortTiles(): CohortTile[] {
 
 const VS_TTL_MS = 5 * 60_000;
 const codesCache = new Map<string, { at: number; codes: string[] }>();
-const codesPromises = new Map<string, Promise<string[]>>();
+const codesPromises = new Map<string, Promise<string[] | null>>();
 
-async function loadCohortCodes(valueSetName: string): Promise<string[]> {
+/** The codes of a published set, or null when the read fails. A failure is not kept: the next refresh reads again. */
+async function loadCohortCodes(valueSetName: string): Promise<string[] | null> {
   const hit = codesCache.get(valueSetName);
   if (hit && Date.now() - hit.at < VS_TTL_MS) return hit.codes;
   const pending = codesPromises.get(valueSetName);
   if (pending) return pending;
   const codesPromise = (async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("custom_value_sets")
       .select("codes")
       .eq("name", valueSetName)
       .eq("status", "published")
       .maybeSingle();
+    if (error) return null;
     const raw = (data?.codes ?? []) as Array<{ code?: string }>;
     const codes = new Set<string>();
     for (const entry of raw) {
@@ -190,9 +192,10 @@ export async function loadAdmittedCohort(
   valueSetName: string,
   facilityName?: string,
   client: CodesClient = supabase,
-  loadCodes: (name: string) => Promise<string[]> = loadCohortCodes,
+  loadCodes: (name: string) => Promise<string[] | null> = loadCohortCodes,
 ): Promise<HighAcuityPatient[] | null> {
   const codes = await loadCodes(valueSetName);
+  if (codes === null) return null;
   if (codes.length === 0) return [];
   const codeSet = new Set(codes);
 
@@ -235,31 +238,33 @@ export async function loadAdmittedCohort(
   return matched;
 }
 
-/** Admitted patients in one cohort tile's set, refreshed every `refreshMs`. */
+/** Admitted patients in one cohort tile's set, refreshed every `refreshMs`. Null patients after loading: not read. */
 export function useCohort(valueSetName: string, facilityName?: string, refreshMs = 60_000) {
   const [patients, setPatients] = useState<HighAcuityPatient[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
-  const mounted = useRef(true);
 
   useEffect(() => {
-    mounted.current = true;
+    let live = true;
+    // The patients of another facility or set are not an answer for this one.
+    setPatients(null);
+    setLoading(true);
     const tick = async () => {
       try {
         const v = await loadAdmittedCohort(valueSetName, facilityName);
-        if (!mounted.current) return;
+        if (!live) return;
         setPatients(v);
         setLastRefreshed(new Date());
       } catch {
-        /* keep previous */
+        if (live) setPatients(null);
       } finally {
-        if (mounted.current) setLoading(false);
+        if (live) setLoading(false);
       }
     };
     void tick();
     const stop = everyWhileVisible(() => void tick(), refreshMs);
     return () => {
-      mounted.current = false;
+      live = false;
       stop();
     };
   }, [valueSetName, facilityName, refreshMs]);
