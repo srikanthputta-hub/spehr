@@ -222,7 +222,7 @@ export function OrderBasket({
       )}
       {chartError && (
         <InlineError
-          message={`${chartError} Duplicate orders cannot be checked until it is.`}
+          message={`${chartError} Duplicate orders cannot be checked until the chart is read.`}
           onRetry={() => void refreshChart(mrn)}
         />
       )}

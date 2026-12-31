@@ -15,6 +15,7 @@ import { loadChartedAllergies } from "@/hooks/useAllergyStatus";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import { titleHead } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/print/$mrn")({
@@ -134,7 +135,7 @@ function PrintPage() {
             <CardSkeleton lines={8} className="border-0 p-0" />
           ) : error ? (
             <InlineError
-              message={`Could not read this patient's record, so there is nothing to print: ${error.message}`}
+              message={`${readFailed("This patient's record", error)} There is nothing to print.`}
               onRetry={() => void refetch()}
             />
           ) : !data ? (

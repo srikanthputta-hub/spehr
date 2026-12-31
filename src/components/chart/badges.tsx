@@ -44,7 +44,7 @@ export function RadStatusBadge({ status }: { status: string | null }) {
   const s = (status ?? "").toLowerCase();
   const badgeStatus: StatusBadgeProps["status"] = /^(resulted|reported|completed|final)$/.test(s)
     ? "success"
-    : s.includes("progress") || s.includes("read")
+    : s === "ordered" || s.includes("progress") || s.includes("read")
       ? "info"
       : "warning";
   return <StatusBadge status={badgeStatus} label={sentence(status) || "—"} className={oneLine} />;

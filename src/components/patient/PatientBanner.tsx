@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, MapPin } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { MapPin } from "lucide-react";
+import { AllergyLine } from "@/components/patient/AllergyLine";
 import { criticalText, warningText } from "@/components/chart/styles";
 import { formatDate } from "@/lib/format";
 import { useAllergyStatus } from "@/hooks/useAllergyStatus";
@@ -26,17 +28,27 @@ function Item({
   label,
   children,
   className,
+  clip = true,
 }: {
   label: string;
   children: ReactNode;
   className?: string;
+  /** Cut what does not fit. Off when the content sees to that itself. */
+  clip?: boolean;
 }) {
   return (
     <div className={cn("min-w-0 leading-tight", className)}>
       <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {label}
       </dt>
-      <dd className="h-5 truncate text-[13px] font-medium leading-5 text-foreground">{children}</dd>
+      <dd
+        className={cn(
+          "h-5 text-[13px] font-medium leading-5 text-foreground",
+          clip ? "truncate" : "print:h-auto",
+        )}
+      >
+        {children}
+      </dd>
     </div>
   );
 }
@@ -51,6 +63,10 @@ export function PatientBanner(p: PatientBannerProps) {
     allergies: p.allergies,
     environmental_allergies: p.environmentalAllergies,
   });
+  // useAllergyStatus says "Checking…" only when the patient record holds no allergy; here an unfinished list says so too.
+  const read = useQueryClient().getQueryState(["charted-allergies", p.mrn]);
+  const charted =
+    read?.data !== undefined ? "read" : read?.status === "error" ? "failed" : "loading";
   const code = codeStatus(p.codeStatus);
   const ageSex = bannerAgeSex(p.age, p.gender);
   const allergyTone =
@@ -81,15 +97,24 @@ export function PatientBanner(p: PatientBannerProps) {
           <span className="shrink-0 text-[13px] font-semibold">{ageSex}</span>
           <span className="ml-auto shrink-0 font-mono text-[12px]">{p.mrn}</span>
         </div>
-        <div className="mt-0.5 flex items-center gap-2 text-[12px]">
-          <span className={cn("min-w-0 flex-1 truncate", allergyTone)} title={allergy.text}>
-            {allergy.state === "recorded" && (
-              <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden />
-            )}
+        {/* Allergies that do not fit beside the code status and the room get a line of their own. */}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px]">
+          <div className="min-w-0 flex-auto">
             <span className="sr-only">Allergies: </span>
-            {allergy.state === "unknown" && "Allergies: "}
-            {allergy.text}
-          </span>
+            {allergy.state === "recorded" ? (
+              <AllergyLine
+                items={allergy.items}
+                charted={charted}
+                className={allergyTone}
+                iconClassName="h-3 w-3"
+              />
+            ) : (
+              <span className={cn("block truncate", allergyTone)} title={allergy.text}>
+                {allergy.state === "unknown" && "Allergies: "}
+                {allergy.text}
+              </span>
+            )}
+          </div>
           <span className={cn("shrink-0", codeTone)}>
             <span className="sr-only">Code status: </span>
             {code.state === "missing" ? "Code status not recorded" : code.text}
@@ -120,13 +145,19 @@ export function PatientBanner(p: PatientBannerProps) {
           <Item label="MRN" className="shrink-0">
             <span className="font-mono">{p.mrn}</span>
           </Item>
-          <Item label="Allergies" className="max-w-[300px]">
-            <span className={allergyTone} title={allergy.text}>
-              {allergy.state === "recorded" && (
-                <AlertTriangle className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
-              )}
-              {allergy.text}
-            </span>
+          <Item label="Allergies" className="max-w-[300px]" clip={allergy.state !== "recorded"}>
+            {allergy.state === "recorded" ? (
+              <AllergyLine
+                items={allergy.items}
+                charted={charted}
+                className={allergyTone}
+                iconClassName="h-3.5 w-3.5"
+              />
+            ) : (
+              <span className={allergyTone} title={allergy.text}>
+                {allergy.text}
+              </span>
+            )}
           </Item>
           <Item label="Code status" className="shrink-0">
             <span className={codeTone}>{code.text}</span>

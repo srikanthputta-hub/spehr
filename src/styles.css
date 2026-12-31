@@ -689,6 +689,13 @@ select:where(.bg-white, .bg-card, .bg-background):not([multiple], [size]) {
   .app-screen .sticky {
     position: static;
   }
+  /* The page is laid out as one table, so that its footer (PrintFrame) takes its space on every sheet and no line of
+     text ends up under the synthetic-data note. */
+  body:has([data-testid="print-footer-space"]):not(:has([data-print-document])) {
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+  }
   /* With a document open (invoice, discharge summary) only the document prints, not the board behind it. */
   body:has([role="dialog"][data-state="open"]) .app-screen {
     display: none;
