@@ -67,18 +67,20 @@ export function BoardSection({
       open={defaultOpen}
       className="group scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm"
     >
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-5 py-3.5 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl px-4 py-3 hover:bg-slate-50 md:px-5 [&::-webkit-details-marker]:hidden">
         <span
           aria-hidden="true"
-          className="text-xs text-slate-400 transition-transform group-open:rotate-90"
+          className="w-3 shrink-0 text-center text-xs text-slate-400 transition-transform group-open:rotate-90"
         >
           ▶
         </span>
         <h2 className="text-base font-semibold text-navy-ink">{title}</h2>
         <CountPill n={count} tone={tone} />
-        <span className="min-w-[12rem] flex-1 text-xs text-slate-500">{hint}</span>
+        <span className="basis-full pl-6 text-xs text-slate-500 md:min-w-0 md:flex-1 md:basis-0 md:pl-0">
+          {hint}
+        </span>
       </summary>
-      <div className="border-t border-slate-100 px-5 pb-4 pt-1">{children}</div>
+      <div className="border-t border-slate-100 px-4 py-1 md:px-5">{children}</div>
     </details>
   );
 }
@@ -109,13 +111,13 @@ export function SummaryTile({
         if (el instanceof HTMLDetailsElement) el.open = true;
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       }}
-      className={`block rounded-xl border px-4 py-3 transition-shadow hover:shadow-md ${
+      className={`block h-full rounded-xl border px-4 py-3 shadow-sm transition-shadow hover:shadow-md ${
         active ? TILE_TONE[tone] : TILE_TONE.slate
       }`}
     >
-      <div className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</div>
-      <div className="mt-0.5 text-2xl font-bold leading-none">{count ?? "…"}</div>
-      <div className="mt-1 text-xs opacity-80">{hint}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{label}</div>
+      <div className="mt-1 text-2xl font-bold leading-none tabular-nums">{count ?? "…"}</div>
+      <div className="mt-1.5 text-balance text-xs opacity-80">{hint}</div>
     </a>
   );
 }
@@ -147,7 +149,7 @@ export function ShowMore({
     <button
       type="button"
       onClick={toggle}
-      className="mt-2 rounded-md px-1 py-0.5 text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+      className="my-2 rounded-md py-1 text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
     >
       {all ? "Show fewer" : `Show all (${hidden} more ${noun})`}
     </button>
@@ -157,7 +159,7 @@ export function ShowMore({
 /** The quiet line shown when a section has nothing in it. */
 export function EmptyNote({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <p className="py-3 text-sm text-slate-500" data-testid={testId}>
+    <p className="py-3 text-[13px] text-slate-500" data-testid={testId}>
       {children}
     </p>
   );

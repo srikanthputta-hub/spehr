@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { BoardHeader } from "@/components/BoardShell";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { Loader2, Inbox, Check, X, ArrowRightLeft, FlaskConical, RotateCw } from "lucide-react";
+import { Loader2, ArrowRightLeft, FlaskConical, RotateCw } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { Progress } from "@/components/ui/progress";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
@@ -547,9 +547,10 @@ function AdminDashboard() {
         subtitle={`${admin.ward} · Floor census, throughput, and staffing`}
       />
 
-      <section className="p-6 space-y-6 max-w-7xl mx-auto">
+      <section className="mx-auto max-w-[1440px] space-y-4 p-4 md:px-6">
         {/* Metrics */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* As many equal columns as there are tiles: the cohort tiles come from the published value sets. */}
+        <div className="grid grid-cols-1 gap-4 md:auto-cols-fr md:grid-flow-col">
           <div className="relative">
             <KpiTile value={loading ? "…" : activePatients.length} label="Total Active Census" />
             <InfoHint
@@ -578,9 +579,8 @@ function AdminDashboard() {
 
         {/* Pending Network Transfer Requests */}
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-5 py-3">
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Inbox className="h-4 w-4 text-navy-ink" />
               📥 Pending Network Transfer Requests
             </h2>
             <span className="text-xs text-slate-500">
@@ -592,6 +592,7 @@ function AdminDashboard() {
               <TableSkeleton rows={3} columns={4} />
             ) : facilityTransfers.length === 0 ? (
               <EmptyState
+                className="border-0 px-0 py-4 [&>p]:max-w-none"
                 description={`No pending inter-facility transfer requests for ${facility}.`}
               />
             ) : (
@@ -635,7 +636,7 @@ function AdminDashboard() {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             size="sm"
                             disabled={busy || !can("btn_approve_transfer")}
@@ -647,12 +648,8 @@ function AdminDashboard() {
                             }
                             className="bg-teal-fill hover:bg-teal-fill/90 text-white"
                           >
-                            {busy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Check className="h-3.5 w-3.5" />
-                            )}
-                            ✅ Approve &amp; Transfer
+                            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}✅ Approve
+                            &amp; Transfer
                           </Button>
                           <InfoHint text="In-network destination: moves the patient's facility_name to the target facility (record preserved). Outside-network destination: PERMANENTLY DELETES the local patient record because the patient is leaving the SPEHR network entirely — this action cannot be undone." />
                           <Button
@@ -667,7 +664,7 @@ function AdminDashboard() {
                             }
                             className="border-red-200 text-red-700 hover:bg-red-50"
                           >
-                            <X className="h-3.5 w-3.5" />❌ Deny
+                            ❌ Deny
                           </Button>
                         </div>
                       </div>
@@ -688,7 +685,6 @@ function AdminDashboard() {
           <div className="rounded-xl border border-red-300 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-red-100 px-5 py-3">
               <h2 className="text-sm font-semibold text-red-900 flex items-center gap-2">
-                <X className="h-4 w-4 text-red-700" />
                 ⚠️ Stuck / Failed Transfer Deletions
               </h2>
               <span className="text-xs text-red-700">
@@ -739,7 +735,7 @@ function AdminDashboard() {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             size="sm"
                             disabled={busy || !can("btn_approve_transfer")}
@@ -770,7 +766,7 @@ function AdminDashboard() {
 
         {/* Active Unit Staffing & Shift Roster */}
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-5 py-3">
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               👥 Simulated Staffing (Demo Data — Not Live)
               <InfoHint
@@ -778,7 +774,7 @@ function AdminDashboard() {
                 text="Shift hours and relief names are generated for demo purposes — there is no live shift table behind them. Pay rates come from the staff directory (System Admin → Users), and patient load is the current census against each role's limit. Do not use these numbers for real staffing-safety decisions."
               />
             </h2>
-            <span className="text-[11px] text-slate-500 font-mono">
+            <span className="text-[11px] text-slate-500">
               3-per-role rotation · {MAX_SHIFT_HOURS}h shifts (simulated)
               <InfoHint
                 className="ml-1"
@@ -801,14 +797,14 @@ function AdminDashboard() {
                     // card elsewhere in the app uses) so this synthetic
                     // roster can't be mistaken for live data at a glance,
                     // even if someone misses the header disclaimer.
-                    className={`rounded-lg border border-dashed p-4 transition-colors ${
+                    className={`flex h-full flex-col rounded-lg border border-dashed px-4 py-3 transition-colors ${
                       onDuty
                         ? "border-emerald-300 bg-emerald-50/40 hover:border-emerald-400"
                         : "border-slate-300 bg-slate-50/40 hover:border-slate-400"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-slate-900">{s.name}</span>
                         <span
                           className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${roleBadgeClass(
@@ -825,18 +821,19 @@ function AdminDashboard() {
                       <StatusBadge
                         status={onDuty ? "success" : "neutral"}
                         label={s.status}
+                        className="shrink-0 whitespace-nowrap"
                         icon={<FlaskConical className="h-3 w-3" aria-label="Simulated" />}
                       />
                     </div>
                     {s.cap > 0 && (
                       <div className="mt-3">
-                        <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-600">
                           <span>
                             {s.load
                               ? `${s.load.assigned} of ${census} patients (limit ${s.cap})`
                               : `Queued for next shift`}
                           </span>
-                          <span className="font-medium text-slate-700 flex items-center gap-2">
+                          <span className="flex items-center gap-2 whitespace-nowrap font-medium tabular-nums text-slate-700">
                             {onDuty ? (
                               <span
                                 className={`tabular-nums ${
@@ -875,7 +872,7 @@ function AdminDashboard() {
                         )}
                       </div>
                     )}
-                    <div className="mt-2 text-[11px] text-slate-500">
+                    <div className="mt-auto pt-2 text-[11px] text-slate-500">
                       {s.pay
                         ? `$${s.pay.rate}/hr${s.pay.basis === "role" ? " (facility rate for the role)" : ""}`
                         : "Rate not on file"}
@@ -887,7 +884,7 @@ function AdminDashboard() {
           </div>
         </div>
       </section>
-      <section className="max-w-[1400px] mx-auto px-6 pb-10">
+      <section className="mx-auto max-w-[1440px] px-4 pb-8 pt-2 md:px-6">
         <PatientFlowCensusLog />
       </section>
     </main>
@@ -919,11 +916,11 @@ function FacilityAnalytics({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pt-2">
         <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">
           📊 Analytics Overview — {facility}
         </h2>
-        <span className="text-[11px] text-slate-500 font-mono">Scoped to selected facility</span>
+        <span className="text-[11px] text-slate-500">Scoped to selected facility</span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -952,7 +949,7 @@ function FacilityAnalytics({
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-5 py-3">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
               Department Mix
@@ -961,7 +958,7 @@ function FacilityAnalytics({
               Active Census by Department — {facility}
             </div>
           </div>
-          <div className="text-[11px] text-slate-500 font-mono">
+          <div className="text-[11px] text-slate-500">
             {loading ? "loading…" : `${totals.admitted} active`}
           </div>
         </div>

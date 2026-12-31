@@ -55,11 +55,14 @@ export interface DataTableProps<T> {
   scrollClassName?: string;
 }
 
+// Drawn over the cell's edge, not as a border: a border would push the row out of line with its heading.
 const STRIPE = {
-  critical: "border-l-4 border-l-critical",
-  warning: "border-l-4 border-l-warning",
+  critical: "relative before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-critical",
+  warning: "relative before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-warning",
   none: "",
 };
+// The first and last columns line up with the 16 px padding of the card heading above.
+const EDGES = "first:pl-4 last:pr-4";
 const FOCUS_ROW = 'tr[data-row="true"]';
 const INTERACTIVE = "a, button, input, select, textarea, label, [role=menuitem]";
 
@@ -158,7 +161,7 @@ export function DataTable<T>({
   return (
     <div className={cn("min-w-0", className)} data-testid={`table-${id}`}>
       {(toolbar || csvName) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 print:hidden">
           {toolbar}
           {csvName && (
             <Button
@@ -175,7 +178,7 @@ export function DataTable<T>({
       )}
 
       {error && (
-        <div className="p-3">
+        <div className="px-4 py-3">
           <InlineError message={error} onRetry={onRetry} />
         </div>
       )}
@@ -185,7 +188,12 @@ export function DataTable<T>({
           ref={tableRef}
           aria-label={label}
           aria-busy={loading}
-          className="w-full text-left text-[12.5px] text-slate-700"
+          className={cn(
+            "w-full text-left text-[12.5px] tabular-nums text-slate-700",
+            // On a phone a table of many columns is as wide as its text needs and scrolls, instead of breaking every
+            // name in two. One of few columns fits.
+            visible.length > 0 && columns.length > 4 && "max-md:w-max max-md:min-w-full",
+          )}
         >
           <thead className={cn("sticky top-0 z-10", HEAD[head])}>
             <tr>
@@ -205,7 +213,8 @@ export function DataTable<T>({
                             : "none"
                     }
                     className={cn(
-                      "px-2 py-2 text-[10px] font-bold uppercase tracking-[0.14em]",
+                      "px-2 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] max-md:whitespace-nowrap",
+                      EDGES,
                       c.align === "right" && "text-right",
                     )}
                   >
@@ -217,7 +226,7 @@ export function DataTable<T>({
                             setSort(nextSort(sort, c.id));
                             setPage(1);
                           }}
-                          className="inline-flex items-center gap-1 font-bold uppercase tracking-[0.14em] hover:underline"
+                          className="inline-flex cursor-pointer items-center gap-1 text-left font-semibold uppercase tracking-[0.06em] underline-offset-2 hover:underline"
                         >
                           {c.header}
                           {direction === "asc" && <ArrowUp aria-hidden className="h-3 w-3" />}
@@ -233,24 +242,20 @@ export function DataTable<T>({
               })}
             </tr>
           </thead>
-          <tbody>
+          {/* The card below the last row has its own edge. */}
+          <tbody className="[&>tr:last-child>td]:border-b-0">
             {showSkeleton &&
               Array.from({ length: 6 }, (_, r) => (
                 <tr key={r} aria-hidden>
                   {columns.map((c) => (
-                    <td key={c.id} className={"border-b border-slate-200 px-2 py-2"}>
-                      <Skeleton className="h-4 w-full max-w-40" />
+                    <td key={c.id} className={cn("border-b border-slate-200 px-2 py-2", EDGES)}>
+                      <Skeleton
+                        className={cn("h-4 w-full max-w-32", c.align === "right" && "ml-auto")}
+                      />
                     </td>
                   ))}
                 </tr>
               ))}
-            {showEmpty && (
-              <tr>
-                <td colSpan={columns.length} className="p-0">
-                  {empty}
-                </td>
-              </tr>
-            )}
             {visible.map((row, i) => {
               const key = rowKey(row);
               const detail = renderDetail?.(row);
@@ -269,7 +274,7 @@ export function DataTable<T>({
                       })
                     }
                     className={cn(
-                      "transition hover:bg-[var(--teal-soft)]/40",
+                      "transition-colors hover:bg-[var(--teal-soft)]/40",
                       i % 2 === 1 ? "bg-slate-50/60" : "bg-white",
                       onRowActivate && "cursor-pointer",
                     )}
@@ -278,11 +283,11 @@ export function DataTable<T>({
                       <td
                         key={c.id}
                         className={cn(
-                          "border-b border-slate-200 px-2 py-2 align-middle",
+                          "border-b border-slate-200 px-2 py-2 align-middle max-md:max-w-56",
+                          EDGES,
                           c.align === "right" && "text-right",
                           c.className,
                           n === 0 && STRIPE[stripe],
-                          n === 0 && stripe !== "none" && "pl-2",
                         )}
                       >
                         {c.cell ? c.cell(row) : (c.value?.(row) ?? "—")}
@@ -304,18 +309,20 @@ export function DataTable<T>({
             })}
           </tbody>
         </table>
+        {/* Outside the table, so it stays in the middle of the card when the headings are wider than a phone. */}
+        {showEmpty && <div className="sticky left-0">{empty}</div>}
       </div>
 
       {pageSize && sorted.length > pageSize && (
         <nav
           aria-label={`${label} pages`}
-          className="flex items-center justify-between gap-3 border-t border-line px-3 py-2 text-xs tabular-nums text-ink-2 print:hidden"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-line px-4 py-2 text-xs tabular-nums text-ink-2 print:hidden"
         >
           <span>
             Showing {(current - 1) * pageSize + 1}–{Math.min(current * pageSize, sorted.length)} of{" "}
             {sorted.length}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <Button
               size="sm"
               variant="outline"

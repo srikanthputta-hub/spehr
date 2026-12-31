@@ -31,8 +31,7 @@ export interface KpiTileProps extends React.HTMLAttributes<HTMLDivElement> {
  *
  * Deliberately resists sparklines/icons/gradients: the charter calls those
  * out as decoration that competes with the number a clinician needs to
- * read at a glance. Elevation is a hairline border only (no shadow on a
- * static tile).
+ * read at a glance. Same frame as every other card on the boards.
  */
 function KpiTile({ className, value, label, trend, ...props }: KpiTileProps) {
   const positive = trend?.positiveDirection ?? "up";
@@ -48,7 +47,10 @@ function KpiTile({ className, value, label, trend, ...props }: KpiTileProps) {
 
   return (
     <div
-      className={cn("rounded-lg border border-border bg-card p-4 flex flex-col gap-1", className)}
+      className={cn(
+        "flex flex-col gap-0.5 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm",
+        className,
+      )}
       {...props}
     >
       <div className="text-[22px] font-semibold leading-tight tabular-nums text-card-foreground">

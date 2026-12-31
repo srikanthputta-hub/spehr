@@ -43,7 +43,7 @@ export function PacketTimeline({ packet }: { packet: VsacPacket }) {
       aria-labelledby="packet-timeline-heading"
       data-testid="packet-timeline"
       data-field="timeline"
-      className="rounded-lg border border-slate-200 bg-white p-4"
+      className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
     >
       <h3 id="packet-timeline-heading" className="text-sm font-semibold text-slate-900">
         Event timeline

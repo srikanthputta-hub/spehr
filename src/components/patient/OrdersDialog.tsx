@@ -11,7 +11,7 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   const dob = !chart ? (chartError ? "not read" : "reading…") : formatDate(chart.dob);
   return (
     <p className="mb-3 text-sm text-foreground" data-testid="ordered-for">
-      <strong>{patient.name}</strong> · MRN {patient.mrn} · Born {dob} ·{" "}
+      <strong>{patient.name}</strong> · {patient.mrn} · Born {dob} ·{" "}
       <span className={chart?.hasAllergies ? "font-semibold text-critical" : undefined}>
         Allergies:{" "}
         {chart?.allergies ?? (chartError ? "could not be read, check the chart" : "reading…")}

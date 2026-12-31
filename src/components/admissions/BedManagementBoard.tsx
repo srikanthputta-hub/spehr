@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
 import { precautionsByMrn } from "@/lib/patient-codes";
+import { EmptyState } from "@/components/common/EmptyState";
+import { InlineError } from "@/components/common/InlineError";
 import { InfoHint } from "@/components/ui/info-hint";
 import {
   Dialog,
@@ -80,15 +82,12 @@ function CleaningMeter({ status, updatedAt }: { status: string; updatedAt: strin
   const isMaking = s.startsWith("making bed");
   if (!isClean && !isDis && !isMaking) return null;
   const barColor = isClean ? "bg-amber-500" : isDis ? "bg-violet-500" : "bg-teal-500";
-  const label = isClean ? "Cleaning" : isDis ? "Disinfecting" : "Making Bed";
   return (
     <div className="mt-2">
       <div className="h-1.5 w-full bg-white/60 rounded overflow-hidden">
         <div className={`h-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
       </div>
-      <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-600">
-        {label} · {remain}s remaining
-      </div>
+      <div className="mt-1 text-[11px] tabular-nums text-slate-600">{remain}s remaining</div>
     </div>
   );
 }
@@ -104,13 +103,14 @@ export function BedManagementBoard({
   const [names, setNames] = useState<PatientNameMap>({});
   const [precautions, setPrecautions] = useState<PrecautionMap>({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const cancelledRef = useRef(false);
 
   const load = useCallback(async () => {
     const cancelled = cancelledRef.current;
     await reconcileOrphanedBeds(facility).catch(() => {});
-    const { data } = await supabase
+    const { data, error: failed } = await supabase
       .from("bed_management")
       .select(
         "id, facility_name, room_number, bed_letter, status, current_patient_mrn, status_updated_at",
@@ -119,6 +119,12 @@ export function BedManagementBoard({
       .order("room_number", { ascending: true })
       .order("bed_letter", { ascending: true });
     if (cancelled) return;
+    setError(failed ? `Could not load the beds: ${failed.message}.` : null);
+    if (failed) {
+      // The beds already on screen stay.
+      setLoading(false);
+      return;
+    }
     setBeds((data ?? []) as BedRow[]);
     setLoading(false);
     const mrns = (data ?? []).map((b) => b.current_patient_mrn).filter((m): m is string => !!m);
@@ -260,7 +266,7 @@ export function BedManagementBoard({
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogFullScreen>
-        <div className="on-dark relative flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-slate-700 bg-navy px-4 py-2 pr-24 text-white md:px-6 md:pr-28">
+        <div className="on-dark relative flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-slate-700 bg-navy px-4 py-2 pr-24 text-white md:px-6 md:pr-32">
           <div>
             <DialogDescription className="text-[11px] text-white/75">
               Unit bed allocation
@@ -289,18 +295,30 @@ export function BedManagementBoard({
               <span className="h-2 w-2 rounded-full bg-teal-400" /> Making Bed {counts.makingBed}
               <InfoHint text="Phase 3 of the 3-phase turnover cycle (45 seconds). Fresh linens, pillows and privacy curtain are set up. Bed auto-flips to Available when this phase completes." />
             </span>
-            <DialogClose className="absolute right-4 top-3 inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-3 h-8 text-xs font-semibold">
+            <DialogClose className="absolute right-4 top-3 md:right-6 inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-3 h-8 text-xs font-semibold">
               <X className="h-3.5 w-3.5" /> Close
             </DialogClose>
           </div>
         </div>
         <div className="flex-1 overflow-auto bg-slate-100 p-4 md:p-6">
+          {error && (
+            <div className="mx-auto mb-4 max-w-[1400px]">
+              <InlineError message={error} onRetry={() => void load()} />
+            </div>
+          )}
           {loading ? (
             <div className="grid place-items-center h-full text-slate-500">
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
+          ) : beds.length === 0 ? (
+            !error && (
+              <EmptyState
+                className="mx-auto max-w-[1400px] border-slate-300 bg-white"
+                description={`No beds are set up at ${facility}.`}
+              />
+            )
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 max-w-[1400px] mx-auto">
+            <div className="grid auto-rows-fr grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 max-w-[1400px] mx-auto">
               {beds.map((b) => {
                 const tone = bedTone(b.status);
                 const isOccupied =
@@ -320,7 +338,10 @@ export function BedManagementBoard({
                           role: "button",
                           tabIndex: 0,
                           onKeyDown: (e: KeyboardEvent) => {
-                            if (e.target === e.currentTarget && e.key === "Enter") handleClick();
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            handleClick();
                           },
                         }
                       : {})}
@@ -341,18 +362,18 @@ export function BedManagementBoard({
                     </div>
                     <div className="mt-2 text-xs text-slate-700 min-h-[18px] font-mono">
                       {b.current_patient_mrn ? (
-                        <span className="flex items-center gap-1.5 flex-wrap">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span className="underline decoration-dotted">
                             {b.current_patient_mrn}
                           </span>
                           {names[b.current_patient_mrn] && (
                             <span className="font-sans font-medium text-slate-900">
-                              · {names[b.current_patient_mrn]}
+                              {names[b.current_patient_mrn]}
                             </span>
                           )}
                           {precautions[b.current_patient_mrn] && (
                             <span className="inline-flex items-center gap-1">
-                              <span className="inline-flex items-center rounded-full bg-amber-200 text-amber-900 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider">
+                              <span className="inline-flex items-center rounded-full bg-amber-200 text-amber-900 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
                                 {precautions[b.current_patient_mrn]}
                               </span>
                               <InfoHint text="Isolation precaution: this patient's SNOMED conditions match the published Isolation Precautions value set. When they discharge, the bed will require the extended Disinfecting protocol before returning to Available." />

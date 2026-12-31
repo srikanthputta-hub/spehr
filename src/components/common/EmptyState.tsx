@@ -38,14 +38,16 @@ function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-6 py-8 text-center",
         className,
       )}
       {...props}
     >
-      <Icon className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+      <Icon className="h-7 w-7 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
       {title && <div className="text-sm font-semibold text-foreground">{title}</div>}
-      <p className="max-w-sm text-sm font-normal text-muted-foreground">{description}</p>
+      <p className="max-w-md text-balance text-[13px] font-normal text-muted-foreground">
+        {description}
+      </p>
       {action && (
         <Button size="sm" variant="outline" className="mt-2" onClick={action.onClick}>
           {action.label}

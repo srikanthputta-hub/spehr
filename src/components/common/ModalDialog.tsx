@@ -57,7 +57,7 @@ export function ModalDialog({
         {...(description ? {} : { "aria-describedby": undefined })}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base leading-snug">
+          <DialogTitle className="flex items-center gap-2 [&>svg]:shrink-0">
             {icon}
             {title}
           </DialogTitle>

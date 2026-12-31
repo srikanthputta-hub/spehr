@@ -16,6 +16,7 @@ import {
   type Sbar,
   type TaskRow,
 } from "@/lib/worklists";
+import { namedResult } from "./parts";
 
 /** The handoff for one patient, from the same rows the other worklists show. */
 export function sbarFor(
@@ -39,7 +40,7 @@ export function sbarFor(
     targetDischarge: p.target_discharge_at ? formatDateTime(p.target_discharge_at) : null,
     vitals: lastVitals(p, now),
     criticals: mine(criticals).map((c) => ({
-      text: `${c.test_name} ${c.result_text}`,
+      text: namedResult(c.test_name, c.result_text),
       due: dueState(criticalDueAt(c), now),
     })),
     pendingResults: [
@@ -93,10 +94,12 @@ export function ShiftHandoff({
   preparedBy: string;
 }) {
   if (patients.length === 0)
-    return <EmptyState description={`No patient is admitted to ${unitLabel}.`} />;
+    return (
+      <EmptyState className="bg-white" description={`No patient is admitted to ${unitLabel}.`} />
+    );
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
         <div>
           <h2 className="text-base font-semibold text-foreground">Shift handoff: {unitLabel}</h2>
           <p className="text-xs text-muted-foreground">
@@ -108,13 +111,13 @@ export function ShiftHandoff({
           <Printer /> Print
         </Button>
       </div>
-      <div className="space-y-3">
+      <div className="space-y-4">
         {patients.map((p) => {
           const sbar = sbarFor(p, unit, criticals, doses, tasks, now);
           return (
             <article
               key={p.mrn}
-              className="break-inside-avoid rounded-lg border border-border bg-card p-4"
+              className="break-inside-avoid rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm print:shadow-none"
             >
               <h3 className="text-sm font-semibold text-foreground">
                 Room {p.room ?? "—"}: {patientName(p)}{" "}
@@ -125,7 +128,7 @@ export function ShiftHandoff({
                   <div key={key}>
                     <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
                     <dd>
-                      <ul className="text-sm text-foreground">
+                      <ul className="mt-0.5 space-y-0.5 text-[13px] text-foreground">
                         {sbar[key].map((line, i) => (
                           <li key={i}>{line}</li>
                         ))}

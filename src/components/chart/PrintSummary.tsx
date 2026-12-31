@@ -19,6 +19,7 @@ import {
 } from "@/components/chart/logic/mar";
 import { buildAnalytes, groupByPanel, RESULT_FLAG_TEXT } from "@/components/chart/logic/results";
 import { signatureOf } from "@/components/chart/logic/notes";
+import { sentence } from "@/components/chart/patient-fields";
 import { readDraft } from "@/components/chart/discharge-draft";
 import { FLOWSHEET_VITALS } from "@/components/chart/logic/trend";
 import type { MedOrderRow } from "@/components/chart/types";
@@ -34,37 +35,46 @@ const Block = ({ title, children }: { title: string; children: ReactNode }) => (
 
 function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
-    <table className="w-full border-collapse text-left text-[11px]">
-      <thead>
-        <tr>
-          {head.map((h) => (
-            <th key={h} className="border-b border-slate-300 py-0.5 pr-2 font-semibold">
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i} className="break-inside-avoid">
-            {r.map((c, j) => (
-              <td key={j} className="border-b border-slate-200 py-0.5 pr-2 align-top">
-                {c}
-              </td>
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-[600px] border-collapse text-left text-[12px] print:min-w-0 print:text-[11px]">
+        <thead>
+          <tr>
+            {head.map((h) => (
+              <th
+                key={h}
+                className="whitespace-nowrap border-b border-slate-300 py-0.5 pr-2 font-semibold"
+              >
+                {h}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="break-inside-avoid">
+              {r.map((c, j) => (
+                <td key={j} className="border-b border-slate-200 py-0.5 pr-2 align-top">
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 /** On paper a failed read must say so: a missing section would look like "none". */
 function State({ of, what, none }: { of: Loaded<unknown>; what: string; none: string }) {
   if (of.error)
-    return <p className="text-[11px] font-bold">{what} could not be read or may be out of date.</p>;
-  if (of.rows === null) return <p className="text-[11px]">Loading…</p>;
-  return of.rows.length === 0 ? <p className="text-[11px]">{none}</p> : null;
+    return (
+      <p className="text-[12px] print:text-[11px] font-bold">
+        {what} could not be read or may be out of date.
+      </p>
+    );
+  if (of.rows === null) return <p className="text-[12px] print:text-[11px]">Loading…</p>;
+  return of.rows.length === 0 ? <p className="text-[12px] print:text-[11px]">{none}</p> : null;
 }
 
 /** The whole chart summary as one document, always black on white. Shown before printing so it can be checked. */
@@ -112,14 +122,14 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
           <Printer className="h-4 w-4" /> Print
         </button>
       </div>
-      <article className="border border-slate-300 bg-white p-5 text-slate-900 print:border-0 print:p-0">
+      <article className="rounded-md border border-slate-300 bg-white p-4 sm:p-6 text-slate-900 print:border-0 print:p-0">
         <h1 className="text-[16px] font-bold">Chart summary</h1>
-        <p className="text-[11px]">
-          {[p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient"} · MRN {p.mrn}{" "}
-          · DOB {formatDate(p.dob)} · {p.gender ?? "Sex not recorded"} · Printed{" "}
+        <p className="text-[12px] print:text-[11px]">
+          {[p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient"} · {p.mrn} ·
+          DOB {formatDate(p.dob)} · {sentence(p.gender) || "Sex not recorded"} · Printed{" "}
           {formatDateTime(Date.now())}
         </p>
-        <p className="mt-1 text-[11px]">
+        <p className="mt-1 text-[12px] print:text-[11px]">
           Admitted {formatDateTime(p.admission_time)}
           {c.dischargedAt !== null && ` · Discharged ${formatDateTime(c.dischargedAt)}`} ·{" "}
           {[p.facility_name, p.assigned_department, p.room].filter(Boolean).join(", ")} · Attending{" "}
@@ -146,7 +156,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
             none="None ordered."
           />
           {c.doses.error && (
-            <p className="text-[11px] font-bold">
+            <p className="text-[12px] print:text-[11px] font-bold">
               Repeat doses could not be read; doses may be missing.
             </p>
           )}
@@ -164,7 +174,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
           )}
         </Block>
         <Block title="Home medications">
-          <p className="text-[11px]">
+          <p className="text-[12px] print:text-[11px]">
             {home.length
               ? home
                   .map((m) => [medName(m), m.dose, m.route, m.frequency].filter(Boolean).join(" "))
@@ -188,7 +198,7 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
               })}
             />
           ) : (
-            <p className="text-[11px]">No reading.</p>
+            <p className="text-[12px] print:text-[11px]">No reading.</p>
           )}
         </Block>
 
@@ -218,13 +228,13 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
         <Block title="Imaging">
           <State of={c.imaging} what="Imaging" none="None ordered." />
           {reported.map((i) => (
-            <p key={i.id} className="break-inside-avoid text-[11px]">
+            <p key={i.id} className="break-inside-avoid text-[12px] print:text-[11px]">
               <b>{i.exam_type}</b> ({formatDateTime(i.resulted_at)}):{" "}
               {i.impression ?? i.report_text}
             </p>
           ))}
           {awaiting.length > 0 && (
-            <p className="text-[11px]">
+            <p className="text-[12px] print:text-[11px]">
               Not yet reported: {awaiting.map((i) => i.exam_type).join(", ")}
             </p>
           )}
@@ -233,13 +243,13 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
         <Block title="Safety alerts and care gaps">
           <State of={c.alerts} what="Safety alerts" none="No safety alert." />
           {(c.alerts.rows ?? []).map((a) => (
-            <p key={a.id} className="break-inside-avoid text-[11px]">
+            <p key={a.id} className="break-inside-avoid text-[12px] print:text-[11px]">
               <b>{a.status === "Pending Review" ? "Awaiting review" : a.status}</b>, {a.kind}:{" "}
               {alertReason(a)}
             </p>
           ))}
           {gaps.map((g) => (
-            <p key={g.label} className="text-[11px]">
+            <p key={g.label} className="text-[12px] print:text-[11px]">
               Care gap, {g.status.toLowerCase()}: {g.label}
             </p>
           ))}
@@ -247,21 +257,21 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
 
         {(filed || draft) && (
           <Block title={filed ? "Discharge summary" : "Discharge summary: unsigned draft"}>
-            <p className="whitespace-pre-wrap text-[11px]">{filed || draft}</p>
+            <p className="whitespace-pre-wrap text-[12px] print:text-[11px]">{filed || draft}</p>
           </Block>
         )}
 
         <Block title="Notes">
           <State of={c.notes} what="Notes" none="No note." />
           {(c.notes.rows ?? []).slice(0, 5).map((n) => (
-            <div key={n.id} className="mb-2 text-[11px]">
+            <div key={n.id} className="mb-2 text-[12px] print:text-[11px]">
               <b>{n.note_type ?? "Note"}</b>, {n.author_name ?? "author not recorded"},{" "}
               {signatureOf(n).signed ? formatDateTime(n.signed_at) : "not signed"}
               <p className="whitespace-pre-wrap">{n.content}</p>
             </div>
           ))}
           {(c.notes.rows?.length ?? 0) > 5 && (
-            <p className="text-[11px]">
+            <p className="text-[12px] print:text-[11px]">
               {c.notes.rows!.length - 5} earlier notes are in the chart.
             </p>
           )}

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { BoardHeader } from "@/components/BoardShell";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { LiveClock } from "@/components/common/LiveClock";
@@ -19,8 +19,8 @@ import {
 import { toast } from "sonner";
 import { codeStatus } from "@/lib/code-status";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
-import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DISABLED_MESSAGE, useRolePermissions } from "@/hooks/useRolePermissions";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
@@ -28,7 +28,7 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
-import { severityRowVariants } from "@/components/common/SeverityRow";
+import { ROW_STRIPE } from "@/components/worklists/parts";
 import { cn } from "@/lib/utils";
 import { worstSeverity } from "@/lib/clinical-alert";
 import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
@@ -104,7 +104,7 @@ function CodeStatusLine({ value }: { value: string | null }) {
       </div>
     );
   return (
-    <div className="text-[11px] font-normal text-slate-500">
+    <div className="whitespace-nowrap text-[11px] font-normal text-slate-500">
       {state === "missing" ? "Code status not recorded" : text}
     </div>
   );
@@ -113,14 +113,16 @@ function CodeStatusLine({ value }: { value: string | null }) {
 /** The last vital signs of a row, each with its unit and H / L flag; "—" until the patient record has loaded. */
 function LastVitals({ reading }: { reading: VitalsReading | null }) {
   return (
-    <div className="font-mono text-[11.5px] leading-tight tabular-nums whitespace-nowrap">
+    <div className="grid grid-cols-[auto_1fr] gap-x-2 text-xs leading-[1.35] tabular-nums whitespace-nowrap">
       {BOARD_VITALS.map((k) => (
-        <div key={k}>
+        <Fragment key={k}>
           <span className="text-slate-500">{VITAL_INFO[k].label} </span>
           <VitalSign reading={reading} vital={k} />
-        </div>
+        </Fragment>
       ))}
-      {reading && <div className="text-slate-500">at {formatTime(reading.at)}</div>}
+      {reading && (
+        <div className="col-span-2 text-[11px] text-slate-500">at {formatTime(reading.at)}</div>
+      )}
     </div>
   );
 }
@@ -191,7 +193,7 @@ function Dashboard() {
     [],
   );
   const vitalsNow = useVitalsClock();
-  const { gate } = useRolePermissions("RN");
+  const { can, gate } = useRolePermissions("RN");
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -274,7 +276,7 @@ function Dashboard() {
             .not("current_patient_mrn", "is", null);
           return { data: res.data, error: res.error };
         },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
       if (cancelled) return;
       if (bedErr) {
@@ -307,7 +309,7 @@ function Dashboard() {
             .in("mrn", mrns);
           return { data: res.data, error: res.error };
         },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
       if (cancelled) return;
       if (error) {
@@ -510,10 +512,10 @@ function Dashboard() {
         badge="RN"
       />
       <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-navy text-white">
-        <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-4">
+        <div className="max-w-[1448px] mx-auto px-4 md:px-6 h-12 flex items-center gap-4">
           <div className="flex-1 max-w-md">
             <div className="flex items-center gap-2 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3 focus-within:bg-white/15 focus-within:ring-2 focus-within:ring-sky-300 transition">
-              <Search className="h-4 w-4 text-white/60" />
+              <Search className="h-4 w-4 shrink-0 text-white/60" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -523,7 +525,7 @@ function Dashboard() {
               />
             </div>
           </div>
-          <div className="hidden sm:flex flex-col items-end leading-tight tabular-nums">
+          <div className="hidden sm:flex flex-col leading-tight tabular-nums">
             <LiveClock
               className="text-sm font-semibold tracking-tight"
               dateClassName="text-[10px] uppercase tracking-wider text-white/70"
@@ -532,9 +534,10 @@ function Dashboard() {
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-6 md:px-5 md:py-6">
+      <div className="max-w-[1448px] mx-auto px-4 py-4 space-y-4 md:px-6 md:py-6">
         <CriticalResultsBadge facility={facility} />
-        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+        {/* auto-fit: the row is filled whether or not a cohort tile is published. */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fit,minmax(250px,1fr))]">
           <StatCard
             icon={Users}
             label="Total Patients"
@@ -555,11 +558,7 @@ function Dashboard() {
               </LoadingValue>
             }
             tone={!loading && criticalAlertCount > 0 ? "red" : "navy"}
-            sub={
-              loading
-                ? "Loading vital signs…"
-                : "Critical vital signs or result, or a stroke, sepsis or STEMI alert"
-            }
+            sub={loading ? "Loading vital signs…" : "Patients with a critical alert"}
             info="Counts patients with at least one critical alert in the Clinical Alerts column below: SpO₂ < 90%, systolic BP > 180 or diastolic > 120, systolic BP < 90, temperature < 95°F or > 104°F, respiratory rate < 9 or > 29, heart rate < 40 or > 130, a critical result nobody has acknowledged, or a stroke, sepsis or STEMI alert. A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row."
           />
           <CohortCountsStrip facilityName={facility} variant="card" />
@@ -583,8 +582,8 @@ function Dashboard() {
           />
         </section>
 
-        <section className="rounded-xl border border-border bg-card overflow-hidden shadow-[0_1px_0_rgba(15,23,42,0.04)]">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-2 min-h-12 border-b border-border bg-secondary/40">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-teal" />
               <h2 className="text-sm font-semibold tracking-tight">
@@ -613,7 +612,7 @@ function Dashboard() {
           </div>
 
           {alerts.problem && (
-            <div className="px-5 py-2">
+            <div className="border-b border-slate-200 p-3">
               <InlineError message={alerts.problem} />
             </div>
           )}
@@ -621,8 +620,8 @@ function Dashboard() {
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] font-sans border-collapse">
               <thead>
-                <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300">
-                  <th className="px-3 py-2 font-bold">Room / Bed</th>
+                <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300 [&>th]:whitespace-nowrap">
+                  <th className="py-2 pl-4 pr-3 font-bold">Room / Bed</th>
                   <th className="px-3 py-2 font-bold">MRN</th>
                   <th className="px-3 py-2 font-bold">Patient Name</th>
                   <th className="px-3 py-2 font-bold">Chief Complaint / Diagnosis</th>
@@ -641,38 +640,6 @@ function Dashboard() {
                     </td>
                   </tr>
                 )}
-                {!loading && fetchError && (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-10 text-center text-sm">
-                      <div role="alert" className="inline-flex items-center gap-2 text-critical">
-                        <AlertTriangle className="h-4 w-4" />
-                        Unable to load patients — {fetchError}
-                      </div>
-                    </td>
-                  </tr>
-                )}
-                {!loading && !fetchError && rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-8">
-                      <EmptyState
-                        title={narrowed ? "No matches" : "Floor census empty"}
-                        action={
-                          narrowed
-                            ? {
-                                label: "Clear search",
-                                onClick: () => setQuery(""),
-                              }
-                            : undefined
-                        }
-                        description={
-                          narrowed
-                            ? `No patient on this floor matches “${query.trim()}”.`
-                            : `No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`
-                        }
-                      />
-                    </td>
-                  </tr>
-                )}
                 {!loading &&
                   !fetchError &&
                   rows.map((p, i) => {
@@ -684,33 +651,39 @@ function Dashboard() {
                       <tr
                         key={p.mrn}
                         className={cn(
-                          "border-b border-slate-200 hover:bg-[var(--teal-soft)]/40 transition",
+                          "border-b border-slate-200 last:border-b-0 hover:bg-[var(--teal-soft)]/40 transition",
                           i % 2 === 1 ? "bg-slate-50/60" : "bg-white",
-                          severityRowVariants({ severity: rowSeverity }),
                         )}
                       >
-                        <td className="px-3 py-2 align-middle">
+                        <td
+                          className={cn(
+                            "whitespace-nowrap py-2 pl-4 pr-3 align-middle",
+                            ROW_STRIPE[rowSeverity],
+                          )}
+                        >
                           <span className="font-mono font-bold text-slate-900 tabular-nums text-[12.5px]">
                             {room}
                           </span>
                         </td>
-                        <td className="px-3 py-2 align-middle font-mono text-slate-600 text-[12px]">
+                        <td className="px-3 py-2 align-middle whitespace-nowrap font-mono text-slate-600 text-[12px]">
                           {p.mrn}
                         </td>
                         <td className="px-3 py-2 align-middle font-semibold text-slate-900">
-                          {p.name}
-                          <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                            {p.age ? `${p.age}${p.sex ?? ""}` : ""}
-                          </span>
+                          <div className="whitespace-nowrap">{p.name}</div>
+                          {!!p.age && (
+                            <div className="text-[11px] font-normal text-slate-500">
+                              {[p.age, p.sex].filter(Boolean).join(" ")}
+                            </div>
+                          )}
                           <CodeStatusLine value={p.code} />
                         </td>
-                        <td className="px-3 py-2 align-middle text-slate-700 max-w-[200px]">
-                          <div className="truncate" title={p.diagnosis}>
+                        <td className="px-3 py-2 align-middle text-slate-700 min-w-[180px] max-w-[220px]">
+                          <div className="line-clamp-2" title={p.diagnosis}>
                             {p.diagnosis || "—"}
                           </div>
                           {p.codedDiagnosis && p.codedDiagnosis !== p.diagnosis && (
                             <div
-                              className="truncate text-[11px] text-slate-500"
+                              className="line-clamp-2 text-[11px] text-slate-500"
                               title={p.codedDiagnosis}
                             >
                               {p.codedDiagnosis}
@@ -723,8 +696,8 @@ function Dashboard() {
                         <td className="px-3 py-2 align-middle">
                           <LastVitals reading={reading} />
                         </td>
-                        <td className="px-3 py-2 align-middle">
-                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <td className="min-w-[180px] px-3 py-2 align-middle">
+                          <span className="flex flex-wrap items-center gap-1.5">
                             <ClinicalAlerts
                               alerts={alertsFor(boardPatient(p))}
                               safetyAlert={safetyMrns.has(p.mrn)}
@@ -752,17 +725,18 @@ function Dashboard() {
                             <Link
                               to="/patient/$mrn"
                               params={{ mrn: p.mrn }}
-                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-7 text-[11px] font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
+                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-8 text-xs font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
                             >
                               Open Chart
                               <ChevronRight className="h-3 w-3" />
                             </Link>
                             <button
                               {...gate("btn_discharge_patient", () => setDischarging(p))}
+                              title={can("btn_discharge_patient") ? "Discharge" : DISABLED_MESSAGE}
                               aria-label={`Discharge ${p.name}`}
-                              className="inline-grid place-items-center h-7 w-7 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="inline-grid place-items-center h-8 w-8 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              <LogOut className="h-3 w-3" />
+                              <LogOut className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </td>
@@ -772,11 +746,28 @@ function Dashboard() {
               </tbody>
             </table>
           </div>
+          {/* Outside the scrolling table, so the sentence is not cut off on a phone. */}
+          {!loading && fetchError && (
+            <div className="p-3">
+              <InlineError message={`Could not load the patients: ${fetchError}.`} />
+            </div>
+          )}
+          {!loading && !fetchError && rows.length === 0 && (
+            <EmptyState
+              className="border-0 py-8"
+              title={narrowed ? "No matches" : "Floor census empty"}
+              action={narrowed ? { label: "Clear search", onClick: () => setQuery("") } : undefined}
+              description={
+                narrowed
+                  ? `No patient on this floor matches “${query.trim()}”.`
+                  : `No bed is occupied at ${facility} right now. Patients appear here as soon as they are admitted.`
+              }
+            />
+          )}
         </section>
 
         <p className="text-[11px] text-muted-foreground">
-          Signed in as {email}. Vitals shown are synthetic for design review — live device telemetry
-          will replace this feed.
+          Signed in as {email}. The vital signs on this board are simulated.
         </p>
       </div>
 
@@ -834,9 +825,9 @@ function StatCard({
     : "";
   return (
     <div
-      className={`relative w-full text-left rounded-xl border border-border bg-card p-4 flex items-center gap-4 ${interactiveCls} ${activeCls}`}
+      className={`relative w-full text-left rounded-xl border border-slate-200 bg-white shadow-sm px-4 py-3 flex items-center gap-4 ${interactiveCls} ${activeCls}`}
     >
-      <div className={`h-11 w-11 rounded-lg grid place-items-center ${tones[tone]}`}>
+      <div className={`h-11 w-11 shrink-0 rounded-lg grid place-items-center ${tones[tone]}`}>
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0">
@@ -857,7 +848,7 @@ function StatCard({
           {info && <InfoHint className="relative ml-1.5" text={info} />}
           {interactive && (
             <span
-              className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold tracking-wider ${active ? "bg-teal-fill text-white" : "bg-secondary text-muted-foreground"}`}
+              className={`ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wider ${active ? "bg-teal-fill text-white" : "bg-secondary text-muted-foreground"}`}
             >
               {active ? "FILTER ON" : "FILTER"}
             </span>
@@ -867,7 +858,7 @@ function StatCard({
           <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
           {sub && (
             <div
-              className={`text-xs truncate ${
+              className={`text-xs leading-snug ${
                 warn ? "text-red-600 font-semibold" : "text-muted-foreground"
               }`}
             >

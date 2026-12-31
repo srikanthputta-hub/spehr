@@ -17,25 +17,49 @@ import {
 } from "@/lib/worklist-data";
 import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
+import {
+  DueBadge,
+  Panel,
+  PatientMeta,
+  PATIENT_NAME,
+  PHONE_ONLY,
+  TABLE,
+  TD,
+  TH,
+  THEAD,
+  WIDE_ONLY,
+} from "./parts";
 
 type Patients = Map<string, UnitPatient>;
+
+/** A checkbox, and the 40 px square around it that also ticks it. */
+const BOX = "h-4 w-4 accent-[var(--teal)]";
+const TICK = "-m-3 inline-grid h-10 w-10 place-items-center";
 
 function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
   const p = patients.get(mrn);
   return (
     <td className={TD}>
-      <Link
-        to="/patient/$mrn"
-        params={{ mrn }}
-        className="font-semibold text-foreground underline-offset-2 hover:underline"
-      >
+      <Link to="/patient/$mrn" params={{ mrn }} className={PATIENT_NAME}>
         {p ? patientName(p) : mrn}
       </Link>
-      <div className="text-xs text-muted-foreground">
-        {mrn} · Room {p?.room ?? "—"}
-      </div>
+      <PatientMeta parts={[mrn, `Room ${p?.room ?? "—"}`]} />
     </td>
+  );
+}
+
+const doseState = (d: DoseRow) =>
+  d.blocked ?? (d.kind === "first" ? "First dose, verified" : "Repeat dose");
+
+/** Why an order cannot be given now. */
+function BlockedBadge({ dose }: { dose: DoseRow }) {
+  const quiet = dose.group === "unverified" || dose.blocked?.startsWith("Home");
+  return (
+    <StatusBadge
+      className="max-sm:whitespace-normal max-sm:leading-tight"
+      status={quiet ? "neutral" : "warning"}
+      label={dose.blocked ?? "Not for administration"}
+    />
   );
 }
 
@@ -107,7 +131,7 @@ function GiveDialog({
       }
     >
       <p className="mb-2 text-sm" data-testid="dose-patient">
-        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · MRN {mrn} · Room{" "}
+        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · {mrn} · Room{" "}
         {patient?.room ?? "—"}
         <span className={cn("block", allergies?.state !== "none" && "font-semibold text-critical")}>
           Allergies: {allergies?.text ?? "not read"}
@@ -201,32 +225,35 @@ export function MedicationWorklist({
         {due.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            className="m-4"
+            className="border-0 py-8"
             description={`No dose is due in the next ${DOSE_HORIZON_HOURS} hours.`}
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
+            <table className={TABLE}>
+              <thead className={THEAD}>
                 <tr>
-                  <th className={TH}>
+                  <th className={`${TH} w-10`}>
                     {/* Doses are recorded for one patient at a time, so this needs one ticked first. */}
-                    <input
-                      type="checkbox"
-                      aria-label={
-                        patientMrn
-                          ? `Select every dose of ${patientMrn} that can be given`
-                          : "Select a dose first to select every dose of that patient"
-                      }
-                      disabled={!!canGive || !patientMrn}
-                      checked={!!patientMrn && chosen.length === ofPatient.length}
-                      onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
-                    />
+                    <label className={TICK}>
+                      <input
+                        type="checkbox"
+                        className={BOX}
+                        aria-label={
+                          patientMrn
+                            ? `Select every dose of ${patientMrn} that can be given`
+                            : "Select a dose first to select every dose of that patient"
+                        }
+                        disabled={!!canGive || !patientMrn}
+                        checked={!!patientMrn && chosen.length === ofPatient.length}
+                        onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
+                      />
+                    </label>
                   </th>
                   <th className={TH}>Due</th>
                   <th className={TH}>Patient</th>
                   <th className={TH}>Medication</th>
-                  <th className={TH}>State</th>
+                  <th className={cn(TH, WIDE_ONLY)}>State</th>
                 </tr>
               </thead>
               <tbody>
@@ -239,13 +266,16 @@ export function MedicationWorklist({
                     )}
                   >
                     <td className={TD}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${d.medication} for ${d.mrn}`}
-                        disabled={!!canGive || !!d.blocked}
-                        checked={!d.blocked && isTicked(d)}
-                        onChange={() => setTicked(toggleDose(chosen, d))}
-                      />
+                      <label className={TICK}>
+                        <input
+                          type="checkbox"
+                          className={BOX}
+                          aria-label={`Select ${d.medication} for ${d.mrn}`}
+                          disabled={!!canGive || !!d.blocked}
+                          checked={!d.blocked && isTicked(d)}
+                          onChange={() => setTicked(toggleDose(chosen, d))}
+                        />
+                      </label>
                     </td>
                     <td className={TD}>
                       {d.dueAt === null && !d.blocked ? (
@@ -260,13 +290,12 @@ export function MedicationWorklist({
                       )}
                     </td>
                     <PatientCell mrn={d.mrn} patients={patients} />
-                    <td className={TD}>
+                    <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
+                      <div className={cn(PHONE_ONLY, "mt-1 text-xs")}>{doseState(d)}</div>
                     </td>
-                    <td className={cn(TD, "text-xs")}>
-                      {d.blocked ?? (d.kind === "first" ? "First dose, verified" : "Repeat dose")}
-                    </td>
+                    <td className={cn(TD, WIDE_ONLY, "text-xs")}>{doseState(d)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -281,27 +310,27 @@ export function MedicationWorklist({
           note="Held, rejected and home medications cannot be marked given"
         >
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
+            <table className={TABLE}>
+              <thead className={THEAD}>
                 <tr>
                   <th className={TH}>Patient</th>
                   <th className={TH}>Medication</th>
-                  <th className={TH}>Reason</th>
+                  <th className={cn(TH, WIDE_ONLY)}>Reason</th>
                 </tr>
               </thead>
               <tbody>
                 {never.map((d) => (
                   <tr key={d.key} className="border-b border-border last:border-0">
                     <PatientCell mrn={d.mrn} patients={patients} />
-                    <td className={TD}>
+                    <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
+                      <div className={cn(PHONE_ONLY, "mt-1")}>
+                        <BlockedBadge dose={d} />
+                      </div>
                     </td>
-                    <td className={TD}>
-                      <StatusBadge
-                        status={d.blocked?.startsWith("Home") ? "neutral" : "warning"}
-                        label={d.blocked ?? "Not for administration"}
-                      />
+                    <td className={cn(TD, WIDE_ONLY)}>
+                      <BlockedBadge dose={d} />
                     </td>
                   </tr>
                 ))}
@@ -355,18 +384,18 @@ export function PharmacyWorklist({
       {rows.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          className="m-4"
+          className="border-0 py-8"
           description="No order is waiting for verification or on safety hold."
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
+          <table className={TABLE}>
+            <thead className={THEAD}>
               <tr>
                 <th className={TH}>First dose</th>
                 <th className={TH}>Patient</th>
                 <th className={TH}>Medication</th>
-                <th className={TH}>State</th>
+                <th className={cn(TH, WIDE_ONLY)}>State</th>
               </tr>
             </thead>
             <tbody>
@@ -382,15 +411,15 @@ export function PharmacyWorklist({
                     <DueBadge dueAt={d.dueAt} now={now} />
                   </td>
                   <PatientCell mrn={d.mrn} patients={patients} />
-                  <td className={TD}>
+                  <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                     {d.medication}
                     <div className="text-xs text-muted-foreground">{d.detail}</div>
+                    <div className={cn(PHONE_ONLY, "mt-1")}>
+                      <BlockedBadge dose={d} />
+                    </div>
                   </td>
-                  <td className={TD}>
-                    <StatusBadge
-                      status={d.group === "unverified" ? "neutral" : "warning"}
-                      label={d.blocked ?? ""}
-                    />
+                  <td className={cn(TD, WIDE_ONLY)}>
+                    <BlockedBadge dose={d} />
                   </td>
                 </tr>
               ))}

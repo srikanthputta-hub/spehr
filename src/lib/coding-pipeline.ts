@@ -320,7 +320,7 @@ export async function runSixStreamPipeline(
       aConfidence = items.length > 0 ? 0.85 : 0;
       if (items.length === 0) {
         streamA.status = "failed";
-        console.error("[stream-a] no SNOMED resolved", { cc, aiConcepts, fallbackTerms });
+        console.warn("[stream-a] no SNOMED resolved", { cc, aiConcepts, fallbackTerms });
       }
     }
 

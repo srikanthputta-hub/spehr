@@ -21,7 +21,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 print:hidden",
+      "fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 print:hidden",
       className,
     )}
     {...props}
@@ -73,7 +73,7 @@ const DialogContent = React.forwardRef<
         // DischargeSummaryModal, BillModal) rely on this print: override to
         // paginate correctly, so every Dialog gets it for free here rather
         // than each call site re-deriving it.
-        "fixed left-[50%] top-[calc(50%+var(--sim-strip-h)/2)] z-50 flex max-h-[calc(100dvh-var(--sim-strip-h)-1rem)] w-[calc(100%-1rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-lg border bg-background shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 print:static print:left-auto print:top-auto print:z-auto print:block print:max-h-none print:w-auto print:max-w-none print:translate-x-0 print:translate-y-0 print:transform-none print:overflow-visible print:border-0 print:shadow-none",
+        "fixed left-[50%] top-[calc(50%+var(--sim-strip-h)/2)] z-50 flex max-h-[calc(100dvh-var(--sim-strip-h)-1rem)] w-[calc(100%-1rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-xl border bg-card shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 print:static print:left-auto print:top-auto print:z-auto print:block print:max-h-none print:w-auto print:max-w-none print:translate-x-0 print:translate-y-0 print:transform-none print:overflow-visible print:border-0 print:shadow-none",
         className,
       )}
       {...props}
@@ -87,7 +87,7 @@ const DialogContent = React.forwardRef<
       >
         {children}
       </div>
-      <DialogPrimitive.Close className="absolute right-3 top-3 z-20 grid h-7 w-7 place-items-center rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none print:hidden">
+      <DialogPrimitive.Close className="absolute right-3 top-3 z-20 grid h-8 w-8 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none pointer-coarse:max-md:right-1 pointer-coarse:max-md:top-1 print:hidden">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -125,7 +125,7 @@ DialogFullScreen.displayName = "DialogFullScreen";
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col space-y-1.5 border-b border-border bg-background px-4 pb-3 pr-12 pt-4 text-left sm:-top-6 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pr-12 sm:pt-5",
+      "sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col space-y-1.5 border-b border-border bg-card px-4 pb-3 pr-12 pt-4 text-left sm:-top-6 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pr-12 sm:pt-5",
       className,
     )}
     {...props}
@@ -136,7 +136,7 @@ DialogHeader.displayName = "DialogHeader";
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-row flex-wrap justify-end gap-2 border-t border-border bg-background px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6",
+      "sticky -bottom-4 z-10 -mx-4 -mb-4 flex flex-row flex-wrap justify-end gap-2 border-t border-border bg-card px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6",
       className,
     )}
     {...props}
@@ -150,7 +150,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold leading-none tracking-tight", className)}
+    className={cn("text-base font-semibold leading-snug tracking-tight", className)}
     {...props}
   />
 ));
@@ -162,7 +162,7 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
+    className={cn("text-[13px] text-muted-foreground", className)}
     {...props}
   />
 ));

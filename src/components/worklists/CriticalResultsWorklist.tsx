@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { CheckCircle2 } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { severityRowVariants } from "@/components/common/SeverityRow";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +24,21 @@ import {
   type CriticalResult,
 } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, LiveSection, Panel, TD, TH } from "./parts";
+import {
+  DueBadge,
+  LiveSection,
+  namedResult,
+  Panel,
+  ROW_STRIPE,
+  TABLE,
+  TD,
+  TH,
+  THEAD,
+  PatientMeta,
+  PATIENT_NAME,
+  PHONE_ONLY,
+  WIDE_ONLY,
+} from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 const ACTIONS = [
@@ -105,7 +118,7 @@ export function AcknowledgeDialog({
             Reported {formatDateTime(result.resulted_at)}
           </div>
         </div>
-        <div className="space-y-1.5">
+        <div className="grid gap-1.5">
           <Label htmlFor="ack-readback">Read-back</Label>
           <Textarea
             id="ack-readback"
@@ -127,7 +140,7 @@ export function AcknowledgeDialog({
                 : "Must repeat the finding."}
           </p>
         </div>
-        <div className="space-y-1.5">
+        <div className="grid gap-1.5">
           <Label htmlFor="ack-action">Action taken</Label>
           <Input
             id="ack-action"
@@ -147,10 +160,23 @@ export function AcknowledgeDialog({
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          Recorded as {actor.name} ({actor.role}) with the server's time.
+          Recorded as {actor.name}
+          {actor.name.includes(actor.role) ? "" : `, ${actor.role}`}, with the server's time.
         </p>
       </div>
     </ModalDialog>
+  );
+}
+
+/** The test, then its value in bold. */
+function ResultLine({ result }: { result: CriticalResult }) {
+  const line = namedResult(result.test_name, result.result_text);
+  const name = result.test_name ? result.test_name.length + 1 : 0;
+  return (
+    <>
+      {line.slice(0, name)}
+      <span className="font-semibold">{line.slice(name)}</span>
+    </>
   );
 }
 
@@ -165,14 +191,14 @@ export function CriticalTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead className="border-b border-border bg-muted/50">
+      <table className={TABLE}>
+        <thead className={THEAD}>
           <tr>
             <th className={TH}>Time left</th>
             <th className={TH}>Patient</th>
             <th className={TH}>Result</th>
-            <th className={TH}>Reported</th>
-            <th className={cn(TH, "text-right")}>Action</th>
+            <th className={cn(TH, WIDE_ONLY)}>Reported</th>
+            <th className={cn(TH, WIDE_ONLY, "text-right")}>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -186,44 +212,47 @@ export function CriticalTable({
                   overdue && "bg-critical-soft",
                 )}
               >
-                <td
-                  className={cn(
-                    TD,
-                    severityRowVariants({ severity: overdue ? "critical" : "warning" }),
-                  )}
-                >
+                <td className={cn(TD, ROW_STRIPE[overdue ? "critical" : "warning"])}>
                   <DueBadge dueAt={criticalDueAt(r)} now={now} />
                 </td>
                 <td className={TD}>
-                  <Link
-                    to="/patient/$mrn"
-                    params={{ mrn: r.mrn }}
-                    className="font-semibold text-foreground underline-offset-2 hover:underline"
-                  >
+                  <Link to="/patient/$mrn" params={{ mrn: r.mrn }} className={PATIENT_NAME}>
                     {r.patient_name}
                   </Link>
-                  <div className="text-xs text-muted-foreground">
-                    {r.mrn} · Room {r.room ?? "—"} · {r.department ?? "No unit"}
-                  </div>
+                  <PatientMeta
+                    parts={[r.mrn, `Room ${r.room ?? "—"}`, r.department ?? "No unit"]}
+                  />
                 </td>
-                <td className={cn(TD, "max-w-md")}>
+                <td className={cn(TD, "max-w-md sm:min-w-[200px] max-sm:[overflow-wrap:anywhere]")}>
                   <StatusBadge
                     status="critical"
                     label={r.result_kind === "lab" ? "CRITICAL lab" : "CRITICAL imaging"}
                   />
                   <div className="mt-1">
-                    {r.test_name}: <span className="font-semibold">{r.result_text}</span>
+                    <ResultLine result={r} />
                   </div>
                   {r.reference_range && (
                     <div className="text-xs text-muted-foreground">
                       Reference {r.reference_range}
                     </div>
                   )}
+                  <div className={PHONE_ONLY}>
+                    <div className="text-xs text-muted-foreground">
+                      Reported {formatDateTime(r.resulted_at)}
+                    </div>
+                    <Button
+                      className="mt-2 h-auto min-h-10 whitespace-normal py-1.5 leading-tight"
+                      size="sm"
+                      onClick={() => onAcknowledge(r)}
+                    >
+                      Acknowledge with read-back
+                    </Button>
+                  </div>
                 </td>
-                <td className={cn(TD, "whitespace-nowrap tabular-nums")}>
+                <td className={cn(TD, WIDE_ONLY, "whitespace-nowrap tabular-nums")}>
                   {formatDateTime(r.resulted_at)}
                 </td>
-                <td className={cn(TD, "text-right")}>
+                <td className={cn(TD, WIDE_ONLY, "text-right")}>
                   <Button size="sm" onClick={() => onAcknowledge(r)}>
                     Acknowledge with read-back
                   </Button>
@@ -272,7 +301,7 @@ export function CriticalResultsWorklist({
                 ) : (
                   <EmptyState
                     icon={CheckCircle2}
-                    className="m-4"
+                    className="border-0 py-8"
                     description={`Every critical result on patients admitted at ${facility} is acknowledged.`}
                   />
                 )}
@@ -296,11 +325,13 @@ export function CriticalResultsWorklist({
         {(rows) => (
           <Panel title="Recently acknowledged">
             {rows.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-muted-foreground">No acknowledgements yet.</p>
+              <p className="px-4 py-3 text-[13px] text-muted-foreground">
+                Nobody has acknowledged a critical result here yet.
+              </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="border-b border-border bg-muted/50">
+                <table className={TABLE}>
+                  <thead className={THEAD}>
                     <tr>
                       <th className={TH}>Result</th>
                       <th className={TH}>Acknowledged by</th>

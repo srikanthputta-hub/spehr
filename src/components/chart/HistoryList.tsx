@@ -23,7 +23,7 @@ export function HistoryList({
       )}
       <ul className="divide-y divide-slate-200 text-[12px]">
         {items.length === 0 ? (
-          <li className="px-3 py-2 text-muted-foreground italic">{emptyLabel}</li>
+          <li className="px-3 py-2 text-muted-foreground">{emptyLabel}</li>
         ) : (
           items.map((item, i) => (
             <li key={i} className="px-3 py-2 text-foreground">

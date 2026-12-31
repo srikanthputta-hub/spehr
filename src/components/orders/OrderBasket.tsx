@@ -209,9 +209,9 @@ export function OrderBasket({
               aria-selected={view === v}
               onClick={() => setView(v)}
               className={cn(
-                "-mb-px border-b-2 px-1 pb-1.5 text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "-mb-px border-b-2 px-1 pb-1.5 text-[13px] font-semibold transition-colors",
                 view === v
-                  ? "border-[#0c2340] text-slate-900"
+                  ? "border-navy-ink text-slate-900"
                   : "border-transparent text-slate-600 hover:text-slate-900",
               )}
             >
@@ -241,7 +241,7 @@ export function OrderBasket({
             Review {lines.length} order{lines.length === 1 ? "" : "s"} for {patient.name}
           </h3>
           <PatientFacts chart={chart} />
-          <ul className="divide-y divide-slate-200 rounded border border-slate-300">
+          <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
             {lines.map((l) => (
               <ReviewLine key={l.id} {...lineProps(l)} />
             ))}
@@ -252,12 +252,12 @@ export function OrderBasket({
           <Results results={results} signing={signing} onClear={() => clearResults(mrn)} />
           <OrderSearch inputRef={searchRef} favorites={favorites} onAdd={(h) => void add(h)} />
           {lines.length === 0 ? (
-            <p className="rounded border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
+            <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
               The basket is empty. Search above to add orders.
             </p>
           ) : (
             groups.map((g) => (
-              <section key={g.name} className="rounded border border-slate-300">
+              <section key={g.name} className="overflow-hidden rounded-lg border border-slate-200">
                 {g.name && (
                   <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5">
                     <h3 className="min-w-0 truncate text-[12px] font-semibold text-slate-800">
@@ -274,7 +274,7 @@ export function OrderBasket({
                             for (const l of g.lines)
                               if (l.item.kind !== "med") updateItem(mrn, l.id, { priority });
                           }}
-                          className={cn(btnCls, "py-0.5")}
+                          className={cn(btnCls, "h-7")}
                         >
                           <option value="">Set priority of all</option>
                           {PRIORITIES.map((p) => (
@@ -292,7 +292,7 @@ export function OrderBasket({
                           );
                           searchRef.current?.focus();
                         }}
-                        className={cn(btnCls, "py-0.5")}
+                        className={cn(btnCls, "h-7")}
                       >
                         Remove all {g.lines.length}
                       </button>
@@ -322,11 +322,14 @@ export function OrderBasket({
       {view === "new" && lines.length > 0 && (
         <div
           className={cn(
-            "z-10 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white py-2.5",
+            "z-10 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white py-3",
             inDialog && "sticky -bottom-4 -mb-4 sm:-bottom-6 sm:-mb-6",
           )}
         >
-          <div className="min-w-0 flex-1 basis-48 text-[12px] text-slate-700" aria-live="polite">
+          <div
+            className="min-w-0 flex-1 basis-48 text-[12px] max-sm:basis-full text-slate-700"
+            aria-live="polite"
+          >
             {signing
               ? `Signing: ${results.length} of ${lines.length}`
               : reviewing && problems.length > 0
@@ -342,7 +345,7 @@ export function OrderBasket({
               type="button"
               disabled={signing}
               onClick={() => setReviewing(false)}
-              className={btnCls}
+              className={cn(btnCls, "h-9 px-3.5")}
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Back to edit
             </button>
@@ -351,7 +354,7 @@ export function OrderBasket({
             type="button"
             disabled={signing || (reviewing && problems.length > 0)}
             onClick={reviewing ? () => void sign() : review}
-            className={primaryCls}
+            className={cn(primaryCls, "h-9 px-3.5 max-sm:flex-1")}
           >
             {signing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -359,7 +362,9 @@ export function OrderBasket({
               reviewing && <PenLine className="h-3.5 w-3.5" />
             )}
             {reviewing ? `Sign all (${lines.length})` : `Review and sign (${lines.length})`}
-            <kbd className="font-sans text-[10px] font-normal opacity-80">Ctrl+Enter</kbd>
+            <kbd className="font-sans text-[11px] font-normal opacity-80 max-sm:hidden">
+              Ctrl+Enter
+            </kbd>
           </button>
         </div>
       )}
@@ -385,7 +390,7 @@ function PatientFacts({ chart }: { chart: OrderChart | null }) {
     ["Weight", "No measured weight stored for this patient", false],
   ] as const;
   return (
-    <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
       <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-3">
         {facts.map(([label, value, alert]) => (
           <div key={label}>
@@ -425,10 +430,13 @@ function Results({
 }) {
   if (results.length === 0 || signing) return null;
   return (
-    <section aria-label="Result of signing" className="rounded border border-slate-300">
+    <section
+      aria-label="Result of signing"
+      className="overflow-hidden rounded-lg border border-slate-200"
+    >
       <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
         <h3 className="text-[12px] font-semibold text-slate-800">Signed just now</h3>
-        <button type="button" onClick={onClear} className={cn(btnCls, "py-0.5")}>
+        <button type="button" onClick={onClear} className={cn(btnCls, "h-7")}>
           Clear
         </button>
       </header>

@@ -55,7 +55,7 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { OrderPanelPicker } from "@/components/physician/OrderPanelPicker";
 import { RadiologyOrderPanel } from "@/components/physician/RadiologyOrderPanel";
 import { PatientSafetyAlertQueue } from "@/components/physician/PatientSafetyAlertQueue";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -201,6 +201,9 @@ function PhysicianBoard() {
 
   useEffect(() => {
     let active = true;
+    // Another facility is a new census: loading, not the previous one's error or "nobody is admitted".
+    setLoading(true);
+    setError(null);
     (async () => {
       const { data, error } = await fetchWithTimeout(
         async () => {
@@ -212,7 +215,7 @@ function PhysicianBoard() {
             .order("room", { ascending: true });
           return { data: res.data, error: res.error };
         },
-        { data: [], error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
       if (!active) return;
       if (error) {
@@ -245,7 +248,9 @@ function PhysicianBoard() {
             .eq("facility_name", facility ?? "Memorial Hospital")
             .order("room", { ascending: true })
             .then(({ data }) => {
-              if (data) setPatients(data as Patient[]);
+              if (!active || !data) return;
+              setPatients(data as Patient[]);
+              setError(null);
             });
         },
       )
@@ -335,10 +340,12 @@ function PhysicianBoard() {
         ]}
         right={
           selected ? (
-            <div className="flex items-center rounded-sm overflow-hidden border border-cyan-700/60">
+            <div className="flex min-h-7 items-stretch rounded-md overflow-hidden border border-cyan-700/60">
               <button
+                type="button"
                 onClick={() => setChartView("workspace")}
-                className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                aria-pressed={chartView === "workspace"}
+                className={`px-3 text-[11px] font-bold uppercase tracking-wider transition ${
                   chartView === "workspace"
                     ? "bg-cyan-500 text-black"
                     : "bg-transparent text-cyan-100 hover:bg-cyan-900/40"
@@ -347,8 +354,10 @@ function PhysicianBoard() {
                 Workspace
               </button>
               <button
+                type="button"
                 onClick={() => setChartView("chart")}
-                className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                aria-pressed={chartView === "chart"}
+                className={`px-3 text-[11px] font-bold uppercase tracking-wider transition ${
                   chartView === "chart"
                     ? "bg-cyan-500 text-black"
                     : "bg-transparent text-cyan-100 hover:bg-cyan-900/40"
@@ -360,10 +369,11 @@ function PhysicianBoard() {
           ) : null
         }
       />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">
-        <div className="space-y-3 lg:col-span-3">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 p-4 md:px-6">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
           <CriticalResultsBadge facility={facility} />
-          <CohortCountsStrip facilityName={facility} />
+          {/* No tile published: no gap for it either. */}
+          <CohortCountsStrip facilityName={facility} className="empty:hidden" />
         </div>
         {alerts.problem && (
           <div className="lg:col-span-3">
@@ -371,91 +381,104 @@ function PhysicianBoard() {
           </div>
         )}
         {/* Patient list */}
-        <aside className="lg:col-span-1">
-          <div className="rounded-sm border border-slate-300 bg-white shadow-sm overflow-hidden">
+        <aside className="min-w-0 lg:col-span-1">
+          <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <SectionHeader
               title="Active Census"
               subtitle={`${facility}`}
-              right={<span className="font-mono">{filteredPatients.length}</span>}
+              right={
+                <span className="text-[11px] font-semibold tabular-nums">
+                  {filteredPatients.length}
+                </span>
+              }
             />
-            <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-100">
+            <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-200">
               {loading && (
                 <div className="p-4">
                   <TableSkeleton rows={4} columns={3} />
                 </div>
               )}
               {error && (
-                <div role="alert" className="p-4 text-xs text-critical">
-                  Unable to load — {error}
+                <div className="p-3">
+                  <InlineError message={`Could not load the census: ${error}.`} />
                 </div>
               )}
               {!loading && filteredPatients.length === 0 && !error && (
                 <EmptyState
                   className="border-0 py-8"
-                  description={`No patients are currently admitted to ${facility}. Patients appear here once they're admitted and assigned a bed.`}
+                  description={`No patients are currently admitted to ${facility}. Patients appear here as soon as they are admitted.`}
                 />
               )}
               {filteredPatients.map((p) => {
                 const active = p.mrn === selectedMrn;
                 const reading = lastVitals(p, vitalsNow);
+                const held = safetyMrns.has(p.mrn);
                 return (
-                  <button
-                    key={p.mrn}
-                    onClick={() => {
-                      setSelectedMrn(p.mrn);
-                      setActionsMrn(p.mrn);
-                    }}
-                    aria-pressed={active}
-                    className={`w-full text-left px-3 py-2.5 transition cursor-pointer ${
-                      active ? "bg-navy text-white hover:bg-navy/95" : "hover:bg-slate-100"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-medium truncate">
-                        {p.first_name} {p.last_name}
+                  <div key={p.mrn} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMrn(p.mrn);
+                        setActionsMrn(p.mrn);
+                      }}
+                      aria-pressed={active}
+                      className={`w-full text-left px-4 py-2.5 transition cursor-pointer focus-visible:-outline-offset-2! ${
+                        active ? "bg-navy text-white hover:bg-navy/95" : "hover:bg-slate-100"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-sm font-medium truncate">
+                          {p.first_name} {p.last_name}
+                        </div>
+                        <span
+                          className={`shrink-0 text-[11px] font-mono px-1.5 py-0.5 rounded ${
+                            active ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {p.room ?? "—"}
+                        </span>
                       </div>
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                          active ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
+                      <div
+                        className={`mt-0.5 text-xs truncate ${
+                          active ? "text-white/75" : "text-slate-500"
                         }`}
                       >
-                        {p.room ?? "—"}
-                      </span>
-                    </div>
-                    <div
-                      className={`mt-0.5 text-[11px] truncate ${
-                        active ? "text-white/75" : "text-slate-500"
-                      }`}
-                    >
-                      {p.diagnosis || presentingComplaint(p.chief_complaint) || "—"}
-                    </div>
-                    <div
-                      className={`mt-1 flex items-center gap-2 text-[10px] ${
-                        active ? "text-white/80" : "text-slate-500"
-                      }`}
-                    >
-                      <span>
-                        HR <VitalSign reading={reading} vital="hr" unit={false} dark={active} />
-                      </span>
-                      <span>
-                        BP <VitalSign reading={reading} vital="bp" unit={false} dark={active} />
-                      </span>
-                      <span>
-                        SpO₂ <VitalSign reading={reading} vital="spo2" dark={active} />
-                      </span>
-                      {reading && <span>at {formatTime(reading.at)}</span>}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      <ClinicalAlerts
-                        alerts={alertsFor(boardPatient(p))}
-                        safetyAlert={safetyMrns.has(p.mrn)}
-                        complete={alerts.complete && !!reading}
+                        {p.diagnosis || presentingComplaint(p.chief_complaint) || "—"}
+                      </div>
+                      <div
+                        className={`mt-1 flex flex-wrap items-center gap-x-2.5 text-xs ${
+                          active ? "text-white/80" : "text-slate-500"
+                        }`}
+                      >
+                        <span>
+                          HR <VitalSign reading={reading} vital="hr" unit={false} dark={active} />
+                        </span>
+                        <span>
+                          BP <VitalSign reading={reading} vital="bp" unit={false} dark={active} />
+                        </span>
+                        <span>
+                          SpO₂ <VitalSign reading={reading} vital="spo2" dark={active} />
+                        </span>
+                        {reading && <span>at {formatTime(reading.at)}</span>}
+                      </div>
+                      <div
+                        className={`mt-1.5 flex flex-wrap items-center gap-1 ${held ? "pr-8" : ""}`}
+                      >
+                        <ClinicalAlerts
+                          alerts={alertsFor(boardPatient(p))}
+                          safetyAlert={held}
+                          complete={alerts.complete && !!reading}
+                        />
+                      </div>
+                    </button>
+                    {/* On top of the row, not in it: a button must not contain a button. */}
+                    {held && (
+                      <InfoHint
+                        className="absolute! bottom-2 right-4"
+                        text="An active row in clinical_safety_alerts with status = Pending Review. Blocks new medication orders for this patient until an admin resolves it in System Admin → Medical Dictionary → Safety Alerts, or until the simulation decides it by itself after 45 seconds, signed Auto (simulation). Not a vitals-threshold indicator."
                       />
-                      {safetyMrns.has(p.mrn) && (
-                        <InfoHint text="An active row in clinical_safety_alerts with status = Pending Review. Blocks new medication orders for this patient until an admin resolves it in System Admin → Medical Dictionary → Safety Alerts, or until the simulation decides it by itself after 45 seconds, signed Auto (simulation). Not a vitals-threshold indicator." />
-                      )}
-                    </div>
-                  </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -463,23 +486,23 @@ function PhysicianBoard() {
         </aside>
 
         {/* CPOE workspace */}
-        <section className="lg:col-span-2 space-y-4">
+        <section className="min-w-0 lg:col-span-2 space-y-4">
           {!selected ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-              Select a patient from the census to open CPOE workspace.
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm text-slate-500">
+              Select a patient from the census to open the CPOE workspace.
             </div>
           ) : chartView === "chart" ? (
-            <div className="rounded-sm border border-slate-300 bg-white shadow-sm overflow-hidden">
+            <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
               <SectionHeader
                 tone="teal"
                 title={`Patient Chart — ${selected.first_name ?? ""} ${selected.last_name ?? ""}`}
-                subtitle={`MRN ${selected.mrn} · Rm ${selected.room ?? "—"} · ${selected.diagnosis || presentingComplaint(selected.chief_complaint) || "—"}`}
+                subtitle={`${selected.mrn} · Rm ${selected.room ?? "—"} · ${selected.diagnosis || presentingComplaint(selected.chief_complaint) || "—"}`}
                 right={
                   <a
                     href={`/patient/${selected.mrn}`}
                     target="_blank"
                     rel="noopener"
-                    className="font-mono hover:underline"
+                    className="shrink-0 whitespace-nowrap text-[11px] font-semibold hover:underline"
                   >
                     OPEN FULL ↗
                   </a>
@@ -496,9 +519,9 @@ function PhysicianBoard() {
           ) : (
             <>
               {/* Demographic banner */}
-              <div className="rounded-lg border border-slate-200 bg-white">
-                <div className="flex flex-wrap items-center gap-6 px-5 py-4">
-                  <div className="flex items-center gap-3">
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+                  <div className="flex items-center gap-3 max-sm:w-full">
                     <div className="grid place-items-center h-10 w-10 rounded-md bg-navy text-white">
                       <User className="h-5 w-5" />
                     </div>
@@ -519,6 +542,8 @@ function PhysicianBoard() {
                     value={codeStatus(selected.code_status).text}
                     accent={codeStatus(selected.code_status).alert ? "amber" : "default"}
                   />
+                </div>
+                <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-slate-200 pt-3">
                   <BannerStat
                     label="Chief Complaint"
                     value={presentingComplaint(selected.chief_complaint) || "Not recorded"}
@@ -529,7 +554,7 @@ function PhysicianBoard() {
                   <button
                     type="button"
                     {...gate("btn_refer_patient", () => setTransferOpen(true))}
-                    className="ml-auto inline-flex items-center gap-2 rounded-md bg-navy px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="ml-auto inline-flex h-9 shrink-0 items-center justify-center gap-2 self-end whitespace-nowrap rounded-md bg-navy px-3 text-sm max-sm:w-full font-semibold text-white shadow-sm hover:bg-navy/90 transition disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <ArrowRightLeft className="h-4 w-4" />
                     Refer / Transfer Patient
@@ -538,17 +563,17 @@ function PhysicianBoard() {
               </div>
 
               {/* CPOE form */}
-              <div className="rounded-lg border border-slate-200 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+              <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-200 px-4 py-2">
                   <div className="flex items-center gap-2">
-                    <ClipboardList className="h-4 w-4 text-navy-ink" />
+                    <ClipboardList className="h-4 w-4 shrink-0 text-navy-ink" />
                     <h2 className="text-sm font-semibold text-slate-900">CPOE: Write New Orders</h2>
                   </div>
-                  <span className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                  <span className="text-[11px] text-slate-500">
                     Pharmacist verifies medications
                   </span>
                 </div>
-                <div className="px-5 py-3">
+                <div className="px-4 py-3">
                   <OrderBasket
                     key={selected.mrn}
                     patient={orderPatient(selected, facility)}
@@ -567,10 +592,10 @@ function PhysicianBoard() {
               <RadiologyOrderPanel patient={orderPatient(selected, facility)} />
 
               {/* AI DDx */}
-              <div className="rounded-lg border border-slate-200 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+              <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-200 px-4 py-2">
                   <div className="flex items-center gap-2">
-                    <Brain className="h-4 w-4 text-violet-600" />
+                    <Brain className="h-4 w-4 shrink-0 text-violet-600" />
                     <h2 className="text-sm font-semibold text-slate-900">
                       Rule-Based Differential Suggestions
                     </h2>
@@ -578,7 +603,7 @@ function PhysicianBoard() {
                   <button
                     onClick={runDdx}
                     disabled={ddxLoading}
-                    className="inline-flex items-center gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700 hover:bg-violet-100 disabled:opacity-60"
+                    className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-violet-200 bg-violet-50 px-3 text-xs font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60"
                   >
                     {ddxLoading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -588,7 +613,7 @@ function PhysicianBoard() {
                     {ddxLoading ? "Looking up…" : "Suggest Differentials"}
                   </button>
                 </div>
-                <div className="p-5">
+                <div className="px-4 py-3">
                   {ddxLoading && (
                     <div className="space-y-2">
                       <div className="text-xs text-slate-500 flex items-center gap-2">
@@ -610,17 +635,17 @@ function PhysicianBoard() {
                     </div>
                   )}
                   {ddx && (
-                    <ol className="space-y-3">
+                    <ol className="space-y-2">
                       {ddx.map((d, i) => (
                         <li
                           key={i}
-                          className="rounded-md border border-slate-200 bg-slate-50/60 p-3"
+                          className="rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-start justify-between gap-3">
                             <div className="text-sm font-semibold text-slate-900">
                               {i + 1}. {d.dx}
                             </div>
-                            <span className="text-[10px] uppercase tracking-[0.18em] text-violet-700 bg-violet-100 rounded px-1.5 py-0.5">
+                            <span className="shrink-0 whitespace-nowrap rounded-md border border-violet-200 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-700">
                               {d.likelihood}
                             </span>
                           </div>
@@ -641,7 +666,9 @@ function PhysicianBoard() {
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Inter-Facility Referral / Transfer</DialogTitle>
+            <DialogTitle className="text-base leading-snug">
+              Inter-Facility Referral / Transfer
+            </DialogTitle>
             <DialogDescription>
               Route this patient to another facility in the S.P.E.H.R. network or an outside
               provider for continued care.
@@ -650,20 +677,23 @@ function PhysicianBoard() {
           {selected && (
             <div className="space-y-4">
               <div className="rounded-md bg-slate-50 border border-slate-200 px-4 py-3">
-                <div className="text-xs uppercase tracking-[0.18em] text-slate-500">Patient</div>
+                <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
+                  Patient
+                </div>
                 <div className="text-sm font-semibold text-slate-900">
                   {selected.first_name} {selected.last_name}
                 </div>
-                <div className="text-xs font-mono text-slate-500">
-                  MRN {selected.mrn} · Source: {md.facility}
+                <div className="mt-0.5 text-xs text-slate-500">
+                  <span className="font-mono">{selected.mrn}</span> · Source: {md.facility}
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Destination Facility</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="transfer-destination">Destination Facility</Label>
                 <select
+                  id="transfer-destination"
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-ink/30"
+                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-ink/30"
                 >
                   {TRANSFER_DESTINATIONS.map((d) => (
                     <option key={d} value={d} disabled={d === md.facility}>
@@ -673,16 +703,17 @@ function PhysicianBoard() {
                   ))}
                 </select>
               </div>
-              <div className="space-y-1.5">
-                <Label>Clinical Reason for Referral</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="transfer-reason">Clinical Reason for Referral</Label>
                 <Textarea
+                  id="transfer-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="e.g. Requires Level I trauma services unavailable at current facility…"
                   rows={4}
                 />
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Requesting Physician: <span className="font-medium text-slate-700">{md.name}</span>
               </div>
             </div>
@@ -736,15 +767,21 @@ function PhysicianBoard() {
             return (
               <>
                 <DialogHeader>
-                  <DialogTitle className="text-lg">Clinical Actions: {fullName}</DialogTitle>
+                  <DialogTitle className="text-base leading-snug">
+                    Clinical Actions: {fullName}
+                  </DialogTitle>
                   <DialogDescription>
-                    Select a clinical action to perform for this patient.
+                    {actionsView === "note"
+                      ? "Write a progress note and sign it with your PIN."
+                      : actionsView === "discharge"
+                        ? "Confirm every check, then discharge the patient."
+                        : "Select a clinical action to perform for this patient."}
                   </DialogDescription>
                 </DialogHeader>
 
                 {/* Context Header */}
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
                     <div>
                       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                         MRN
@@ -757,7 +794,7 @@ function PhysicianBoard() {
                       </div>
                       <div className="text-slate-900">{p.room ?? "—"}</div>
                     </div>
-                    <div className="col-span-2">
+                    <div className="max-sm:col-span-2">
                       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                         Chief Complaint
                       </div>
@@ -765,7 +802,7 @@ function PhysicianBoard() {
                         {presentingComplaint(p.chief_complaint) || "Not recorded"}
                       </div>
                     </div>
-                    <div className="col-span-2">
+                    <div className="max-sm:col-span-2">
                       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                         Diagnosis
                       </div>
@@ -805,16 +842,19 @@ function PhysicianBoard() {
                 {/* Action Buttons */}
                 {actionsView === "menu" && (
                   <>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {/* Five actions fill two rows: three and two, or on a phone two, two and one. */}
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 [&>button:last-child]:col-span-2 sm:[&>button:nth-child(-n+3)]:col-span-2 sm:[&>button:nth-child(n+4)]:col-span-3">
                       <button
                         type="button"
                         {...gate("btn_create_med_order", () => {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <span className="text-xl">💊</span>
+                        <span className="text-lg leading-6" aria-hidden>
+                          💊
+                        </span>
                         <span className="text-center leading-tight">Order Medication</span>
                       </button>
                       <button
@@ -823,9 +863,11 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <span className="text-xl">🧪</span>
+                        <span className="text-lg leading-6" aria-hidden>
+                          🧪
+                        </span>
                         <span className="text-center leading-tight">
                           Order Laboratory Evaluation
                         </span>
@@ -833,9 +875,11 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_esign_note", () => setActionsView("note"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <span className="text-xl">✍️</span>
+                        <span className="text-lg leading-6" aria-hidden>
+                          ✍️
+                        </span>
                         <span className="text-center leading-tight">
                           Write & E-Sign Progress Note
                         </span>
@@ -843,9 +887,9 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_discharge_patient", () => setActionsView("discharge"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <LogOut className="h-5 w-5" />
+                        <LogOut className="my-0.5 h-5 w-5" aria-hidden />
                         <span className="text-center leading-tight">Discharge Patient</span>
                       </button>
                       <button
@@ -855,9 +899,9 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setTransferOpen(true);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-4 py-4 text-sm font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <ArrowRightLeft className="h-5 w-5" />
+                        <ArrowRightLeft className="my-0.5 h-5 w-5" aria-hidden />
                         <span className="text-center leading-tight">Request Transfer</span>
                       </button>
                     </div>
@@ -871,31 +915,27 @@ function PhysicianBoard() {
 
                 {actionsView === "note" && (
                   <div className="space-y-4">
-                    <div>
-                      <Label className="text-xs uppercase tracking-wider text-slate-500">
-                        Progress Note
-                      </Label>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="progress-note">Progress Note</Label>
                       <Textarea
+                        id="progress-note"
                         value={noteText}
                         onChange={(e) => setNoteText(e.target.value)}
                         rows={5}
                         placeholder="Subjective, objective, assessment, plan…"
-                        className="mt-1"
                       />
                     </div>
-                    <div>
-                      <Label className="text-xs uppercase tracking-wider text-slate-500">
-                        Master PIN (1234)
-                      </Label>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="progress-note-pin">Master PIN (1234)</Label>
                       <Input
+                        id="progress-note-pin"
                         type="password"
                         value={notePin}
                         onChange={(e) => setNotePin(e.target.value)}
                         placeholder="••••"
-                        className="mt-1"
                       />
                     </div>
-                    <DialogFooter className="gap-2">
+                    <DialogFooter>
                       <Button
                         type="button"
                         variant="outline"
@@ -956,17 +996,16 @@ function PhysicianBoard() {
                       and choose Request Transfer.
                     </p>
                     <DischargeChecklist mrn={p.mrn} role="MD" onReady={setDischargeReady} />
-                    <div>
+                    <div className="grid gap-1.5">
                       <Label htmlFor="disposition-reason">Reason (required)</Label>
                       <Input
                         id="disposition-reason"
                         value={dischargeReason}
                         onChange={(e) => setDischargeReason(e.target.value)}
                         placeholder="For example: goals met, stable on oral treatment"
-                        className="mt-1"
                       />
                     </div>
-                    <DialogFooter className="gap-2">
+                    <DialogFooter>
                       <Button
                         type="button"
                         variant="outline"
@@ -1036,7 +1075,7 @@ function PhysicianBoard() {
                         {dischargeLoading ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
-                            Generating discharge summary...
+                            Writing the discharge summary…
                           </>
                         ) : (
                           "Discharge to home"
@@ -1051,23 +1090,6 @@ function PhysicianBoard() {
         </DialogContent>
       </Dialog>
     </main>
-  );
-}
-
-function Field({
-  label,
-  className,
-  children,
-}: {
-  label: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className={`block ${className ?? ""}`}>
-      <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 mb-1">{label}</div>
-      {children}
-    </label>
   );
 }
 
@@ -1102,9 +1124,9 @@ function AllergiesLine({ patient }: { patient: Patient }) {
 
 function VitalChip({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-center">
+    <div className="rounded-md border border-slate-200 bg-white px-1 py-2 text-center sm:px-3">
       <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">{label}</div>
-      <div className="text-sm font-semibold text-slate-900">{value}</div>
+      <div className="whitespace-nowrap text-sm font-semibold text-slate-900">{value}</div>
     </div>
   );
 }

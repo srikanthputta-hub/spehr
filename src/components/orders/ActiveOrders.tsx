@@ -16,6 +16,7 @@ import {
 import { isActive, type ChartOrder } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { refreshChart, useBasket } from "./basket-store";
 import { btnCls, Choice, ContrastChoice, Field, inputCls, primaryCls } from "./fields";
 
@@ -79,12 +80,17 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
   const orders = (chart?.orders ?? []).filter(isActive);
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <p className="text-[12px] text-slate-600">
           Orders not yet given, resulted or reported, and medications still being given. Stopping
           one of those keeps the doses given on record.
         </p>
-        <button type="button" onClick={refresh} disabled={loading} className={btnCls}>
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+          className={cn(btnCls, "shrink-0")}
+        >
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
@@ -99,17 +105,17 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
         </p>
       )}
       {chart && orders.length === 0 && (
-        <p className="rounded border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
+        <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
           No active orders for this patient.
         </p>
       )}
       {orders.length > 0 && (
-        <ul className="divide-y divide-slate-200 rounded border border-slate-200">
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
           {orders.map((o) => {
             const s = orderStatus(o.status);
             const action = open?.id === o.id ? open.action : null;
             return (
-              <li key={o.id} className="px-3 py-2" data-testid="active-order">
+              <li key={o.id} className="px-3 py-2.5" data-testid="active-order">
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <div className="min-w-0 flex-1 basis-60">
                     <div className="text-[13px] font-semibold text-slate-900">{o.name}</div>
@@ -119,7 +125,7 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
                       {o.by && ` by ${o.by}`}
                     </div>
                   </div>
-                  <StatusBadge status={s.tone} label={s.label} />
+                  <StatusBadge status={s.tone} label={s.label} className="my-1.5" />
                   <div className="flex gap-1.5">
                     {canModify(o) && (
                       <button
@@ -218,7 +224,7 @@ function ChangeForm({
   );
   return (
     <form
-      className="mt-2 space-y-2 rounded bg-slate-50 p-2"
+      className="mt-2 space-y-2 rounded-md bg-slate-50 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -263,12 +269,12 @@ function ChangeForm({
           needed.
         </p>
       )}
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <Field
           label={
             action === "modify" ? "Reason for the change (required)" : "Reason to stop (required)"
           }
-          className="flex-1"
+          className="flex-1 basis-48"
         >
           <input
             autoFocus={action === "discontinue"}

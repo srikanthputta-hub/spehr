@@ -108,7 +108,7 @@ export function OrderSearch({
   return (
     <div>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" />
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
         <input
           ref={inputRef}
           value={query}
@@ -134,10 +134,12 @@ export function OrderSearch({
               if (hits[at]) add(hits[at]);
             }
           }}
-          className="h-9 w-full rounded border border-slate-400 bg-white pl-8 pr-8 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="h-9 w-full rounded-md border border-slate-300 bg-white pl-8 pr-8 text-sm text-slate-900 shadow-xs"
         />
         {searching && (
-          <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-slate-500" />
+          <span className="absolute inset-y-0 right-2.5 flex items-center">
+            <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
+          </span>
         )}
       </div>
       <div
@@ -146,7 +148,7 @@ export function OrderSearch({
         role="listbox"
         aria-label="Orders to add"
         className={cn(
-          "max-h-60 overflow-y-auto rounded-b border-x border-b border-slate-200",
+          "mt-1 max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white",
           hits.length === 0 && "hidden",
         )}
       >
@@ -178,7 +180,7 @@ export function OrderSearch({
                   >
                     <span
                       className={cn(
-                        "w-[74px] shrink-0 rounded px-1 py-0.5 text-center text-[10px] font-semibold",
+                        "w-20 shrink-0 rounded-md px-1 py-0.5 text-center text-[11px] font-semibold",
                         TYPE_CLS[h.type],
                       )}
                     >
@@ -228,7 +230,7 @@ export function StarButton({ item, favorites }: { item: OrderItem; favorites: Fa
       title={on ? "Remove from my favourites" : "Add to my favourites"}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => favorites.toggle(item)}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded text-slate-500 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-amber-600"
     >
       <Star className={cn("h-4 w-4", on && "fill-amber-400 text-amber-600")} />
     </button>

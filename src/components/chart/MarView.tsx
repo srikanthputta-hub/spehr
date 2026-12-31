@@ -35,15 +35,15 @@ export function MarView() {
         empty="No medication orders have been placed for this patient yet."
       >
         {(rows) => (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[600px]" data-testid="mar">
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full md:min-w-[720px] print:min-w-0" data-testid="mar">
               <thead>
                 <tr>
-                  <th className={thClass}>Medication</th>
-                  <th className={thClass}>Dose</th>
-                  <th className={thClass}>Route</th>
-                  <th className={thClass}>Status</th>
-                  <th className={thClass}>Administered At</th>
+                  <th className={`${thClass} md:w-[34%]`}>Medication</th>
+                  <th className={`${thClass} md:w-[14%]`}>Dose</th>
+                  <th className={`${thClass} md:w-[11%]`}>Route</th>
+                  <th className={`${thClass} md:w-[25%]`}>Status</th>
+                  <th className={`${thClass} md:w-[16%]`}>Administered At</th>
                 </tr>
               </thead>
               <tbody>
@@ -68,17 +68,19 @@ function MedRow({ m }: { m: MedOrderRow }) {
     <tr className="hover:bg-slate-50">
       <td className={tdClass}>
         <span className="font-semibold">{medName(m)}</span>
-        {alert && <p className={cn("text-[11.5px]", criticalText)}>{alertReason(alert)}</p>}
+        {alert && <p className={cn("text-[12px]", criticalText)}>{alertReason(alert)}</p>}
       </td>
-      <td className={`${tdClass} font-mono`}>
+      <td className={`${tdClass} whitespace-nowrap font-mono`}>
         {m.dose ?? "—"}
-        {m.frequency && <span className="block text-[10.5px] text-slate-500">{m.frequency}</span>}
+        {m.frequency && <span className="block text-[11px] text-slate-500">{m.frequency}</span>}
       </td>
-      <td className={`${tdClass} font-mono`}>{m.route ?? "—"}</td>
+      <td className={`${tdClass} whitespace-nowrap font-mono`}>{m.route ?? "—"}</td>
       <td className={tdClass}>
         <MedStatusBadge order={m} />
       </td>
-      <td className={`${tdClass} font-mono text-[11px] text-slate-600`}>
+      <td
+        className={`${tdClass} whitespace-nowrap font-mono text-[11px] print:whitespace-normal text-slate-600`}
+      >
         {given.length === 0 ? "—" : formatDateTime(given[given.length - 1])}
         {given.length > 1 && <span className="block">Last of {given.length} doses</span>}
       </td>

@@ -52,8 +52,8 @@ export function VitalSign({
       data-flag={flag ?? undefined}
     >
       {vitalValue(reading, vital)}
-      {unit && <span className="text-[0.8em] font-normal"> {info.unit}</span>}
-      {text && <span className="text-[0.8em]"> {text}</span>}
+      {unit && <span className="text-[length:max(0.8em,10px)] font-normal"> {info.unit}</span>}
+      {text && <span className="text-[length:max(0.8em,10px)]"> {text}</span>}
     </span>
   );
 }

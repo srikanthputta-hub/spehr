@@ -120,7 +120,7 @@ export function AuthoringBoard() {
         <div
           role="alert"
           data-testid="board-error"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
           <span>Could not load the board: {state.message}</span>
           <button type="button" className={btnNeutral} onClick={reload}>
@@ -171,7 +171,7 @@ export function BoardLists({
     <div className="space-y-4">
       <div
         data-testid="board-summary"
-        className="grid grid-cols-2 gap-3 md:grid-cols-4"
+        className="grid grid-cols-2 gap-4 md:grid-cols-4"
         aria-label="Board summary"
       >
         <SummaryTile
@@ -224,9 +224,9 @@ export function BoardLists({
               <li
                 key={p.id}
                 data-testid={`to-author-row-${p.slug}`}
-                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm"
               >
-                <div className="min-w-[14rem] flex-1">
+                <div className="min-w-0 basis-full space-y-0.5 sm:flex-1 sm:basis-0">
                   <div className="break-words font-semibold text-slate-900">
                     <PacketKindChip p={p} />
                     {p.title}
@@ -266,9 +266,9 @@ export function BoardLists({
                 <li
                   key={p.id}
                   data-testid={`authored-row-${p.slug}`}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm"
                 >
-                  <div className="min-w-[14rem] flex-1">
+                  <div className="min-w-0 basis-full space-y-0.5 sm:flex-1 sm:basis-0">
                     <div className="break-words font-semibold text-slate-900">
                       <PacketKindChip p={p} />
                       {p.title}
@@ -286,7 +286,7 @@ export function BoardLists({
                   </div>
                   <span
                     data-testid="authored-status"
-                    className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                    className="whitespace-nowrap rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
                   >
                     {authoredStatusLabel(p.status)}
                   </span>

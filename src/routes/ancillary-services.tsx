@@ -148,8 +148,8 @@ function AncillaryHub() {
           { label: "Mode", value: "Unified" },
         ]}
       />
-      <section className="max-w-[1400px] mx-auto px-6 py-10">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <section className="p-4 md:p-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <TileCard
             to="/pharmacy-queue"
             title="Pharmacy"
@@ -182,7 +182,7 @@ function AncillaryHub() {
           />
         </div>
 
-        <p className="mt-8 text-[11px] text-slate-500 text-center">
+        <p className="mt-6 text-xs text-slate-500 text-center">
           One roster · one facility selector · three ancillary services. Facility selection is
           shared with every sub-dashboard.
         </p>
@@ -243,7 +243,7 @@ function TileCard({
   return (
     <Link
       to={to}
-      className={`group block rounded-sm border border-slate-300 bg-white shadow-sm ${a.border} hover:shadow-md hover:ring-2 ${a.ring} transition p-5`}
+      className={`group block rounded-xl border border-slate-200 bg-white shadow-sm ${a.border} hover:shadow-md hover:ring-2 ${a.ring} transition p-5`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -257,7 +257,7 @@ function TileCard({
             <div className="text-[11px] text-slate-500 mt-0.5">{subtitle}</div>
           </div>
         </div>
-        <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-slate-700 transition" />
+        <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-700 transition" />
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-3">
@@ -265,9 +265,9 @@ function TileCard({
         <KpiTile value={done} label={doneLabel} />
       </div>
 
-      <div className="mt-3">
+      <div className="mt-4 flex">
         <span
-          className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${a.badge}`}
+          className={`inline-flex items-center rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${a.badge}`}
         >
           Open Workspace
         </span>

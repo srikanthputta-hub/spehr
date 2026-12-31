@@ -70,7 +70,9 @@ function PatientChart() {
   if (loading) {
     return (
       <div className="min-h-screen grid place-items-center bg-slate-50">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Opening the chart…
+        </div>
       </div>
     );
   }
@@ -80,10 +82,21 @@ function PatientChart() {
       <div className="min-h-screen grid place-items-center bg-slate-50 p-6">
         <div className="text-center max-w-sm">
           <AlertTriangle className="h-6 w-6 text-critical mx-auto mb-2" />
-          <h1 className="text-lg font-semibold">Chart not found</h1>
+          <h1 className="text-lg font-semibold">
+            {error ? "The chart could not be read" : "Chart not found"}
+          </h1>
           <p className="text-sm text-muted-foreground mt-1">
             {error ?? `No patient with MRN ${mrn}.`}
           </p>
+          {error && (
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mr-4 mt-4 h-9 rounded-md border border-border bg-card px-4 text-[13px] font-semibold hover:bg-muted"
+            >
+              Retry
+            </button>
+          )}
           <Link
             to="/nursing-board"
             className="inline-flex items-center gap-1 mt-4 text-sm text-[var(--teal)] hover:underline"
@@ -196,7 +209,7 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
 
   return (
-    <main className="min-h-screen bg-[#e9e7e0] print:bg-white">
+    <main className="flex min-h-screen flex-col bg-[#e9e7e0] print:block print:min-h-0! print:bg-white">
       {/* Pinned together: the toolbar, and under it who this chart belongs to. */}
       <header className="sticky top-[var(--sim-strip-h)] z-30">
         <ChartToolbar
@@ -265,12 +278,14 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
           </div>
         ) : (
           <>
-            <DischargeConformanceBanner mrn={patient.mrn} />
-            <SafetyAlertBanner mrn={patient.mrn} />
-            <ClinicalTriggersBanner mrn={patient.mrn} />
-            <div className="flex">
-              <div className="min-w-0 flex-1 px-2 pb-6 pt-3">
-                <div className="mb-3 space-y-1.5 print:hidden">
+            <div className="space-y-2 p-2 empty:hidden">
+              <DischargeConformanceBanner mrn={patient.mrn} />
+              <SafetyAlertBanner mrn={patient.mrn} />
+              <ClinicalTriggersBanner mrn={patient.mrn} />
+            </div>
+            <div className="flex flex-1 print:block">
+              <div className="min-w-0 flex-1 px-2 pb-4 pt-2">
+                <div className="mb-2 space-y-1.5 print:hidden">
                   <ChartSearch mrn={patient.mrn} patient={patient} onOpen={goTo} />
                   <ChartTabBar active={tab} onOpen={goTo} />
                 </div>

@@ -8,7 +8,18 @@ import { formatDateTime } from "@/lib/format";
 import { patientName, recordTask, type Actor, type UnitPatient } from "@/lib/worklist-data";
 import type { TaskRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
+import {
+  DueBadge,
+  Panel,
+  TABLE,
+  TD,
+  TH,
+  THEAD,
+  PatientMeta,
+  PATIENT_NAME,
+  PHONE_ONLY,
+  WIDE_ONLY,
+} from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 export function TaskWorklist({
@@ -72,24 +83,35 @@ export function TaskWorklist({
       {tasks.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          className="m-4"
+          className="border-0 py-8"
           description="No nursing task applies to the patients on this unit."
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
+          <table className={TABLE}>
+            <thead className={THEAD}>
               <tr>
                 <th className={TH}>Due</th>
                 <th className={TH}>Patient</th>
                 <th className={TH}>Task</th>
-                <th className={cn(TH, "text-right")}>Action</th>
+                <th className={cn(TH, WIDE_ONLY, "text-right")}>Action</th>
               </tr>
             </thead>
             <tbody>
               {tasks.map((t) => {
                 const p = patients.get(t.mrn);
                 const late = !t.done && t.dueAt !== null && now > t.dueAt;
+                const markDoneButton = !t.done && t.canMarkDone && (
+                  <Button
+                    size="sm"
+                    className="max-sm:h-10"
+                    variant="outline"
+                    disabled={busy === t.id}
+                    onClick={() => void markDone(t)}
+                  >
+                    Mark done
+                  </Button>
+                );
                 return (
                   <tr
                     key={t.id}
@@ -106,35 +128,21 @@ export function TaskWorklist({
                       )}
                     </td>
                     <td className={TD}>
-                      <Link
-                        to="/patient/$mrn"
-                        params={{ mrn: t.mrn }}
-                        className="font-semibold text-foreground underline-offset-2 hover:underline"
-                      >
+                      <Link to="/patient/$mrn" params={{ mrn: t.mrn }} className={PATIENT_NAME}>
                         {p ? patientName(p) : t.mrn}
                       </Link>
-                      <div className="text-xs text-muted-foreground">
-                        {t.mrn} · Room {p?.room ?? "—"}
-                      </div>
+                      <PatientMeta parts={[t.mrn, `Room ${p?.room ?? "—"}`]} />
                     </td>
                     <td className={TD}>
                       {t.label}
                       <div className="text-xs text-muted-foreground">
                         {t.done ? `${t.done.actor}, ${formatDateTime(t.done.created_at)}` : t.hint}
                       </div>
-                    </td>
-                    <td className={cn(TD, "text-right")}>
-                      {!t.done && t.canMarkDone && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy === t.id}
-                          onClick={() => void markDone(t)}
-                        >
-                          Mark done
-                        </Button>
+                      {markDoneButton && (
+                        <div className={cn(PHONE_ONLY, "mt-2")}>{markDoneButton}</div>
                       )}
                     </td>
+                    <td className={cn(TD, WIDE_ONLY, "text-right")}>{markDoneButton}</td>
                   </tr>
                 );
               })}

@@ -25,7 +25,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
     const snapshotType = noteType;
     const snapshotContent = content.trim();
     pendingStore.add({
-      label: `${snapshotType} note`,
+      label: /note$/i.test(snapshotType) ? snapshotType : `${snapshotType} note`,
       commit: async (signer) => {
         const { error } = await supabase.from("provider_notes").insert({
           patient_mrn: mrn,
@@ -63,8 +63,10 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
 
       <div className="flex justify-end">
         <button
+          type="button"
+          aria-expanded={showForm}
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded bg-navy text-white px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-teal-fill transition"
+          className="inline-flex items-center gap-1.5 rounded-md bg-navy text-white px-3 h-9 text-[11px] font-bold uppercase tracking-wider hover:bg-teal-fill transition"
         >
           <Plus className="h-3.5 w-3.5" /> Add Clinical Note
         </button>
@@ -73,13 +75,17 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
       {showForm ? (
         <div className={`${panelClass} p-3 space-y-2`}>
           <div className="flex items-center gap-2">
-            <label className="text-[11px] uppercase tracking-widest text-muted-foreground font-bold w-24">
+            <label
+              htmlFor="note-type"
+              className="shrink-0 text-[11px] uppercase tracking-wider text-muted-foreground font-bold"
+            >
               Note Type
             </label>
             <select
+              id="note-type"
               value={noteType}
               onChange={(e) => setNoteType(e.target.value)}
-              className="flex-1 h-8 rounded border border-border px-2 text-[12px] bg-card"
+              className="min-w-0 flex-1 h-9 rounded-md border border-input px-2 text-[13px] bg-card"
             >
               <option>Progress Note</option>
               <option>Nursing Shift Note</option>
@@ -89,22 +95,25 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             </select>
           </div>
           <textarea
+            aria-label="Note text"
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={6}
             placeholder="Document clinical observations, interventions, and patient response…"
-            className="w-full rounded border border-border p-2 text-[12px] font-sans focus:outline-none focus:ring-1 focus:ring-[var(--teal,#13b5b1)]"
+            className="block w-full rounded-md border border-input bg-card px-3 py-2 text-[13px] font-sans"
           />
           <div className="flex justify-end gap-2">
             <button
+              type="button"
               onClick={() => setShowForm(false)}
-              className="rounded border border-border bg-card px-3 h-8 text-[11px] font-semibold text-foreground hover:bg-muted"
+              className="rounded-md border border-border bg-card px-3 h-9 text-[11px] font-bold uppercase tracking-wider text-foreground hover:bg-muted"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={saveDraft}
-              className="inline-flex items-center gap-1.5 rounded bg-emerald-700 text-white px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-800"
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 text-white px-3 h-9 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-800"
             >
               <ShieldCheck className="h-3.5 w-3.5" /> Save
             </button>
@@ -124,15 +133,15 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
                 const { signed, author } = signatureOf(n);
                 return (
                   <article key={n.id} className={`${panelClass} p-3`}>
-                    <header className="flex items-center justify-between border-b border-border pb-1.5 mb-1.5">
+                    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border pb-1.5 mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-navy text-white px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                        <span className="shrink-0 whitespace-nowrap rounded bg-navy text-white px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                           {n.note_type ?? "Note"}
                         </span>
                         <span className="text-[12px] font-semibold text-foreground truncate">
                           {author}
                         </span>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
                           {n.author_role ?? ""}
                         </span>
                       </div>

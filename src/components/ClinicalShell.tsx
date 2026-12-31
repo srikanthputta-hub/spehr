@@ -32,16 +32,18 @@ export function ModuleRibbon({
             : "text-cyan-200";
   return (
     <div className="on-dark border-b border-[#0a1a30] bg-gradient-to-r from-[#08172b] via-[#0c2340] to-[#0e2b4f] text-slate-100">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 px-6 py-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 px-4 py-2 md:px-6">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-[10px] uppercase tracking-[0.22em] text-slate-300">
+          <span className="whitespace-nowrap text-[10px] uppercase tracking-[0.22em] text-slate-300">
             Clinical System · {module}
           </span>
           {context && (
             <>
-              <span className="text-slate-500">|</span>
-              <span className="text-[11px] font-mono text-cyan-200">{context}</span>
+              <span aria-hidden className="h-3.5 w-px bg-slate-500 max-sm:hidden" />
+              <span className="font-mono text-[11px] text-cyan-200 max-sm:basis-full">
+                {context}
+              </span>
             </>
           )}
         </div>
@@ -49,7 +51,7 @@ export function ModuleRibbon({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             {stats.map((s, i) => (
               <div key={i} className="flex items-baseline gap-1.5">
-                <span className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
+                <span className="whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-slate-300">
                   {s.label}
                 </span>
                 <span className={`text-xs font-mono font-semibold ${toneClass(s.tone)}`}>
@@ -90,18 +92,28 @@ export function SectionHeader({
         : "from-[#0c2340] to-[#163b6b]";
   return (
     <div
-      className={`flex items-center justify-between bg-gradient-to-r ${bg} px-4 py-2 border-b-2 border-teal`}
+      className={`flex items-center justify-between gap-3 border-b-2 border-teal bg-gradient-to-r ${bg} px-4 py-2`}
     >
       <div className="flex items-center gap-2 min-w-0">
-        {icon && <span className="text-slate-100">{icon}</span>}
-        <h3 className="text-[11px] uppercase tracking-[0.22em] font-bold text-white truncate">
-          {title}
-        </h3>
-        {subtitle && (
-          <span className="text-[10px] font-mono text-cyan-200 truncate">· {subtitle}</span>
-        )}
+        {icon && <span className="shrink-0 text-slate-100">{icon}</span>}
+        {/* On a phone the title wraps in full and the subtitle goes under it. */}
+        <div className="flex min-w-0 flex-col gap-x-2 sm:flex-row sm:items-baseline">
+          <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-white sm:truncate sm:tracking-[0.22em]">
+            {title}
+          </h3>
+          {subtitle && (
+            <span className="font-mono text-[11px] text-cyan-200 sm:truncate">
+              <span className="max-sm:hidden">· </span>
+              {subtitle}
+            </span>
+          )}
+        </div>
       </div>
-      {right && <div className="flex items-center gap-2 text-[10px] text-cyan-100">{right}</div>}
+      {right && (
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[11px] tabular-nums text-cyan-100">
+          {right}
+        </div>
+      )}
     </div>
   );
 }
@@ -134,7 +146,7 @@ export function StatusPill({
   } as const;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ${map[tone]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ring-1 ${map[tone]}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${dot[tone]} ${pulse ? "animate-pulse" : ""}`} />
       {children}

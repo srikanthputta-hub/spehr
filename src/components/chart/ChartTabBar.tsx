@@ -63,12 +63,12 @@ export function ChartTabBar({
   const suggestion = cds.rows?.[0];
   return (
     <nav className="space-y-1.5 print:hidden" aria-label="Chart sections">
-      <label className="block md:hidden">
+      <label className="relative block md:hidden">
         <span className="sr-only">Chart section</span>
         <select
           value={active}
           onChange={(e) => onOpen(e.target.value as ChartTab)}
-          className="h-10 w-full rounded-md border border-slate-400 bg-white px-2.5 text-sm font-semibold text-slate-900"
+          className="h-10 w-full rounded-md border border-slate-400 bg-white pl-3 pr-9 text-sm font-semibold text-slate-900"
         >
           {CHART_TABS.map((t) => (
             <option key={t.key} value={t.key}>
@@ -77,7 +77,7 @@ export function ChartTabBar({
           ))}
         </select>
       </label>
-      <div className="flex items-center gap-1">
+      <div className={cn("items-stretch gap-1", suggestion ? "flex" : "hidden md:flex")}>
         <div className="hidden min-w-0 flex-1 md:block">
           <TabRow tabs={TABS_ROW1} active={active} onOpen={onOpen} />
         </div>
@@ -85,7 +85,7 @@ export function ChartTabBar({
           <button
             type="button"
             onClick={openProtocol}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-critical bg-critical-soft px-3 py-1 font-semibold text-critical md:w-auto md:whitespace-nowrap"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-critical bg-critical-soft px-3 py-2 font-semibold leading-4 text-critical transition hover:brightness-95 md:w-auto md:whitespace-nowrap md:py-0"
           >
             <span className="relative flex h-2 w-2" aria-hidden>
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />

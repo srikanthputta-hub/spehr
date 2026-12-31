@@ -206,7 +206,7 @@ export default function LiveTerminologyMatrixPanel() {
           </h2>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
             Real-time view of every SNOMED · ICD-10 · CPT · LOINC · RxNorm code currently bound to
-            patient data across S.P.E.H.R. Refreshes every 15s.
+            patient data across S.P.E.H.R. Refreshes every 30 seconds.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={refresh}>

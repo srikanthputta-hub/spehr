@@ -29,7 +29,12 @@ export class Backend {
   /** Requests this mock has no answer for. A test fails when there are any. */
   readonly unknown: string[] = [];
 
-  constructor(private readonly replies: RpcReplies = REPLIES) {}
+  /** Answers of database functions; a test may replace one for itself. */
+  readonly replies: RpcReplies;
+
+  constructor(replies: RpcReplies = REPLIES) {
+    this.replies = { ...replies };
+  }
 
   private readonly held = new Map<string, Promise<void>>();
 

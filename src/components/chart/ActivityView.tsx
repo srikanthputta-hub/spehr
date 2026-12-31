@@ -57,20 +57,20 @@ export function ActivityView() {
             <li
               key={e.id}
               data-type={e.type}
-              className="grid items-start gap-x-2 gap-y-0.5 px-3 py-2 text-[12px] sm:grid-cols-[160px_90px_1fr]"
+              className="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-1 px-3 py-2 text-[12px] sm:grid-cols-[150px_92px_1fr]"
             >
-              <span className="font-mono text-[10.5px] text-slate-600">
+              <span className="font-mono text-[11px] leading-[18px] text-slate-600">
                 {formatDateTime(e.at, { empty: "Time not recorded" })}
               </span>
               <span
                 className={cn(
-                  "inline-flex justify-center justify-self-start rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 sm:justify-self-stretch",
+                  "inline-flex justify-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ring-inset",
                   PILL[e.type],
                 )}
               >
                 {e.type}
               </span>
-              <div className="min-w-0">
+              <div className="col-span-2 min-w-0 sm:col-span-1">
                 <div className="font-semibold text-slate-800">
                   {e.title}{" "}
                   {e.critical &&
@@ -80,7 +80,7 @@ export function ActivityView() {
                       <FlagText flag="critical" />
                     ))}
                 </div>
-                {e.detail && <div className="text-[11.5px] text-slate-600">{e.detail}</div>}
+                {e.detail && <div className="text-[12px] text-slate-600">{e.detail}</div>}
               </div>
             </li>
           ))}

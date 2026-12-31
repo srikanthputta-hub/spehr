@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { chooseFacility, open } from "./helpers";
 import { CITY, DIABETIC, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN, STROKE } from "./mock/data";
@@ -92,4 +93,63 @@ test("alerts that could not be read are named on both boards", async ({ page, pr
   // The browser reports the refused request itself; nothing else may go wrong.
   expect(problems.filter((p) => !p.includes("value_set_uses"))).toEqual([]);
   problems.length = 0;
+});
+
+/** Nothing of the item may be past the right edge of the phone, or of the table it scrolls in. */
+const onScreen = (item: Locator) => expect(item).toBeInViewport({ ratio: 1 });
+
+test("a phone shows an overdue critical result, its button and why a drug is held without scrolling sideways", async ({
+  page,
+  backend,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [due] = backend.replies.open_critical_results({}) as Record<string, unknown>[];
+  backend.replies.open_critical_results = () => [
+    { ...due, resulted_at: "2026-12-21T20:34:30Z" },
+    {
+      ...due,
+      result_kind: "imaging",
+      result_id: "rad-long",
+      test_name: "CT Head without contrast",
+      result_text: "Acute intraparenchymal haemorrhage with midline shift.",
+      reference_range: null,
+      mrn: "MRN-100001",
+      patient_name: "Maximiliana-Alexandrina Featherstonehaugh-Wolfeschlegelstein",
+    },
+  ];
+  await open(page, "/worklists");
+  const overdue = page.getByRole("row", { name: /Marcus Oyelaran/ });
+  await expect(overdue).toContainText(/OVERDUE by 1 h/);
+  await onScreen(overdue.getByText("CRITICAL lab"));
+  await onScreen(overdue.getByText(/6\.9 mmol\/L/));
+  await onScreen(overdue.getByRole("button", { name: /Acknowledge/ }));
+  const long = page.getByRole("row", { name: /Featherstonehaugh/ });
+  await onScreen(long.getByText(/midline shift/));
+  await onScreen(long.getByRole("button", { name: /Acknowledge/ }));
+
+  await open(page, "/worklists?tab=pharmacy");
+  const held = page.getByRole("row", { name: /Amoxicillin/ }).getByText(/Held/);
+  await onScreen(held.filter({ visible: true }));
+});
+
+test("a phone shows the drug and dose beside an overdue dose", async ({ page, backend }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const order = backend.tables.medication_orders.find((m) => m.id === "med-azithromycin")!;
+  backend.tables.medication_orders.push({
+    ...order,
+    id: "med-overdue",
+    medication_name: "Hydrochlorothiazide",
+    drug_name: "Hydrochlorothiazide",
+    // Given yesterday evening, once a day: the next dose is late. The simulation gives late first doses by itself.
+    status: "Administered",
+    created_at: "2026-12-20T19:00:00Z",
+    administered_at: "2026-12-20T20:00:00Z",
+    verified_by: "Elena Rostova, PharmD",
+  });
+  await open(page, "/worklists?tab=medication");
+  const row = page.getByRole("row", { name: /Hydrochlorothiazide/ });
+  await expect(row).toContainText(/OVERDUE by/);
+  await onScreen(row.getByText("Hydrochlorothiazide"));
+  await onScreen(row.getByText(/500 mg/));
+  await onScreen(row.getByText("Repeat dose").filter({ visible: true }));
 });

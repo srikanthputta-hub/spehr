@@ -60,7 +60,7 @@ export function Warnings({
         </p>
       )}
       {stops.length > 0 && (
-        <div role="alert" className="space-y-1.5 rounded border-2 border-red-500 bg-red-50 p-2">
+        <div role="alert" className="space-y-1.5 rounded-md border-2 border-red-500 bg-red-50 p-2">
           {stops.map((w) => (
             <p key={w.id} className="flex items-start gap-1.5 text-[12px] text-red-950">
               <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-red-700" aria-hidden />
@@ -97,7 +97,7 @@ export function Warnings({
       {notes.map((w) => (
         <p
           key={w.id}
-          className="flex items-start gap-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-950"
+          className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-950"
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-none text-amber-700" aria-hidden />
           <span>
@@ -108,7 +108,7 @@ export function Warnings({
       {line.error && (
         <p
           role="alert"
-          className="rounded border border-red-300 bg-red-50 px-2 py-1 text-[12px] text-red-950"
+          className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-[12px] text-red-950"
         >
           <b>Not signed.</b> {line.error}
         </p>
@@ -233,7 +233,7 @@ export function BasketLineCard({
   const { item } = line;
   const name = itemName(item);
   return (
-    <li className="space-y-2 px-3 py-2.5" data-testid="basket-line">
+    <li className="space-y-2 px-3 py-3" data-testid="basket-line">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold text-slate-900">{name}</div>
@@ -272,7 +272,10 @@ export function BasketLineCard({
           disabled={disabled}
           aria-label={`Remove ${name}`}
           title="Remove"
-          className={cn(btnCls, "h-8 w-8 border-transparent px-0 text-slate-500")}
+          className={cn(
+            btnCls,
+            "w-8 shrink-0 border-transparent bg-transparent px-0 text-slate-500 hover:bg-slate-100",
+          )}
         >
           <Trash2 className="h-4 w-4" />
         </button>

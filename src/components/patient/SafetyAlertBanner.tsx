@@ -69,9 +69,9 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
         : `Clinical Safety Alert — ${alert.kind}`;
 
   return (
-    <div className="mx-3 mt-2 flex items-start gap-2 rounded border border-critical bg-critical-soft px-3 py-2.5 text-[12.5px] text-foreground shadow-sm">
+    <div className="flex items-start gap-2 rounded-md border border-critical bg-critical-soft px-3 py-2.5 text-[13px] text-foreground shadow-sm">
       <AlertOctagon className="mt-0.5 h-4 w-4 flex-none text-critical animate-pulse" />
-      <div className="flex-1">
+      <div className="min-w-0 flex-1">
         <span className={cn("text-[11px] uppercase tracking-wide", criticalText)}>
           ⚠ Active Safety Alert{alert.severity ? ` · ${alert.severity.toUpperCase()} SEVERITY` : ""}
         </span>
@@ -81,9 +81,9 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
             const { names, rest } = parseValueSets(alert.family);
             return (
               <>
-                <div className="mt-0.5 text-[11.5px]">{rest}</div>
+                <div className="mt-0.5 text-[12px]">{rest}</div>
                 {names.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
                     <span className="font-semibold uppercase tracking-wider">
                       Triggered by value set{names.length > 1 ? "s" : ""}:
                     </span>
@@ -100,7 +100,7 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
               </>
             );
           })()}
-        <div className="mt-1 text-[10px]">
+        <div className="mt-1 text-[11px]">
           Pending clinical review — see Medical Dictionary → Safety Alerts to override or reject.
         </div>
       </div>

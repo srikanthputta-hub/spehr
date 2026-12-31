@@ -139,7 +139,7 @@ export function PacketHumanPanel({
       aria-labelledby="human-panel-heading"
       data-testid="human-panel"
       data-human-only="true"
-      className="space-y-5 rounded-xl border-2 border-amber-300 bg-amber-50/40 p-5"
+      className="space-y-5 rounded-xl border-2 border-amber-300 bg-amber-50/40 p-4 md:p-5"
     >
       <div>
         <h3 id="human-panel-heading" className="text-base font-semibold text-slate-900">
