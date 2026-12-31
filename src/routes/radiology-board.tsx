@@ -159,7 +159,7 @@ function RadiologyBoard() {
         id: "patient",
         header: "Patient",
         value: (o) => o.patient_name ?? "Unknown",
-        className: "font-medium text-ink",
+        className: "whitespace-nowrap font-medium text-ink",
       },
       {
         id: "mrn",
@@ -253,12 +253,12 @@ function RadiologyBoard() {
         }
         badge="Radiology"
       />
-      <div className="px-6 pt-3">
+      <div className="px-4 py-2 md:px-6">
         <Link
           to="/ancillary-services"
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition md:h-8"
         >
-          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Ancillary Services
         </Link>
       </div>
       <ModuleRibbon
@@ -296,14 +296,14 @@ function RadiologyBoard() {
         ]}
       />
       {automationEnabled === false && (
-        <div className="mx-6 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        <div className="mx-4 mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800 md:mx-6">
           <span className="font-bold uppercase tracking-wider">Verification Mode</span> — AI engines
           are OFF. Studies must be finalized manually by the radiologist below.
         </div>
       )}
-      <section className="max-w-[1400px] mx-auto px-6 py-8 space-y-8">
+      <section className="space-y-4 p-4 md:px-6">
         <div>
-          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               icon={<Scan className="h-3.5 w-3.5" />}
               title={`Pending Imaging Orders — ${facility}`}
@@ -333,11 +333,13 @@ function RadiologyBoard() {
               <ul className="divide-y divide-slate-200">
                 {pending.map((o) => {
                   const isSel = selected?.id === o.id;
+                  // The column holds "ordered" or "Ordered", depending on what wrote the order.
+                  const status = o.status || "Ordered";
                   return (
                     <li
                       key={o.id}
                       onClick={() => setSelectedId(o.id)}
-                      className={`p-5 cursor-pointer hover:bg-amber-50/40 transition ${isSel ? "bg-amber-50/60" : ""}`}
+                      className={`p-4 cursor-pointer hover:bg-amber-50/40 transition ${isSel ? "bg-amber-50/60" : ""}`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -367,12 +369,15 @@ function RadiologyBoard() {
                             <div className="text-[11px] text-slate-500">{o.snomed_display}</div>
                           )}
                         </div>
-                        <StatusBadge status="warning" label={o.status ?? "Ordered"} />
+                        <StatusBadge
+                          status={status.toLowerCase() === "ordered" ? "info" : "warning"}
+                          label={status.charAt(0).toUpperCase() + status.slice(1)}
+                        />
                       </div>
 
                       {isSel && (
                         <div
-                          className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
+                          className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div>
@@ -392,7 +397,7 @@ function RadiologyBoard() {
                                 setDraftImpression((d) => ({ ...d, [o.id]: e.target.value }))
                               }
                               placeholder="e.g. No acute cardiopulmonary abnormality."
-                              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs"
+                              className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-base md:text-[13px]"
                             />
                           </div>
                           <div>
@@ -410,7 +415,7 @@ function RadiologyBoard() {
                               }
                               rows={4}
                               placeholder="Findings, technique, comparison, impression…"
-                              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                              className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base md:text-[13px]"
                             />
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -443,7 +448,7 @@ function RadiologyBoard() {
         </div>
 
         <div>
-          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               tone="teal"
               icon={<span>🖼️</span>}
@@ -461,6 +466,7 @@ function RadiologyBoard() {
               error={loadError}
               onRetry={load}
               head="navy"
+              className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[960px]"
               empty={
                 <EmptyState
                   className="border-0 rounded-none"

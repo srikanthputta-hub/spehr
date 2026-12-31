@@ -120,7 +120,7 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
           <CohortCountsStrip />
           <Link
             to="/nursing-board"
-            className="text-xs text-slate-500 hover:text-slate-900 underline-offset-2 hover:underline"
+            className="ml-auto inline-flex min-h-10 items-center text-xs text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline md:min-h-0"
           >
             ← Back to Floor Board
           </Link>
@@ -135,8 +135,8 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
         <PopulationHealth />
 
         {/* Live Feed */}
-        <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-5 py-3">
             <div>
               <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
                 Live Feed
@@ -145,7 +145,7 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
                 Global Real-Time Admissions
               </div>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-2 text-[11px] tabular-nums text-slate-500">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
@@ -163,12 +163,12 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search by patient, MRN, complaint, or facility…"
-                className="w-full rounded-md border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                className="w-full rounded-md border border-slate-300 bg-white h-9 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
               />
             </div>
           </div>
           <div className="max-h-[480px] overflow-auto">
-            <table className="w-full text-[12px]">
+            <table className="w-full min-w-[860px] text-[12.5px] [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-[0.14em] text-slate-500 sticky top-0">
                 <tr className="border-b border-slate-200">
                   <th className="text-left px-4 py-2 font-semibold">Timestamp</th>
@@ -196,20 +196,33 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
                 )}
                 {!loading && feed.length === 0 && !error && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10">
-                      <EmptyState description="No recent admissions across the network in this window." />
+                    <td colSpan={6} className="p-4">
+                      <EmptyState
+                        className="border-0"
+                        description={
+                          searchTerm.trim()
+                            ? `No recent admission matches “${searchTerm.trim()}”.`
+                            : "No recent admissions across the network in this window."
+                        }
+                      />
                     </td>
                   </tr>
                 )}
                 {feed.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2 font-mono text-slate-600 whitespace-nowrap">
+                    <td className="px-4 py-2 tabular-nums text-slate-600 whitespace-nowrap">
                       {formatDateTime(p.admission_time)}
                     </td>
-                    <td className="px-4 py-2 font-mono text-slate-900">{p.mrn ?? "—"}</td>
-                    <td className="px-4 py-2 text-slate-900">{fullName(p)}</td>
+                    <td className="px-4 py-2 whitespace-nowrap font-mono text-slate-900">
+                      {p.mrn ?? "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2 font-medium text-slate-900">
+                      {fullName(p)}
+                    </td>
                     <td className="px-4 py-2 text-slate-700">{p.chief_complaint ?? "—"}</td>
-                    <td className="px-4 py-2 text-slate-700">{p.facility_name ?? "—"}</td>
+                    <td className="px-4 py-2 whitespace-nowrap text-slate-700">
+                      {p.facility_name ?? "—"}
+                    </td>
                     <td className="px-4 py-2">
                       <StatusBadge
                         status={

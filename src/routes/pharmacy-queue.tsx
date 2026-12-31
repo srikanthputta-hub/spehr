@@ -150,7 +150,7 @@ const DISPENSED_COLUMNS: DataTableColumn<DispensedFeedRow>[] = [
     id: "patient",
     header: "Patient",
     value: (m) => m.patient_name,
-    className: "font-medium text-ink",
+    className: "whitespace-nowrap font-medium text-ink",
   },
   {
     id: "mrn",
@@ -581,12 +581,12 @@ function PharmacyQueue() {
         badge="Pharmacy · PharmD"
         subtitle={`${pharm.ward} · Order verification & clinical review`}
       />
-      <div className="px-6 pt-3">
+      <div className="px-4 py-2 md:px-6">
         <Link
           to="/ancillary-services"
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition md:h-8"
         >
-          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Ancillary Services
         </Link>
       </div>
       <ModuleRibbon
@@ -642,16 +642,16 @@ function PharmacyQueue() {
         ]}
       />
       {automationEnabled === false && (
-        <div className="mx-4 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        <div className="mx-4 mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800 md:mx-6">
           <span className="font-bold uppercase tracking-wider">Manual Approval Mode</span> — AI
           engines are OFF. Medication orders will NOT auto-verify. Every order must be reviewed and
           approved here before it reaches the MAR.
         </div>
       )}
-      <div className="grid grid-cols-12 gap-4 p-4">
+      <div className="grid grid-cols-12 gap-4 p-4 md:px-6">
         {/* Inbox */}
         <aside className="col-span-12 lg:col-span-4 xl:col-span-3">
-          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               icon={<Inbox className="h-3.5 w-3.5" />}
               title="To verify"
@@ -664,7 +664,7 @@ function PharmacyQueue() {
                   <TableSkeleton rows={4} columns={2} />
                 </div>
               )}
-              {error && <div className="p-4 text-xs text-red-600">Unable to load — {error}</div>}
+              {error && <div className="p-4 text-xs text-red-600">Unable to load: {error}</div>}
               {!loading && waiting.length === 0 && !error && (
                 <EmptyState
                   icon={CheckCircle2}
@@ -681,7 +681,7 @@ function PharmacyQueue() {
                     aria-pressed={active}
                     className={cn(
                       severityRowVariants({ severity: isHeld ? "critical" : "none" }),
-                      "w-full text-left pr-3 py-2.5 transition",
+                      "ml-0 w-full text-left pr-4 py-3 transition",
                       active
                         ? "bg-navy text-white"
                         : isHeld
@@ -703,7 +703,7 @@ function PharmacyQueue() {
                             const score = alert.risk_score ?? 50;
                             const willReject = autoDecisionFor(alert) === "Rejected";
                             return (
-                              <span className="inline-flex items-center gap-1 flex-wrap justify-end">
+                              <span className="flex w-full flex-wrap items-center gap-1.5">
                                 <StatusBadge
                                   status={willReject ? "critical" : "warning"}
                                   label={`Risk ${score}/100 — will auto-${willReject ? "reject" : "override"}`}
@@ -720,7 +720,7 @@ function PharmacyQueue() {
                             );
                           }
                           return (
-                            <span className="inline-flex items-center gap-1">
+                            <span className="flex w-full flex-wrap items-center gap-1.5">
                               <StatusBadge status="warning" label="On Hold — Safety Review" />
                               <InfoHint text="Frozen because clinical_safety_alerts fired a drug-allergy or drug-drug conflict for this order. It cannot be approved here until the linked alert resolves (manually or via the 45s SLA)." />
                             </span>
@@ -742,7 +742,7 @@ function PharmacyQueue() {
                         "Dose not recorded"}
                     </div>
                     <div
-                      className={`mt-1 text-[10px] font-mono ${active ? "text-white/70" : "text-slate-400"}`}
+                      className={`mt-1 text-[11px] font-mono ${active ? "text-white/70" : "text-slate-400"}`}
                     >
                       {orderMrn(o) ?? "—"}
                     </div>
@@ -760,7 +760,7 @@ function PharmacyQueue() {
                       ];
                       return (
                         <div
-                          className={`mt-1 flex items-center gap-2 text-[9px] font-mono ${muted}`}
+                          className={`mt-1 flex flex-wrap items-center gap-x-2 text-[10px] font-mono ${muted}`}
                         >
                           {steps.map((s, idx) => (
                             <span key={s.k} className={s.ts ? lit : muted}>
@@ -781,13 +781,13 @@ function PharmacyQueue() {
         {/* Processing panel */}
         <section className="col-span-12 lg:col-span-8 xl:col-span-9 space-y-4">
           {!selected ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center text-sm text-slate-500">
               No order is selected. Orders on hold can be opened to see why.
             </div>
           ) : (
             <>
               {/* Order + Patient banner */}
-              <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
@@ -804,7 +804,7 @@ function PharmacyQueue() {
                       {selected.frequency}
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right">
                     <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                       Patient
                     </div>
@@ -841,7 +841,7 @@ function PharmacyQueue() {
 
                 {/* Actions: none but an explanation for an order this screen may not decide. */}
                 {canVerify(selected.status) ? (
-                  <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
                     <div className="inline-flex items-center gap-1">
                       <button
                         onClick={() => void act(selected, () => approveOrder(selected, pharm.name))}
@@ -851,7 +851,7 @@ function PharmacyQueue() {
                             ? undefined
                             : "Action disabled — contact admin to activate"
                         }
-                        className="inline-flex items-center gap-2 rounded-md bg-teal-fill px-4 py-2 text-sm font-medium text-white hover:bg-teal-fill/90 disabled:opacity-60"
+                        className="inline-flex h-9 items-center gap-2 rounded-md bg-teal-fill px-4 text-sm font-medium text-white shadow-sm transition hover:bg-teal-fill/90 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {acting ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -871,14 +871,14 @@ function PharmacyQueue() {
                             ? undefined
                             : "Action disabled — contact admin to activate"
                         }
-                        className="inline-flex items-center gap-2 rounded-md border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                        className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-white px-4 text-sm font-medium text-red-700 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <XCircle className="h-4 w-4" />
                         Reject Order
                       </button>
                       <InfoHint text="Sets status = REJECTED and asks for a reason, which is kept with the order changes. The medication never reaches the MAR." />
                     </div>
-                    <div className="ml-auto text-[11px] text-slate-500">
+                    <div className="text-[11px] text-slate-500 sm:ml-auto">
                       Approval routes status to{" "}
                       <span className="font-mono text-slate-700">Approved</span>
                     </div>
@@ -906,8 +906,8 @@ function PharmacyQueue() {
           )}
 
           {/* Finished orders */}
-          <div className="pt-2">
-            <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div>
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
               <SectionHeader
                 tone="teal"
                 icon={<span>💊</span>}
@@ -925,6 +925,7 @@ function PharmacyQueue() {
                 error={dispensedState === "failed" ? "Could not load the finished orders." : null}
                 onRetry={() => setDispensedAttempt((n) => n + 1)}
                 head="navy"
+                className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[840px]"
                 empty={
                   <EmptyState
                     className="border-0 rounded-none"

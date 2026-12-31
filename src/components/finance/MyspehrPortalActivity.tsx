@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Wallet, RefreshCw, Smartphone } from "lucide-react";
+import { StatusBadge } from "@/components/common/StatusBadge";
 import { InfoHint } from "@/components/ui/info-hint";
 
 /**
@@ -94,7 +95,8 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
         <button
           type="button"
           onClick={() => setNonce((n) => n + 1)}
-          className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900"
+          disabled={loading}
+          className="-mr-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-60"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
@@ -117,36 +119,27 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
             {payments.map((p) => (
               <li
                 key={p.id}
-                className="rounded-md border border-slate-200 bg-slate-50/50 p-2.5 text-xs"
+                className="rounded-md border border-slate-200 bg-slate-50/50 px-3 py-2.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-semibold text-slate-900 truncate">
                     {p.invoice_no ?? p.invoice_id.slice(0, 8)}
                     <span className="ml-2 font-normal text-slate-500">{p.mrn}</span>
                   </div>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      p.status.toLowerCase() === "paid"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-slate-200 bg-white text-slate-600"
-                    }`}
-                  >
-                    {p.status}
-                  </span>
+                  <StatusBadge
+                    status={p.status.toLowerCase() === "paid" ? "success" : "neutral"}
+                    label={p.status.charAt(0).toUpperCase() + p.status.slice(1)}
+                  />
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-slate-700">
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-slate-700">
                   <span>
                     {formatMoney(p.amount, p.currency)}
                     {p.payment_method ? ` · ${p.payment_method}` : ""}
                   </span>
                   {p.payment_origin === "auto-pay-timeout" ? (
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">
-                      Auto-paid · 3h timeout
-                    </span>
+                    <StatusBadge status="warning" label="Auto-paid · 3h timeout" />
                   ) : p.payment_origin === "patient-portal" ? (
-                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700">
-                      Paid by patient (portal)
-                    </span>
+                    <StatusBadge status="info" label="Paid by patient (portal)" />
                   ) : null}
                 </div>
                 <div className="mt-0.5 text-slate-500">{formatDateTime(p.payment_date)}</div>
@@ -178,7 +171,7 @@ function ActivityColumn({
         {icon} {title}
       </div>
       {filtered.length === 0 ? (
-        <div className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-center text-[11px] text-slate-400">
+        <div className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
           {empty}
         </div>
       ) : (
