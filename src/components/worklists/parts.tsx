@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { Button } from "@/components/ui/button";
 import type { LiveRead } from "@/hooks/useWorklists";
+import { cn } from "@/lib/utils";
 import { dueState } from "@/lib/worklists";
 
 /**
@@ -22,6 +23,12 @@ export function namedResult(test: string | null, text: string | null): string {
   return text.toLowerCase().startsWith(test.toLowerCase()) ? text : `${test}: ${text}`;
 }
 
+/** A long badge ("OVERDUE by 1 h 30 min") may not push the result beside it off a phone's screen. */
+const WRAP_ON_PHONE = "max-sm:whitespace-normal max-sm:leading-tight";
+/** A patient's name; on a phone a very long one breaks instead of widening its column. */
+export const PATIENT_NAME =
+  "font-semibold text-foreground underline-offset-2 hover:underline max-sm:inline-block max-sm:min-w-[72px] max-sm:[overflow-wrap:anywhere]";
+
 /** "Due in 12 min", or "OVERDUE by 5 min" with an icon: the state is never colour alone. */
 export function DueBadge({ dueAt, now }: { dueAt: number | null; now: number }) {
   if (dueAt === null) return <span className="text-xs text-muted-foreground">No set time</span>;
@@ -31,10 +38,10 @@ export function DueBadge({ dueAt, now }: { dueAt: number | null; now: number }) 
       status="critical"
       label={due.label}
       icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />}
-      className="whitespace-nowrap font-bold"
+      className={cn(WRAP_ON_PHONE, "font-bold")}
     />
   ) : (
-    <StatusBadge status="neutral" label={due.label} className="whitespace-nowrap" />
+    <StatusBadge status="neutral" label={due.label} className={WRAP_ON_PHONE} />
   );
 }
 
@@ -102,9 +109,9 @@ export function Panel({
 /** The heading row, as on the other boards. */
 export const THEAD = "border-b border-slate-300 bg-slate-100";
 export const TH =
-  "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4 max-sm:px-2 max-sm:first:pl-3";
+  "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4 max-sm:px-1.5 max-sm:first:pl-3";
 export const TD =
-  "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4 max-sm:px-2 max-sm:first:pl-3";
+  "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4 max-sm:px-1.5 max-sm:first:pl-3";
 export const TABLE = "w-full sm:min-w-[640px]";
 /**
  * On a phone the last columns would be off the screen, and with them why a drug is held. There their content stands in

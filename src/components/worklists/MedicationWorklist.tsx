@@ -17,7 +17,18 @@ import {
 } from "@/lib/worklist-data";
 import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, PatientMeta, PHONE_ONLY, TABLE, TD, TH, THEAD, WIDE_ONLY } from "./parts";
+import {
+  DueBadge,
+  Panel,
+  PatientMeta,
+  PATIENT_NAME,
+  PHONE_ONLY,
+  TABLE,
+  TD,
+  TH,
+  THEAD,
+  WIDE_ONLY,
+} from "./parts";
 
 type Patients = Map<string, UnitPatient>;
 
@@ -29,11 +40,7 @@ function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
   const p = patients.get(mrn);
   return (
     <td className={TD}>
-      <Link
-        to="/patient/$mrn"
-        params={{ mrn }}
-        className="font-semibold text-foreground underline-offset-2 hover:underline"
-      >
+      <Link to="/patient/$mrn" params={{ mrn }} className={PATIENT_NAME}>
         {p ? patientName(p) : mrn}
       </Link>
       <PatientMeta parts={[mrn, `Room ${p?.room ?? "—"}`]} />
@@ -49,7 +56,7 @@ function BlockedBadge({ dose }: { dose: DoseRow }) {
   const quiet = dose.group === "unverified" || dose.blocked?.startsWith("Home");
   return (
     <StatusBadge
-      className="max-sm:whitespace-normal"
+      className="max-sm:whitespace-normal max-sm:leading-tight"
       status={quiet ? "neutral" : "warning"}
       label={dose.blocked ?? "Not for administration"}
     />
@@ -283,7 +290,7 @@ export function MedicationWorklist({
                       )}
                     </td>
                     <PatientCell mrn={d.mrn} patients={patients} />
-                    <td className={TD}>
+                    <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
                       <div className={cn(PHONE_ONLY, "mt-1 text-xs")}>{doseState(d)}</div>
@@ -315,7 +322,7 @@ export function MedicationWorklist({
                 {never.map((d) => (
                   <tr key={d.key} className="border-b border-border last:border-0">
                     <PatientCell mrn={d.mrn} patients={patients} />
-                    <td className={TD}>
+                    <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
                       <div className={cn(PHONE_ONLY, "mt-1")}>
@@ -404,7 +411,7 @@ export function PharmacyWorklist({
                     <DueBadge dueAt={d.dueAt} now={now} />
                   </td>
                   <PatientCell mrn={d.mrn} patients={patients} />
-                  <td className={TD}>
+                  <td className={cn(TD, "max-sm:[overflow-wrap:anywhere]")}>
                     {d.medication}
                     <div className="text-xs text-muted-foreground">{d.detail}</div>
                     <div className={cn(PHONE_ONLY, "mt-1")}>

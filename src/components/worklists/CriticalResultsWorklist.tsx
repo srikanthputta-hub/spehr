@@ -35,6 +35,7 @@ import {
   TH,
   THEAD,
   PatientMeta,
+  PATIENT_NAME,
   PHONE_ONLY,
   WIDE_ONLY,
 } from "./parts";
@@ -215,18 +216,14 @@ export function CriticalTable({
                   <DueBadge dueAt={criticalDueAt(r)} now={now} />
                 </td>
                 <td className={TD}>
-                  <Link
-                    to="/patient/$mrn"
-                    params={{ mrn: r.mrn }}
-                    className="font-semibold text-foreground underline-offset-2 hover:underline"
-                  >
+                  <Link to="/patient/$mrn" params={{ mrn: r.mrn }} className={PATIENT_NAME}>
                     {r.patient_name}
                   </Link>
                   <PatientMeta
                     parts={[r.mrn, `Room ${r.room ?? "—"}`, r.department ?? "No unit"]}
                   />
                 </td>
-                <td className={cn(TD, "max-w-md sm:min-w-[200px]")}>
+                <td className={cn(TD, "max-w-md sm:min-w-[200px] max-sm:[overflow-wrap:anywhere]")}>
                   <StatusBadge
                     status="critical"
                     label={r.result_kind === "lab" ? "CRITICAL lab" : "CRITICAL imaging"}
@@ -244,7 +241,7 @@ export function CriticalTable({
                       Reported {formatDateTime(r.resulted_at)}
                     </div>
                     <Button
-                      className="mt-2 h-10 whitespace-normal leading-tight"
+                      className="mt-2 h-auto min-h-10 whitespace-normal py-1.5 leading-tight"
                       size="sm"
                       onClick={() => onAcknowledge(r)}
                     >

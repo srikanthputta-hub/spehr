@@ -8,7 +8,18 @@ import { formatDateTime } from "@/lib/format";
 import { patientName, recordTask, type Actor, type UnitPatient } from "@/lib/worklist-data";
 import type { TaskRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TABLE, TD, TH, THEAD, PatientMeta, PHONE_ONLY, WIDE_ONLY } from "./parts";
+import {
+  DueBadge,
+  Panel,
+  TABLE,
+  TD,
+  TH,
+  THEAD,
+  PatientMeta,
+  PATIENT_NAME,
+  PHONE_ONLY,
+  WIDE_ONLY,
+} from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 export function TaskWorklist({
@@ -117,11 +128,7 @@ export function TaskWorklist({
                       )}
                     </td>
                     <td className={TD}>
-                      <Link
-                        to="/patient/$mrn"
-                        params={{ mrn: t.mrn }}
-                        className="font-semibold text-foreground underline-offset-2 hover:underline"
-                      >
+                      <Link to="/patient/$mrn" params={{ mrn: t.mrn }} className={PATIENT_NAME}>
                         {p ? patientName(p) : t.mrn}
                       </Link>
                       <PatientMeta parts={[t.mrn, `Room ${p?.room ?? "—"}`]} />
