@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { AlertTriangle, ChevronDown, Loader2, Plus, UserPlus, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -38,6 +38,9 @@ export function AdmitPatientModal({
   const [freeBeds, setFreeBeds] = useState<string[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const errRef = useRef<HTMLDivElement>(null);
+  const bedsRef = useRef<HTMLDivElement>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [nlp, setNlp] = useState<NlpResult | null>(null);
   const [, setSuggestedLabs] = useState<string[]>([]);
@@ -51,6 +54,14 @@ export function AdmitPatientModal({
   });
 
   void analyzing;
+
+  // The form is longer than the dialog: a refusal at its end must not stay out of sight below the footer.
+  useEffect(() => {
+    if (err) showInDialog(errRef.current);
+  }, [err, attempt]);
+  useEffect(() => {
+    if (freeBeds) showInDialog(bedsRef.current);
+  }, [freeBeds]);
 
   const patch = (p: Partial<IntakeRecord>) => setIntake((s) => ({ ...s, ...p }));
   const toggleSection = (k: string) => setOpen((s) => ({ ...s, [k]: !s[k] }));
@@ -103,6 +114,7 @@ export function AdmitPatientModal({
 
   const handle = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAttempt((n) => n + 1);
     setErr(null);
     const first = intake.firstName.trim();
     const last = intake.lastName.trim();
@@ -170,7 +182,7 @@ export function AdmitPatientModal({
       size="4xl"
       onClose={onClose}
       onSubmit={handle}
-      bodyClassName="space-y-3"
+      bodyClassName="space-y-3 pb-3"
       footer={
         <>
           <button
@@ -183,7 +195,7 @@ export function AdmitPatientModal({
           <button
             type="button"
             onClick={handleAutoFill}
-            className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 h-9 text-xs font-semibold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 rounded-md border border-teal/40 bg-[var(--teal-soft)] text-teal hover:bg-[var(--teal)]/10 px-3 h-9 text-xs font-semibold transition"
             title="Populate plausible mock data into every field"
           >
             <Wand2 className="h-3.5 w-3.5" /> Auto-Fill
@@ -203,7 +215,7 @@ export function AdmitPatientModal({
         </>
       }
     >
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         <span className="font-bold text-red-600">*</span> Required. Grey text is an example, not a
         value.
       </p>
@@ -355,13 +367,15 @@ export function AdmitPatientModal({
             <Input value={room} onChange={(v) => setRoom(v)} placeholder="Any free bed" />
           </Field>
           {freeBeds && (
-            <FieldGroup label="Choose a free bed" className="col-span-12">
-              {freeBeds.length === 0 ? (
-                <p className="text-xs">No bed is free right now.</p>
-              ) : (
-                <ChipGroup options={freeBeds} value={[room]} onToggle={setRoom} />
-              )}
-            </FieldGroup>
+            <div ref={bedsRef} className="col-span-12">
+              <FieldGroup label="Choose a free bed">
+                {freeBeds.length === 0 ? (
+                  <p className="text-xs">No bed is free right now.</p>
+                ) : (
+                  <ChipGroup options={freeBeds} value={[room]} onToggle={setRoom} />
+                )}
+              </FieldGroup>
+            </div>
           )}
           <Field label="Code Status" className="col-span-6 sm:col-span-3">
             <Select
@@ -517,7 +531,7 @@ export function AdmitPatientModal({
               value={intake.priorSurgeries}
               onChange={(e) => patch({ priorSurgeries: e.target.value })}
               rows={2}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition placeholder:italic placeholder:text-slate-400"
             />
           </Field>
           <Field label="Past Hospitalizations">
@@ -525,7 +539,7 @@ export function AdmitPatientModal({
               value={intake.pastHospitalizations}
               onChange={(e) => patch({ pastHospitalizations: e.target.value })}
               rows={2}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition placeholder:italic placeholder:text-slate-400"
             />
           </Field>
         </div>
@@ -541,15 +555,15 @@ export function AdmitPatientModal({
             <div className="space-y-1.5">
               {intake.drugAllergies.length === 0 && (
                 <>
-                  <p className="text-[11px] text-muted-foreground italic">
+                  <p className="text-xs text-muted-foreground italic">
                     {intake.noDrugAllergies ? "No known drug allergies (NKDA)" : "Not recorded"}
                   </p>
-                  <label className="flex w-fit items-center gap-1.5 text-xs">
+                  <label className="flex w-fit items-center gap-2 py-1 text-xs">
                     <input
                       type="checkbox"
                       checked={!!intake.noDrugAllergies}
                       onChange={(e) => patch({ noDrugAllergies: e.target.checked })}
-                      className="accent-[var(--teal)]"
+                      className="h-4 w-4 accent-[var(--teal)]"
                     />
                     Patient was asked: no known drug allergies
                   </label>
@@ -613,7 +627,7 @@ export function AdmitPatientModal({
                     drugAllergies: [...intake.drugAllergies, { name: "", reaction: "" }],
                   })
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add drug allergy
               </button>
@@ -629,11 +643,14 @@ export function AdmitPatientModal({
           <FieldGroup label="Current Medications (Rx, OTC, supplements)">
             <div className="space-y-1.5">
               {intake.currentMeds.length === 0 && (
-                <p className="text-[11px] text-muted-foreground italic">None reported</p>
+                <p className="text-xs text-muted-foreground italic">None reported</p>
               )}
               {intake.currentMeds.map((m, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                  <div className="col-span-12 sm:col-span-5">
+                <div
+                  key={idx}
+                  className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]"
+                >
+                  <div className="col-span-3 sm:col-span-1">
                     <TerminologyCombobox
                       value={m.name}
                       onChange={(v) =>
@@ -660,7 +677,7 @@ export function AdmitPatientModal({
                       placeholder="e.g. Lisinopril"
                     />
                   </div>
-                  <div className="col-span-6 sm:col-span-3">
+                  <div>
                     <Input
                       value={m.dose}
                       onChange={(v) =>
@@ -673,7 +690,7 @@ export function AdmitPatientModal({
                       placeholder="e.g. 10 mg"
                     />
                   </div>
-                  <div className="col-span-6 sm:col-span-3">
+                  <div>
                     <Select
                       value={m.freq}
                       onChange={(v) =>
@@ -703,7 +720,8 @@ export function AdmitPatientModal({
                     onClick={() =>
                       patch({ currentMeds: intake.currentMeds.filter((_, i) => i !== idx) })
                     }
-                    className="col-span-1 grid place-items-center h-9 rounded-md border border-border hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Remove ${m.name || "this medication"}`}
+                    className="grid h-9 w-9 place-items-center rounded-md border border-border hover:bg-red-50 hover:text-red-600"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -716,7 +734,7 @@ export function AdmitPatientModal({
                     currentMeds: [...intake.currentMeds, { name: "", dose: "", freq: "" }],
                   })
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline"
               >
                 <Plus className="h-3 w-3" /> Add medication
               </button>
@@ -746,20 +764,34 @@ export function AdmitPatientModal({
               onChange={(e) => patch({ familyNotes: e.target.value })}
               rows={2}
               placeholder="e.g. Father died at 68 of myocardial infarction"
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition placeholder:italic placeholder:text-slate-400"
             />
           </Field>
         </div>
       </Section>
 
       {err && (
-        <div role="alert" className="text-xs text-red-600 inline-flex items-center gap-1.5">
-          <AlertTriangle className="h-3.5 w-3.5" />
+        <div
+          ref={errRef}
+          role="alert"
+          className="flex items-center gap-2 rounded-md border border-critical/30 bg-critical-soft px-3 py-2 text-[13px] font-medium text-critical"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
           {err}
         </div>
       )}
     </ModalDialog>
   );
+}
+
+/** Scrolls the form to the element. Not scrollIntoView: that also scrolls the dialog around it, title and all. */
+function showInDialog(el: HTMLElement | null) {
+  let box = el?.parentElement;
+  while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+  if (!el || !box) return;
+  const e = el.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  box.scrollTop += e.top - b.top - (b.height - e.height) / 2;
 }
 
 function Section({
@@ -780,15 +812,19 @@ function Section({
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center justify-between px-3 h-10 text-left text-[12px] font-bold uppercase tracking-wider text-slate-700 hover:bg-secondary/40 transition rounded-t-lg"
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 px-3 min-h-10 py-1.5 text-left text-[12px] font-bold uppercase tracking-wider text-slate-700 hover:bg-secondary/40 transition rounded-t-lg"
       >
         <span>
           {title}
           {required && <RequiredMark />}
         </span>
-        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown
+          aria-hidden
+          className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+        />
       </button>
-      {open && <div className="px-3 pb-3 pt-1 border-t border-border">{children}</div>}
+      {open && <div className="px-3 py-3 border-t border-border">{children}</div>}
     </section>
   );
 }
@@ -857,7 +893,7 @@ function ChipGroup({
             type="button"
             aria-pressed={on}
             onClick={() => onToggle(o)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${on ? "bg-teal-fill text-white border-teal" : "bg-background text-slate-700 border-border hover:border-teal/60"}`}
+            className={`rounded-full px-3 h-7 text-xs font-medium border transition ${on ? "bg-teal-fill text-white border-teal" : "bg-background text-slate-700 border-border hover:border-teal/60"}`}
           >
             {o}
           </button>
@@ -879,7 +915,8 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className={`flex flex-col gap-1.5 ${className ?? ""}`}>
+    // justify-end: beside a caption of two lines the fields still stand on one line.
+    <label className={`flex flex-col justify-end gap-1.5 ${className ?? ""}`}>
       <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
         {label}
         {required && <RequiredMark />}
