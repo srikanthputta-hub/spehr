@@ -266,6 +266,9 @@ export function CriticalTable({
   );
 }
 
+/** People type what they like here; on a phone a long word breaks instead of widening its column. */
+const ACK_TD = cn(TD, "max-sm:[overflow-wrap:anywhere]");
+
 export function CriticalResultsWorklist({
   facility,
   actor,
@@ -334,26 +337,37 @@ export function CriticalResultsWorklist({
                   <thead className={THEAD}>
                     <tr>
                       <th className={TH}>Result</th>
-                      <th className={TH}>Acknowledged by</th>
+                      <th className={cn(TH, WIDE_ONLY)}>Acknowledged by</th>
                       <th className={TH}>Read-back</th>
-                      <th className={TH}>Action taken</th>
+                      <th className={cn(TH, WIDE_ONLY)}>Action taken</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((a) => (
                       <tr key={a.id} className="border-b border-border last:border-0">
-                        <td className={TD}>
+                        <td className={ACK_TD}>
                           {a.result_summary}
                           <div className="text-xs text-muted-foreground">{a.mrn}</div>
+                          <div className={cn(PHONE_ONLY, "mt-1 text-xs")}>
+                            Acknowledged by: {a.acknowledged_by}
+                            <div className="tabular-nums text-muted-foreground">
+                              {formatDateTime(a.acknowledged_at)}
+                            </div>
+                          </div>
                         </td>
-                        <td className={TD}>
+                        <td className={cn(TD, WIDE_ONLY)}>
                           {a.acknowledged_by}
                           <div className="text-xs tabular-nums text-muted-foreground">
                             {formatDateTime(a.acknowledged_at)}
                           </div>
                         </td>
-                        <td className={TD}>{a.read_back_text}</td>
-                        <td className={TD}>{a.action_taken}</td>
+                        <td className={ACK_TD}>
+                          {a.read_back_text}
+                          <div className={cn(PHONE_ONLY, "mt-1 text-xs")}>
+                            Action taken: {a.action_taken}
+                          </div>
+                        </td>
+                        <td className={cn(TD, WIDE_ONLY)}>{a.action_taken}</td>
                       </tr>
                     ))}
                   </tbody>

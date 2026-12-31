@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { InlineError } from "@/components/common/InlineError";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
-import { Button } from "@/components/ui/button";
 import type { LiveRead } from "@/hooks/useWorklists";
+import { readFailureReason } from "@/lib/read-error";
 import { cn } from "@/lib/utils";
 import { dueState } from "@/lib/worklists";
 
@@ -56,20 +57,15 @@ export function LiveSection<T>({
   return (
     <>
       {read.error && (
-        <div
-          role="alert"
-          className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-foreground"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            {read.data
-              ? "This list could not be refreshed and may be out of date."
-              : "This list could not be read. It may not be empty."}{" "}
-            <span className="text-muted-foreground">{read.error}</span>
-          </span>
-          <Button size="sm" variant="outline" onClick={() => void read.refresh()}>
-            <RotateCcw /> Try again
-          </Button>
+        <div className="mb-4">
+          <InlineError
+            message={`${
+              read.data
+                ? "This list could not be refreshed and may be out of date."
+                : "This list could not be read. It may not be empty."
+            } ${readFailureReason(read.error)}`}
+            onRetry={() => void read.refresh()}
+          />
         </div>
       )}
       {read.data ? (
