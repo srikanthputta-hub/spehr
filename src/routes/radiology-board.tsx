@@ -18,6 +18,7 @@ import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton
 import { InlineError } from "@/components/common/InlineError";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { pageTitle } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 
 import { imagingCodesLine } from "@/lib/imaging-codes";
 import { radOrderState } from "@/lib/order-status";
@@ -71,8 +72,11 @@ function RadiologyBoard() {
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(true);
+  // Which read is the latest: an answer for the facility chosen before is not shown under this one.
+  const readRef = useRef(0);
 
   const load = async () => {
+    const mine = ++readRef.current;
     if (initialLoadRef.current) setLoading(true);
     const { data, error } = await fetchWithTimeout(
       async () => {
@@ -88,7 +92,8 @@ function RadiologyBoard() {
       },
       { data: null, error: DATABASE_TIMEOUT },
     );
-    setLoadError(error ? `Could not load the imaging orders: ${error.message}.` : null);
+    if (mine !== readRef.current) return;
+    setLoadError(error ? error.message : null);
     if (error) {
       setLoading(false);
       return;
@@ -99,6 +104,8 @@ function RadiologyBoard() {
   };
 
   useEffect(() => {
+    // Nothing is known yet about a facility that was just chosen.
+    initialLoadRef.current = true;
     load();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
@@ -239,8 +246,12 @@ function RadiologyBoard() {
     }
   };
 
-  // Until a read has succeeded, "0 pending" would be a guess.
-  const countsKnown = !loading && !(loadError && orders.length === 0);
+  // Until a read has succeeded, "0 pending" would be a guess. After a failed one the last list stays, and says so.
+  const countsKnown = !loading && !(loadError && initialLoadRef.current);
+  const problem =
+    loadError &&
+    readFailed("The imaging orders", loadError) +
+      (initialLoadRef.current ? "" : " What is shown may be out of date.");
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -317,18 +328,21 @@ function RadiologyBoard() {
                 </span>
               }
             />
+            {!loading && problem && (
+              <div className="p-4">
+                <InlineError message={problem} onRetry={load} />
+              </div>
+            )}
             {loading ? (
               <div className="p-4">
                 <TableSkeleton rows={4} columns={3} />
               </div>
-            ) : !countsKnown ? (
-              <div className="p-4">
-                <InlineError message={loadError!} onRetry={load} />
-              </div>
             ) : pending.length === 0 ? (
-              <EmptyState
-                description={`Queue clear — no pending imaging orders for ${facility}.`}
-              />
+              problem ? null : (
+                <EmptyState
+                  description={`Queue clear — no pending imaging orders for ${facility}.`}
+                />
+              )
             ) : (
               <ul className="divide-y divide-slate-200">
                 {pending.map((o) => {
@@ -463,7 +477,7 @@ function RadiologyBoard() {
               rows={reported}
               rowKey={(o) => o.id}
               loading={loading}
-              error={loadError}
+              error={problem}
               onRetry={load}
               head="navy"
               className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[960px]"
