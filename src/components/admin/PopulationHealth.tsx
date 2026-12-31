@@ -161,7 +161,7 @@ export function PopulationHealth() {
   };
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-navy-ink" />
@@ -179,7 +179,7 @@ export function PopulationHealth() {
       <div className="p-5 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-[160px_1fr] gap-3">
           <label className="text-[11px]">
-            <span className="font-semibold uppercase tracking-wider text-slate-500">
+            <span className="flex min-h-6 items-center font-semibold uppercase tracking-wider text-slate-500">
               Code System
             </span>
             <select
@@ -189,7 +189,7 @@ export function PopulationHealth() {
                 setSuggestions([]);
                 setSuggestOpen(false);
               }}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+              className="mt-1 h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
             >
               {CODE_SYSTEMS.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -199,7 +199,7 @@ export function PopulationHealth() {
             </select>
           </label>
           <label className="text-[11px] relative">
-            <span className="font-semibold uppercase tracking-wider text-slate-500 inline-flex items-center gap-1">
+            <span className="font-semibold uppercase tracking-wider flex min-h-6 items-center gap-1 text-slate-500">
               Keyword
               <InfoHint text="Type to see live coded terms actually present in the database for the selected system. Each suggestion shows its code and the number of records using it. Click one to fill the field with the exact display text." />
             </span>
@@ -218,7 +218,7 @@ export function PopulationHealth() {
                         ? "e.g. lactate, troponin"
                         : "e.g. aspirin, metformin"
                 }
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="mt-1 h-9 w-full rounded-md border border-slate-300 px-3 text-sm"
               />
               {suggestLoading && (
                 <Loader2 className="absolute right-2 top-3 h-4 w-4 animate-spin text-slate-400" />
@@ -258,7 +258,7 @@ export function PopulationHealth() {
           <select
             value={valueSetId}
             onChange={(e) => setValueSetId(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
+            className="mt-1 h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
           >
             <option value="">None — use keyword search</option>
             {valueSets.map((v) => (
@@ -279,7 +279,7 @@ export function PopulationHealth() {
                 type="button"
                 onClick={() => toggleFac(f)}
                 title={facilityOptionLabel(f)}
-                className={`text-[11px] px-2 py-1 rounded border ${facilities.includes(f) ? "bg-navy text-white border-navy-ink" : "bg-white text-slate-700 border-slate-300"}`}
+                className={`h-8 px-2.5 text-xs rounded-md border transition ${facilities.includes(f) ? "bg-navy text-white border-navy-ink" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
               >
                 {f}
               </button>
@@ -300,28 +300,28 @@ export function PopulationHealth() {
                   setFromDate("");
                   setToDate("");
                 }}
-                className={`text-[11px] px-2 py-1 rounded border ${!fromDate && !toDate && windowHours === w.hours ? "bg-teal-fill text-white border-teal-fill" : "bg-white text-slate-700 border-slate-300"}`}
+                className={`h-8 px-2.5 text-xs rounded-md border transition ${!fromDate && !toDate && windowHours === w.hours ? "bg-teal-fill text-white border-teal-fill" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
               >
                 {w.label}
               </button>
             ))}
-            <span className="mx-1 text-[11px] text-slate-400">or</span>
-            <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+            <span className="mx-1 text-xs text-slate-500">or</span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
               From
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1 text-[11px]"
+                className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
               />
             </label>
-            <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
               To
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="rounded border border-slate-300 px-2 py-1 text-[11px]"
+                className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
               />
             </label>
             {(fromDate || toDate) && (
@@ -331,7 +331,7 @@ export function PopulationHealth() {
                   setFromDate("");
                   setToDate("");
                 }}
-                className="text-[11px] px-2 py-1 rounded border border-slate-300 bg-white text-slate-600"
+                className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-600 transition hover:bg-slate-50"
               >
                 Clear
               </button>
@@ -343,7 +343,7 @@ export function PopulationHealth() {
             type="button"
             disabled={loading}
             onClick={submit}
-            className="inline-flex items-center gap-2 rounded-md bg-navy px-4 py-2 text-sm text-white disabled:opacity-60"
+            className="inline-flex items-center gap-2 h-9 rounded-md bg-navy px-4 text-sm font-medium text-white shadow-sm transition hover:bg-navy/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -356,7 +356,7 @@ export function PopulationHealth() {
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-4 py-2 text-sm"
+              className="inline-flex items-center gap-2 h-9 rounded-md border border-slate-300 bg-white px-4 text-sm font-medium transition hover:bg-slate-50"
             >
               <Download className="h-4 w-4" /> Export CSV
             </button>
@@ -370,7 +370,7 @@ export function PopulationHealth() {
 
         {result && (
           <div className="border-t border-slate-100 pt-3 space-y-2">
-            <div className="flex gap-6 text-[12px]">
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
               <div>
                 <span className="text-slate-500">Cohort size:</span>{" "}
                 <span className="font-mono font-bold text-slate-900">{result.total}</span>
@@ -441,25 +441,25 @@ export function PopulationHealth() {
                 )}
               </div>
             )}
-            <div className="max-h-96 overflow-auto border border-slate-200 rounded">
-              <table className="w-full text-[11px]">
-                <thead className="bg-slate-50 sticky top-0">
+            <div className="max-h-96 overflow-auto rounded-md border border-slate-200">
+              <table className="w-full min-w-[640px] text-xs">
+                <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="text-left px-2 py-1.5">MRN</th>
-                    <th className="text-left px-2 py-1.5">Name</th>
-                    <th className="text-left px-2 py-1.5">Age</th>
-                    <th className="text-left px-2 py-1.5">Facility</th>
-                    <th className="text-left px-2 py-1.5">Chief Complaint</th>
+                    <th className="text-left px-3 py-2 font-semibold">MRN</th>
+                    <th className="text-left px-3 py-2 font-semibold">Name</th>
+                    <th className="text-left px-3 py-2 font-semibold">Age</th>
+                    <th className="text-left px-3 py-2 font-semibold">Facility</th>
+                    <th className="text-left px-3 py-2 font-semibold">Chief Complaint</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {(result.rows ?? []).map((r: any) => (
                     <tr key={r.mrn}>
-                      <td className="px-2 py-1 font-mono">{r.mrn}</td>
-                      <td className="px-2 py-1">{r.name}</td>
-                      <td className="px-2 py-1">{r.age ?? "—"}</td>
-                      <td className="px-2 py-1">{r.facility_name}</td>
-                      <td className="px-2 py-1">{r.chief_complaint ?? "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-1.5 font-mono">{r.mrn}</td>
+                      <td className="px-3 py-1.5">{r.name}</td>
+                      <td className="px-3 py-1.5">{r.age ?? "—"}</td>
+                      <td className="px-3 py-1.5">{r.facility_name}</td>
+                      <td className="px-3 py-1.5">{r.chief_complaint ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -344,10 +344,10 @@ export function AuditCard({
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="w-full text-left flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50/70 border-b border-slate-100 hover:bg-slate-100/70 transition-colors"
+        className="flex w-full flex-col justify-between gap-x-3 gap-y-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-left transition-colors hover:bg-slate-100/70 sm:flex-row sm:items-center"
       >
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+        <div className="min-w-0 max-w-full flex-1">
+          <div className="flex items-center gap-2 whitespace-nowrap text-sm font-semibold text-slate-900">
             {expanded ? (
               <ChevronUp className="h-4 w-4 text-slate-500" />
             ) : (
@@ -356,11 +356,11 @@ export function AuditCard({
             {row.patient_mrn}
             <span className="ml-2 text-[11px] font-normal text-slate-500">{created}</span>
           </div>
-          <div className="text-[11px] text-slate-500 truncate max-w-xl mt-0.5">
+          <div className="mt-0.5 max-w-3xl truncate text-xs text-slate-500">
             {row.raw_text ?? "—"}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {approved && approvedBy === "human" && (
             <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
               <User className="h-3 w-3" /> User
@@ -377,7 +377,7 @@ export function AuditCard({
             </span>
           )}
           <span
-            className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+            className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
               conf >= 80
                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                 : conf >= 50
@@ -388,7 +388,7 @@ export function AuditCard({
             Confidence · {conf}%
           </span>
           <span
-            className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+            className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
               approved
                 ? "border-emerald-300 bg-emerald-100 text-emerald-800"
                 : needsReview
@@ -450,7 +450,7 @@ export function AuditCard({
             ))}
           </div>
           {!readOnly && (
-            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-slate-50/40 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3 bg-slate-50/40 border-t border-slate-100">
               <Button variant="outline" size="sm" disabled title="Inline edit coming soon">
                 <PencilLine className="h-4 w-4" /> Edit
               </Button>

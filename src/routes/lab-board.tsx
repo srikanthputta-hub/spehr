@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { formatDateTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, FlaskConical, Sparkles, CheckCircle2, TestTube } from "lucide-react";
+import { ArrowLeft, Loader2, FlaskConical, CheckCircle2, TestTube } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
@@ -322,7 +322,7 @@ function LabBoard() {
         id: "patient",
         header: "Patient",
         value: (o) => o.patient_name,
-        className: "font-medium text-ink",
+        className: "whitespace-nowrap font-medium text-ink",
       },
       {
         id: "mrn",
@@ -352,7 +352,12 @@ function LabBoard() {
         value: (o) => o.status,
         cell: (o) => <StatusBadge status="success" label={o.status ?? "Reported"} />,
       },
-      { id: "physician", header: "Physician", value: (o) => o.physician },
+      {
+        id: "physician",
+        header: "Physician",
+        value: (o) => o.physician,
+        className: "whitespace-nowrap",
+      },
     ];
   }, [boardPatients]);
 
@@ -481,12 +486,12 @@ function LabBoard() {
         }
         badge="Lab Tech"
       />
-      <div className="px-6 pt-3">
+      <div className="px-4 py-2 md:px-6">
         <Link
           to="/ancillary-services"
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition md:h-8"
         >
-          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Ancillary Services
         </Link>
       </div>
       <ModuleRibbon
@@ -524,15 +529,15 @@ function LabBoard() {
         ]}
       />
       {automationEnabled === false && (
-        <div className="mx-6 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        <div className="mx-4 mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800 md:mx-6">
           <span className="font-bold uppercase tracking-wider">Manual Approval Mode</span> — AI
           engines are OFF. Lab specimens will NOT auto-process. A tech must manually collect, run,
           and result every order below.
         </div>
       )}
-      <section className="max-w-[1400px] mx-auto px-6 py-8 space-y-8">
+      <section className="space-y-4 p-4 md:px-6">
         <div>
-          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               icon={<FlaskConical className="h-3.5 w-3.5" />}
               title={`Pending Lab Requests — ${facility}`}
@@ -567,8 +572,9 @@ function LabBoard() {
                     <li
                       key={o.id}
                       className={cn(
-                        "p-5",
+                        "py-4 pr-4",
                         severityRowVariants({ severity: hasCritical ? "critical" : "none" }),
+                        "ml-0",
                       )}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -589,7 +595,7 @@ function LabBoard() {
                             {formatDateTime(o.created_at)}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {(() => {
                             const waiting = labOrderState(o.status) === "waiting";
                             return (
@@ -625,10 +631,8 @@ function LabBoard() {
                               disabled={processing === o.id || !can("btn_run_lab_sample")}
                               className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
                             >
-                              {processing === o.id ? (
+                              {processing === o.id && (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-3.5 w-3.5" />
                               )}
                               {processing === o.id ? "Analyzing…" : "⚙️ Run Sample (AI Autogen)"}
                             </button>
@@ -654,7 +658,7 @@ function LabBoard() {
                       </div>
 
                       {results && (
-                        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                        <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50">
                           <table className="w-full text-xs">
                             <thead className="bg-slate-100 text-slate-600">
                               <tr>
@@ -715,7 +719,7 @@ function LabBoard() {
         </div>
 
         <div>
-          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <SectionHeader
               tone="teal"
               icon={<span>🗄️</span>}
@@ -734,6 +738,7 @@ function LabBoard() {
               error={loadError}
               onRetry={load}
               head="navy"
+              className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[960px]"
               empty={
                 <EmptyState
                   className="border-0 rounded-none"

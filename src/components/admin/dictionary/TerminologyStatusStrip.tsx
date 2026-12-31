@@ -113,10 +113,10 @@ export function TerminologyStatusStrip() {
   }, [loadCounts, pingUmls]);
 
   return (
-    <div className="rounded-md border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-4 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px]">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-4 py-2.5 text-xs shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-2">
         <span className="font-semibold text-slate-900">🔬 S.P.E.H.R. Terminology Services</span>
-        <span className="text-slate-400">·</span>
+        <span className="hidden text-slate-400 sm:inline">·</span>
         <span className="text-slate-500">VSAC-aligned · UMLS-powered · FHIR R4</span>
       </div>
       <div className="flex items-center gap-1.5">
@@ -139,20 +139,23 @@ export function TerminologyStatusStrip() {
             Retry
           </button>
         )}
-        {umlsMs != null && <span className="font-mono text-slate-600">{umlsMs}ms</span>}
+        {umlsMs != null && <span className="tabular-nums text-slate-600">{umlsMs} ms</span>}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5">
         <Database className="h-3 w-3 text-slate-500" />
         <span className="text-slate-500">Library value sets</span>
         {vsCounts ? (
           <>
             <span className="font-semibold text-emerald-700">{vsCounts.published} published</span>
-            <span className="text-slate-400">·</span>
-            <span className="font-semibold text-amber-700">{vsCounts.review} in review</span>
-            <span className="text-slate-400">·</span>
-            <span className="font-semibold text-slate-700">{vsCounts.draft} draft</span>
-            <span className="text-slate-400">·</span>
-            <span className="font-semibold text-slate-700">{vsCounts.retired} retired</span>
+            <span className="font-semibold text-amber-700">
+              <span className="hidden text-slate-400 sm:inline">·</span> {vsCounts.review} in review
+            </span>
+            <span className="font-semibold text-slate-700">
+              <span className="hidden text-slate-400 sm:inline">·</span> {vsCounts.draft} draft
+            </span>
+            <span className="font-semibold text-slate-700">
+              <span className="hidden text-slate-400 sm:inline">·</span> {vsCounts.retired} retired
+            </span>
           </>
         ) : countsFailed ? (
           <button

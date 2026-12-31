@@ -414,8 +414,8 @@ export function CrossMapStudio() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-slate-200 bg-white p-5">
-        <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-1.5">
+      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm md:px-5">
+        <h3 className="text-base font-semibold text-slate-900 flex items-center gap-1.5">
           🔀 Cross-Map Studio
           <InfoHint
             className="ml-1.5"
@@ -425,17 +425,17 @@ export function CrossMapStudio() {
       </div>
 
       {/* Single translator */}
-      <div className="rounded-md border border-slate-200 bg-white p-5 space-y-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 space-y-3">
         <div className="grid md:grid-cols-[1fr_auto_1fr_auto_1fr_auto] gap-3 items-end">
           <div>
-            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Source Vocabulary
             </div>
             <Select
               value={src.label}
               onValueChange={(v) => setSrc(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 bg-white text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -447,26 +447,28 @@ export function CrossMapStudio() {
               </SelectContent>
             </Select>
           </div>
-          <ArrowRight className="h-4 w-4 text-slate-400 mb-2.5" />
+          <ArrowRight className="mb-2.5 hidden h-4 w-4 text-slate-400 md:block" />
           <div>
-            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">Concept</div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Concept
+            </div>
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="Source code (e.g. 422504002)"
-              className="h-9 text-xs"
+              className="h-9 md:text-[13px]"
             />
           </div>
-          <ArrowRight className="h-4 w-4 text-slate-400 mb-2.5" />
+          <ArrowRight className="mb-2.5 hidden h-4 w-4 text-slate-400 md:block" />
           <div>
-            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Target Vocabulary
             </div>
             <Select
               value={tgt.label}
               onValueChange={(v) => setTgt(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger className="h-9 text-xs">
+              <SelectTrigger className="h-9 bg-white text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -489,43 +491,59 @@ export function CrossMapStudio() {
 
         {result && (
           <div className="space-y-3">
-            <div className="rounded border border-slate-200 bg-slate-50 p-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="text-xs font-semibold mb-2">
                 Crosswalk Results — {src.label} → {tgt.label}
               </div>
-              <div className="text-[11px] text-slate-600 mb-3 font-mono">Source: {code}</div>
+              <div className="mb-3 font-mono text-xs text-slate-600">Source: {code}</div>
               {result.matches.length === 0 ? (
                 <div className="text-xs text-amber-700">
                   No crosswalk found in the UMLS Metathesaurus or the local map.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[11px] border border-slate-200">
-                    <thead className="bg-slate-50 text-slate-600">
+                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full min-w-[860px] text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
                       <tr>
-                        <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Source Name</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">CUI</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Target Name</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Map Type</th>
-                        <th className="text-left px-2 py-1.5 font-semibold">Source</th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Source Code
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Source Name
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Vocab
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">CUI</th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Target Code
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Target Name
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Vocab
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Map Type
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                          Source
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {result.matches.map((m, i) => (
                         <tr key={i} className="hover:bg-slate-50">
-                          <td className="px-2 py-1 font-mono">{result.sourceCode}</td>
-                          <td className="px-2 py-1">{result.sourceName}</td>
-                          <td className="px-2 py-1 text-slate-600">{result.sourceVocab}</td>
-                          <td className="px-2 py-1 font-mono text-slate-600">{m.cui || "—"}</td>
-                          <td className="px-2 py-1 font-mono">{m.code}</td>
-                          <td className="px-2 py-1">{m.display}</td>
-                          <td className="px-2 py-1 text-slate-600">{result.targetVocab}</td>
-                          <td className="px-2 py-1">{m.mapType}</td>
-                          <td className="px-2 py-1">{m.source}</td>
+                          <td className="px-3 py-2 font-mono">{result.sourceCode}</td>
+                          <td className="px-3 py-2">{result.sourceName}</td>
+                          <td className="px-3 py-2 text-slate-600">{result.sourceVocab}</td>
+                          <td className="px-3 py-2 font-mono text-slate-600">{m.cui || "—"}</td>
+                          <td className="px-3 py-2 font-mono">{m.code}</td>
+                          <td className="px-3 py-2">{m.display}</td>
+                          <td className="px-3 py-2 text-slate-600">{result.targetVocab}</td>
+                          <td className="px-3 py-2">{m.mapType}</td>
+                          <td className="px-3 py-2">{m.source}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -550,7 +568,7 @@ export function CrossMapStudio() {
                   <Copy className="h-3.5 w-3.5" /> Copy
                 </Button>
               </div>
-              <pre className="mt-1 rounded border border-slate-200 bg-slate-900 text-emerald-300 p-3 text-[10px] overflow-x-auto max-h-72">
+              <pre className="mt-1 rounded-md border border-slate-200 bg-slate-900 text-emerald-300 p-3 text-[11px] overflow-x-auto max-h-72">
                 {JSON.stringify(result.conceptMap, null, 2)}
               </pre>
             </details>
@@ -559,13 +577,14 @@ export function CrossMapStudio() {
       </div>
 
       {/* Batch */}
-      <div className="rounded-md border border-slate-200 bg-white p-5 space-y-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 space-y-3">
         <h4 className="text-sm font-semibold">Batch Crosswalk</h4>
         <Textarea
           value={batchText}
           onChange={(e) => setBatchText(e.target.value)}
           rows={5}
-          className="font-mono text-xs"
+          className="font-mono md:text-xs"
+          aria-label="Codes to translate, one per line"
           placeholder={`22298006\n422504002\n233604007\n59282003`}
         />
         <div className="flex items-center gap-3 flex-wrap">
@@ -592,59 +611,69 @@ export function CrossMapStudio() {
           )}
         </div>
         {batchResults.length > 0 && (
-          <table className="w-full text-[11px] border border-slate-200 mt-2">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Target Display</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Equivalence</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Source</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {batchResults.map((r, i) => (
-                <tr key={i} className="hover:bg-slate-50">
-                  <td className="px-2 py-1 font-mono">{r.sourceCode}</td>
-                  <td className="px-2 py-1 font-mono">{r.targetCode}</td>
-                  <td className="px-2 py-1">{r.targetDisplay}</td>
-                  <td className="px-2 py-1 capitalize">{r.equivalence}</td>
-                  <td className="px-2 py-1">{r.source || "—"}</td>
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full min-w-[560px] text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                    Source Code
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                    Target Code
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                    Target Display
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                    Equivalence
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Source</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {batchResults.map((r, i) => (
+                  <tr key={i} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 font-mono">{r.sourceCode}</td>
+                    <td className="px-3 py-2 font-mono">{r.targetCode}</td>
+                    <td className="px-3 py-2">{r.targetDisplay}</td>
+                    <td className="px-3 py-2 capitalize">{r.equivalence}</td>
+                    <td className="px-3 py-2">{r.source || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {/* Reference table */}
-      <div className="rounded-md border border-slate-200 bg-white p-5">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
         <h4 className="text-sm font-semibold mb-3">Pre-populated Crosswalk Library</h4>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[11px] border border-slate-200">
-            <thead className="bg-slate-50 text-slate-600">
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full min-w-[860px] text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Source Name</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
-                <th className="text-left px-2 py-1.5 font-semibold">CUI</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Target Name</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
-                <th className="text-left px-2 py-1.5 font-semibold">Map Type</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Source Code</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Source Name</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Vocab</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">CUI</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Target Code</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Target Name</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Vocab</th>
+                <th className="whitespace-nowrap px-3 py-2 text-left font-semibold">Map Type</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {REFERENCE_CROSSWALKS.map((r) => (
                 <tr key={`${r.src}-${r.tgt}`} className="hover:bg-slate-50">
-                  <td className="px-2 py-1 font-mono">{r.src}</td>
-                  <td className="px-2 py-1">{r.srcName}</td>
-                  <td className="px-2 py-1 text-slate-600">{r.srcVocab}</td>
-                  <td className="px-2 py-1 font-mono text-slate-600">{r.cui}</td>
-                  <td className="px-2 py-1 font-mono">{r.tgt}</td>
-                  <td className="px-2 py-1">{r.tgtName}</td>
-                  <td className="px-2 py-1 text-slate-600">{r.tgtVocab}</td>
-                  <td className="px-2 py-1">{r.map}</td>
+                  <td className="px-3 py-2 font-mono">{r.src}</td>
+                  <td className="px-3 py-2">{r.srcName}</td>
+                  <td className="px-3 py-2 text-slate-600">{r.srcVocab}</td>
+                  <td className="px-3 py-2 font-mono text-slate-600">{r.cui}</td>
+                  <td className="px-3 py-2 font-mono">{r.tgt}</td>
+                  <td className="px-3 py-2">{r.tgtName}</td>
+                  <td className="px-3 py-2 text-slate-600">{r.tgtVocab}</td>
+                  <td className="px-3 py-2">{r.map}</td>
                 </tr>
               ))}
             </tbody>
@@ -652,10 +681,10 @@ export function CrossMapStudio() {
         </div>
       </div>
 
-      <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[10px]">
-        <div className="font-semibold text-slate-600 mb-1">Cross-Map Activity Log</div>
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] md:px-5">
+        <div className="mb-1 text-xs font-semibold text-slate-700">Cross-Map Activity Log</div>
         {log.length === 0 ? (
-          <div className="text-slate-400">No activity yet.</div>
+          <div className="text-slate-500">No activity yet.</div>
         ) : (
           <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
             {log.map((e) => (
@@ -671,11 +700,11 @@ export function CrossMapStudio() {
         )}
       </div>
 
-      <details className="rounded-md border border-emerald-200 bg-emerald-50/60 p-4">
+      <details className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 md:px-5">
         <summary className="cursor-pointer text-sm font-semibold text-slate-900">
           ⚡ FHIR Operation · ConceptMap/$translate
         </summary>
-        <p className="text-[11px] text-slate-600 mt-1 mb-3">
+        <p className="mb-3 mt-1 text-xs text-slate-600">
           Translate a single code across code systems as a FHIR Parameters resource.
         </p>
         <TranslateCard />

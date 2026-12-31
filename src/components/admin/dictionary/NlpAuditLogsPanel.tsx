@@ -161,11 +161,11 @@ export default function NlpAuditLogsPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold text-slate-900">
             <Sparkles className="h-4 w-4 text-indigo-600" /> NLP Coding Audit Trail
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
               6-Stream Pipeline · Live
             </span>
             <InfoHint
@@ -181,9 +181,10 @@ export default function NlpAuditLogsPanel() {
 
       <Input
         placeholder="Filter by MRN or text…"
+        aria-label="Filter by MRN or text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        className="max-w-md h-8 text-xs"
+        className="max-w-md bg-white md:text-[13px]"
       />
 
       {loading ? (

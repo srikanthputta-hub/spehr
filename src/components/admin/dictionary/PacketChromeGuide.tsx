@@ -16,7 +16,7 @@ export function PacketChromeGuide() {
     <details
       data-testid="chrome-guide"
       data-field="chrome_guide"
-      className="rounded-lg border border-sky-200 bg-sky-50/60 p-4"
+      className="rounded-xl border border-sky-200 bg-sky-50/60 px-4 py-3"
     >
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-sky-900">
         <Bot className="h-4 w-4" aria-hidden />

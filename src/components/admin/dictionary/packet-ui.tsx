@@ -38,12 +38,12 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export const btnBase =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-md border min-h-8 px-3 py-1 text-xs font-semibold text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50";
 export const btnNeutral = `${btnBase} border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
 export const btnPrimary = `${btnBase} border-navy-ink bg-navy text-white hover:bg-navy/90`;
 export const btnDanger = `${btnBase} border-red-300 bg-white text-red-700 hover:bg-red-50`;
 export const inputCls =
-  "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500";
+  "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-base text-slate-800 md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500";
 
 /**
  * Copy button with a VISIBLE text label ("Copy", then "Copied") and a specific
@@ -121,7 +121,7 @@ export function StatusChip({ status }: { status: PacketStatus }) {
     <span
       data-testid="status-chip"
       data-status={status}
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[status]}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[status]}`}
     >
       {STATUS_LABELS[status]}
     </span>
@@ -135,7 +135,7 @@ export function PacketKindChip({ p }: { p: Pick<VsacPacket, "consumer_ref"> }) {
     <span
       data-testid="kind-chip"
       data-kind={kind}
-      className={`mr-2 inline-flex items-center rounded-full border px-2 py-0.5 align-middle text-[11px] font-semibold ${
+      className={`mr-2 inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 align-middle text-[11px] font-semibold ${
         kind === "revision"
           ? "border-amber-400 bg-amber-50 text-amber-900"
           : kind === "requirement"

@@ -81,7 +81,7 @@ export function AttentionView() {
         <>
           <section
             aria-labelledby="attention-heading"
-            className="rounded-xl border-2 border-amber-300 bg-amber-50/40 p-5"
+            className="rounded-xl border-2 border-amber-300 bg-amber-50/40 px-4 pb-1 pt-4 md:px-5"
           >
             <h2 id="attention-heading" className="text-lg font-semibold text-slate-900">
               Needs attention{" "}
@@ -99,7 +99,7 @@ export function AttentionView() {
 
           <section
             aria-labelledby="verifying-heading"
-            className="rounded-xl border border-slate-200 bg-white p-5"
+            className="rounded-xl border border-slate-200 bg-white px-4 pb-1 pt-4 shadow-sm md:px-5"
           >
             <h2 id="verifying-heading" className="text-base font-semibold text-slate-900">
               Being verified in the background
@@ -118,7 +118,7 @@ export function AttentionView() {
 }
 
 function AttentionList({ packets, empty }: { packets: VsacPacket[]; empty: string }) {
-  if (packets.length === 0) return <p className="mt-2 text-sm text-slate-600">{empty}</p>;
+  if (packets.length === 0) return <p className="pb-3 pt-2 text-[13px] text-slate-500">{empty}</p>;
   return (
     <ul className="mt-2 divide-y divide-slate-200">
       {packets.map((p) => (
