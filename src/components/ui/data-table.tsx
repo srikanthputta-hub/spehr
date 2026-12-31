@@ -31,7 +31,7 @@ export interface DataTableProps<T> {
   rows: T[];
   rowKey: (row: T) => string;
   loading?: boolean;
-  /** Why the rows could not be read. Rows already on screen stay, under the message. */
+  /** Why the rows could not be read. Rows already on screen stay, under the message; without rows it stands alone. */
   error?: string | null;
   onRetry?: () => void;
   /** Shown when there are no rows at all. */
@@ -156,6 +156,8 @@ export function DataTable<T>({
   };
 
   const showSkeleton = loading && rows.length === 0 && !error;
+  // Headings over nothing would look like an empty list: without rows a failed read shows only its message.
+  const onlyError = !!error && rows.length === 0;
   const showEmpty = !showSkeleton && !error && visible.length === 0;
 
   return (
@@ -183,135 +185,137 @@ export function DataTable<T>({
         </div>
       )}
 
-      <div className={cn("scroll-feed relative", scrollClassName)}>
-        <table
-          ref={tableRef}
-          aria-label={label}
-          aria-busy={loading}
-          className={cn(
-            "w-full text-left text-[12.5px] tabular-nums text-slate-700",
-            // On a phone a table of many columns is as wide as its text needs and scrolls, instead of breaking every
-            // name in two. One of few columns fits.
-            visible.length > 0 && columns.length > 4 && "max-md:w-max max-md:min-w-full",
-          )}
-        >
-          <thead className={cn("sticky top-0 z-10", HEAD[head])}>
-            <tr>
-              {columns.map((c) => {
-                const direction = sort?.column === c.id ? sort.direction : null;
-                return (
-                  <th
-                    key={c.id}
-                    scope="col"
-                    aria-sort={
-                      !c.value
-                        ? undefined
-                        : direction === "asc"
-                          ? "ascending"
-                          : direction === "desc"
-                            ? "descending"
-                            : "none"
-                    }
-                    className={cn(
-                      "px-2 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] max-md:whitespace-nowrap",
-                      EDGES,
-                      c.align === "right" && "text-right",
-                    )}
-                  >
-                    <span className="inline-flex items-center gap-1 text-left">
-                      {c.value ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSort(nextSort(sort, c.id));
-                            setPage(1);
-                          }}
-                          className="inline-flex cursor-pointer items-center gap-1 text-left font-semibold uppercase tracking-[0.06em] underline-offset-2 hover:underline"
-                        >
-                          {c.header}
-                          {direction === "asc" && <ArrowUp aria-hidden className="h-3 w-3" />}
-                          {direction === "desc" && <ArrowDown aria-hidden className="h-3 w-3" />}
-                        </button>
-                      ) : (
-                        c.header
+      {!onlyError && (
+        <div className={cn("scroll-feed relative", scrollClassName)}>
+          <table
+            ref={tableRef}
+            aria-label={label}
+            aria-busy={loading}
+            className={cn(
+              "w-full text-left text-[12.5px] tabular-nums text-slate-700",
+              // On a phone a table of many columns is as wide as its text needs and scrolls, instead of breaking every
+              // name in two. One of few columns fits.
+              visible.length > 0 && columns.length > 4 && "max-md:w-max max-md:min-w-full",
+            )}
+          >
+            <thead className={cn("sticky top-0 z-10", HEAD[head])}>
+              <tr>
+                {columns.map((c) => {
+                  const direction = sort?.column === c.id ? sort.direction : null;
+                  return (
+                    <th
+                      key={c.id}
+                      scope="col"
+                      aria-sort={
+                        !c.value
+                          ? undefined
+                          : direction === "asc"
+                            ? "ascending"
+                            : direction === "desc"
+                              ? "descending"
+                              : "none"
+                      }
+                      className={cn(
+                        "px-2 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] max-md:whitespace-nowrap",
+                        EDGES,
+                        c.align === "right" && "text-right",
                       )}
-                      {c.hint}
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          {/* The card below the last row has its own edge. */}
-          <tbody className="[&>tr:last-child>td]:border-b-0">
-            {showSkeleton &&
-              Array.from({ length: 6 }, (_, r) => (
-                <tr key={r} aria-hidden>
-                  {columns.map((c) => (
-                    <td key={c.id} className={cn("border-b border-slate-200 px-2 py-2", EDGES)}>
-                      <Skeleton
-                        className={cn("h-4 w-full max-w-32", c.align === "right" && "ml-auto")}
-                      />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            {visible.map((row, i) => {
-              const key = rowKey(row);
-              const detail = renderDetail?.(row);
-              const stripe = severity?.(row) ?? "none";
-              return (
-                <Fragment key={key}>
-                  <tr
-                    data-row="true"
-                    tabIndex={key === tabStop ? 0 : -1}
-                    onFocus={() => setActiveKey(key)}
-                    onKeyDown={(e) => onRowKeyDown(e, row)}
-                    onClick={
-                      onRowActivate &&
-                      ((e) => {
-                        if (!(e.target as HTMLElement).closest(INTERACTIVE)) onRowActivate(row);
-                      })
-                    }
-                    className={cn(
-                      "transition-colors hover:bg-[var(--teal-soft)]/40",
-                      i % 2 === 1 ? "bg-slate-50/60" : "bg-white",
-                      onRowActivate && "cursor-pointer",
-                    )}
-                  >
-                    {columns.map((c, n) => (
-                      <td
-                        key={c.id}
-                        className={cn(
-                          "border-b border-slate-200 px-2 py-2 align-middle max-md:max-w-56",
-                          EDGES,
-                          c.align === "right" && "text-right",
-                          c.className,
-                          n === 0 && STRIPE[stripe],
+                    >
+                      <span className="inline-flex items-center gap-1 text-left">
+                        {c.value ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSort(nextSort(sort, c.id));
+                              setPage(1);
+                            }}
+                            className="inline-flex cursor-pointer items-center gap-1 text-left font-semibold uppercase tracking-[0.06em] underline-offset-2 hover:underline"
+                          >
+                            {c.header}
+                            {direction === "asc" && <ArrowUp aria-hidden className="h-3 w-3" />}
+                            {direction === "desc" && <ArrowDown aria-hidden className="h-3 w-3" />}
+                          </button>
+                        ) : (
+                          c.header
                         )}
-                      >
-                        {c.cell ? c.cell(row) : (c.value?.(row) ?? "—")}
+                        {c.hint}
+                      </span>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            {/* The card below the last row has its own edge. */}
+            <tbody className="[&>tr:last-child>td]:border-b-0">
+              {showSkeleton &&
+                Array.from({ length: 6 }, (_, r) => (
+                  <tr key={r} aria-hidden>
+                    {columns.map((c) => (
+                      <td key={c.id} className={cn("border-b border-slate-200 px-2 py-2", EDGES)}>
+                        <Skeleton
+                          className={cn("h-4 w-full max-w-32", c.align === "right" && "ml-auto")}
+                        />
                       </td>
                     ))}
                   </tr>
-                  {detail && (
-                    <tr>
-                      <td
-                        colSpan={columns.length}
-                        className="border-b border-line bg-surface-2 px-4 py-3"
-                      >
-                        {detail}
-                      </td>
+                ))}
+              {visible.map((row, i) => {
+                const key = rowKey(row);
+                const detail = renderDetail?.(row);
+                const stripe = severity?.(row) ?? "none";
+                return (
+                  <Fragment key={key}>
+                    <tr
+                      data-row="true"
+                      tabIndex={key === tabStop ? 0 : -1}
+                      onFocus={() => setActiveKey(key)}
+                      onKeyDown={(e) => onRowKeyDown(e, row)}
+                      onClick={
+                        onRowActivate &&
+                        ((e) => {
+                          if (!(e.target as HTMLElement).closest(INTERACTIVE)) onRowActivate(row);
+                        })
+                      }
+                      className={cn(
+                        "transition-colors hover:bg-[var(--teal-soft)]/40",
+                        i % 2 === 1 ? "bg-slate-50/60" : "bg-white",
+                        onRowActivate && "cursor-pointer",
+                      )}
+                    >
+                      {columns.map((c, n) => (
+                        <td
+                          key={c.id}
+                          className={cn(
+                            "border-b border-slate-200 px-2 py-2 align-middle max-md:max-w-56",
+                            EDGES,
+                            c.align === "right" && "text-right",
+                            c.className,
+                            n === 0 && STRIPE[stripe],
+                          )}
+                        >
+                          {c.cell ? c.cell(row) : (c.value?.(row) ?? "—")}
+                        </td>
+                      ))}
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-        {/* Outside the table, so it stays in the middle of the card when the headings are wider than a phone. */}
-        {showEmpty && <div className="sticky left-0">{empty}</div>}
-      </div>
+                    {detail && (
+                      <tr>
+                        <td
+                          colSpan={columns.length}
+                          className="border-b border-line bg-surface-2 px-4 py-3"
+                        >
+                          {detail}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+          {/* Outside the table, so it stays in the middle of the card when the headings are wider than a phone. */}
+          {showEmpty && <div className="sticky left-0">{empty}</div>}
+        </div>
+      )}
 
       {pageSize && sorted.length > pageSize && (
         <nav
