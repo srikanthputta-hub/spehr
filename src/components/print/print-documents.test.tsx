@@ -63,7 +63,6 @@ describe("printed documents", () => {
           order({}),
           order({ id: "2", medication_name: "Heparin", status: "HELD_SAFETY_REVIEW" }),
         ]}
-        repeats={[]}
       />,
     );
     const at = html.indexOf("Orders not given");
@@ -71,48 +70,7 @@ describe("printed documents", () => {
     expect(given).toContain("Metformin");
     expect(given).toContain("Time not recorded");
     expect(given).not.toContain("Heparin");
-    expect(notGiven).toContain("Held for safety review");
-  });
-
-  it("lists every dose of an order, and home medications apart from the orders", () => {
-    const html = renderToStaticMarkup(
-      <MarPrint
-        orders={[
-          order({ administered_at: "2026-12-22T11:00:00Z", administered_by: "A. Nurse" }),
-          order({ id: "2", medication_name: "Allopurinol", status: "HOME_MEDICATION" }),
-        ]}
-        repeats={[
-          {
-            id: "r1",
-            medication_order_id: "1",
-            given_at: "2026-12-22T23:00:00Z",
-            given_by: "B. Nurse",
-          },
-        ]}
-      />,
-    );
-    const at = html.indexOf("Orders not given");
-    expect(html.slice(0, at)).toMatch(/11:00 UTC.*A\. Nurse.*23:00 UTC.*B\. Nurse/s);
-    expect(html.slice(0, at)).not.toContain("Allopurinol");
-    expect(html.slice(at)).toMatch(/No other medication order.*Home medications.*Allopurinol/s);
-  });
-
-  it("prints a result with its flag and range, and a report of several values as written", () => {
-    const html = renderToStaticMarkup(
-      <ResultsPrint
-        patient={patient}
-        imaging={[]}
-        labs={[
-          lab({
-            test_type: "Potassium",
-            result_value: "Potassium: 5.9 mmol/L [HIGH]  (Reference 3.5–5.1 mmol/L)",
-          }),
-          lab({ id: "2", result_value: "WBC: 7.2 k/uL, HGB: 9.1 g/dL [L]" }),
-        ]}
-      />,
-    );
-    expect(html).toMatch(/5\.9 mmol\/L.*>H<.*3\.5–5\.1 mmol\/L/s);
-    expect(html).toContain("WBC: 7.2 k/uL, HGB: 9.1 g/dL [L]");
+    expect(notGiven).toContain("held safety review");
   });
 
   it("leaves out unreleased results and says how many", () => {

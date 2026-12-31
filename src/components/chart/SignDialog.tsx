@@ -1,9 +1,8 @@
 import { useState } from "react";
+import { PenLine, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useShell } from "@/components/shell/shell-context";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { criticalText } from "@/components/chart/styles";
 import { pendingStore, usePendingChanges } from "@/components/chart/pending-store";
 
 /** Commits every unsigned change after the clinician's PIN. */
@@ -16,7 +15,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
 
   const verifyAndCommitAll = async () => {
     if (pin !== "1234") {
-      setError("That PIN is not right.");
+      setError("Invalid Signature PIN.");
       return;
     }
     setSigning(true);
@@ -28,70 +27,67 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
         ok++;
       } catch (e) {
         toast.error(
-          `Could not sign "${it.label}": ${(e as { message?: string } | null)?.message ?? "error"}`,
+          `Failed to sign "${it.label}": ${(e as { message?: string } | null)?.message ?? "error"}`,
         );
       }
     }
     setSigning(false);
     onClose();
-    if (ok > 0) toast.success(`Signed ${ok} change${ok === 1 ? "" : "s"}`);
+    if (ok > 0) toast.success(`Signed & saved ${ok} change${ok === 1 ? "" : "s"}`);
   };
 
   return (
     <ModalDialog
-      title="Electronic signature"
+      title="Digital Signature Verification"
+      icon={<ShieldCheck className="h-4 w-4 text-foreground" />}
       size="sm"
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => void verifyAndCommitAll()}
-            disabled={signing || pin.length !== 4 || pending.length === 0}
-          >
-            {signing ? "Signing…" : "Sign"}
-          </Button>
-        </>
-      }
     >
-      <div className="space-y-3 text-sm text-ink">
-        <p>
-          Signing as{" "}
-          <strong>
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted-foreground">
+          Enter your 4-digit clinician PIN to permanently sign and save the following unsigned
+          change{pending.length === 1 ? "" : "s"} as{" "}
+          <strong className="text-foreground">
             {staffName} ({role.label})
           </strong>
-          . A signed entry is filed in the chart.
+          :
         </p>
-        <ul aria-label="To sign" className="border-y border-line">
+        <ul className="divide-y divide-border rounded border border-border bg-muted text-[12px]">
           {pending.map((p) => (
-            <li key={p.id} className="border-b border-line px-2 py-1 last:border-0">
-              {p.label}
+            <li key={p.id} className="flex items-center gap-2 px-2.5 py-1.5">
+              <PenLine className="h-3 w-3 text-muted-foreground" />
+              <span className="truncate">{p.label}</span>
             </li>
           ))}
         </ul>
-        <label className="flex items-center gap-2 font-semibold">
-          Clinician PIN
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            value={pin}
-            onChange={(e) => {
-              setPin(e.target.value.replace(/\D/g, "").slice(0, 4));
-              setError(null);
-            }}
-            onKeyDown={(e) => e.key === "Enter" && void verifyAndCommitAll()}
-            autoFocus
-            className="h-8 w-28 rounded-md border border-line-strong bg-surface px-2 text-center font-normal tracking-[0.4em]"
-          />
-        </label>
+        <input
+          type="password"
+          inputMode="numeric"
+          maxLength={4}
+          value={pin}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+            setError(null);
+          }}
+          onKeyDown={(e) => e.key === "Enter" && void verifyAndCommitAll()}
+          autoFocus
+          aria-label="Clinician PIN"
+          placeholder="••••"
+          className="h-12 w-full rounded border-2 border-border bg-background px-3 text-center font-mono text-2xl tracking-[0.6em]"
+        />
         {error && (
-          <p role="alert" className={criticalText}>
+          <p role="alert" className="text-center text-[12px] font-bold text-critical">
             {error}
           </p>
         )}
+        <button
+          type="button"
+          onClick={() => void verifyAndCommitAll()}
+          disabled={signing || pin.length !== 4}
+          className="h-9 w-full rounded bg-emerald-700 px-3 text-[12px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+        >
+          {signing ? "Signing…" : "Verify & Sign"}
+        </button>
       </div>
     </ModalDialog>
   );

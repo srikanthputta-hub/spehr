@@ -43,7 +43,7 @@ describe("critical results", () => {
   it("escalates in text, not only in colour", () => {
     const show = (r: CriticalResult) =>
       text(<CriticalTable results={[r]} now={NOW} onAcknowledge={() => {}} />);
-    expect(show(result())).toContain("Overdue by 15 min");
+    expect(show(result())).toContain("OVERDUE by 15 min");
     expect(show(result({ resulted_at: ago(5) }))).toContain("Due in 25 min");
   });
   it("never reads as clear when the count is unknown", () => {
@@ -54,7 +54,7 @@ describe("critical results", () => {
     expect(criticalBadge([result()], null, NOW)).toMatchObject({
       tone: "critical",
       count: 1,
-      text: "critical result not acknowledged, 1 overdue",
+      text: "critical result not acknowledged, 1 OVERDUE",
     });
   });
   it("a failed list says so instead of showing nothing", () => {
@@ -106,9 +106,8 @@ describe("medication list", () => {
     expect(nurse).not.toContain("Select Penicillin");
     expect(nurse).toContain("Held for safety review");
     const boxes = (s: string) => s.match(/<input[^>]*>/g) ?? [];
-    // The first box is the patient's own, so ticking everything never reaches across patients.
-    expect(boxes(nurse)[0]).toContain("Select every dose of M1 that can be given");
-    expect(boxes(nurse).map((b) => b.includes("disabled"))).toEqual([false, false]);
+    // All of one patient's doses can be ticked only after one of them, so never across patients.
+    expect(boxes(nurse).map((b) => b.includes("disabled"))).toEqual([true, false]);
     expect(boxes(render("Only a nurse")).every((b) => b.includes("disabled"))).toBe(true);
   });
 });

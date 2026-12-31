@@ -1,39 +1,33 @@
+import { LogOut } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useChart } from "@/components/chart/chart-context";
 import { EmptyLine } from "@/components/chart/DataGate";
-import { Section } from "@/components/chart/WidgetHeader";
-import { Button } from "@/components/ui/button";
+import { smallButton } from "@/components/chart/styles";
 
 /** The Orders tab's discharge section: opens the checklist, or shows the filed summary once the patient has left. */
 export function DischargeLauncher() {
   const { patient, dischargedAt, openDischarge } = useChart();
-  const summary = patient.discharge_summary?.trim();
+  if (dischargedAt !== null)
+    return (
+      <div>
+        <EmptyLine>Discharged {formatDateTime(dischargedAt)}.</EmptyLine>
+        {patient.discharge_summary?.trim() && (
+          <p className="whitespace-pre-wrap border-t border-border px-3 py-2 text-[13px]">
+            {patient.discharge_summary}
+          </p>
+        )}
+      </div>
+    );
   return (
-    <Section
-      id="discharge"
-      title="Discharge"
-      actions={
-        dischargedAt === null && (
-          <Button size="sm" variant="outline" className="h-6" onClick={openDischarge}>
-            Start discharge
-          </Button>
-        )
-      }
-    >
-      {dischargedAt === null ? (
-        <EmptyLine>
-          The checklist opens first. A critical result that nobody has acknowledged blocks it.
-        </EmptyLine>
-      ) : (
-        <>
-          <EmptyLine>Discharged {formatDateTime(dischargedAt)}.</EmptyLine>
-          {summary && (
-            <p className="max-w-[75ch] whitespace-pre-wrap border-t border-line px-2 py-1.5 text-sm">
-              {summary}
-            </p>
-          )}
-        </>
-      )}
-    </Section>
+    <div>
+      <EmptyLine>
+        Opens the discharge checklist. A critical result that nobody has acknowledged blocks it.
+      </EmptyLine>
+      <div className="px-3 pb-3">
+        <button type="button" className={smallButton} onClick={openDischarge}>
+          <LogOut className="h-3.5 w-3.5" /> Start discharge
+        </button>
+      </div>
+    </div>
   );
 }

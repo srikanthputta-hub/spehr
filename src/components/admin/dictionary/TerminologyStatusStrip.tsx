@@ -1,10 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatElapsed } from "@/lib/format";
+import { Activity, Database, Gauge, Clock } from "lucide-react";
 
-/** One line on the state of the terminology services: is UMLS reachable, what the library holds, how codes resolve. */
+// Renders "just now" / "3m ago" / "2h ago" from a real timestamp. Never
+// invents a value — the caller passes `null` when there is no real
+// `terminology_audit` row yet, and we render "—" for that case.
+function formatRelative(iso: string | null): string {
+  if (!iso) return "—";
+  const ms = Date.now() - new Date(iso).getTime();
+  if (ms < 0) return "just now";
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return "just now";
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.round(hr / 24);
+  return `${day}d ago`;
+}
+
 export function TerminologyStatusStrip() {
   const [umlsMs, setUmlsMs] = useState<number | null>(null);
   const alive = useRef(true);
@@ -98,59 +113,71 @@ export function TerminologyStatusStrip() {
   }, [loadCounts, pingUmls]);
 
   return (
-    <dl className="flex flex-wrap items-center gap-x-6 gap-y-0.5 border-b border-line bg-surface-2 px-3 py-1 text-xs text-ink-2 [&_dt]:text-ink-3 [&>div]:flex [&>div]:items-center [&>div]:gap-1.5">
-      <div>
-        <dt>UMLS</dt>
-        <dd className={umlsOk === false ? "font-semibold text-critical" : undefined}>
-          {umlsOk === null
-            ? "Checking…"
-            : umlsOk
-              ? `Connected${umlsMs === null ? "" : `, ${umlsMs} ms`}`
-              : "Not reachable"}
-        </dd>
+    <div className="rounded-md border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-4 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px]">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold text-slate-900">🔬 S.P.E.H.R. Terminology Services</span>
+        <span className="text-slate-400">·</span>
+        <span className="text-slate-500">VSAC-aligned · UMLS-powered · FHIR R4</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Activity className="h-3 w-3 text-emerald-600" />
+        <span className="text-slate-500">UMLS API</span>
+        <span
+          className={`font-semibold ${umlsOk === null ? "text-slate-600" : umlsOk ? "text-emerald-700" : "text-rose-700"}`}
+        >
+          ● {umlsOk === null ? "Checking…" : umlsOk ? "Live" : "Not reachable"}
+        </span>
         {umlsOk === false && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6"
+          <button
+            type="button"
+            className="rounded border border-slate-300 px-1.5 font-semibold text-slate-700 hover:bg-slate-100"
             onClick={() => {
               setUmlsOk(null);
               void pingUmls().catch(() => setUmlsOk(false));
             }}
           >
             Retry
-          </Button>
+          </button>
+        )}
+        {umlsMs != null && <span className="font-mono text-slate-600">{umlsMs}ms</span>}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Database className="h-3 w-3 text-slate-500" />
+        <span className="text-slate-500">Library value sets</span>
+        {vsCounts ? (
+          <>
+            <span className="font-semibold text-emerald-700">{vsCounts.published} published</span>
+            <span className="text-slate-400">·</span>
+            <span className="font-semibold text-amber-700">{vsCounts.review} in review</span>
+            <span className="text-slate-400">·</span>
+            <span className="font-semibold text-slate-700">{vsCounts.draft} draft</span>
+            <span className="text-slate-400">·</span>
+            <span className="font-semibold text-slate-700">{vsCounts.retired} retired</span>
+          </>
+        ) : countsFailed ? (
+          <button
+            type="button"
+            className="rounded border border-slate-300 px-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+            onClick={() => void loadCounts().catch(() => setCountsFailed(true))}
+          >
+            Could not load. Retry
+          </button>
+        ) : (
+          <Skeleton className="h-3 w-44" aria-label="Loading value set counts" />
         )}
       </div>
-      <div>
-        <dt>Library value sets</dt>
-        <dd>
-          {vsCounts ? (
-            `${vsCounts.published} published, ${vsCounts.review} in review, ${vsCounts.draft} draft, ${vsCounts.retired} retired`
-          ) : countsFailed ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6"
-              onClick={() => void loadCounts().catch(() => setCountsFailed(true))}
-            >
-              Could not load. Retry
-            </Button>
-          ) : (
-            <Skeleton className="h-3 w-44" aria-label="Loading value set counts" />
-          )}
-        </dd>
+      <div className="flex items-center gap-1.5">
+        <Gauge className="h-3 w-3 text-slate-500" />
+        <span className="text-slate-500">Cache</span>
+        <span className="font-semibold text-slate-800">
+          {cacheHit != null ? `${cacheHit}% hit rate (n=${cacheSampleSize})` : "not yet tracked"}
+        </span>
       </div>
-      <div className="max-md:!hidden">
-        <dt>Answered from cache</dt>
-        <dd>
-          {cacheHit === null ? "Not recorded" : `${cacheHit}% of the last ${cacheSampleSize}`}
-        </dd>
+      <div className="flex items-center gap-1.5">
+        <Clock className="h-3 w-3 text-slate-500" />
+        <span className="text-slate-500">Last resolved:</span>
+        <span className="font-semibold text-slate-800">{formatRelative(lastResolvedAt)}</span>
       </div>
-      <div className="max-md:!hidden">
-        <dt>Last code resolved</dt>
-        <dd>{lastResolvedAt ? `${formatElapsed(lastResolvedAt)} ago` : "Not recorded"}</dd>
-      </div>
-    </dl>
+    </div>
   );
 }

@@ -138,7 +138,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-3">
         <ChartCard
           title="Alerts by rule"
           sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
@@ -151,7 +151,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
             unit="alerts"
             roomy
             labelWidth={190}
-            empty="No safety alert in this selection. One is raised when a rule matches a patient."
+            empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
           />
         </ChartCard>
 
@@ -171,7 +171,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
                     type="button"
                     onClick={() => dispatch({ type: "focusFacility", key: x.key })}
                     aria-pressed={!!f.fac?.includes(x.key)}
-                    aria-label={`${x.short}. Filter the page`}
+                    aria-label={`${x.name}. Filter the page`}
                     title={x.name}
                     className="w-full truncate rounded hover:bg-nd-hover"
                   >
@@ -246,7 +246,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
 
   const byKey = facilityRows(f, dispatch);
   return (
-    <div className="grid grid-cols-12 gap-2">
+    <div className="grid grid-cols-12 gap-3">
       <KpiGroup>
         <KpiCard label="Safety alerts" value={int(count(alerts))} note={period.alert ?? none} />
         <KpiCard
@@ -284,7 +284,7 @@ function QualityBody({ q, now, flow, filters: f, dispatch }: PageProps & { q: Qu
           sub={period.alert ? `Raised ${period.alert}` : "No alert recorded yet"}
           table={ruleTable}
           bars={[1]}
-          empty="No safety alert in this selection. One is raised when a rule matches a patient."
+          empty="No safety alert in this selection. The safety alerts engine writes one when a rule matches a patient."
         />
         <ReportTable
           title="Open alerts"

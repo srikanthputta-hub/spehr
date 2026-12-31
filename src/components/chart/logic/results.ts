@@ -6,7 +6,6 @@
 import { lookupLabLoinc } from "@/lib/lab-loinc-map";
 import { resultForSex } from "@/lib/sex-specific-labs";
 import type { LabRow } from "../types";
-import { byReadingOrder } from "./flowsheet";
 
 export type ResultFlag =
   "critical-low" | "critical-high" | "critical" | "low" | "high" | "abnormal";
@@ -227,11 +226,13 @@ export function buildAnalytes(rows: LabRow[], sex: string | null | undefined): A
   });
 }
 
-/** Panels in reading order, and the tests of each in the order they are written on rounds. */
+/** Panels in reading order, tests by name inside each. */
 export function groupByPanel(analytes: Analyte[]): { panel: string; analytes: Analyte[] }[] {
   return PANEL_ORDER.map((panel) => ({
     panel,
-    analytes: analytes.filter((a) => a.panel === panel).sort(byReadingOrder),
+    analytes: analytes
+      .filter((a) => a.panel === panel)
+      .sort((a, b) => a.name.localeCompare(b.name)),
   })).filter((g) => g.analytes.length > 0);
 }
 
@@ -243,8 +244,3 @@ export function newAndCritical(analytes: Analyte[]): Analyte[] {
       rank(a) - rank(b) || time(b.latest.at) - time(a.latest.at) || a.name.localeCompare(b.name),
   );
 }
-
-const MICROBIOLOGY = /culture|urinalysis|urine wbc|gram stain|\bpcr\b|influenza|covid|difficile/i;
-/** Cultures, urinalysis and similar tests, which are listed on their own as well. */
-export const isMicrobiology = (l: Pick<LabRow, "test_type">) =>
-  MICROBIOLOGY.test(l.test_type ?? "");

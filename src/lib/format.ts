@@ -74,32 +74,6 @@ export function formatDateTime(v: DateInput, opts: FormatOptions = {}): string {
   return d ? `${formatDate(d, opts)}, ${formatTime(d, opts)}` : (opts.empty ?? NO_VALUE);
 }
 
-/**
- * The time in a table cell: "14:05" on the day of `now`, "21 Dec 14:05" before that, with the year when it differs.
- * No zone, because the clock in the application bar names it once; use formatTime anywhere that bar is not shown.
- */
-export function formatCellTime(v: DateInput, now: DateInput = Date.now()): string {
-  const d = toDate(v);
-  const n = toDate(now);
-  if (!d || !n) return NO_VALUE;
-  const clock = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-  const day = formatDate(d);
-  if (day === formatDate(n)) return clock;
-  return d.getUTCFullYear() === n.getUTCFullYear()
-    ? `${day.slice(0, 6)} ${clock}`
-    : `${day} ${clock}`;
-}
-
-/** Time since `from`, for a narrow column: "45 min", "6 h", "3 d". */
-export function formatElapsed(from: DateInput, now: DateInput = Date.now()): string {
-  const a = toDate(from);
-  const b = toDate(now);
-  if (!a || !b) return NO_VALUE;
-  const min = Math.max(0, Math.floor((b.getTime() - a.getTime()) / 60_000));
-  if (min < 60) return `${min} min`;
-  return min < 48 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
-}
-
 /** "$1,296.75". Text from the database ("1068.90") is accepted; another currency keeps its own symbol. */
 export function formatMoney(v: number | string | null | undefined, currency = "USD"): string {
   if (v === null || v === undefined || v === "") return NO_VALUE;

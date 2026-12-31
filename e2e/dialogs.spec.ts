@@ -29,8 +29,7 @@ const DIALOGS: { name: string; open: (page: Page) => Promise<void> }[] = [
     name: "discharge from the nursing board",
     open: async (page) => {
       await open(page, "/nursing-board");
-      await page.getByRole("button", { name: /^Actions for .*Marcus/ }).click();
-      await page.getByRole("menuitem", { name: /^Discharge/ }).click();
+      await page.getByRole("button", { name: /^Discharge Marcus/ }).click();
     },
   },
   {
@@ -44,11 +43,9 @@ const DIALOGS: { name: string; open: (page: Page) => Promise<void> }[] = [
     open: async (page) => {
       await open(page, "/finance-board");
       await page
-        .getByRole("table", { name: "Invoices awaiting payment" })
-        .getByRole("row")
-        .nth(1)
+        .getByRole("button", { name: /View Invoice/ })
+        .first()
         .click();
-      await page.getByRole("button", { name: "Print statement" }).click();
     },
   },
   {

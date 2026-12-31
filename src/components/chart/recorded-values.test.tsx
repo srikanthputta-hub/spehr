@@ -40,7 +40,7 @@ describe("administrative details", () => {
       "Guarantor",
       "PCP",
       "Age",
-      "Code status",
+      "Code Status",
       "Service",
     ])
       expect(t).toContain(`${label} Not recorded`);

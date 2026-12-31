@@ -16,12 +16,14 @@ export function ConditionFlagChips({ mrn }: { mrn: string }) {
   if (flags.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid="condition-flags">
-      <span className="text-xs text-ink-2">Conditions</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        Conditions
+      </span>
       {flags.map((f) => (
         <span
           key={f.label}
-          title={`${f.title}: code ${f.matched} is in the published value set`}
-          className="inline-flex items-center rounded-sm border border-line-strong bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink"
+          title={`${f.title} — code ${f.matched} is in the published value set`}
+          className="inline-flex items-center rounded-full border border-info/50 bg-info-soft px-2 py-0.5 text-[10.5px] font-bold text-foreground"
         >
           {f.label}
         </span>

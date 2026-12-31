@@ -1,38 +1,151 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatTime } from "@/lib/format";
+import { MedStatusBadge } from "@/components/chart/badges";
 import { useChart, useMinuteClock } from "@/components/chart/chart-context";
 import { DataGate, EmptyLine } from "@/components/chart/DataGate";
 import {
+  alertFor,
+  alertReason,
   blockingAlert,
   dosesFor,
-  GRACE_MS,
-  isDueNow,
+  givenTimes,
   marGrid,
-  marKind,
   marSections,
+  medName,
   orderState,
+  parseFrequency,
+  slotDoses,
+  type Dose,
+  type DoseState,
   type MarGrid as Grid,
 } from "@/components/chart/logic/mar";
-import { clock, DOSE, MarRow } from "@/components/chart/MarRow";
-import { anchorOffset, groupClass, thClass } from "@/components/chart/styles";
+import {
+  anchorOffset,
+  criticalText,
+  smallButton,
+  thClass,
+  warningText,
+} from "@/components/chart/styles";
 import type { MedOrderRow } from "@/components/chart/types";
-import { Section } from "@/components/chart/WidgetHeader";
+import { Card } from "@/components/chart/WidgetHeader";
 import { InlineError } from "@/components/common/InlineError";
-import { Button } from "@/components/ui/button";
+import { HistoryList } from "@/components/chart/HistoryList";
 import { cn } from "@/lib/utils";
 
 const COLUMNS = 12;
 const ZOOMS = [1, 2, 4];
 
-type Show = "all" | "due" | "scheduled" | "prn" | "continuous";
-const SHOW: { key: Show; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "due", label: "Due" },
-  { key: "scheduled", label: "Scheduled" },
-  { key: "prn", label: "As needed" },
-  { key: "continuous", label: "Continuous" },
-];
+const DOSE: Record<DoseState, { label: string; className: string }> = {
+  given: { label: "Given", className: "border-success/50 bg-success-soft text-foreground" },
+  due: { label: "Due", className: "border-info/60 border-dashed bg-card text-foreground" },
+  "not-charted": {
+    label: "Not charted",
+    className: "border-warning/60 bg-warning-soft text-foreground",
+  },
+  // The time it falls due; it cannot be given before a pharmacist has verified it.
+  unverified: {
+    label: "Unverified, due",
+    className: "border-border border-dashed bg-muted text-foreground",
+  },
+  awaiting: { label: "Ordered", className: "border-border bg-muted text-foreground" },
+  held: { label: "HELD", className: cn("border-critical bg-critical-soft", criticalText) },
+  rejected: { label: "REJECTED", className: cn("border-critical bg-critical-soft", criticalText) },
+  stopped: { label: "Stopped", className: "border-border bg-muted text-muted-foreground" },
+};
+
+const clock = (t: number) => formatTime(t).replace(" UTC", "");
+
+function DoseChip({ dose, first }: { dose: Dose; first?: string }) {
+  const d = DOSE[dose.state];
+  const label = dose.state === "given" && first ? first : d.label;
+  return (
+    <span
+      data-dose={dose.state}
+      title={`${label} ${formatDateTime(dose.t)}`}
+      className={cn(
+        "block rounded-sm border px-1 py-0.5 text-center text-[11px] leading-tight",
+        d.className,
+      )}
+    >
+      {label}
+      <br />
+      <span className="font-mono tabular-nums">{clock(dose.t)}</span>
+    </span>
+  );
+}
+
+function MarRow({ m, grid, now }: { m: MedOrderRow; grid: Grid; now: number }) {
+  const { alerts, doses, dischargedAt } = useChart();
+  const repeats = doses.error ? null : doses.rows;
+  const state = orderState(m);
+  const cells = slotDoses(
+    dosesFor(m, now, grid.end, { repeats, alerts: alerts.rows ?? [], stop: dischargedAt }),
+    grid,
+  );
+  const stopped = state === "held" || state === "rejected";
+  const alert = stopped
+    ? alertFor(m, alerts.rows ?? [])
+    : state === "active" || state === "awaiting"
+      ? blockingAlert(m, alerts.rows ?? [])
+      : null;
+  const lastRepeat = (doses.rows ?? [])
+    .filter((d) => d.medication_order_id === m.id && d.given_at)
+    .sort((a, b) => Date.parse(b.given_at!) - Date.parse(a.given_at!))[0];
+  const count = givenTimes(m, doses.rows).length;
+  const f = parseFrequency(m.frequency);
+  return (
+    <tr data-testid="mar-row" data-state={state}>
+      <th
+        scope="row"
+        className="sticky left-0 z-[1] w-[150px] min-w-[150px] border-b border-r border-border bg-card px-2 py-2 text-left align-top font-normal md:w-[290px] md:min-w-[290px]"
+      >
+        <div className="text-[13px] font-semibold">{medName(m)}</div>
+        <div className="text-[12px]">
+          {[m.dose, m.route, m.frequency].filter(Boolean).join(" · ") || "Dose not recorded"}
+        </div>
+        <div className="mt-1">
+          <MedStatusBadge order={m} />
+        </div>
+        {(stopped || alert) && (
+          <div className={cn("mt-1 text-[12px]", criticalText)}>
+            {!stopped && "No further dose: "}
+            {alert ? alertReason(alert) : "The safety alert behind this is not on file."}
+            {alert && alert.status !== "Pending Review" && alert.decided_by && (
+              <span className="block font-normal text-muted-foreground">
+                {alert.status} by {alert.decided_by}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="mt-1 text-[12px] text-muted-foreground">
+          {m.verified_by
+            ? `Verified by ${m.verified_by}`
+            : count > 0
+              ? "Verifying pharmacist not recorded"
+              : "Not verified by a pharmacist"}
+          {count > 1 && <span className="block">{count} doses recorded</span>}
+          {(lastRepeat?.given_by ?? m.administered_by) && (
+            <span className="block">Last given by {lastRepeat?.given_by ?? m.administered_by}</span>
+          )}
+        </div>
+      </th>
+      {cells.map((doses, i) => (
+        <td
+          key={grid.slots[i]}
+          className={cn(
+            "min-w-[72px] space-y-1 border-b border-r border-border p-1 align-top",
+            now >= grid.slots[i] && now < grid.slots[i] + grid.colMs && "bg-info-soft",
+          )}
+        >
+          {doses.map((d) => (
+            <DoseChip key={d.t} dose={d} first={f.kind === "continuous" ? "Started" : undefined} />
+          ))}
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 function Group({
   id,
@@ -51,7 +164,11 @@ function Group({
   return (
     <tbody id={id} className={anchorOffset}>
       <tr>
-        <th colSpan={COLUMNS + 1} scope="rowgroup" className={groupClass}>
+        <th
+          colSpan={COLUMNS + 1}
+          scope="rowgroup"
+          className="border-b border-border bg-muted/60 px-2 py-1 text-left text-[12px] font-semibold"
+        >
           <span className="sticky left-2">{title}</span>
         </th>
       </tr>
@@ -62,41 +179,15 @@ function Group({
   );
 }
 
-/** Doses given and due per order under the hours of the day, with the reason beside every order that was held or rejected. */
-export function MarSection({ actions, visit }: { actions?: ReactNode; visit?: number }) {
-  const { meds, doses, alerts, dischargedAt } = useChart();
+/** Doses given and due per order on a clock grid, with the reason beside every order that was held or rejected. */
+export function MarSection() {
+  const { meds, doses, patient, dischargedAt } = useChart();
   const now = useMinuteClock();
-  const [show, setShow] = useState<Show>("all");
   const [zoom, setZoom] = useState(1);
   const [page, setPage] = useState(0);
-  // A link to a part of the record must find it, whatever was filtered away before.
-  useEffect(() => setShow("all"), [visit]);
   const anchor = dischargedAt ?? now;
   const grid = useMemo(() => marGrid(anchor, zoom, COLUMNS, page), [anchor, zoom, page]);
-
-  const all = marSections(meds.rows ?? []);
-  const onHold = (m: MedOrderRow) =>
-    orderState(m) === "held" || !!blockingAlert(m, alerts.rows ?? []);
-  const due = (m: MedOrderRow) =>
-    isDueNow(
-      dosesFor(m, now, now + GRACE_MS, {
-        repeats: doses.error ? null : doses.rows,
-        alerts: alerts.rows ?? [],
-        stop: dischargedAt,
-      }),
-      now,
-    );
-  const matches = (m: MedOrderRow, s: Show) =>
-    s === "all" || (s === "due" ? due(m) : marKind(m) === s);
-  const orders = [...all.current, ...all.stopped];
-  const filters = SHOW.map((s) => ({
-    ...s,
-    count: orders.filter((m) => matches(m, s.key)).length,
-  })).filter((s) => s.key !== "continuous" || s.count > 0);
-  const current = all.current.filter((m) => matches(m, show));
-  const active = current.filter((m) => !onHold(m));
-  const stopped = all.stopped.filter((m) => matches(m, show));
-
+  const { current, stopped, home } = marSections(meds.rows ?? []);
   const box = useRef<HTMLDivElement>(null);
   const loaded = meds.rows !== null;
   useEffect(() => {
@@ -108,77 +199,61 @@ export function MarSection({ actions, visit }: { actions?: ReactNode; visit?: nu
   const crossesDay = formatDate(grid.slots[0]) !== formatDate(grid.end - 1);
 
   return (
-    <Section id="mar" title="Medication administration record" actions={actions}>
-      {doses.error && (
-        <div className="p-2">
-          <InlineError
-            message="Repeat doses could not be read. Doses already given may be missing here, and due times are not shown."
-            onRetry={doses.reload}
-          />
-        </div>
-      )}
-      <DataGate
-        data={{ ...meds, rows: meds.rows && orders }}
-        what="Medication orders"
-        empty="No medication has been ordered during this admission."
-      >
-        {() => (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-2 py-1 print:hidden">
-              <div role="group" aria-label="Show orders" className="flex flex-wrap gap-1">
-                {filters.map((s) => (
-                  <Button
-                    key={s.key}
-                    size="sm"
-                    variant={show === s.key ? "default" : "outline"}
-                    aria-pressed={show === s.key}
-                    onClick={() => setShow(s.key)}
-                  >
-                    {s.label} {s.count}
-                  </Button>
+    <>
+      <Card
+        id="mar"
+        title="Medication administration record"
+        actions={
+          <div className="flex flex-wrap items-center gap-1">
+            <label className="mr-1 flex items-center gap-1 text-[12px] text-foreground">
+              Column
+              <select
+                value={zoom}
+                onChange={(e) => {
+                  setZoom(Number(e.target.value));
+                  setPage(0);
+                }}
+                className="h-8 rounded-md border border-border bg-card px-1.5"
+              >
+                {ZOOMS.map((z) => (
+                  <option key={z} value={z}>
+                    {z} h
+                  </option>
                 ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <label className="mr-1 flex items-center gap-1 text-xs text-ink-2">
-                  Column
-                  <select
-                    value={zoom}
-                    onChange={(e) => {
-                      setZoom(Number(e.target.value));
-                      setPage(0);
-                    }}
-                    className="h-7 rounded-md border border-line-strong bg-surface px-1 text-ink"
-                  >
-                    {ZOOMS.map((z) => (
-                      <option key={z} value={z}>
-                        {z} h
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <Button size="sm" variant="outline" onClick={() => setPage(page - 1)}>
-                  <ChevronLeft aria-hidden /> Earlier
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page === 0}
-                  onClick={() => setPage(0)}
-                >
-                  {dischargedAt === null ? "Now" : "Discharge"}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setPage(page + 1)}>
-                  Later <ChevronRight aria-hidden />
-                </Button>
-              </div>
-            </div>
-            {current.length + stopped.length === 0 ? (
-              <EmptyLine>
-                {show === "due"
-                  ? "Nothing is due within the hour and no calculated time has passed uncharted."
-                  : "No order of this kind."}
-              </EmptyLine>
-            ) : (
+              </select>
+            </label>
+            <button type="button" className={smallButton} onClick={() => setPage(page - 1)}>
+              <ChevronLeft className="h-3.5 w-3.5" /> Earlier
+            </button>
+            <button
+              type="button"
+              className={smallButton}
+              disabled={page === 0}
+              onClick={() => setPage(0)}
+            >
+              {dischargedAt === null ? "Now" : "Discharge"}
+            </button>
+            <button type="button" className={smallButton} onClick={() => setPage(page + 1)}>
+              Later <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        }
+      >
+        {doses.error && (
+          <div className="p-2">
+            <InlineError
+              message="Repeat doses could not be read. Doses already given may be missing here, and due times are not shown."
+              onRetry={doses.reload}
+            />
+          </div>
+        )}
+        <DataGate
+          data={{ ...meds, rows: meds.rows && [...current, ...stopped] }}
+          what="Medication orders"
+          empty="No medication has been ordered during this admission."
+        >
+          {() => (
+            <>
               <div
                 ref={box}
                 className="relative overflow-x-auto"
@@ -186,12 +261,10 @@ export function MarSection({ actions, visit }: { actions?: ReactNode; visit?: nu
                 role="region"
                 aria-label="Administration grid"
               >
-                <table className="w-full border-separate border-spacing-0" data-testid="mar-grid">
+                <table className="w-full border-collapse" data-testid="mar-grid">
                   <thead>
                     <tr>
-                      <th
-                        className={cn(thClass, "sticky left-0 z-[2] border-r border-r-line-strong")}
-                      >
+                      <th className={cn(thClass, "sticky left-0 z-[2]")}>
                         {crossesDay
                           ? `${formatDate(grid.slots[0]).slice(0, 6)} to ${formatDate(grid.end - 1)}`
                           : formatDate(grid.slots[0])}
@@ -203,18 +276,17 @@ export function MarSection({ actions, visit }: { actions?: ReactNode; visit?: nu
                         return (
                           <th
                             key={s}
-                            scope="col"
                             data-now={isNow || undefined}
                             className={cn(
                               thClass,
-                              "border-r border-r-line px-1 py-0.5 tabular-nums",
-                              isNow && "border-b-2 border-b-teal bg-info-soft text-ink",
+                              "py-1 text-center",
+                              isNow && "bg-info-soft text-foreground",
                             )}
                           >
                             {clock(s)}
                             <span className="block font-normal">
                               {isNow
-                                ? `Now ${clock(now)}`
+                                ? "now"
                                 : crossesDay && newDay
                                   ? formatDate(s).slice(0, 6)
                                   : "\u00a0"}
@@ -224,79 +296,61 @@ export function MarSection({ actions, visit }: { actions?: ReactNode; visit?: nu
                       })}
                     </tr>
                   </thead>
-                  <Group
-                    title="Held: do not give"
-                    rows={current.filter(onHold)}
-                    grid={grid}
-                    now={now}
-                  />
-                  <Group
-                    title="Scheduled"
-                    rows={active.filter((m) => marKind(m) === "scheduled")}
-                    grid={grid}
-                    now={now}
-                  />
-                  <Group
-                    title="As needed"
-                    rows={active.filter((m) => marKind(m) === "prn")}
-                    grid={grid}
-                    now={now}
-                  />
-                  <Group
-                    title="Continuous"
-                    rows={active.filter((m) => marKind(m) === "continuous")}
-                    grid={grid}
-                    now={now}
-                  />
+                  <Group title="Current orders" rows={current} grid={grid} now={now} />
                   <Group
                     id="not-given"
-                    title="Rejected or stopped"
+                    title="Not given: rejected or stopped"
                     rows={stopped}
                     grid={grid}
                     now={now}
                   />
                 </table>
               </div>
-            )}
-            <Legend />
+              <p className="px-3 py-2 text-[12px] text-muted-foreground">
+                The first dose is due an hour after the order; later due times are calculated from
+                the ordered frequency, counted from the last dose recorded.{" "}
+                <span className={warningText}>Not charted</span> means a calculated time passed with
+                no administration on file, not that the dose was missed. As-needed orders have no
+                calculated times.
+              </p>
+            </>
+          )}
+        </DataGate>
+      </Card>
+
+      <Card id="home-medications" title="Home medications">
+        {meds.rows === null || home.length === 0 ? (
+          <HistoryList
+            raw={null}
+            items={(patient.current_medications ?? "")
+              .split(/;|\n/)
+              .map((s) => s.trim())
+              .filter(Boolean)}
+            emptyLabel="No home medications documented."
+          />
+        ) : (
+          <>
+            <EmptyLine>
+              Recorded at admission. These are not inpatient orders and are not given from this
+              list.
+            </EmptyLine>
+            <ul className="divide-y divide-border border-t border-border text-[13px]">
+              {home.map((m) => (
+                <li
+                  key={m.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                >
+                  <span>
+                    <span className="font-semibold">{medName(m)}</span>{" "}
+                    {[m.dose, m.route, m.frequency].filter(Boolean).join(" · ")}
+                  </span>
+                  <MedStatusBadge order={m} />
+                </li>
+              ))}
+            </ul>
           </>
         )}
-      </DataGate>
-    </Section>
-  );
-}
-
-const LEGEND = [
-  ["given", "with the giver's initials"],
-  ["due", "at the time shown"],
-  ["not-charted", "the time passed with nothing on file"],
-  ["unverified", "waits for a pharmacist"],
-  ["held", "a safety alert is open"],
-] as const;
-
-function Legend() {
-  return (
-    <div className="border-t border-line px-2 py-1 text-xs text-ink-3">
-      <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {LEGEND.map(([state, meaning]) => (
-          <li key={state} className="flex items-center gap-1">
-            <span
-              className={cn("rounded-sm border px-1 text-2xs font-semibold", DOSE[state].className)}
-            >
-              {DOSE[state].label}
-            </span>
-            {meaning}
-          </li>
-        ))}
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden className="h-3.5 w-px bg-teal" /> time now
-        </li>
-      </ul>
-      <p className="mt-1">
-        Due times are calculated from the ordered frequency and the last dose recorded, the first
-        one an hour after the order. Not charted does not mean that the dose was missed. As-needed
-        orders have no calculated times.
-      </p>
-    </div>
+      </Card>
+    </>
   );
 }

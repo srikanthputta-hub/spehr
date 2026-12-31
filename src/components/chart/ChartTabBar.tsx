@@ -17,11 +17,8 @@ export function ChartTabBar({
     if (box && tab) box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
   }, [active]);
   return (
-    <nav aria-label="Chart tabs" className="min-w-0 flex-1 print:hidden">
-      <div
-        ref={row}
-        className="relative flex h-9 overflow-x-auto px-1 max-md:h-11 [scrollbar-width:none]"
-      >
+    <nav aria-label="Chart tabs" className="border-b border-border bg-card print:hidden">
+      <div ref={row} className="relative flex overflow-x-auto px-1 md:px-3 [scrollbar-width:none]">
         {CHART_TABS.map((t) => (
           <button
             key={t.key}
@@ -30,10 +27,10 @@ export function ChartTabBar({
             aria-current={active === t.key ? "page" : undefined}
             onClick={() => onOpen(t.key)}
             className={cn(
-              "h-full shrink-0 border-b-2 px-2.5 text-sm outline-offset-[-2px]",
+              "h-10 shrink-0 border-b-2 px-3 text-[13px] font-semibold outline-offset-[-2px]",
               active === t.key
-                ? "border-teal font-semibold text-foreground"
-                : "border-transparent text-ink-2 hover:text-foreground",
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
@@ -44,14 +41,14 @@ export function ChartTabBar({
   );
 }
 
-/** Links to the sections of the open tab. Results has its own list of groups instead. */
+/** Links to the sections of the open tab. */
 export function SectionLinks({ tab, onOpen }: { tab: ChartTab; onOpen: (anchor: string) => void }) {
   const sections = CHART_TABS.find((t) => t.key === tab)?.sections ?? [];
-  if (tab === "results" || sections.length < 2) return null;
+  if (sections.length < 2) return null;
   return (
     <nav
       aria-label="Sections on this tab"
-      className="flex flex-wrap gap-x-4 gap-y-1 text-xs print:hidden"
+      className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] print:hidden"
     >
       {sections.map((s) => (
         <a
@@ -61,7 +58,7 @@ export function SectionLinks({ tab, onOpen }: { tab: ChartTab; onOpen: (anchor: 
             e.preventDefault();
             onOpen(s.id);
           }}
-          className="text-teal hover:underline"
+          className="font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
         >
           {s.label}
         </a>

@@ -2,7 +2,7 @@ import { sparkShape } from "@/components/chart/logic/trend";
 import type { Range } from "@/components/chart/logic/results";
 
 const W = 96;
-const H = 20;
+const H = 28;
 
 /** A small trend with its reference range shaded. `label` says in words what the line shows. */
 export function Sparkline({
@@ -33,11 +33,11 @@ export function Sparkline({
         points={points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
         fill="none"
         stroke="var(--chart-line)"
-        strokeWidth={1.25}
+        strokeWidth={1.75}
         strokeLinejoin="round"
         strokeLinecap="round"
       />
-      <circle cx={last.x} cy={last.y} r={2} fill="var(--chart-line)" />
+      <circle cx={last.x} cy={last.y} r={2.75} fill="var(--chart-line)" />
     </svg>
   );
 }

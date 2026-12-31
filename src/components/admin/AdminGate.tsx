@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { readAdminUnlocked, unlockAdmin, useIsItAdmin } from "@/hooks/useAdminUnlock";
 
 export function AdminPasscodeGate({
@@ -20,42 +20,36 @@ export function AdminPasscodeGate({
   };
 
   return (
-    <section className="mx-auto mt-10 w-full max-w-sm border border-line bg-surface">
-      <h2 className="border-b border-line bg-surface-2 px-3 py-1.5 text-sm font-semibold text-ink">
-        IT Admin Access Required
-      </h2>
-      <form
-        className="space-y-3 p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          unlock();
-        }}
-      >
-        <p className="text-sm text-ink-2">{description}</p>
-        <div>
-          <label htmlFor="admin-passcode" className="mb-0.5 block text-xs font-semibold text-ink-2">
-            Passcode
-          </label>
-          <Input
-            id="admin-passcode"
+    <div className="flex items-center justify-center py-16">
+      <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-8 text-center">
+        <div className="mx-auto mb-4 grid place-items-center h-12 w-12 rounded-full bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="text-base font-semibold text-slate-900">IT Admin Access Required</h2>
+        <p className="mt-2 text-xs text-slate-500">{description}</p>
+        <div className="mt-5 space-y-2 text-left">
+          <input
             type="password"
+            aria-label="Passcode"
             value={input}
             autoFocus
-            aria-describedby={wrong ? "admin-passcode-error" : undefined}
             onChange={(e) => {
               setInput(e.target.value);
               setWrong(false);
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") unlock();
+            }}
+            placeholder="Passcode"
+            className="w-full h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 outline-none hover:border-teal focus:border-teal focus:ring-2 focus:ring-teal/30"
           />
-          {wrong && (
-            <p id="admin-passcode-error" role="alert" className="mt-1 text-xs text-critical">
-              Incorrect passcode.
-            </p>
-          )}
+          {wrong && <p className="text-[11px] font-medium text-red-600">Incorrect passcode.</p>}
         </div>
-        <Button type="submit">Unlock</Button>
-      </form>
-    </section>
+        <Button onClick={unlock} className="mt-4 w-full">
+          Unlock
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -73,7 +67,7 @@ export function AdminGate({
   useEffect(() => setUnlocked(readAdminUnlocked()), []);
   if (unlocked || isAdmin) return <>{children()}</>;
   return (
-    <main className="min-h-screen bg-background px-4">
+    <main className="min-h-screen bg-slate-50 px-4">
       <AdminPasscodeGate description={description} onUnlock={() => setUnlocked(true)} />
     </main>
   );

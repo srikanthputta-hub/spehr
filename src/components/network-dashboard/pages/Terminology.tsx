@@ -122,7 +122,7 @@ function TerminologyBody({
 
   if (view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-3">
         <ChartCard
           title="Which value sets are working"
           link="Every value set"
@@ -154,7 +154,7 @@ function TerminologyBody({
                 : "No read recorded yet. An engine records one when it loads a set."
             }
           />
-          <p className="mt-2 text-xs text-nd-ink-2">
+          <p className="mt-2 text-[11.5px] text-nd-ink-2">
             A consumer records a set at most once every 10 minutes, so these are minimums.
           </p>
         </ChartCard>
@@ -225,7 +225,7 @@ function TerminologyBody({
     );
 
   return (
-    <div className="grid grid-cols-12 gap-2">
+    <div className="grid grid-cols-12 gap-3">
       <KpiGroup grid="grid-cols-2 min-[900px]:grid-cols-4">
         <KpiCard
           label="Published value sets"
@@ -310,7 +310,11 @@ function TerminologyBody({
           if (c !== 1) return undefined;
           const state = setState(shown[i]);
           return (
-            <span className={`whitespace-nowrap ${STATE_CLASS[state]}`}>{SET_STATE[state]}</span>
+            <span
+              className={`whitespace-nowrap rounded px-1.5 py-px text-[11.5px] font-semibold ${PILL[state]}`}
+            >
+              {SET_STATE[state]}
+            </span>
           );
         }}
         empty="No value set in the library has this use yet."
@@ -361,13 +365,13 @@ function TerminologyBody({
           <ul>
             {unread.map((x) => (
               <li key={x.name} className="border-t border-nd-line py-1.5 first:border-0 first:pt-0">
-                <b className="text-sm font-medium">{x.name}</b>
+                <b className="text-[12.5px] font-medium">{x.name}</b>
                 <p className="text-xs text-nd-ink-2">{whyUnread(x, alertPeriod)}</p>
               </li>
             ))}
             {findings.map((f) => (
               <li key={`${f.kind}-${f.status}`} className="border-t border-nd-line py-1.5">
-                <b className="text-sm font-medium text-nd-watch">
+                <b className="text-[12.5px] font-medium text-nd-watch">
                   {plural(f.n, "open finding")}: {readable(f.kind).toLowerCase()}
                 </b>
               </li>
@@ -427,7 +431,7 @@ function RuleGroup({
   const blocked = mine.filter((r) => r.n === 0 && !r.ready);
   return (
     <div>
-      <h3 className="mb-1 text-sm font-semibold">{title}</h3>
+      <h3 className="mb-1 text-[12.5px] font-semibold">{title}</h3>
       {fired.length > 0 ? (
         <RankedBars
           items={fired.map((r) => ({ key: r.k, value: r.n }))}
@@ -439,12 +443,12 @@ function RuleGroup({
         <p className="text-xs text-nd-ink-2">None, {period}.</p>
       )}
       {quiet.length > 0 && (
-        <p className="mt-1.5 text-xs text-nd-ink-2">
+        <p className="mt-1.5 text-[11.5px] text-nd-ink-2">
           Ready, did not fire: {quiet.map((r) => label(r.k)).join("; ")}.
         </p>
       )}
       {blocked.length > 0 && (
-        <p className="mt-1.5 text-xs text-nd-ink-2">
+        <p className="mt-1.5 text-[11.5px] text-nd-ink-2">
           Waiting for a value set: {blocked.map((r) => label(r.k)).join("; ")}.
         </p>
       )}
@@ -452,12 +456,12 @@ function RuleGroup({
   );
 }
 
-const STATE_CLASS: Record<SetState, string> = {
-  read: "",
-  firing: "",
-  bound: "font-semibold text-nd-watch",
-  unused: "font-semibold text-nd-watch",
-  retired: "",
+const PILL: Record<SetState, string> = {
+  read: "bg-success-soft text-nd-good",
+  firing: "bg-success-soft text-nd-good",
+  bound: "bg-warning-soft text-nd-watch",
+  unused: "bg-warning-soft text-nd-watch",
+  retired: "bg-nd-mark-soft text-nd-ink-2",
 };
 
 const SET_HEAD = [

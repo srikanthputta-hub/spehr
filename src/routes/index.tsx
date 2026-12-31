@@ -8,13 +8,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FACILITIES, useFacility, STAFF_BY_FACILITY, type Facility } from "@/lib/facility-context";
-import spehrLogo from "@/assets/spehr-logo.webp";
+import {
+  FACILITIES,
+  useFacility,
+  STAFF_BY_FACILITY,
+  type StaffRole,
+  type Facility,
+} from "@/lib/facility-context";
+import spehrLogo from "@/assets/spehr-logo.png";
 import { facilityOptionLabel, facilitySpecialty } from "@/lib/facility-specialties";
 import { pageTitle } from "@/lib/page-title";
-import { closeAllCharts } from "@/components/shell/open-charts";
-import { moduleSearch } from "@/components/shell/nav-config";
-import { SIGN_INS, signInOf, type SignIn, type SignInId } from "@/components/shell/sign-in";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -30,34 +33,54 @@ export const Route = createFileRoute("/")({
   component: LoginScreen,
 });
 
-/** The administrator belongs to no facility, so neither staff nor facility is asked for. */
-const roleLabel = (s: SignIn) =>
-  s.id === "EHR" ? "Command Center · System Administration" : s.label;
+type RoleRoute =
+  | "/nursing-board"
+  | "/physician-board"
+  | "/finance-board"
+  | "/admin-dashboard"
+  | "/admissions-board"
+  | "/pharmacy-queue"
+  | "/lab-board"
+  | "/radiology-board"
+  | "/system-admin";
+
+const ROLES: { value: RoleRoute; label: string; abbrev: StaffRole | "EHR" }[] = [
+  { value: "/admissions-board", label: "Admissions / Reception", abbrev: "Reception" },
+  { value: "/nursing-board", label: "Registered Nurse", abbrev: "RN" },
+  { value: "/physician-board", label: "Attending Physician", abbrev: "MD" },
+  { value: "/pharmacy-queue", label: "Clinical Pharmacist", abbrev: "PharmD" },
+  { value: "/lab-board", label: "Laboratory Technician", abbrev: "Lab" },
+  { value: "/radiology-board", label: "Radiologist", abbrev: "Rad" },
+  { value: "/admin-dashboard", label: "Clinical Site Manager", abbrev: "Admin" },
+  { value: "/finance-board", label: "Corporate Finance & Accounts", abbrev: "Finance" },
+  { value: "/system-admin", label: "Command Center · System Administration", abbrev: "EHR" },
+];
 
 function LoginScreen() {
   const navigate = useNavigate();
   const [view, setView] = useState<"hub" | "clinical">("hub");
-  const [role, setRole] = useState<SignInId | "">("");
+  const [role, setRole] = useState<RoleRoute | "">("");
   const { facility, setFacility, setActiveRole } = useFacility();
+  const selectedRole = ROLES.find((r) => r.value === role);
+  const isEhr = selectedRole?.abbrev === "EHR";
   const activeStaff =
-    role && role !== "EHR" ? STAFF_BY_FACILITY[facility][signInOf(role).staff] : null;
+    selectedRole && !isEhr ? STAFF_BY_FACILITY[facility][selectedRole.abbrev as StaffRole] : null;
 
   const handleLaunch = () => {
     if (!role) return;
-    const signIn = signInOf(role);
-    closeAllCharts();
-    if (role !== "EHR") setActiveRole(signIn.staff);
-    else
+    if (selectedRole && !isEhr) setActiveRole(selectedRole.abbrev as StaffRole);
+    if (isEhr) {
       try {
-        window.localStorage.setItem("spehr.activeRole", role);
+        localStorage.setItem("spehr.activeRole", "EHR");
       } catch {
-        /* storage blocked: the page's own role is used */
+        // Private windows can refuse storage; the role is then only kept for this page.
       }
-    void navigate({ to: signIn.home.to, search: moduleSearch(signIn.home) } as never);
+    }
+    navigate({ to: role });
   };
 
   return (
-    <main className="login-page on-dark min-h-[calc(100vh-var(--sim-strip-h))] bg-[#05080f] text-slate-100 relative overflow-hidden">
+    <main className="on-dark min-h-screen bg-[#05080f] text-slate-100 relative overflow-hidden">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -78,10 +101,8 @@ function LoginScreen() {
         <div className="flex items-center gap-3">
           <img src={spehrLogo} alt="S Group Private Network" className="h-10 w-auto" />
           <div className="leading-tight">
-            <div className="text-[10px] [letter-spacing:0.28em] [text-transform:uppercase] text-slate-400">
-              S Group
-            </div>
-            <div className="text-[0.875rem] font-semibold">Private Network</div>
+            <div className="text-[10px] uppercase tracking-[0.28em] text-slate-400">S Group</div>
+            <div className="text-sm font-semibold">Private Network</div>
           </div>
         </div>
       </header>
@@ -98,8 +119,8 @@ function LoginScreen() {
                 className="h-40 w-auto scale-125"
               />
             </div>
-            <h1 className="text-[1.875rem] font-bold tracking-tight">S.P.E.H.R</h1>
-            <p className="mt-2 text-[0.875rem] text-slate-400">
+            <h1 className="text-3xl font-bold tracking-tight">S.P.E.H.R</h1>
+            <p className="mt-2 text-sm text-slate-400">
               Simulated Patient Electronic Health Records
             </p>
 
@@ -107,13 +128,13 @@ function LoginScreen() {
               <button
                 type="button"
                 onClick={() => setView("clinical")}
-                className="w-full flex items-center gap-3 rounded-[14px] border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] px-5 py-4 text-left shadow-lg shadow-black/30 hover:border-[#5cbdb9]/40 hover:bg-white/[0.06] transition cursor-pointer group"
+                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] px-5 py-4 text-left shadow-lg shadow-black/30 hover:border-[#5cbdb9]/40 hover:bg-white/[0.06] transition cursor-pointer group"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-teal/15 text-[#5cbdb9]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal/15 text-[#5cbdb9]">
                   <Stethoscope className="h-5 w-5" />
                 </span>
                 <span className="flex-1">
-                  <span className="block text-[0.875rem] font-semibold">Clinical Workspace</span>
+                  <span className="block text-sm font-semibold">Clinical Workspace</span>
                   <span className="block text-[11px] text-slate-400">
                     Role Gateway · Admissions, Nursing, Physician, Pharmacy…
                   </span>
@@ -130,7 +151,7 @@ function LoginScreen() {
         )}
 
         {view === "clinical" && (
-          <div className="rounded-[16px] border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] p-8 shadow-2xl shadow-black/40 backdrop-blur-sm">
+          <div className="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-white/[0.015] p-8 shadow-2xl shadow-black/40 backdrop-blur-sm">
             <button
               type="button"
               onClick={() => setView("hub")}
@@ -140,37 +161,37 @@ function LoginScreen() {
             </button>
 
             <div className="mt-7 space-y-2">
-              <label className="block text-[11px] [letter-spacing:0.18em] [text-transform:uppercase] text-slate-400">
+              <label className="block text-[11px] uppercase tracking-[0.18em] text-slate-400">
                 Select Demo Role to Enter System
               </label>
-              <Select value={role} onValueChange={(v) => setRole(v as SignInId)}>
-                <SelectTrigger className="rounded-[8px] text-[0.875rem] h-11 bg-[#0a1220] border-white/10 text-slate-100 hover:border-[#5cbdb9]/40 focus:ring-[#5cbdb9]/60">
+              <Select value={role} onValueChange={(v) => setRole(v as RoleRoute)}>
+                <SelectTrigger className="h-11 bg-[#0a1220] border-white/10 text-slate-100 hover:border-[#5cbdb9]/40 focus:ring-[#5cbdb9]/60">
                   <SelectValue placeholder="Choose a clinical role…" />
                 </SelectTrigger>
-                <SelectContent className="login-page rounded-[8px] bg-[#0a1220] border-white/10 text-slate-100">
-                  {SIGN_INS.map((r) => (
+                <SelectContent className="bg-[#0a1220] border-white/10 text-slate-100">
+                  {ROLES.map((r) => (
                     <SelectItem
-                      key={r.id}
-                      value={r.id}
-                      className="py-1.5 text-[0.875rem] focus:bg-teal/20 focus:text-slate-50"
+                      key={r.value}
+                      value={r.value}
+                      className="focus:bg-teal/20 focus:text-slate-50"
                     >
-                      <span className="font-medium">{roleLabel(r)}</span>
-                      <span className="ml-2 text-[11px] text-[#5cbdb9]">{r.id}</span>
+                      <span className="font-medium">{r.label}</span>
+                      <span className="ml-2 text-[11px] text-[#5cbdb9]">{r.abbrev}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            {activeStaff && (
-              <div className="mt-4 rounded-[10px] border border-[#5cbdb9]/25 bg-[#0a1220]/70 p-3 space-y-2">
-                <label className="block text-[10px] [letter-spacing:0.18em] [text-transform:uppercase] text-slate-400">
+            {activeStaff && !isEhr && (
+              <div className="mt-4 rounded-lg border border-[#5cbdb9]/25 bg-[#0a1220]/70 p-3 space-y-2">
+                <label className="block text-[10px] uppercase tracking-[0.18em] text-slate-400">
                   Facility Network · Auto-binds {activeStaff.roleLabel} Identity
                 </label>
                 <select
                   value={facility}
                   onChange={(e) => setFacility(e.target.value as Facility)}
-                  className="w-full h-10 rounded-[8px] bg-[#0a1220] border border-white/10 text-slate-100 text-[0.875rem] px-2 outline-none hover:border-[#5cbdb9]/40 focus:border-[#5cbdb9]/60 cursor-pointer"
+                  className="w-full h-10 rounded-md bg-[#0a1220] border border-white/10 text-slate-100 text-sm px-2 outline-none hover:border-[#5cbdb9]/40 focus:border-[#5cbdb9]/60 cursor-pointer"
                 >
                   {FACILITIES.map((f) => (
                     <option key={f} value={f} className="text-slate-900">
@@ -198,7 +219,7 @@ function LoginScreen() {
               type="button"
               onClick={handleLaunch}
               disabled={!role}
-              className="mt-5 w-full inline-flex items-center justify-center gap-2 h-11 rounded-[8px] bg-teal-fill text-white font-semibold text-[0.875rem] shadow-lg shadow-teal/20 hover:bg-teal-fill/90 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5cbdb9]/60"
+              className="mt-5 w-full inline-flex items-center justify-center gap-2 h-11 rounded-md bg-teal-fill text-white font-semibold text-sm shadow-lg shadow-teal/20 hover:bg-teal-fill/90 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5cbdb9]/60"
             >
               Launch Clinical Workspace
               <ArrowRight className="h-4 w-4" />

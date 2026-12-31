@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { AlertTriangle, ChevronDown, Users } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import {
   cohortIsUrgent,
@@ -7,12 +7,15 @@ import {
   type CohortTile,
   type HighAcuityPatient,
 } from "@/hooks/useCohortCounts";
-import { Button } from "@/components/ui/button";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+
+type Variant = "pill" | "card";
 
 interface Props {
   className?: string;
   facilityName?: string;
+  variant?: Variant;
 }
 
 function patientLabel(p: HighAcuityPatient): string {
@@ -38,34 +41,33 @@ function PatientList({
   /** Lower-case tile label, e.g. "high-acuity". */
   noun: string;
 }) {
-  if (loading && patients === null) return <p className="p-2 text-sm text-ink-3">Loading…</p>;
-  if (patients === null)
+  if (loading && patients === null) {
+    return <div className="text-xs text-slate-500 px-2 py-3">Loading…</div>;
+  }
+  if (!patients || patients.length === 0) {
     return (
-      <p role="alert" className="p-2 text-sm text-critical">
-        The patients could not be read. The next try is within a minute.
-      </p>
-    );
-  if (patients.length === 0)
-    return (
-      <p className="p-2 text-sm text-ink-3">
+      <div className="text-xs text-slate-500 px-2 py-3">
         No {noun} admissions{facilityName ? ` at ${facilityName}` : ""}.
-      </p>
+      </div>
     );
+  }
   return (
-    <ul className="max-h-72 overflow-y-auto">
+    <ul className="max-h-72 overflow-y-auto divide-y divide-slate-100">
       {patients.map((p) => (
-        <li key={p.mrn} className="border-b border-line last:border-b-0">
+        <li key={p.mrn}>
           <Link
             to="/patient/$mrn"
             params={{ mrn: p.mrn }}
-            title="Open chart"
-            className="block px-2 py-1 hover:bg-teal-soft"
+            className="flex items-center justify-between gap-3 px-2.5 py-2 text-xs hover:bg-slate-100 rounded-sm"
           >
-            <span className="block text-sm font-semibold text-ink">{patientLabel(p)}</span>
-            <span className="block text-xs tabular-nums text-ink-2">
-              {p.mrn}
-              {p.room ? `, room ${p.room}` : ""}
+            <span className="flex flex-col leading-tight min-w-0">
+              <span className="font-medium text-slate-900 truncate">{patientLabel(p)}</span>
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 tabular-nums">
+                MRN {p.mrn}
+                {p.room ? ` · Room ${p.room}` : ""}
+              </span>
             </span>
+            <span className="text-[10px] text-slate-700 font-semibold shrink-0">Open chart →</span>
           </Link>
         </li>
       ))}
@@ -83,8 +85,27 @@ function PatientList({
  * Pass `facilityName` to scope to a single facility; omit for the true
  * network-wide total (only appropriate on the Network Analytics page).
  */
-export default function CohortCountsStrip({ className = "", facilityName }: Props) {
+export default function CohortCountsStrip({
+  className = "",
+  facilityName,
+  variant = "pill",
+}: Props) {
   const tiles = useCohortTiles();
+  if (variant === "card") {
+    return (
+      <>
+        {tiles.map((t) => (
+          <CohortTileView
+            key={t.key}
+            tile={t}
+            className={className}
+            facilityName={facilityName}
+            variant={variant}
+          />
+        ))}
+      </>
+    );
+  }
   return (
     <section
       className={`flex${tiles.length > 1 ? " flex-wrap gap-2" : ""} ${className}`}
@@ -95,33 +116,105 @@ export default function CohortCountsStrip({ className = "", facilityName }: Prop
       }
     >
       {tiles.map((t) => (
-        <CohortTileView key={t.key} tile={t} facilityName={facilityName} />
+        <CohortTileView key={t.key} tile={t} facilityName={facilityName} variant={variant} />
       ))}
     </section>
   );
 }
 
-function CohortTileView({ tile, facilityName }: { tile: CohortTile; facilityName?: string }) {
+function CohortTileView({
+  tile,
+  className = "",
+  facilityName,
+  variant,
+}: {
+  tile: CohortTile;
+  className?: string;
+  facilityName?: string;
+  variant: Variant;
+}) {
   const { count, patients, loading } = useCohort(tile.valueSetName, facilityName);
   const noun = tile.label.toLowerCase();
   const urgent = cohortIsUrgent(tile.key, count);
-  const display = loading && count === null ? "…" : count === null ? "Not known" : String(count);
+  const display = loading && count === null ? "…" : count === null ? "—" : String(count);
   const examples = tile.description ? ` (${tile.description})` : "";
-  const hintText = `Currently admitted patients who have at least one active condition or admission code in the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
+  const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition or admission code in the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
   const list = (
     <PatientList patients={patients} loading={loading} facilityName={facilityName} noun={noun} />
   );
 
+  if (variant === "card") {
+    return (
+      <Popover>
+        <div className={`relative ${className}`}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Currently admitted ${noun} patients — open list`}
+              className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full h-full transition-colors ${
+                urgent
+                  ? "border-red-300 hover:border-red-400"
+                  : "border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                {/* the padding is for the hint, which sits on top: a button must not contain a button */}
+                <div className="pr-7 text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
+                  Admitted · {tile.label}
+                </div>
+                <div
+                  className={`grid place-items-center h-8 w-8 rounded-md ${urgent ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}
+                >
+                  {urgent ? <AlertTriangle className="h-5 w-5" /> : <Users className="h-5 w-5" />}
+                </div>
+              </div>
+              <div className="mt-2 text-3xl font-bold text-slate-900 flex items-center gap-2">
+                {display}
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              </div>
+              <div className="mt-1 text-xs text-slate-500">{tile.subtitle}</div>
+            </button>
+          </PopoverTrigger>
+          <InfoHint className="absolute right-[60px] top-[27px]" text={hintText} />
+        </div>
+        <PopoverContent align="start" className="w-80 p-2">
+          {list}
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" title={hintText}>
-          {tile.label}:{" "}
-          <span className={urgent ? "font-bold text-critical" : "font-semibold"}>{display}</span>
-          <ChevronDown aria-hidden />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-0">
+      <div className="relative inline-flex">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2.5 rounded-md border border-slate-300 bg-white px-3 py-2 shadow-[0_1px_0_rgba(15,23,42,0.03)] hover:bg-slate-50 transition-colors text-left"
+          >
+            {urgent ? (
+              <AlertTriangle className="h-4 w-4 text-red-700 flex-none" />
+            ) : (
+              <Users className="h-4 w-4 text-slate-500 flex-none" />
+            )}
+            <div className="flex flex-col leading-none">
+              <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
+                Admitted · {tile.label}
+                {/* room for the hint, which sits on top */}
+                <span className="ml-0.5 h-[18px] w-[18px]" aria-hidden />
+              </div>
+              <div
+                className={`text-lg font-bold tabular-nums flex items-center gap-1 ${urgent ? "text-red-700" : "text-slate-900"}`}
+              >
+                {display}
+                <ChevronDown className="h-3 w-3 text-slate-400" />
+              </div>
+            </div>
+          </button>
+        </PopoverTrigger>
+        <InfoHint className="absolute right-[13px] top-[9px]" text={hintText} />
+      </div>
+      <PopoverContent align="start" className="w-80 p-2">
         {list}
       </PopoverContent>
     </Popover>

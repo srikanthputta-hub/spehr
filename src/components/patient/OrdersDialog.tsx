@@ -2,7 +2,6 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { useBasket } from "@/components/orders/basket-store";
 import { OrderBasket } from "@/components/orders/OrderBasket";
 import { formatDate } from "@/lib/format";
-import { listNameOf } from "@/lib/patient-name";
 import type { SignOptions, SignResult } from "@/lib/order-basket";
 import type { OrderPatient } from "@/lib/order-placement";
 
@@ -11,9 +10,8 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   const { chart, chartError } = useBasket(patient.mrn);
   const dob = !chart ? (chartError ? "not read" : "reading…") : formatDate(chart.dob);
   return (
-    <p className="mb-2 text-sm text-ink" data-testid="ordered-for">
-      <strong className="font-semibold">{listNameOf(patient.name)}</strong> · {patient.mrn} · Born{" "}
-      {dob} ·{" "}
+    <p className="mb-3 text-sm text-foreground" data-testid="ordered-for">
+      <strong>{patient.name}</strong> · MRN {patient.mrn} · Born {dob} ·{" "}
       <span className={chart?.hasAllergies ? "font-semibold text-critical" : undefined}>
         Allergies:{" "}
         {chart?.allergies ?? (chartError ? "could not be read, check the chart" : "reading…")}
@@ -22,7 +20,7 @@ function OrderedFor({ patient }: { patient: OrderPatient }) {
   );
 }
 
-/** Order entry in a window. Closing it keeps unsigned orders. */
+/** The order basket in a window. Closing it keeps unsigned orders. */
 export function OrdersDialog({
   patient,
   automationEnabled,
@@ -39,7 +37,7 @@ export function OrdersDialog({
 }) {
   return (
     <ModalDialog
-      title={`Orders: ${listNameOf(patient.name)}`}
+      title={`Orders: ${patient.name}`}
       description={
         automationEnabled === null
           ? "Unsigned orders are kept when you close this window."
@@ -47,7 +45,7 @@ export function OrdersDialog({
             ? "Automation is on: signed orders move on by themselves unless the safety check holds them. Unsigned orders are kept when you close this window."
             : "Automation is off: signed orders wait in their department's queue. Unsigned orders are kept when you close this window."
       }
-      size="6xl"
+      size="4xl"
       onClose={onClose}
     >
       <OrderedFor patient={patient} />

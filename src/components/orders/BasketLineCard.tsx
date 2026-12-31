@@ -1,7 +1,7 @@
-import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertOctagon, AlertTriangle, Loader2, Trash2 } from "lucide-react";
 import { ORDER_FREQUENCIES, ORDER_ROUTES } from "@/lib/drug-defaults";
 import {
+  imagingCodes,
   itemDetail,
   itemName,
   PRIORITIES,
@@ -14,7 +14,7 @@ import {
   type Priority,
 } from "@/lib/order-basket";
 import { cn } from "@/lib/utils";
-import { Choice, ContrastChoice, Field, inputCls } from "./fields";
+import { btnCls, Choice, ContrastChoice, Field, inputCls } from "./fields";
 import { StarButton } from "./OrderSearch";
 import type { Favorites } from "./useFavorites";
 
@@ -55,16 +55,18 @@ export function Warnings({
   return (
     <>
       {line.check === "checking" && (
-        <p className="text-xs text-ink-3">Checking allergies and interactions…</p>
+        <p className="flex items-center gap-1.5 text-[12px] text-slate-600">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking allergies and interactions
+        </p>
       )}
       {stops.length > 0 && (
-        <div
-          role="alert"
-          className="space-y-1 border-l-[3px] border-l-critical bg-critical-soft px-2 py-1 text-ink"
-        >
+        <div role="alert" className="space-y-1.5 rounded border-2 border-red-500 bg-red-50 p-2">
           {stops.map((w) => (
-            <p key={w.id}>
-              <strong className="text-critical">Stop: {w.title}.</strong> {w.message}
+            <p key={w.id} className="flex items-start gap-1.5 text-[12px] text-red-950">
+              <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-red-700" aria-hidden />
+              <span>
+                <b>Stop: {w.title}.</b> {w.message}
+              </span>
             </p>
           ))}
           {askReason && (
@@ -77,30 +79,38 @@ export function Warnings({
                 aria-label={`Override reason for ${itemName(line.item)}`}
                 aria-invalid={missing}
                 placeholder="Reason to order anyway (required)"
-                className={cn(inputCls, "border-critical-line")}
+                className={cn(inputCls, "border-red-400")}
               />
               {missing && line.override?.reason.trim() && (
-                <Button
+                <button
                   type="button"
-                  size="sm"
-                  variant="outline"
+                  className={cn(btnCls, "shrink-0")}
                   onClick={() => onReason(line.override!.reason)}
                 >
                   Keep reason for the new warning
-                </Button>
+                </button>
               )}
             </div>
           )}
         </div>
       )}
       {notes.map((w) => (
-        <p key={w.id} className="border-l-[3px] border-l-warning px-2 text-ink">
-          <strong className="text-warning">{w.title}.</strong> {w.message}
+        <p
+          key={w.id}
+          className="flex items-start gap-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-950"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-none text-amber-700" aria-hidden />
+          <span>
+            <b>{w.title}.</b> {w.message}
+          </span>
         </p>
       ))}
       {line.error && (
-        <p role="alert" className="text-critical">
-          <strong>Not signed.</strong> {line.error}
+        <p
+          role="alert"
+          className="rounded border border-red-300 bg-red-50 px-2 py-1 text-[12px] text-red-950"
+        >
+          <b>Not signed.</b> {line.error}
         </p>
       )}
     </>
@@ -128,7 +138,7 @@ function ItemFields({
   );
   if (item.kind === "med")
     return (
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1 @sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
         <Field label="Dose">
           <input
             value={item.dose}
@@ -177,10 +187,10 @@ function ItemFields({
     );
   if (item.kind === "lab") return null;
   return (
-    <div className="grid grid-cols-2 gap-x-2 gap-y-1 @sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
       {priority}
       {takesContrast(item.exam) && (
-        <Field label="Contrast">
+        <Field label="Contrast" className="sm:col-span-2">
           <ContrastChoice
             value={item.contrast}
             disabled={disabled}
@@ -190,7 +200,7 @@ function ItemFields({
       )}
       <Field
         label="Clinical indication (required)"
-        className={cn("col-span-2", takesContrast(item.exam) && "@sm:col-span-3")}
+        className={cn("col-span-2", takesContrast(item.exam) ? "sm:col-span-3" : "sm:col-span-5")}
       >
         <input
           value={item.indication}
@@ -223,14 +233,22 @@ export function BasketLineCard({
   const { item } = line;
   const name = itemName(item);
   return (
-    <li className="space-y-1 px-2 py-1.5" data-testid="basket-line">
-      <div className="flex items-center gap-1.5">
+    <li className="space-y-2 px-3 py-2.5" data-testid="basket-line">
+      <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <span className="font-semibold">{name}</span>
-          {line.note && <div className="text-xs text-ink-2">Order set says: {line.note}</div>}
+          <div className="text-[13px] font-semibold text-slate-900">{name}</div>
+          {item.kind === "imaging" && (
+            <div className="text-[11px] text-slate-600">{imagingCodes(item)}</div>
+          )}
+          {item.kind === "lab" && item.loinc && (
+            <div className="text-[11px] text-slate-600">LOINC {item.loinc}</div>
+          )}
+          {line.note && (
+            <div className="text-[12px] text-slate-700">Order set says: {line.note}</div>
+          )}
         </div>
         {item.kind === "lab" && (
-          <div className="flex w-[52%] max-w-[260px] gap-1.5">
+          <div className="flex w-[45%] max-w-[300px] flex-col gap-1.5 sm:flex-row">
             <Choice
               label={`Priority of ${name}`}
               value={item.priority}
@@ -248,18 +266,16 @@ export function BasketLineCard({
           </div>
         )}
         <StarButton item={item} favorites={favorites} />
-        <Button
+        <button
           type="button"
-          size="sm"
-          variant="ghost"
           onClick={onRemove}
           disabled={disabled}
           aria-label={`Remove ${name}`}
           title="Remove"
-          className="w-7 px-0 text-ink-2"
+          className={cn(btnCls, "h-8 w-8 border-transparent px-0 text-slate-500")}
         >
-          <X aria-hidden />
-        </Button>
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
       <Warnings line={line} warnings={warnings} onReason={onReason} disabled={disabled} />
       <ItemFields item={item} onChange={onChange} disabled={disabled} />
@@ -280,11 +296,12 @@ export function ReviewLine({
   disabled: boolean;
 }) {
   return (
-    <li className="space-y-1 px-3 py-1.5" data-testid="review-line">
-      <div>
-        <strong className="font-semibold">{itemName(line.item)}</strong> {itemDetail(line.item)}
+    <li className="space-y-1.5 px-3 py-2" data-testid="review-line">
+      <div className="text-[13px] text-slate-900">
+        <b>{itemName(line.item)}</b>
+        <span className="text-slate-700"> {itemDetail(line.item)}</span>
       </div>
-      {line.note && <div className="text-xs text-ink-2">Order set says: {line.note}</div>}
+      {line.note && <div className="text-[12px] text-slate-700">Order set says: {line.note}</div>}
       <Warnings line={line} warnings={warnings} onReason={onReason} disabled={disabled} />
     </li>
   );

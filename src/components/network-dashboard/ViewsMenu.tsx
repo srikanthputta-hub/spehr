@@ -81,7 +81,7 @@ export function ViewsMenu({
       </button>
     );
   };
-  const head = "px-2 pb-1 pt-2 text-xs font-semibold text-nd-ink-2";
+  const head = "px-2 pb-1 pt-2 text-xs font-medium text-nd-ink-2";
 
   return (
     <Popover.Root
@@ -94,7 +94,7 @@ export function ViewsMenu({
       }}
     >
       <Popover.Trigger className={toolbarButton}>
-        <Bookmark aria-hidden />
+        <Bookmark className="h-[15px] w-[15px]" aria-hidden />
         Views
       </Popover.Trigger>
       <Popover.Portal container={container}>
@@ -103,7 +103,7 @@ export function ViewsMenu({
           sideOffset={6}
           collisionPadding={16}
           aria-label="Saved views"
-          className="z-40 max-h-[70vh] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded border border-nd-line-2 bg-nd-card p-2 text-sm text-nd-ink shadow-md"
+          className="z-40 max-h-[70vh] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-nd-line-2 bg-nd-card p-2 text-[13px] text-nd-ink shadow-xl"
         >
           <h2 className={`${head} pt-1`}>Ready made</h2>
           <ul>
@@ -153,7 +153,7 @@ export function ViewsMenu({
               maxLength={MAX_NAME}
               aria-label="Name for the current view"
               placeholder="Name this view"
-              className="h-7 min-w-0 flex-1 rounded border border-input bg-nd-card px-2 placeholder:text-nd-ink-2"
+              className="h-8 min-w-0 flex-1 rounded-md border border-nd-line-2 bg-nd-card px-2 placeholder:text-nd-ink-2"
             />
             <button type="submit" className={toolbarButton}>
               Save
@@ -161,7 +161,7 @@ export function ViewsMenu({
           </form>
           <div className="px-2 pb-1 pt-2">
             <button type="button" className={toolbarButton} onClick={() => void copy()}>
-              <Link2 aria-hidden />
+              <Link2 className="h-[15px] w-[15px]" aria-hidden />
               Copy link to this view
             </button>
             {link && (
@@ -170,7 +170,7 @@ export function ViewsMenu({
                 value={link}
                 aria-label="Link to this view"
                 onFocus={(e) => e.target.select()}
-                className="mt-2 h-7 w-full rounded border border-input bg-nd-card px-2 text-xs"
+                className="mt-2 h-8 w-full rounded-md border border-nd-line-2 bg-nd-card px-2 text-xs"
               />
             )}
             <p role="status" className="mt-1.5 min-h-[17px] text-xs text-nd-ink-2">

@@ -12,7 +12,7 @@ export const REPLIES: RpcReplies = {
         result_kind: "lab",
         result_id: "lab-potassium",
         test_name: "Potassium",
-        result_text: "6.9 mmol/L",
+        result_text: "Potassium: 6.9 mmol/L [CRITICAL]",
         reference_range: "3.5–5.1 mmol/L",
         resulted_at: hoursAgo(0.2),
         mrn: DIABETIC.mrn,

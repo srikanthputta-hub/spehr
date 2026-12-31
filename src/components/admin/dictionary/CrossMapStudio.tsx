@@ -1,15 +1,141 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { CodeBox, Field } from "@/components/admin/admin-ui";
+import { ArrowRight, Loader2, Download, Copy } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
-import { ActivityLog, logActivity } from "./activity-log";
-import { REFERENCE_CROSSWALKS, VOCABS, askCrosswalk, vocabToSab } from "./crosswalk";
-import { TranslateOperation, VocabularySelect } from "./FhirOperations";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { toast } from "sonner";
+import { TranslateCard } from "@/components/admin/dictionary/FhirOpCards";
+import { crosswalkWithFallback } from "@/lib/local-crosswalk";
+import { InfoHint } from "@/components/ui/info-hint";
+import { formatTime } from "@/lib/format";
+
+const VOCABS = [
+  { label: "SNOMED CT", uri: "http://snomed.info/sct" },
+  { label: "ICD-10-CM", uri: "http://hl7.org/fhir/sid/icd-10-cm" },
+  { label: "LOINC", uri: "http://loinc.org" },
+  { label: "RxNorm", uri: "http://www.nlm.nih.gov/research/umls/rxnorm" },
+  { label: "CPT", uri: "http://www.ama-assn.org/go/cpt" },
+];
+
+const VOCAB_TO_SAB: Record<string, string> = {
+  "SNOMED CT": "SNOMEDCT_US",
+  "ICD-10-CM": "ICD10CM",
+  LOINC: "LNC",
+  RxNorm: "RXNORM",
+  CPT: "CPT",
+};
+const vocabToSab = (v: string) => VOCAB_TO_SAB[v] ?? v;
+
+const REFERENCE_CROSSWALKS = [
+  {
+    src: "22298006",
+    srcName: "Myocardial infarction",
+    srcVocab: "SNOMED CT",
+    cui: "C0027051",
+    tgt: "I21.9",
+    tgtName: "Acute MI, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "233604007",
+    srcName: "Pneumonia",
+    srcVocab: "SNOMED CT",
+    cui: "C0032285",
+    tgt: "J18.9",
+    tgtName: "Pneumonia, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "59282003",
+    srcName: "Pulmonary embolism",
+    srcVocab: "SNOMED CT",
+    cui: "C0034065",
+    tgt: "I26.99",
+    tgtName: "Other PE without acute cor pulmonale",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "718-7",
+    srcName: "Hemoglobin",
+    srcVocab: "LOINC",
+    cui: "C0019029",
+    tgt: "85018",
+    tgtName: "Hgb, blood test",
+    tgtVocab: "CPT",
+    map: "Equivalent",
+  },
+  {
+    src: "38341003",
+    srcName: "Hypertension",
+    srcVocab: "SNOMED CT",
+    cui: "C0020538",
+    tgt: "I10",
+    tgtName: "Essential hypertension",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "84757009",
+    srcName: "Epilepsy",
+    srcVocab: "SNOMED CT",
+    cui: "C0014544",
+    tgt: "G40.909",
+    tgtName: "Epilepsy, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Broader",
+  },
+  {
+    src: "44054006",
+    srcName: "T2DM",
+    srcVocab: "SNOMED CT",
+    cui: "C0011860",
+    tgt: "E11.9",
+    tgtName: "T2DM without complications",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "422504002",
+    srcName: "Acute ischemic stroke",
+    srcVocab: "SNOMED CT",
+    cui: "C0948008",
+    tgt: "I63.9",
+    tgtName: "Cerebral infarction, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Wider",
+  },
+  {
+    src: "13645005",
+    srcName: "COPD",
+    srcVocab: "SNOMED CT",
+    cui: "C0024117",
+    tgt: "J44.9",
+    tgtName: "Chronic obstructive pulmonary disease, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+  {
+    src: "84114007",
+    srcName: "Heart failure",
+    srcVocab: "SNOMED CT",
+    cui: "C0018802",
+    tgt: "I50.9",
+    tgtName: "Heart failure, unspecified",
+    tgtVocab: "ICD-10-CM",
+    map: "Equivalent",
+  },
+];
 
 type MapMatch = {
   equivalence: string;
@@ -21,84 +147,21 @@ type MapMatch = {
   source: string;
 };
 
-type BatchRow = {
-  sourceCode: string;
-  targetCode: string;
-  targetDisplay: string;
-  equivalence: string;
-  source: string;
-};
+/** UMLS first, then the local map. */
+const askCrosswalk = (from: string, code: string, to: string) =>
+  crosswalkWithFallback(
+    () =>
+      supabase.functions.invoke("umls-proxy", {
+        body: {
+          action: "crosswalk",
+          params: { fromSab: vocabToSab(from), fromCode: code, toSab: vocabToSab(to) },
+        },
+      }),
+    from,
+    code,
+    to,
+  );
 
-/** One mapping, in the words of the tables below. */
-type Mapping = {
-  code: string;
-  name: string;
-  from: string;
-  cui: string;
-  target: string;
-  targetName: string;
-  to: string;
-  map: string;
-  source?: string;
-};
-
-const MAPPING_COLUMNS: DataTableColumn<Mapping>[] = [
-  {
-    id: "code",
-    header: "Source Code",
-    value: (m) => m.code,
-    className: "text-ink",
-    hideable: false,
-  },
-  { id: "name", header: "Source Name", value: (m) => m.name },
-  { id: "from", header: "From", value: (m) => m.from, className: "whitespace-nowrap" },
-  { id: "cui", header: "CUI", value: (m) => m.cui || "None" },
-  {
-    id: "target",
-    header: "Target Code",
-    value: (m) => m.target,
-    className: "font-semibold text-ink",
-    hideable: false,
-  },
-  { id: "targetName", header: "Target Name", value: (m) => m.targetName },
-  { id: "to", header: "To", value: (m) => m.to, className: "whitespace-nowrap" },
-  { id: "map", header: "Map Type", value: (m) => m.map },
-];
-const RESULT_COLUMNS: DataTableColumn<Mapping>[] = [
-  ...MAPPING_COLUMNS,
-  { id: "source", header: "Source", value: (m) => m.source },
-];
-const BATCH_COLUMNS: DataTableColumn<BatchRow>[] = [
-  { id: "code", header: "Source Code", value: (r) => r.sourceCode, className: "text-ink" },
-  {
-    id: "target",
-    header: "Target Code",
-    value: (r) => r.targetCode,
-    className: "font-semibold text-ink",
-  },
-  { id: "name", header: "Target Display", value: (r) => r.targetDisplay },
-  {
-    id: "equivalence",
-    header: "Equivalence",
-    value: (r) => (r.equivalence === "relatedto" ? "related to" : r.equivalence),
-  },
-  { id: "source", header: "Source", value: (r) => r.source || "None" },
-];
-const REFERENCE: Mapping[] = REFERENCE_CROSSWALKS.map((r) => ({
-  code: r.src,
-  name: r.srcName,
-  from: r.srcVocab,
-  cui: r.cui,
-  target: r.tgt,
-  targetName: r.tgtName,
-  to: r.tgtVocab,
-  map: r.map,
-}));
-
-const headCls =
-  "flex flex-wrap items-center gap-x-2 border-b border-line bg-surface-3 px-3 py-1 text-sm font-semibold text-ink";
-
-/** Translates codes between code systems, one at a time or as a list. */
 export function CrossMapStudio() {
   const [src, setSrc] = useState(VOCABS[0]);
   const [tgt, setTgt] = useState(VOCABS[1]);
@@ -106,17 +169,62 @@ export function CrossMapStudio() {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{
     matches: MapMatch[];
-    conceptMap: object;
+    conceptMap: any;
     sourceCode: string;
     sourceName: string;
     sourceVocab: string;
     targetVocab: string;
   } | null>(null);
+
   const [batchText, setBatchText] = useState("");
   const [batchRunning, setBatchRunning] = useState(false);
-  const [batchResults, setBatchResults] = useState<BatchRow[]>([]);
+  const [batchResults, setBatchResults] = useState<any[]>([]);
 
-  // The Live Terminology Matrix sends the code to translate.
+  const [log, setLog] = useState<
+    Array<{ id: string; created_at: string; actor: string; message: string }>
+  >([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const { data } = await supabase
+        .from("terminology_activity_log" as any)
+        .select("id, created_at, actor, message")
+        .eq("feature", "crossmap")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (!cancelled && data) setLog(data as any);
+    };
+    load();
+    const ch = supabase
+      .channel("terminology-activity-crossmap")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "terminology_activity_log",
+          filter: "feature=eq.crossmap",
+        },
+        (payload) => setLog((l) => [payload.new as any, ...l].slice(0, 50)),
+      )
+      .subscribe();
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(ch);
+    };
+  }, []);
+
+  const logActivity = (action: string, message: string) => {
+    void supabase.from("terminology_activity_log" as any).insert({
+      feature: "crossmap",
+      actor: "S.P.E.H.R. Terminology Services",
+      action,
+      message,
+    });
+  };
+
+  // Listen for prefill events from Live Terminology Matrix pills
   useEffect(() => {
     const onPrefill = (e: Event) => {
       const d = (e as CustomEvent).detail ?? {};
@@ -134,8 +242,8 @@ export function CrossMapStudio() {
       }
       if (d.code) setCode(String(d.code));
     };
-    window.addEventListener("spehr:crossmap-prefill", onPrefill);
-    return () => window.removeEventListener("spehr:crossmap-prefill", onPrefill);
+    window.addEventListener("spehr:crossmap-prefill", onPrefill as any);
+    return () => window.removeEventListener("spehr:crossmap-prefill", onPrefill as any);
   }, []);
 
   const translate = async () => {
@@ -164,6 +272,12 @@ export function CrossMapStudio() {
           vd?.result?.cui ||
           (Array.isArray(vd?.matches) ? vd.matches[0]?.ui || vd.matches[0]?.cui : "") ||
           "";
+        console.log("[CrossMap] validate →", {
+          code: code.trim(),
+          sab: vocabToSab(src.label),
+          resolvedName,
+          raw: vd,
+        });
       } catch {
         /* fall back to code */
       }
@@ -221,31 +335,26 @@ export function CrossMapStudio() {
       });
       toast.success(`${matches.length} match(es)`);
       logActivity(
-        "crossmap",
         "translated",
         `Translated ${code.trim()} (${src.label} → ${tgt.label}) — ${matches.length} match(es)`,
       );
-    } catch (e) {
-      toast.error("Not translated", { description: e instanceof Error ? e.message : String(e) });
+    } catch (e: any) {
+      toast.error(e.message);
     } finally {
       setRunning(false);
     }
   };
 
   const runBatch = async () => {
-    const codes = [
-      ...new Set(
-        batchText
-          .split(/[\n,]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-      ),
-    ];
+    const codes = batchText
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (codes.length === 0) return toast.error("Paste codes (one per line)");
     setBatchRunning(true);
     setBatchResults([]);
     try {
-      const rows: BatchRow[] = [];
+      const rows: any[] = [];
       for (const c of codes) {
         try {
           const first = (await askCrosswalk(src.label, c, tgt.label)).matches[0];
@@ -260,17 +369,17 @@ export function CrossMapStudio() {
           } else {
             rows.push({
               sourceCode: c,
-              targetCode: "None",
+              targetCode: "—",
               targetDisplay: "No match",
-              equivalence: "none",
+              equivalence: "unmatched",
               source: "",
             });
           }
         } catch {
           rows.push({
             sourceCode: c,
-            targetCode: "None",
-            targetDisplay: "Could not be looked up",
+            targetCode: "—",
+            targetDisplay: "Error",
             equivalence: "error",
             source: "",
           });
@@ -279,7 +388,6 @@ export function CrossMapStudio() {
       setBatchResults(rows);
       toast.success(`Resolved ${rows.length} code(s)`);
       logActivity(
-        "crossmap",
         "batch_crosswalk",
         `Batch crosswalk: ${rows.length} code(s) ${src.label} → ${tgt.label}`,
       );
@@ -288,148 +396,289 @@ export function CrossMapStudio() {
     }
   };
 
-  const found: Mapping[] = result
-    ? result.matches.map((m) => ({
-        code: result.sourceCode,
-        name: result.sourceName,
-        from: result.sourceVocab,
-        cui: m.cui,
-        target: m.code,
-        targetName: m.display,
-        to: result.targetVocab,
-        map: m.mapType,
-        source: m.source,
-      }))
-    : [];
-  const json = result && JSON.stringify(result.conceptMap, null, 2);
+  const exportBatchCsv = () => {
+    const csv = [
+      "source_code,target_code,target_display,equivalence,source",
+      ...batchResults.map(
+        (r) => `${r.sourceCode},${r.targetCode},"${r.targetDisplay}",${r.equivalence},${r.source}`,
+      ),
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `crosswalk-${src.label}-to-${tgt.label}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div>
-      <section aria-label="Translate a code" className="border-b border-line bg-surface">
-        <form
-          className="flex flex-wrap items-end gap-2 px-3 py-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!running) void translate();
-          }}
-        >
-          <VocabularySelect label="Source Vocabulary" value={src} onChange={setSrc} />
-          <Field label="Concept">
-            {(id) => (
-              <Input
-                id={id}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Source code, for example 422504002"
-                className="w-72 max-w-full"
-              />
-            )}
-          </Field>
-          <VocabularySelect label="Target Vocabulary" value={tgt} onChange={setTgt} />
-          <Button type="submit" disabled={running}>
-            {running ? "Translating…" : "Translate"}
-          </Button>
-          <span className="self-center">
-            <InfoHint text="Mappings come from the UMLS Metathesaurus. When it has none, SPEHR's own SNOMED CT and ICD-10-CM map is used and named as the source." />
-          </span>
-        </form>
-        {result && (
-          <div className="border-t border-line">
-            <DataTable
-              id="crosswalk-result"
-              label={`${result.sourceCode} from ${result.sourceVocab} to ${result.targetVocab}`}
-              columns={RESULT_COLUMNS}
-              rows={found}
-              rowKey={(m) => m.target}
-              toolbar={
-                <span className="text-xs text-ink-2">
-                  {result.sourceVocab} {result.sourceCode} to {result.targetVocab}
-                </span>
-              }
-              empty={
-                <p className="px-3 py-2 text-sm">
-                  No crosswalk found in the UMLS Metathesaurus or the local map.
-                </p>
-              }
+    <div className="space-y-4">
+      <div className="rounded-md border border-slate-200 bg-white p-5">
+        <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-1.5">
+          🔀 Cross-Map Studio
+          <InfoHint
+            className="ml-1.5"
+            text={`Translate a single clinical code between SNOMED CT, ICD-10-CM, LOINC, RxNorm, and CPT — one at a time or as a batch crosswalk. Mappings come from the UMLS Metathesaurus; when it has none, the app's own SNOMED CT and ICD-10-CM map is used and marked "local map". The table below shows common equivalence mappings already on file.`}
+          />
+        </h3>
+      </div>
+
+      {/* Single translator */}
+      <div className="rounded-md border border-slate-200 bg-white p-5 space-y-3">
+        <div className="grid md:grid-cols-[1fr_auto_1fr_auto_1fr_auto] gap-3 items-end">
+          <div>
+            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
+              Source Vocabulary
+            </div>
+            <Select
+              value={src.label}
+              onValueChange={(v) => setSrc(VOCABS.find((x) => x.label === v)!)}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {VOCABS.map((v) => (
+                  <SelectItem key={v.label} value={v.label}>
+                    {v.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <ArrowRight className="h-4 w-4 text-slate-400 mb-2.5" />
+          <div>
+            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">Concept</div>
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Source code (e.g. 422504002)"
+              className="h-9 text-xs"
             />
-            <details className="border-t border-line px-3 py-1.5 text-sm">
-              <summary className="cursor-pointer text-teal">View FHIR ConceptMap JSON</summary>
-              <div className="mt-1.5 space-y-1.5">
+          </div>
+          <ArrowRight className="h-4 w-4 text-slate-400 mb-2.5" />
+          <div>
+            <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
+              Target Vocabulary
+            </div>
+            <Select
+              value={tgt.label}
+              onValueChange={(v) => setTgt(VOCABS.find((x) => x.label === v)!)}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {VOCABS.map((v) => (
+                  <SelectItem key={v.label} value={v.label}>
+                    {v.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            className="h-9 bg-navy hover:bg-navy/90 text-white"
+            onClick={translate}
+            disabled={running}
+          >
+            {running ? <Loader2 className="h-4 w-4 animate-spin" /> : "🔀"} Translate
+          </Button>
+        </div>
+
+        {result && (
+          <div className="space-y-3">
+            <div className="rounded border border-slate-200 bg-slate-50 p-3">
+              <div className="text-xs font-semibold mb-2">
+                Crosswalk Results — {src.label} → {tgt.label}
+              </div>
+              <div className="text-[11px] text-slate-600 mb-3 font-mono">Source: {code}</div>
+              {result.matches.length === 0 ? (
+                <div className="text-xs text-amber-700">
+                  No crosswalk found in the UMLS Metathesaurus or the local map.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[11px] border border-slate-200">
+                    <thead className="bg-slate-50 text-slate-600">
+                      <tr>
+                        <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Source Name</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">CUI</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Target Name</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Map Type</th>
+                        <th className="text-left px-2 py-1.5 font-semibold">Source</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {result.matches.map((m, i) => (
+                        <tr key={i} className="hover:bg-slate-50">
+                          <td className="px-2 py-1 font-mono">{result.sourceCode}</td>
+                          <td className="px-2 py-1">{result.sourceName}</td>
+                          <td className="px-2 py-1 text-slate-600">{result.sourceVocab}</td>
+                          <td className="px-2 py-1 font-mono text-slate-600">{m.cui || "—"}</td>
+                          <td className="px-2 py-1 font-mono">{m.code}</td>
+                          <td className="px-2 py-1">{m.display}</td>
+                          <td className="px-2 py-1 text-slate-600">{result.targetVocab}</td>
+                          <td className="px-2 py-1">{m.mapType}</td>
+                          <td className="px-2 py-1">{m.source}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <details>
+              <summary className="text-xs font-semibold cursor-pointer text-slate-700 hover:text-slate-900">
+                View FHIR ConceptMap JSON
+              </summary>
+              <div className="flex justify-end mt-2">
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() =>
-                    void navigator.clipboard.writeText(json ?? "").then(
-                      () => toast.success("JSON copied"),
-                      () => toast.error("Copy failed"),
-                    )
-                  }
+                  onClick={() => {
+                    navigator.clipboard.writeText(JSON.stringify(result.conceptMap, null, 2));
+                    toast.success("Copied");
+                  }}
                 >
-                  Copy
+                  <Copy className="h-3.5 w-3.5" /> Copy
                 </Button>
-                <CodeBox text={json ?? ""} />
               </div>
+              <pre className="mt-1 rounded border border-slate-200 bg-slate-900 text-emerald-300 p-3 text-[10px] overflow-x-auto max-h-72">
+                {JSON.stringify(result.conceptMap, null, 2)}
+              </pre>
             </details>
           </div>
         )}
-      </section>
+      </div>
 
-      <section aria-labelledby="batch-crosswalk" className="border-b border-line bg-surface">
-        <h2 id="batch-crosswalk" className={headCls}>
-          Batch Crosswalk
-          <span className="font-normal text-ink-2">
-            {src.label} to {tgt.label}
+      {/* Batch */}
+      <div className="rounded-md border border-slate-200 bg-white p-5 space-y-3">
+        <h4 className="text-sm font-semibold">Batch Crosswalk</h4>
+        <Textarea
+          value={batchText}
+          onChange={(e) => setBatchText(e.target.value)}
+          rows={5}
+          className="font-mono text-xs"
+          placeholder={`22298006\n422504002\n233604007\n59282003`}
+        />
+        <div className="flex items-center gap-3 flex-wrap">
+          <span className="text-xs">
+            Source: <strong>{src.label}</strong>
           </span>
-        </h2>
-        <div className="flex flex-wrap items-end gap-2 px-3 py-2">
-          <Textarea
-            aria-label="Codes to translate, one per line"
-            value={batchText}
-            onChange={(e) => setBatchText(e.target.value)}
-            rows={3}
-            className="w-72 max-w-full"
-            placeholder={"22298006\n422504002\n233604007"}
-          />
-          <Button onClick={() => void runBatch()} disabled={batchRunning}>
-            {batchRunning ? "Translating…" : "Run Batch Crosswalk"}
+          <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+          <span className="text-xs">
+            Target: <strong>{tgt.label}</strong>
+          </span>
+          <Button
+            size="sm"
+            onClick={runBatch}
+            disabled={batchRunning}
+            className="bg-navy hover:bg-navy/90 text-white"
+          >
+            {batchRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "▶"} Run Batch
+            Crosswalk
           </Button>
+          {batchResults.length > 0 && (
+            <Button size="sm" variant="outline" onClick={exportBatchCsv}>
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </Button>
+          )}
         </div>
         {batchResults.length > 0 && (
-          <DataTable
-            id="crosswalk-batch"
-            label="Batch crosswalk results"
-            className="border-t border-line"
-            columns={BATCH_COLUMNS}
-            rows={batchResults}
-            rowKey={(r) => r.sourceCode}
-            csvName={`crosswalk-${src.label}-to-${tgt.label}`}
-            empty={null}
-          />
+          <table className="w-full text-[11px] border border-slate-200 mt-2">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Target Display</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Equivalence</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Source</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {batchResults.map((r, i) => (
+                <tr key={i} className="hover:bg-slate-50">
+                  <td className="px-2 py-1 font-mono">{r.sourceCode}</td>
+                  <td className="px-2 py-1 font-mono">{r.targetCode}</td>
+                  <td className="px-2 py-1">{r.targetDisplay}</td>
+                  <td className="px-2 py-1 capitalize">{r.equivalence}</td>
+                  <td className="px-2 py-1">{r.source || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
-      </section>
+      </div>
 
-      <section aria-labelledby="crosswalk-library" className="border-b border-line bg-surface">
-        <h2 id="crosswalk-library" className={headCls}>
-          Common crosswalks
-        </h2>
-        <DataTable
-          id="crosswalk-reference"
-          label="Common crosswalks"
-          columns={MAPPING_COLUMNS}
-          rows={REFERENCE}
-          rowKey={(m) => m.code}
-          filter="Find code or name"
-          defaultDensity="compact"
-          empty={null}
-        />
-      </section>
+      {/* Reference table */}
+      <div className="rounded-md border border-slate-200 bg-white p-5">
+        <h4 className="text-sm font-semibold mb-3">Pre-populated Crosswalk Library</h4>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px] border border-slate-200">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th className="text-left px-2 py-1.5 font-semibold">Source Code</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Source Name</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
+                <th className="text-left px-2 py-1.5 font-semibold">CUI</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Target Code</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Target Name</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Vocab</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Map Type</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {REFERENCE_CROSSWALKS.map((r) => (
+                <tr key={`${r.src}-${r.tgt}`} className="hover:bg-slate-50">
+                  <td className="px-2 py-1 font-mono">{r.src}</td>
+                  <td className="px-2 py-1">{r.srcName}</td>
+                  <td className="px-2 py-1 text-slate-600">{r.srcVocab}</td>
+                  <td className="px-2 py-1 font-mono text-slate-600">{r.cui}</td>
+                  <td className="px-2 py-1 font-mono">{r.tgt}</td>
+                  <td className="px-2 py-1">{r.tgtName}</td>
+                  <td className="px-2 py-1 text-slate-600">{r.tgtVocab}</td>
+                  <td className="px-2 py-1">{r.map}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      <ActivityLog feature="crossmap" title="Cross-Map Activity Log" />
-      <details className="border-b border-line bg-surface">
-        <summary className="cursor-pointer bg-surface-3 px-3 py-1 text-sm font-semibold text-ink">
-          FHIR operation ConceptMap/$translate
+      <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[10px]">
+        <div className="font-semibold text-slate-600 mb-1">Cross-Map Activity Log</div>
+        {log.length === 0 ? (
+          <div className="text-slate-400">No activity yet.</div>
+        ) : (
+          <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
+            {log.map((e) => (
+              <li key={e.id}>
+                <span className="text-slate-400">{formatTime(e.created_at)}</span>
+                {" · "}
+                <span className="text-slate-500">{e.actor}</span>
+                {" · "}
+                <span>{e.message}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <details className="rounded-md border border-emerald-200 bg-emerald-50/60 p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+          ⚡ FHIR Operation · ConceptMap/$translate
         </summary>
-        <TranslateOperation />
+        <p className="text-[11px] text-slate-600 mt-1 mb-3">
+          Translate a single code across code systems as a FHIR Parameters resource.
+        </p>
+        <TranslateCard />
       </details>
     </div>
   );

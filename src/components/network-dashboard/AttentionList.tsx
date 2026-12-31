@@ -1,11 +1,10 @@
 import { CheckCircle2, CircleAlert, TriangleAlert } from "lucide-react";
-import { StatusBadge } from "@/components/common/StatusBadge";
 import { LEVEL_LABEL, type AttentionItem, type Level } from "./thresholds";
 
 const ICON = {
   act: [TriangleAlert, "text-nd-act"],
   watch: [CircleAlert, "text-nd-watch"],
-  steady: [CheckCircle2, "text-nd-ink-2"],
+  steady: [CheckCircle2, "text-nd-good"],
 } as const;
 
 export function AttentionList({
@@ -22,7 +21,7 @@ export function AttentionList({
         return (
           <li
             key={i.id}
-            className="grid grid-cols-[18px_1fr_auto] gap-2.5 border-t border-nd-line py-1.5 first:border-0 first:pt-0"
+            className="grid grid-cols-[18px_1fr_auto] gap-2.5 border-t border-nd-line py-2.5 first:border-0 first:pt-0.5"
           >
             <Icon className={`mt-0.5 h-[17px] w-[17px] ${tone}`} aria-hidden />
             <div>
@@ -47,11 +46,19 @@ export function AttentionList({
   );
 }
 
-const PILL = { act: "critical", watch: "warning" } as const;
+const PILL: Record<Level, [string, string]> = {
+  act: ["bg-critical-soft text-nd-act", "▲"],
+  watch: ["bg-warning-soft text-nd-watch", "◆"],
+  steady: ["bg-success-soft text-nd-good", "●"],
+};
 export function LevelPill({ level }: { level: Level }) {
-  return level === "steady" ? (
-    <>{LEVEL_LABEL.steady}</>
-  ) : (
-    <StatusBadge status={PILL[level]} label={LEVEL_LABEL[level]} />
+  const [cls, mark] = PILL[level];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-px text-[11.5px] font-semibold ${cls}`}
+    >
+      <span aria-hidden>{mark}</span>
+      {LEVEL_LABEL[level]}
+    </span>
   );
 }

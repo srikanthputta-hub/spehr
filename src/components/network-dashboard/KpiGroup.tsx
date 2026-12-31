@@ -35,8 +35,8 @@ export function KpiGroup({
   const table = kpiTable(children);
   return (
     <section aria-label="Key figures" className={`flex min-w-0 flex-col ${className}`}>
-      <div className="nd-tools flex min-h-7 items-center justify-between border border-b-0 border-nd-line bg-surface-3 px-2 py-0.5">
-        <h2 className="text-sm font-semibold">Key figures</h2>
+      <div className="nd-tools mb-1 flex items-center justify-between">
+        <h2 className="text-xs font-medium text-nd-ink-2">Key figures</h2>
         <CardTools
           title="Key figures"
           table={table}
@@ -45,13 +45,11 @@ export function KpiGroup({
         />
       </div>
       {asTable ? (
-        <div className="flex-1 border border-nd-line bg-nd-card">
+        <div className="flex-1 rounded-lg border border-nd-line bg-nd-card px-4 py-2">
           <DataTable title="Key figures" table={table} />
         </div>
       ) : (
-        <div className={`grid flex-1 border-l border-t border-nd-line bg-nd-card ${grid}`}>
-          {children}
-        </div>
+        <div className={`grid flex-1 gap-3 ${grid}`}>{children}</div>
       )}
     </section>
   );

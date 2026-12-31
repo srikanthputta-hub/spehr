@@ -28,19 +28,17 @@ export function appointmentStatusLabel(status: string | null | undefined): strin
 export const APPT_DURATIONS = [15, 30, 45, 60, 90, 120] as const;
 export const DEFAULT_APPT_MINUTES = 30;
 
-/** A time as the value of a `datetime-local` input. The desk books in UTC, the zone of every time in the app. */
-export const toTimeInput = (d: Date): string => d.toISOString().slice(0, 16);
-
-/** The moment a `datetime-local` value means in UTC, as an ISO text; "" when it is not a date. */
-export function fromTimeInput(value: string): string {
-  const d = new Date(`${value}Z`);
-  return !value || Number.isNaN(d.getTime()) ? "" : d.toISOString();
+/** A Date as the value of a `datetime-local` input (the viewer's own clock). */
+export function toLocalInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** The end of a visit that starts at `start` (a `datetime-local` value); "" when the start is not a date. */
 export function endFromDuration(start: string, minutes: number): string {
-  const iso = fromTimeInput(start);
-  return iso && toTimeInput(new Date(Date.parse(iso) + minutes * 60_000));
+  const d = new Date(start);
+  if (!start || Number.isNaN(d.getTime())) return "";
+  return toLocalInput(new Date(d.getTime() + minutes * 60_000));
 }
 
 /** The next quarter hour, so a new booking does not start in the past. */

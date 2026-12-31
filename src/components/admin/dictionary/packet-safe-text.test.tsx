@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
-import { EntryPage } from "./EntryPage";
+import { EntryPage } from "./PacketView";
 import {
   buildEntrySteps,
   entrySpecToMarkdown,

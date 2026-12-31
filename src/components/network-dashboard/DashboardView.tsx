@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { BarChart3, Maximize2, Table2, Users } from "lucide-react";
+import { BarChart3, Maximize2, Moon, Sun, Table2, Users } from "lucide-react";
 import {
   HISTORY_DAYS,
   isHistoryWindow,
@@ -83,6 +83,8 @@ export type ViewProps = Omit<PageProps, "now" | "flow" | "filters"> & {
   /** The last refresh of the core data failed. */
   failed?: boolean;
   onRetry: () => void;
+  theme: "light" | "dark";
+  onTheme: () => void;
   rootRef?: Ref<HTMLDivElement>;
   /** The saved views button. */
   viewsMenu?: ReactNode;
@@ -208,8 +210,8 @@ export function DashboardView(p: ViewProps) {
     <div
       ref={p.rootRef}
       data-testid="network-dashboard"
-      className={`nd-root bg-nd-bg text-sm text-nd-ink ${
-        wall ? "nd-wall fixed inset-0 z-50 overflow-y-auto" : ""
+      className={`nd-root ${p.theme === "dark" ? "dark" : ""} bg-nd-bg px-4 pb-6 text-[13px] leading-[1.45] text-nd-ink sm:px-6 ${
+        wall ? "nd-wall fixed inset-0 z-50 overflow-y-auto" : "rounded-xl"
       }`}
     >
       <ExportContext.Provider value={{ parts: parts.map((x, i) => (i ? x : `${x} view`)), asOf }}>
@@ -227,12 +229,53 @@ export function DashboardView(p: ViewProps) {
             />
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-nd-line bg-nd-card px-3 py-1">
-                <h2 className="sr-only">Network performance</h2>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2.5 pt-4">
+                <h1 className="text-xl font-semibold tracking-tight">Network performance</h1>
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs text-nd-ink-2"
+                  role="status"
+                >
+                  {ready && (
+                    <i
+                      aria-hidden
+                      className={`h-2 w-2 rounded-full ${p.failed ? "bg-warning" : "animate-pulse bg-success"}`}
+                    />
+                  )}
+                  {status}
+                </span>
+                <div className="flex flex-wrap gap-1.5 sm:ml-auto">
+                  {p.viewsMenu}
+                  <button type="button" className={button} onClick={() => p.onPatients(null)}>
+                    <Users className="h-[15px] w-[15px]" aria-hidden />
+                    Patients
+                  </button>
+                  {p.onWall && (
+                    <button id={WALL_BUTTON_ID} type="button" className={button} onClick={p.onWall}>
+                      <Maximize2 className="h-[15px] w-[15px]" aria-hidden />
+                      Wall display
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={p.onTheme}
+                    aria-label={`Switch the dashboard to ${p.theme === "dark" ? "light" : "dark"} colours`}
+                  >
+                    {p.theme === "dark" ? (
+                      <Sun className="h-[15px] w-[15px]" aria-hidden />
+                    ) : (
+                      <Moon className="h-[15px] w-[15px]" aria-hidden />
+                    )}
+                    {p.theme === "dark" ? "Light" : "Dark"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pb-2">
                 <div
                   role="group"
                   aria-label="Dashboard view"
-                  className="inline-flex overflow-hidden rounded border border-input"
+                  className="inline-flex gap-0.5 rounded-lg border border-nd-line bg-nd-mark-soft p-0.5"
                 >
                   {VIEWS.map(({ id, label, Icon }) => (
                     <button
@@ -240,41 +283,20 @@ export function DashboardView(p: ViewProps) {
                       type="button"
                       aria-pressed={view === id}
                       onClick={() => dispatch({ type: "view", view: id })}
-                      className="inline-flex h-6.5 items-center gap-1.5 border-r border-input px-2 text-xs font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-teal-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
+                      className="inline-flex h-8 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium text-nd-ink-2 hover:text-nd-ink aria-pressed:bg-nd-card aria-pressed:font-semibold aria-pressed:text-nd-ink aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-nd-line-2"
                     >
-                      <Icon className="h-3.5 w-3.5" aria-hidden />
+                      <Icon className="h-4 w-4" aria-hidden />
                       {label}
                     </button>
                   ))}
                 </div>
-                <span
-                  className={`text-xs ${p.failed ? "font-semibold text-nd-watch" : "text-nd-ink-2"}`}
-                  role="status"
-                >
-                  {status}
-                </span>
-                <p className="text-xs text-ink-3 max-lg:hidden">
-                  {VIEWS.find((v) => v.id === view)!.about}
-                </p>
-                <div className="flex flex-wrap gap-1.5 sm:ml-auto">
-                  {p.viewsMenu}
-                  <button type="button" className={button} onClick={() => p.onPatients(null)}>
-                    <Users aria-hidden />
-                    Patients
-                  </button>
-                  {p.onWall && (
-                    <button id={WALL_BUTTON_ID} type="button" className={button} onClick={p.onWall}>
-                      <Maximize2 aria-hidden />
-                      Wall display
-                    </button>
-                  )}
-                </div>
+                <p className="text-xs text-nd-ink-2">{VIEWS.find((v) => v.id === view)!.about}</p>
               </div>
 
               <div
                 role="tablist"
                 aria-label="Dashboard pages"
-                className="flex overflow-x-auto border-b border-nd-line bg-nd-card px-2"
+                className="flex gap-[22px] overflow-x-auto border-b border-nd-line"
               >
                 {PAGES.map((t, i) => {
                   const on = filters.page === t.id;
@@ -289,10 +311,10 @@ export function DashboardView(p: ViewProps) {
                       tabIndex={on ? 0 : -1}
                       onClick={() => dispatch({ type: "page", page: t.id })}
                       onKeyDown={(e) => onTabKey(e, i)}
-                      className={`h-8 whitespace-nowrap border-b-2 px-2.5 text-sm -outline-offset-2 ${
+                      className={`whitespace-nowrap border-b-2 pb-2.5 pt-2 -outline-offset-2 ${
                         on
                           ? "border-nd-accent font-semibold"
-                          : "border-transparent text-nd-ink-2 hover:text-nd-ink"
+                          : "border-transparent font-medium text-nd-ink-2 hover:text-nd-ink"
                       }`}
                     >
                       {t.label}
@@ -302,7 +324,7 @@ export function DashboardView(p: ViewProps) {
               </div>
 
               {filters.page === "terms" ? (
-                <p className="border-b border-nd-line bg-nd-card px-3 py-1.5 text-xs text-nd-ink-2">
+                <p className="py-3 text-nd-ink-2">
                   Value sets are shared by the whole network, so facility and time filters do not
                   apply on this page.
                 </p>
@@ -321,7 +343,6 @@ export function DashboardView(p: ViewProps) {
 
           <div
             id="nd-panel"
-            className="p-2"
             {...(wall ? {} : { role: "tabpanel", "aria-labelledby": `nd-tab-${filters.page}` })}
           >
             <ViewContext.Provider value={context}>
@@ -337,7 +358,7 @@ export function DashboardView(p: ViewProps) {
                 p.failed ? (
                   <div
                     role="alert"
-                    className="border border-nd-line bg-nd-card px-6 py-8 text-center"
+                    className="rounded-lg border border-nd-line bg-nd-card px-6 py-14 text-center"
                   >
                     <p className="text-base font-semibold">
                       The network figures could not be loaded
@@ -346,7 +367,7 @@ export function DashboardView(p: ViewProps) {
                       The dashboard keeps retrying by itself. If this persists, check that the
                       dashboard database functions are installed.
                     </p>
-                    <button type="button" className={`${button} mt-3`} onClick={p.onRetry}>
+                    <button type="button" className={`${button} mt-4`} onClick={p.onRetry}>
                       Try again
                     </button>
                   </div>
@@ -359,7 +380,7 @@ export function DashboardView(p: ViewProps) {
             </ViewContext.Provider>
           </div>
 
-          <p className="flex flex-wrap gap-x-4 gap-y-1 px-3 pb-2 text-xs text-nd-ink-2">
+          <p className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-nd-ink-2">
             <span>Times are UTC. All patients are synthetic.</span>
             {missing > 0 && filters.page !== "terms" && (
               <span>
@@ -377,12 +398,12 @@ export function DashboardView(p: ViewProps) {
 
 /** Card-shaped placeholders in the layout of the overview, so nothing jumps when the data arrives. */
 export function DashboardSkeleton() {
-  const box = "border border-nd-line bg-nd-card";
+  const box = "animate-pulse rounded-lg border border-nd-line bg-nd-card";
   return (
-    <div aria-busy="true" className="grid grid-cols-12 gap-2">
+    <div aria-busy="true" className="grid grid-cols-12 gap-3">
       <span className="sr-only">Loading network figures</span>
       <div className={`${box} col-span-12 h-[266px] min-[1100px]:col-span-4`} />
-      <div className="col-span-12 grid grid-cols-2 gap-2 min-[900px]:grid-cols-3 min-[1100px]:col-span-8">
+      <div className="col-span-12 grid grid-cols-2 gap-3 min-[900px]:grid-cols-3 min-[1100px]:col-span-8">
         {Array.from({ length: 6 }, (_, i) => (
           <div key={i} className={`${box} h-[127px]`} />
         ))}

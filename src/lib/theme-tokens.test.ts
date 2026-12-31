@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MARK_PAIRS, TEXT_PAIRS, contrastRatio, readTokens, toLinearRgb } from "@/lib/theme-tokens";
 
 const css = readFileSync("src/styles.css", "utf8");
-const light = readTokens(css.slice(css.indexOf("* Colour tokens.")), ":root");
+const light = readTokens(css, ":root,\n.nd-root");
 const themes = { light, dark: { ...light, ...readTokens(css, "  .dark") } } as const;
 
 describe("contrast arithmetic", () => {

@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { InlineError } from "@/components/common/InlineError";
-import { SlaCountdown } from "@/components/patient/SlaCountdown";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { useLiveRead } from "@/hooks/useWorklists";
+import { AlertTriangle, Check, ShieldAlert, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { heldReason } from "@/lib/pharmacy-review";
+import { Button } from "@/components/ui/button";
+import { SlaCountdown } from "@/components/patient/SlaCountdown";
 import {
+  AUTO_DECIDER,
+  SAFETY_AUTO_REJECT_THRESHOLD,
   autoDecisionFor,
   OVERRIDE_PROMPT,
   personRationale,
@@ -16,18 +14,11 @@ import {
   type DbSafetyAlert,
 } from "@/lib/safety-alert-resolution";
 
-async function loadPending(mrn: string): Promise<DbSafetyAlert[]> {
-  const { data, error } = await supabase
-    .from("clinical_safety_alerts")
-    .select("*")
-    .eq("mrn", mrn)
-    .eq("status", "Pending Review")
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as DbSafetyAlert[];
-}
-
-/** The medication alerts of one patient that wait for a decision. Nothing at all when there are none. */
+/**
+ * Per-patient inline safety-alert queue for the Physician Dashboard.
+ * Renders nothing when there are no pending alerts for the given MRN
+ * (matching the visibility rule of System Admin → SafetyQueue).
+ */
 export function PatientSafetyAlertQueue({
   mrn,
   physicianName,
@@ -35,147 +26,205 @@ export function PatientSafetyAlertQueue({
   mrn: string;
   physicianName: string;
 }) {
-  const { data, error, refresh } = useLiveRead(`patient-alerts:${mrn}`, () => loadPending(mrn), [
-    "clinical_safety_alerts",
-  ]);
-  const actor = physicianName.trim() || "Human Clinician";
-  if (error)
-    return (
-      <div className="border-b border-line p-3">
-        <InlineError
-          message="Medication safety alerts could not be read. There may be one that waits for you."
-          onRetry={() => void refresh()}
-        />
-      </div>
-    );
-  if (!data?.length) return null;
-  return (
-    <section
-      aria-label="Medication alerts to decide"
-      className="border-b border-l-[3px] border-line border-l-critical text-sm"
-    >
-      <h3 className="px-3 pt-2 text-xs font-semibold text-critical">
-        {data.length === 1
-          ? "1 medication alert waits for your decision"
-          : `${data.length} medication alerts wait for your decision`}
-      </h3>
-      <ul className="divide-y divide-line">
-        {data.map((a) => (
-          <AlertItem key={a.id} alert={a} actor={actor} onDecided={refresh} />
-        ))}
-      </ul>
-    </section>
-  );
-}
+  const [items, setItems] = useState<DbSafetyAlert[]>([]);
+  const [nowTs, setNowTs] = useState<number>(Date.now());
+  const actorName = physicianName?.trim() ? physicianName.trim() : "Human Clinician";
 
-function AlertItem({
-  alert,
-  actor,
-  onDecided,
-}: {
-  alert: DbSafetyAlert;
-  actor: string;
-  onDecided: () => Promise<void>;
-}) {
-  const [now, setNow] = useState(() => Date.now());
-  const [overriding, setOverriding] = useState(false);
-  const [words, setWords] = useState("");
-  const [busy, setBusy] = useState(false);
+  // 1s ticker drives the live countdown UI.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const id = setInterval(() => setNowTs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  const decide = async (status: "Overridden" | "Rejected") => {
-    const rationale = personRationale(alert, status, actor, status === "Overridden" ? words : "");
+  const refresh = async () => {
+    const { data, error } = await supabase
+      .from("clinical_safety_alerts")
+      .select("*")
+      .eq("mrn", mrn)
+      .eq("status", "Pending Review")
+      .order("created_at", { ascending: false });
+    if (error) return;
+    setItems((data ?? []) as DbSafetyAlert[]);
+  };
+
+  useEffect(() => {
+    if (!mrn) {
+      setItems([]);
+      return;
+    }
+    refresh();
+    const channel = supabase
+      .channel(`patient-safety-alerts-${mrn}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "clinical_safety_alerts",
+          filter: `mrn=eq.${mrn}`,
+        },
+        () => refresh(),
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mrn]);
+
+  const act = async (c: DbSafetyAlert, status: "Overridden" | "Rejected") => {
+    const words = status === "Overridden" ? window.prompt(OVERRIDE_PROMPT) : "";
+    if (words === null) return;
+    const rationale = personRationale(c, status, actorName, words);
     if (rationale === null) {
       toast.error("Not overridden", { description: "Write why this order is safe to give." });
       return;
     }
-    setBusy(true);
-    // Only while it still waits: somebody else, or the simulation, may have decided meanwhile.
     const { data: updated, error } = await supabase
       .from("clinical_safety_alerts")
       .update({
         status,
-        decided_by: actor,
+        decided_by: actorName,
         decided_at: new Date().toISOString(),
         rationale,
       })
-      .eq("id", alert.id)
+      .eq("id", c.id)
       .eq("status", "Pending Review")
       .select("id");
-    if (error) toast.error("The decision was not saved", { description: error.message });
-    else if (!updated?.length) toast.info("This alert was already decided");
-    else {
-      await resolveAlertSideEffects(alert, status, actor, rationale);
-      toast.success(status === "Overridden" ? "Alert overridden" : "Order rejected");
+    if (error) {
+      toast.error("Update failed", { description: error.message });
+      return;
     }
-    await onDecided();
-    setBusy(false);
+    if (!updated || updated.length === 0) {
+      toast.info("Alert already resolved");
+      refresh();
+      return;
+    }
+    await resolveAlertSideEffects(c, status, actorName, rationale);
+    toast.success(`Alert ${status.toLowerCase()}`);
+    refresh();
   };
 
-  const reasonId = `override-${alert.id}`;
+  if (items.length === 0) return null;
+
   return (
-    <li className="space-y-1 px-3 py-1.5" data-testid="safety-alert">
-      <p>
-        <strong className="font-semibold">
-          {alert.drug}
-          {alert.drug_b && ` with ${alert.drug_b}`}
-        </strong>{" "}
-        <span className="text-critical">{heldReason(alert)}</span>
-        {alert.severity && <span className="text-ink-2"> ({alert.severity.toLowerCase()})</span>}
-      </p>
-      <p className="text-xs text-ink-2">
-        <SlaCountdown
-          autoResolveAt={alert.auto_resolve_at}
-          createdAt={alert.created_at}
-          nowTs={now}
-        />
-        . The simulation will{" "}
-        {autoDecisionFor(alert) === "Rejected" ? "reject the order" : "override the alert"} if
-        nobody decides.
-      </p>
-      {overriding ? (
-        <form
-          className="space-y-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void decide("Overridden");
-          }}
-        >
-          <Label htmlFor={reasonId}>{OVERRIDE_PROMPT}</Label>
-          <Textarea
-            id={reasonId}
-            autoFocus
-            rows={2}
-            value={words}
-            onChange={(e) => setWords(e.target.value)}
-          />
-          <div className="flex gap-2">
-            <Button size="sm" type="submit" disabled={busy || !words.trim()}>
-              Override alert
-            </Button>
-            <Button size="sm" type="button" variant="outline" onClick={() => setOverriding(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void decide("Rejected")}
-          >
-            Reject order
-          </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setOverriding(true)}>
-            Override…
-          </Button>
-        </div>
-      )}
-    </li>
+    <div className="rounded-lg border-2 border-red-300 bg-white shadow-sm">
+      <div className="flex items-center gap-2 border-b border-red-200 bg-red-50/60 px-5 py-3">
+        <ShieldAlert className="h-4 w-4 text-red-600" />
+        <h2 className="text-sm font-semibold text-red-800">Safety Alert — Action Required</h2>
+        <span className="ml-auto text-[10px] uppercase tracking-[0.18em] text-red-600">
+          {items.length} pending · after 45 s the simulation decides, signed {AUTO_DECIDER}
+        </span>
+      </div>
+      <div className="space-y-2 p-4">
+        {items.map((c) => {
+          const score = c.risk_score ?? 50;
+          const willReject = autoDecisionFor(c) === "Rejected";
+          const scoreTone = willReject
+            ? "border-red-300 bg-red-50 text-red-700"
+            : "border-emerald-300 bg-emerald-50 text-emerald-700";
+          return (
+            <div key={c.id} className="rounded-xl border border-red-300 bg-white p-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">
+                      <AlertTriangle className="h-3 w-3" /> Auto-commit halted
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        c.kind === "Drug-Drug"
+                          ? "border-purple-200 bg-purple-50 text-purple-700"
+                          : "border-amber-200 bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : c.kind}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-sm text-slate-800">
+                    {c.kind === "Drug-Drug" ? (
+                      <>
+                        Co-prescribed <span className="font-semibold">{c.drug}</span> +{" "}
+                        <span className="font-semibold">{c.drug_b}</span> —{" "}
+                        <span className="font-mono text-[11px]">{c.family}</span>.
+                      </>
+                    ) : c.kind === "Clinical-Acuity" ? (
+                      <>
+                        <span className="font-semibold">{c.drug}</span> — {c.family}
+                      </>
+                    ) : (
+                      <>
+                        Ordered <span className="font-semibold">{c.drug}</span> conflicts with
+                        documented allergy to{" "}
+                        <span className="font-semibold">{c.allergy_name}</span> — cross-reactivity
+                        family: <span className="font-mono text-[11px]">{c.family}</span>.
+                      </>
+                    )}
+                  </div>
+                  {(() => {
+                    const m = String(c.family ?? "").match(
+                      /·\s*Value Sets:\s*([^\[]+?)(?:\s*\[|$)/,
+                    );
+                    const names = m
+                      ? m[1]!
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                      : [];
+                    if (names.length === 0) return null;
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-700">
+                        <span className="font-semibold uppercase tracking-wider text-slate-500">
+                          Triggered by value set{names.length > 1 ? "s" : ""}:
+                        </span>
+                        {names.map((n) => (
+                          <span
+                            key={n}
+                            className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono"
+                          >
+                            {n}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <span
+                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${scoreTone}`}
+                    title={`Auto-decision band: score ≥ ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override`}
+                  >
+                    Risk {score}/100 — the simulation will {willReject ? "reject" : "override"} this
+                    if nobody decides
+                  </span>
+                  <SlaCountdown
+                    autoResolveAt={c.auto_resolve_at}
+                    createdAt={c.created_at}
+                    nowTs={nowTs}
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      className="h-7 bg-navy hover:bg-navy/90 text-white"
+                      onClick={() => act(c, "Overridden")}
+                    >
+                      <Check className="h-3 w-3" /> Override
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-red-600 border-red-200 hover:bg-red-50"
+                      onClick={() => act(c, "Rejected")}
+                    >
+                      <X className="h-3 w-3" /> Reject
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

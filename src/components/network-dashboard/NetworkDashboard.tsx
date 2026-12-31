@@ -11,7 +11,10 @@ import { wallZoom } from "./wall";
 import { activeFacilities } from "./selectors";
 import { isHistoryWindow } from "@/lib/network-dashboard-search";
 
-/** Data and URL around DashboardView. Loaded lazily: this module pulls in the chart library. */
+const THEME_KEY = "nd-theme";
+const readTheme = (): "light" | "dark" => (readStored(THEME_KEY) === "dark" ? "dark" : "light");
+
+/** Data, URL and theme around DashboardView. Loaded lazily: this module pulls in the chart library. */
 export default function NetworkDashboard() {
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
@@ -57,6 +60,7 @@ export default function NetworkDashboard() {
     writeStored(LAST_VIEW_KEY, wanted);
   }, [wanted]);
 
+  const [theme, setTheme] = useState(readTheme);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<{ fac: FacilityKey[] | null } | null>(null);
   const { now, flow, census, completed, quality, orders, revenue, terms, history, dims } =
@@ -122,6 +126,12 @@ export default function NetworkDashboard() {
       filters={filters}
       dispatch={dispatch}
       onPatients={(fac) => setDrawer({ fac })}
+      theme={theme}
+      onTheme={() => {
+        const next = theme === "dark" ? "light" : "dark";
+        setTheme(next);
+        writeStored(THEME_KEY, next); // refused in a private window: the choice lasts for this visit
+      }}
       viewsMenu={
         <ViewsMenu
           filters={filters}

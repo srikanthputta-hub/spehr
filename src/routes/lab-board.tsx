@@ -1,34 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { formatDateTime } from "@/lib/format";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Loader2, FlaskConical, Sparkles, CheckCircle2, TestTube } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
-import { EmptyState } from "@/components/common/EmptyState";
-import { WorkQueue } from "@/components/common/WorkQueue";
-import {
-  hasCritical,
-  resultComponents,
-  resultLine,
-  type LabOrderRow,
-} from "@/components/diagnostics/lab-results";
-import { LabPane, type LabDraft } from "@/components/diagnostics/LabPane";
-import {
-  QUEUE_HEIGHT,
-  byUrgency,
-  cappedNote,
-  identityColumns,
-  nameColumn,
-  readLists,
-  waitColumn,
-  type PatientLookup,
-} from "@/components/diagnostics/queue";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { useQueuePatients } from "@/hooks/useQueuePatients";
-import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { useLiveRead, useNow } from "@/hooks/useWorklists";
+import { Link } from "@tanstack/react-router";
+import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { resultForSex } from "@/lib/sex-specific-labs";
 import { useActiveStaff, useFacility } from "@/lib/facility-context";
-import { formatCellTime, formatDateTime, formatElapsed } from "@/lib/format";
+import { useRolePermissions } from "@/hooks/useRolePermissions";
+import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
+import { InfoHint } from "@/components/ui/info-hint";
+import { cn } from "@/lib/utils";
+import { StatusBadge } from "@/components/common/StatusBadge";
+import { EmptyState } from "@/components/common/EmptyState";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { InlineError } from "@/components/common/InlineError";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { severityRowVariants } from "@/components/common/SeverityRow";
 import { labLoincFor } from "@/lib/lab-loinc-map";
 import {
   canSimulate,
@@ -37,204 +29,340 @@ import {
   simulateLab,
   type LabValue,
 } from "@/lib/lab-samples";
-import { defaultSpecimen, priorityOf } from "@/lib/order-basket";
-import { LAB_STATUSES } from "@/lib/order-status";
+import { LAB_STATUSES, labOrderState } from "@/lib/order-status";
 import { titleHead } from "@/lib/page-title";
 
-type Tab = "collect" | "process" | "verify" | "resulted" | "critical";
-const OPEN_LIMIT = 250;
-const DONE_LIMIT = 150;
+const OPEN_STATUSES = [...LAB_STATUSES.waiting, ...LAB_STATUSES.active];
 
-const orderedAt = (o: LabOrderRow) => o.created_at;
-const collectedAt = (o: LabOrderRow) => o.collected_at ?? o.created_at;
+export const Route = createFileRoute("/lab-board")({
+  head: titleHead("Laboratory"),
+  component: LabBoard,
+});
 
-/** Open orders longest wait first, so a capped list leaves out the newest; released ones latest first. */
-async function loadLab(facility: string) {
-  const orders = () =>
-    supabase.from("lab_orders").select("*", { count: "exact" }).eq("facility_name", facility);
-  const open = (statuses: readonly string[]) =>
-    orders()
-      .in("status", [...statuses])
-      .order("created_at")
-      .limit(OPEN_LIMIT);
-  const resulted = () => orders().in("status", [...LAB_STATUSES.resulted]);
-  const latest = (list: ReturnType<typeof resulted>) =>
-    list
-      .order("resulted_at", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: false, nullsFirst: false })
-      .limit(DONE_LIMIT);
-  const [waiting, active, done, critical] = await readLists<LabOrderRow>([
-    open(LAB_STATUSES.waiting),
-    open(LAB_STATUSES.active),
-    latest(resulted()),
-    latest(
-      resulted().or(
-        String.raw`result_value.ilike."%[CRITICAL]%",results_data.cs."[{\"flag\":\"CRITICAL\"}]"`,
-      ),
-    ),
-  ]);
-  return { waiting, active, done, critical };
+interface LabOrderRow {
+  id: string;
+  patient_mrn: string;
+  patient_name: string;
+  requested_by: string;
+  facility_name: string;
+  test_type: string;
+  loinc_code?: string | null;
+  loinc_display?: string | null;
+  clinical_condition: string | null;
+  status: string | null;
+  results_data: LabValue[] | null;
+  created_at: string | null;
+  result_value?: string | null;
+  collected_at?: string | null;
+  resulted_at?: string | null;
 }
 
-const testColumn: DataTableColumn<LabOrderRow> = {
-  id: "test",
-  header: "Test",
-  value: (o) => o.test_type,
-  // The LOINC code is in the pane; a search for it still finds the row.
-  text: (o) => [o.test_type, labLoincFor(o)?.code].filter(Boolean).join(" "),
-  cell: (o) => o.test_type,
-  hideable: false,
-  className: "font-semibold text-ink sm:min-w-36",
-};
-const orderedBy: DataTableColumn<LabOrderRow> = {
-  id: "by",
-  header: "Ordered by",
-  value: (o) => o.requested_by || "Not recorded",
-  className: "whitespace-nowrap",
-};
-
-function openColumns(
-  tab: "collect" | "process" | "verify",
-  patients: PatientLookup,
-  drafts: Record<string, LabDraft>,
-  now: number,
-): DataTableColumn<LabOrderRow>[] {
-  const sexOf = (o: LabOrderRow) => patients?.get(o.patient_mrn)?.gender;
-  const drafted = (o: LabOrderRow) =>
-    resultLine(resultComponents({ ...o, results_data: drafts[o.id]?.values }, sexOf(o)));
-  return [
-    tab === "collect"
-      ? waitColumn("Waiting", orderedAt, now, "Ordered")
-      : waitColumn("In process", collectedAt, now, "Collected or ordered"),
-    nameColumn<LabOrderRow>(patients),
-    testColumn,
-    tab === "verify"
-      ? {
-          id: "result",
-          header: "Result to verify",
-          value: drafted,
-          className: "min-w-48 font-semibold text-ink",
-        }
-      : tab === "process"
-        ? {
-            id: "progress",
-            header: "Result",
-            value: (o) =>
-              !canSimulate(o)
-                ? "Waits for the laboratory"
-                : drafts[o.id]?.values.some((v) => v.value)
-                  ? "Being entered"
-                  : "Not entered",
-          }
-        : {
-            id: "specimen",
-            header: "Specimen",
-            value: (o) => o.specimen || `${defaultSpecimen(o.test_type)}, usually`,
-            className: "whitespace-nowrap",
-          },
-    ...identityColumns<LabOrderRow>(patients),
-    orderedBy,
-  ];
+interface BoardPatient {
+  mrn: string;
+  name: string;
+  admission_time: string | null;
+  gender: string | null;
 }
 
-function resultedColumns(patients: PatientLookup, now: number): DataTableColumn<LabOrderRow>[] {
-  const components = (o: LabOrderRow) => resultComponents(o, patients?.get(o.patient_mrn)?.gender);
-  return [
-    {
-      id: "time",
-      header: "Resulted",
-      value: (o) => o.resulted_at,
-      text: (o) => formatDateTime(o.resulted_at, { empty: "Not recorded" }),
-      cell: (o) => (o.resulted_at ? formatCellTime(o.resulted_at, now) : "Not recorded"),
-      className: "whitespace-nowrap",
-    },
-    nameColumn<LabOrderRow>(patients),
-    testColumn,
-    {
-      id: "result",
-      header: "Result",
-      value: (o) => resultLine(components(o)),
-      cell: (o) => {
-        const c = components(o);
-        return (
-          <span
-            className={
-              hasCritical(c)
-                ? "font-bold text-critical"
-                : c.some((x) => x.flag)
-                  ? "font-semibold text-warning"
-                  : "text-ink"
-            }
-          >
-            {resultLine(c)}
-          </span>
-        );
-      },
-      className: "min-w-48",
-    },
-    {
-      id: "range",
-      header: "Reference",
-      value: (o) => {
-        const c = components(o);
-        return c.length === 1 ? c[0].ref || "Not given" : c.length ? "By component" : null;
-      },
-      className: "whitespace-nowrap",
-    },
-    ...identityColumns<LabOrderRow>(patients),
-    orderedBy,
-  ];
+interface FeedRow {
+  key: string;
+  timestamp: string | null;
+  patient_name: string;
+  patient_mrn: string;
+  test_type: string;
+  loinc: { code: string; display: string } | null;
+  result_value: string | null;
+  status: string;
+  physician: string;
+  hasCritical: boolean;
 }
 
-const EMPTY: Record<Tab, [title: string, description: string]> = {
-  collect: ["Nothing to collect", "Every ordered test has its specimen."],
-  process: ["Nothing in process", "No collected specimen waits for a result."],
-  verify: [
-    "Nothing to verify",
-    "A result entered here waits in this list until it is released. It is lost when the page is left.",
-  ],
-  resulted: ["No results yet", "No laboratory result has been released."],
-  critical: ["No critical results", "No released result is marked as critical."],
-};
+/** The LOINC code and name under a test, or a plain note when the test name has no code. */
+function LoincLine({ loinc }: { loinc: { code: string; display: string } | null }) {
+  return (
+    <div className="mt-0.5 text-[10px] text-slate-500">
+      {loinc ? (
+        <>
+          LOINC <span className="font-mono">{loinc.code}</span> · {loinc.display}
+        </>
+      ) : (
+        "No LOINC code for this test name"
+      )}
+    </div>
+  );
+}
 
 function LabBoard() {
   const { facility } = useFacility();
   const tech = useActiveStaff("Lab");
-  // The permission table calls the laboratory technician "CLT".
-  const { can } = useRolePermissions("CLT");
-  const now = useNow();
-  const [tab, setTab] = useState<Tab>("collect");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, LabDraft>>({});
-  const [busy, setBusy] = useState(false);
-  const { data, error, refresh } = useLiveRead(`lab:${facility}`, () => loadLab(facility), [
-    "lab_orders",
-  ]);
+  // DB target_role for laboratory tech is "CLT"
+  const { can, gate } = useRolePermissions("CLT");
+  const automationEnabled = useAutomationEnabled();
+  const [orders, setOrders] = useState<LabOrderRow[]>([]);
+  const [completedOrders, setCompletedOrders] = useState<LabOrderRow[]>([]);
+  const [boardPatients, setBoardPatients] = useState<BoardPatient[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState<Record<string, LabValue[]>>({});
+  const [processing, setProcessing] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<string | null>(null);
+  // Real, uncapped counts for the KPI ribbon — exact head counts against
+  // the full table, not the length of the capped 250/150-row feed arrays
+  // below (those arrays are deliberately truncated for render performance
+  // and would silently plateau the "Pending"/"Resulted" tiles once a
+  // facility's queue outgrows the cap).
+  const [pendingCount, setPendingCount] = useState(0);
+  const [resultedCount, setResultedCount] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const initialLoadRef = useRef(true);
 
-  const lists = useMemo(() => {
-    const active = [...(data?.active.rows ?? [])].sort(byUrgency(collectedAt));
-    return {
-      collect: [...(data?.waiting.rows ?? [])].sort(byUrgency(orderedAt)),
-      process: active.filter((o) => !drafts[o.id]?.ready),
-      verify: active.filter((o) => drafts[o.id]?.ready),
-      resulted: data?.done.rows ?? [],
-      critical: data?.critical.rows ?? [],
-    };
-  }, [data, drafts]);
-  const rows = lists[tab];
-  const patients = useQueuePatients(rows.map((o) => o.patient_mrn))?.patients;
-  // The first order of the list is open, and the next one when the open one leaves it.
-  const selected = rows.find((o) => o.id === selectedId) ?? rows[0];
-  const open = (to: Tab, id: string | null = null) => {
-    setTab(to);
-    setSelectedId(id);
+  const load = async () => {
+    if (initialLoadRef.current) setLoading(true);
+    const [
+      { data: labData, error: labError },
+      { data: completedData, error: completedError },
+      { data: patientData },
+      { count: pendingTotal },
+      { count: resultedTotal },
+    ] = await fetchWithTimeout(async () => {
+      const [labRes, completedRes, patientRes, pendingCountRes, resultedCountRes] =
+        await Promise.all([
+          supabase
+            .from("lab_orders")
+            .select("*")
+            .eq("facility_name", facility)
+            .in("status", OPEN_STATUSES)
+            .order("created_at", { ascending: false })
+            .limit(250),
+          supabase
+            .from("lab_orders")
+            .select("*")
+            .eq("facility_name", facility)
+            .in("status", [...LAB_STATUSES.resulted])
+            .order("resulted_at", { ascending: false, nullsFirst: false })
+            .order("created_at", { ascending: false, nullsFirst: false })
+            .limit(150),
+          supabase
+            .from("patients")
+            .select("mrn, first_name, last_name, name, admission_time, gender")
+            .eq("facility_name", facility)
+            .eq("status", "Admitted")
+            .order("admission_time", { ascending: false })
+            .limit(25),
+          supabase
+            .from("lab_orders")
+            .select("id", { count: "exact", head: true })
+            .eq("facility_name", facility)
+            .in("status", OPEN_STATUSES),
+          supabase
+            .from("lab_orders")
+            .select("id", { count: "exact", head: true })
+            .eq("facility_name", facility)
+            .in("status", [...LAB_STATUSES.resulted]),
+        ]);
+      return [
+        { data: labRes.data, error: labRes.error },
+        { data: completedRes.data, error: completedRes.error },
+        { data: patientRes.data, error: patientRes.error },
+        { count: pendingCountRes.count, error: pendingCountRes.error },
+        { count: resultedCountRes.count, error: resultedCountRes.error },
+      ];
+    }, [
+      { data: null, error: DATABASE_TIMEOUT },
+      { data: null, error: DATABASE_TIMEOUT },
+      { data: null, error: DATABASE_TIMEOUT },
+      { count: null, error: DATABASE_TIMEOUT },
+      { count: null, error: DATABASE_TIMEOUT },
+    ]);
+    const failed = labError ?? completedError;
+    setLoadError(failed ? `Could not load the lab orders: ${failed.message}.` : null);
+    if (failed) {
+      setLoading(false);
+      return;
+    }
+    setOrders((labData as LabOrderRow[]) ?? []);
+    setCompletedOrders((completedData as LabOrderRow[]) ?? []);
+    setPendingCount(pendingTotal ?? 0);
+    setResultedCount(resultedTotal ?? 0);
+    const rows =
+      (patientData as Array<{
+        mrn: string | null;
+        first_name: string | null;
+        last_name: string | null;
+        name: string | null;
+        admission_time: string | null;
+        gender: string | null;
+      }> | null) ?? [];
+    setBoardPatients(
+      rows
+        .filter((p): p is typeof p & { mrn: string } => !!p.mrn)
+        .map((p) => ({
+          mrn: p.mrn,
+          name: (p.name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")) || "Unknown",
+          admission_time: p.admission_time,
+          gender: p.gender,
+        })),
+    );
+    setLoading(false);
+    initialLoadRef.current = false;
   };
-  const keep = (id: string, draft: LabDraft | null) =>
-    setDrafts(({ [id]: _, ...rest }) => (draft ? { ...rest, [id]: draft } : rest));
 
-  // The specimen is taken: the order moves to Processing, and only then can it be resulted. A collection time that is
+  useEffect(() => {
+    load();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLoad = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void load();
+      }, 300);
+    };
+    // Subscribe to live changes so the board re-renders the moment a lab is
+    // ordered, collected, or resulted from anywhere in the system.
+    const channel = supabase
+      .channel(`lab-board-${facility}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "lab_orders" },
+        (payload) => {
+          // Instant optimistic prepend so newly-generated orders (e.g. from
+          // backend SQL triggers) appear immediately without waiting for the
+          // full refetch below.
+          const row = payload.new as LabOrderRow | undefined;
+          if (row && row.facility_name === facility) {
+            setOrders((prev) => (prev.some((o) => o.id === row.id) ? prev : [row, ...prev]));
+          }
+        },
+      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "lab_orders" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "patients" }, scheduleLoad)
+      .subscribe();
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [facility]);
+
+  // All lab rows for the active facility, drawn from the live global state.
+  const visible = useMemo(
+    () => orders.filter((o) => o.facility_name === facility),
+    [orders, facility],
+  );
+  const tsOf = (o: LabOrderRow) => (o.created_at ? new Date(o.created_at).getTime() : 0);
+  // Pending queue — every in-flight status (Ordered → Processing →
+  // Pending only). The instant a row flips to Reported/Resulted the
+  // realtime channel re-loads and it is evicted from this panel and
+  // pushed into the "Recent Completed Labs Feed" below.
+  const pending = useMemo(
+    () =>
+      visible
+        .filter((o) => ["waiting", "active"].includes(labOrderState(o.status) ?? ""))
+        .sort((a, b) => tsOf(b) - tsOf(a))
+        .slice(0, 25),
+    [visible],
+  );
+  // For each patient currently on the Nursing Board, surface their exact
+  // resulted labs — mirroring the patient chart's Recent Labs widget.
+  // Real lab_orders rows win; otherwise fall back to the same deterministic
+  // per-MRN panel the chart uses (e.g. Patricia Smith → BUN + Urine SG).
+  const recentResulted: FeedRow[] = useMemo(() => {
+    const rows: FeedRow[] = [];
+    for (const o of completedOrders) {
+      if (o.facility_name !== facility) continue;
+      if (labOrderState(o.status) !== "resulted") continue;
+      // Critical-flagged results deserve the same loud severity treatment
+      // here that the pending queue above already gives them — check the
+      // structured results_data first, and fall back to scanning the
+      // plain-text result_value summary for rows (e.g. ones finalized by
+      // the auto-finalize sweep) that only have the string.
+      const hasCritical =
+        (Array.isArray(o.results_data) && o.results_data.some((r) => r.flag === "CRITICAL")) ||
+        (typeof o.result_value === "string" && o.result_value.includes("[CRITICAL]"));
+      rows.push({
+        key: o.id,
+        timestamp: o.resulted_at ?? o.collected_at ?? o.created_at,
+        patient_name: o.patient_name || "Unknown",
+        patient_mrn: o.patient_mrn,
+        test_type: o.test_type,
+        loinc: labLoincFor(o),
+        result_value:
+          o.result_value ??
+          (Array.isArray(o.results_data) && o.results_data.length > 0
+            ? (() => {
+                const r = o.results_data[0];
+                return `${r.test}: ${r.value} ${r.unit}${r.flag && r.flag !== "NORMAL" ? ` [${r.flag}]` : ""}`;
+              })()
+            : null),
+        status: "Reported",
+        physician: o.requested_by || "Not recorded",
+        hasCritical,
+      });
+    }
+
+    rows.sort((a, b) => {
+      const ta = a.timestamp ? new Date(a.timestamp).getTime() : 0;
+      const tb = b.timestamp ? new Date(b.timestamp).getTime() : 0;
+      return tb - ta;
+    });
+    return rows.slice(0, 150);
+  }, [completedOrders, facility]);
+
+  const feedColumns = useMemo((): DataTableColumn<FeedRow>[] => {
+    const genderOf = new Map(boardPatients.map((p) => [p.mrn, p.gender]));
+    const resultOf = (o: FeedRow) =>
+      o.result_value && resultForSex(o.test_type, o.result_value, genderOf.get(o.patient_mrn));
+    return [
+      {
+        id: "time",
+        header: "Timestamp",
+        value: (o) => o.timestamp,
+        text: (o) => formatDateTime(o.timestamp, { seconds: true, empty: "Just now" }),
+        cell: (o) => formatDateTime(o.timestamp, { seconds: true, empty: "Just now" }),
+        className: "whitespace-nowrap",
+      },
+      {
+        id: "patient",
+        header: "Patient",
+        value: (o) => o.patient_name,
+        hideable: false,
+        className: "font-medium text-ink",
+      },
+      {
+        id: "mrn",
+        header: "MRN",
+        value: (o) => o.patient_mrn,
+        hideable: false,
+        className: "whitespace-nowrap font-mono",
+      },
+      {
+        id: "test",
+        header: "Test",
+        value: (o) => o.test_type,
+        text: (o) => [o.test_type, resultOf(o)].filter(Boolean).join(" — "),
+        cell: (o) => (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-ink">{o.test_type ?? "Unknown"}</span>
+              {o.hasCritical && <StatusBadge status="critical" label="CRITICAL" />}
+            </div>
+            <LoincLine loinc={o.loinc} />
+            {o.result_value && <div className="mt-0.5 text-xs text-ink-3">{resultOf(o)}</div>}
+          </>
+        ),
+      },
+      {
+        id: "status",
+        header: "Status",
+        value: (o) => o.status,
+        cell: (o) => <StatusBadge status="success" label={o.status ?? "Reported"} />,
+      },
+      { id: "physician", header: "Physician", value: (o) => o.physician },
+    ];
+  }, [boardPatients]);
+
+  // The specimen is taken: the order moves to Processing, and only then can it be run. A collection time that is
   // already on the order (automation stamps it before the status) is kept.
   const collect = async (order: LabOrderRow) => {
+    setProcessing(order.id);
     const move = (row: { collected_at?: string }) =>
       supabase
         .from("lab_orders")
@@ -245,198 +373,372 @@ function LabBoard() {
       .is("collected_at", null)
       .select("id");
     if (!error && !data?.length) ({ data, error } = await move({}).select("id"));
+    setProcessing(null);
     if (error) toast.error("Could not record the collection", { description: error.message });
     else if (!data?.length)
       toast.error("This order was changed by someone else", {
         description: "Nothing was written. The list has been read again.",
       });
-    else toast.success(`Specimen collected: ${order.test_type}`);
-    await refresh();
+    else toast.success(`Specimen collected for ${order.test_type}.`);
+    await load();
   };
 
-  const simulate = async (order: LabOrderRow) => {
-    const { data: patient } = await supabase
-      .from("patients")
-      .select("gender, diagnosis")
-      .eq("mrn", order.patient_mrn)
-      .maybeSingle();
-    const values = simulateLab(order, {
-      diagnosis: order.clinical_condition || patient?.diagnosis,
-      sex: patient?.gender,
+  const runSample = async (order: LabOrderRow) => {
+    setProcessing(order.id);
+    await new Promise((r) => setTimeout(r, 900));
+    const { data: pt } = order.patient_mrn
+      ? await supabase
+          .from("patients")
+          .select("gender, diagnosis")
+          .eq("mrn", order.patient_mrn)
+          .maybeSingle()
+      : { data: null };
+    const results = simulateLab(order, {
+      diagnosis: order.clinical_condition || pt?.diagnosis,
+      sex: pt?.gender,
     });
-    if (!values) {
+    setProcessing(null);
+    if (!results) {
       toast.error(`${order.test_type} cannot be simulated`, {
-        description: "Nothing was entered.",
+        description: "Nothing was drafted.",
       });
       return;
     }
-    keep(order.id, { values, ready: true });
-    open("verify", order.id);
+    setDraft((d) => ({ ...d, [order.id]: results }));
+    toast.success("AI sample analysis complete — review and submit.");
   };
 
-  const release = async (order: LabOrderRow) => {
-    const entered = drafts[order.id]?.values;
-    const problem = releaseProblem(order, entered);
+  const submitReport = async (order: LabOrderRow) => {
+    const results = draft[order.id];
+    const problem = releaseProblem(order, results);
     if (problem) {
-      toast.error("The result cannot be released", { description: problem });
+      toast.error("The report cannot be released", { description: problem });
       return;
     }
-    const values = entered as LabValue[];
-    // sweep_stalled_clinical_orders() reports an order that has been in process too long by itself. Only an order that
-    // is still in process is written, and the number of rows tells which of the two came first. The collection time was
-    // recorded when the specimen was taken and is not written here.
-    const { data: written, error } = await supabase
-      .from("lab_orders")
-      .update({
-        status: "Reported",
-        results_data:
-          values as unknown as Database["public"]["Tables"]["lab_orders"]["Update"]["results_data"],
-        result_value: labSummary(values),
-        resulted_at: new Date().toISOString(),
-      })
-      .eq("id", order.id)
-      .in("status", [...LAB_STATUSES.active])
-      .select("id");
-    if (error) {
-      toast.error("The result was not released", { description: error.message });
-      return;
-    }
-    if (!written?.length) {
-      toast.error("Nothing was released", {
-        description:
-          "This order is no longer in process: it was resulted, cancelled or changed elsewhere.",
-      });
-      await refresh();
-      return;
-    }
-    keep(order.id, null);
-    const { error: unread } = await supabase
-      .from("patients")
-      .update({ unread_labs_alert: true })
-      .eq("mrn", order.patient_mrn);
-    if (unread)
-      toast.warning(`Result released: ${order.test_type}`, {
-        description: `The nursing board could not be marked, so tell the nurse. ${unread.message}`,
-      });
-    else
-      toast.success(`Result released: ${order.test_type}`, {
-        description: "It is on the chart, and marked as new on the nursing board.",
-      });
-    await refresh();
-  };
-
-  const act = async (work: () => Promise<void>) => {
-    setBusy(true);
+    setSubmitting(order.id);
     try {
-      await work();
+      // Guard against the stalled-order auto-finalize sweep
+      // (sweep_stalled_clinical_orders(), pg_cron) racing this manual
+      // submit: that DB function flips any lab_orders row stuck in
+      // "Processing" for >90s straight to "Reported" with its own
+      // simulated result. `.select("id")` lets us see how many rows the
+      // UPDATE actually touched: 0 means the row had already moved off
+      // "Processing" before this write landed, so we must not report
+      // success. The collection time was recorded when the specimen was
+      // taken and is not written here.
+      const { data: updatedRows, error: e1 } = await supabase
+        .from("lab_orders")
+        .update({
+          status: "Reported",
+          // LabValue[] is plain JSON-shaped data; TS's structural check for
+          // the recursive `Json` type doesn't match interfaces 1:1, so this
+          // goes through `unknown` rather than loosening the field to `any`.
+          results_data:
+            results as unknown as Database["public"]["Tables"]["lab_orders"]["Update"]["results_data"],
+          result_value: labSummary(results),
+          resulted_at: new Date().toISOString(),
+        })
+        .eq("id", order.id)
+        .in("status", [...LAB_STATUSES.active])
+        .select("id");
+      if (e1) throw e1;
+      if (!updatedRows || updatedRows.length === 0) {
+        toast.error("Nothing was released", {
+          description:
+            "This order is no longer in processing: it was resulted, cancelled or changed elsewhere. Your draft is kept while the order is open.",
+        });
+        await load();
+        return;
+      }
+      const { error: e2 } = await supabase
+        .from("patients")
+        .update({ unread_labs_alert: true })
+        .eq("mrn", order.patient_mrn);
+      if (e2) throw e2;
+      toast.success("Official report posted — RN notified.");
+      setDraft((d) => {
+        const { [order.id]: _, ...rest } = d;
+        return rest;
+      });
+      await load();
     } catch (e) {
-      toast.error("That did not work", { description: e instanceof Error ? e.message : undefined });
+      toast.error("Failed to submit report", {
+        description: e instanceof Error ? e.message : undefined,
+      });
     } finally {
-      setBusy(false);
+      setSubmitting(null);
     }
   };
 
-  const done = tab === "resulted" || tab === "critical";
-  const oldest = rows.reduce(
-    (t, o) => Math.min(t, Date.parse(orderedAt(o) ?? "") || Infinity),
-    Infinity,
-  );
-  const note = done
-    ? cappedNote(tab === "resulted" ? data?.done : data?.critical, "Latest")
-    : [
-        cappedNote(tab === "collect" ? data?.waiting : data?.active, "Longest waiting"),
-        isFinite(oldest) && `Oldest order ${formatElapsed(oldest, now)}`,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-  const [title, description] = EMPTY[tab];
+  // Until a read has succeeded, "0 pending" would be a guess.
+  const countsKnown = !loading && !(loadError && orders.length === 0);
+
   return (
-    <main className="min-h-screen bg-background">
-      <BoardHeader title="Laboratory" subtitle={`On duty: ${tech.name}`} />
-      <WorkQueue
-        label="Laboratory orders"
-        tabs={[
-          { id: "collect", label: "To collect", count: data ? data.waiting.total : null },
-          {
-            id: "process",
-            label: "In process",
-            count: data ? data.active.total - lists.verify.length : null,
-          },
-          { id: "verify", label: "To verify", count: data ? lists.verify.length : null },
-          { id: "resulted", label: "Resulted", count: data ? data.done.total : null },
-          { id: "critical", label: "Critical", count: data ? data.critical.total : null },
-        ]}
-        tab={tab}
-        onTab={(id) => open(id as Tab)}
-        note={note}
-        detailLabel={selected ? `Order: ${selected.test_type}` : "Order"}
-        detail={
-          selected && (
-            <LabPane
-              key={selected.id}
-              order={selected}
-              patient={patients?.get(selected.patient_mrn)}
-              draft={drafts[selected.id]}
-              others={lists.collect.filter(
-                (o) => o.patient_mrn === selected.patient_mrn && o.id !== selected.id,
-              )}
-              now={now}
-              busy={busy}
-              can={{ run: can("btn_run_lab_sample"), release: can("btn_submit_report") }}
-              onCollect={() => void act(() => collect(selected))}
-              onSimulate={() => void act(() => simulate(selected))}
-              onRelease={() => void act(() => release(selected))}
-              onDraft={(draft) => {
-                keep(selected.id, draft);
-                if (draft.ready !== (tab === "verify"))
-                  open(draft.ready ? "verify" : "process", selected.id);
-              }}
-            />
-          )
+    <main className="min-h-screen bg-slate-50">
+      <BoardHeader
+        title="Laboratory"
+        subtitle={
+          countsKnown
+            ? `On duty: ${tech.name} · ${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
+            : `On duty: ${tech.name} · ${tech.ward}`
         }
-      >
-        <DataTable
-          key={tab}
-          id={`lab-${tab}`}
-          label={
-            {
-              collect: "Specimens to collect",
-              process: "Tests in process",
-              verify: "Results to verify",
-              resulted: "Released results",
-              critical: "Critical results",
-            }[tab]
-          }
-          columns={
-            tab === "resulted" || tab === "critical"
-              ? resultedColumns(patients, now)
-              : openColumns(tab, patients, drafts, now)
-          }
-          rows={rows}
-          rowKey={(o) => o.id}
-          loading={!data && !error}
-          error={error ? `Could not load the laboratory orders: ${error}` : null}
-          onRetry={() => void refresh()}
-          filter="Find patient, MRN or test"
-          csvName={`laboratory-${tab}`}
-          onRowActivate={(o) => setSelectedId(o.id)}
-          selectedKey={selected?.id}
-          severity={(o) => {
-            const result = done ? o : { ...o, results_data: drafts[o.id]?.values };
-            const alarming = tab === "verify" || done ? resultComponents(result, null) : [];
-            return hasCritical(alarming) || (!done && priorityOf(o.priority) === "STAT")
-              ? "critical"
-              : "none";
-          }}
-          scrollClassName={QUEUE_HEIGHT}
-          empty={<EmptyState title={title} description={description} />}
-        />
-      </WorkQueue>
+      />
+      <ModuleRibbon
+        module="LAB"
+        context={`${facility} · Central Lab`}
+        stats={[
+          {
+            label: "Pending",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {pendingCount}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? (pendingCount > 0 ? "warn" : "good") : "default",
+          },
+          {
+            label: "Resulted",
+            value: (
+              <LoadingValue loading={loading} failed={!countsKnown}>
+                {resultedCount}
+              </LoadingValue>
+            ),
+            tone: countsKnown ? "good" : "default",
+          },
+          { label: "Tech on duty", value: tech.name },
+          {
+            label: "Mode",
+            value:
+              automationEnabled === null
+                ? "Checking"
+                : automationEnabled
+                  ? "Auto-Result"
+                  : "Manual Approval",
+          },
+        ]}
+      />
+      {automationEnabled === false && (
+        <div className="mx-6 mt-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          <span className="font-bold uppercase tracking-wider">Manual Approval Mode</span> — AI
+          engines are OFF. Lab specimens will NOT auto-process. A tech must manually collect, run,
+          and result every order below.
+        </div>
+      )}
+      <section className="max-w-[1400px] mx-auto px-6 py-8 space-y-8">
+        <div>
+          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+            <SectionHeader
+              icon={<FlaskConical className="h-3.5 w-3.5" />}
+              title={`Pending Lab Requests — ${facility}`}
+              subtitle="Ring-fenced queue · Live"
+              right={
+                <span className="font-mono">
+                  <LoadingValue loading={loading} failed={!countsKnown}>
+                    {pending.length}
+                  </LoadingValue>{" "}
+                  OPEN
+                  {pendingCount > pending.length && ` (+${pendingCount - pending.length} more)`}
+                </span>
+              }
+            />
+            {loading ? (
+              <div className="p-4">
+                <TableSkeleton rows={4} columns={3} />
+              </div>
+            ) : !countsKnown ? (
+              <div className="p-4">
+                <InlineError message={loadError!} onRetry={load} />
+              </div>
+            ) : pending.length === 0 ? (
+              <EmptyState description={`Queue clear — no pending lab orders for ${facility}.`} />
+            ) : (
+              <ul className="divide-y divide-slate-200">
+                {pending.map((o) => {
+                  const results = draft[o.id];
+                  const isWaiting = labOrderState(o.status) === "waiting";
+                  const hasCritical = (results ?? []).some((r) => r.flag === "CRITICAL");
+                  return (
+                    <li
+                      key={o.id}
+                      className={cn(
+                        "p-5",
+                        severityRowVariants({ severity: hasCritical ? "critical" : "none" }),
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">
+                            {o.patient_name}{" "}
+                            <span className="text-xs font-normal text-slate-500">
+                              · {o.patient_mrn}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-600">
+                            <span className="font-medium text-navy-ink">{o.test_type}</span>
+                            {o.clinical_condition && <> · Dx: {o.clinical_condition}</>}
+                          </div>
+                          <LoincLine loinc={labLoincFor(o)} />
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            Requested by {o.requested_by || "Not recorded"} ·{" "}
+                            {formatDateTime(o.created_at)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {(() => {
+                            const waiting = labOrderState(o.status) === "waiting";
+                            return (
+                              <StatusBadge
+                                status={waiting ? "info" : "warning"}
+                                label={waiting ? "Ordered" : "Processing"}
+                              />
+                            );
+                          })()}
+                          {isWaiting && (
+                            <button
+                              {...gate("btn_run_lab_sample", () => collect(o))}
+                              disabled={processing === o.id || !can("btn_run_lab_sample")}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                            >
+                              {processing === o.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <TestTube className="h-3.5 w-3.5" />
+                              )}
+                              Collect specimen
+                            </button>
+                          )}
+                          {!results && !isWaiting && !canSimulate(o) && (
+                            <span className="text-xs text-slate-600">
+                              This test cannot be simulated here. It stays open until the laboratory
+                              reports it.
+                            </span>
+                          )}
+                          {!results && !isWaiting && canSimulate(o) && (
+                            <button
+                              {...gate("btn_run_lab_sample", () => runSample(o))}
+                              disabled={processing === o.id || !can("btn_run_lab_sample")}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                            >
+                              {processing === o.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5" />
+                              )}
+                              {processing === o.id ? "Analyzing…" : "⚙️ Run Sample (AI Autogen)"}
+                            </button>
+                          )}
+                          {results && !isWaiting && (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                {...gate("btn_submit_report", () => submitReport(o))}
+                                disabled={submitting === o.id || !can("btn_submit_report")}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 disabled:opacity-60 disabled:cursor-not-allowed text-white px-3 h-9 text-xs font-semibold transition shadow-sm"
+                              >
+                                {submitting === o.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                {submitting === o.id ? "Posting…" : "Submit Official Report"}
+                              </button>
+                              <InfoHint text="Final, irreversible release: sets lab_orders.status = Reported, flags patients.unread_labs_alert = true, and makes results visible in the patient chart. Draft edits are locked after submission." />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {results && (
+                        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                          <table className="w-full text-xs">
+                            <thead className="bg-slate-100 text-slate-600">
+                              <tr>
+                                <th className="text-left px-3 py-2 font-semibold">Test</th>
+                                <th className="text-left px-3 py-2 font-semibold">Value</th>
+                                <th className="text-left px-3 py-2 font-semibold">Range</th>
+                                <th className="text-left px-3 py-2 font-semibold">
+                                  <span className="inline-flex items-center gap-1">
+                                    Flag
+                                    <InfoHint text="H = above reference range · L = below reference range · CRITICAL = panic-level result requiring immediate clinical action · NORMAL = within range." />
+                                  </span>
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {results.map((r, i) => (
+                                <tr
+                                  key={i}
+                                  className={cn(
+                                    "border-t border-slate-200",
+                                    severityRowVariants({
+                                      severity: r.flag === "CRITICAL" ? "critical" : "none",
+                                    }),
+                                  )}
+                                >
+                                  <td className="px-3 py-2 font-medium text-slate-800">
+                                    {r.test}
+                                    <LoincLine loinc={labLoincFor({ test_type: r.test })} />
+                                  </td>
+                                  <td className="px-3 py-2 tabular-nums">
+                                    {r.value} {r.unit}
+                                  </td>
+                                  <td className="px-3 py-2 text-slate-500">{r.range}</td>
+                                  <td className="px-3 py-2">
+                                    <StatusBadge
+                                      status={
+                                        r.flag === "CRITICAL"
+                                          ? "critical"
+                                          : r.flag === "H" || r.flag === "L"
+                                            ? "warning"
+                                            : "success"
+                                      }
+                                      label={r.flag}
+                                    />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="rounded-sm border border-slate-300 bg-white overflow-hidden shadow-sm">
+            <SectionHeader
+              tone="teal"
+              icon={<span>🗄️</span>}
+              title={`Recent Completed Labs Feed — ${facility}`}
+              subtitle={`Auto-Updating · Newest first · ${recentResulted.length} entries${resultedCount > recentResulted.length ? ` (+${resultedCount - recentResulted.length} more)` : ""}`}
+              right={<span className="font-mono">LIVE</span>}
+            />
+            <DataTable
+              id="lab-completed"
+              label="Recent completed labs"
+              columns={feedColumns}
+              rows={recentResulted}
+              rowKey={(o) => o.key}
+              severity={(o) => (o.hasCritical ? "critical" : "none")}
+              loading={loading}
+              error={loadError}
+              onRetry={load}
+              filter="Filter by patient, MRN, test…"
+              csvName="completed-labs"
+              empty={
+                <EmptyState
+                  className="border-0 rounded-none"
+                  description={`No completed labs yet for patients currently on the Nursing Board at ${facility}.`}
+                />
+              }
+            />
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
-
-export const Route = createFileRoute("/lab-board")({
-  head: titleHead("Laboratory"),
-  component: LabBoard,
-});

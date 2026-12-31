@@ -1,8 +1,15 @@
 import { useState } from "react";
 import { Menu, Search } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { NavDrawer } from "./NavDrawer";
+import { NavSections } from "./NavRail";
 import { moduleLink, useShell } from "./shell-context";
 
 const CELL =
@@ -10,7 +17,7 @@ const CELL =
 
 /** Phone navigation: the role's first pages, search, and a drawer with everything the rail holds. */
 export function MobileNav() {
-  const { own, active, setPaletteOpen } = useShell();
+  const { role, own, active, setPaletteOpen } = useShell();
   const [open, setOpen] = useState(false);
   return (
     <nav
@@ -37,16 +44,20 @@ export function MobileNav() {
         <Search className="h-5 w-5" aria-hidden />
         Search
       </button>
-      <NavDrawer
-        open={open}
-        onOpenChange={setOpen}
-        trigger={
-          <button type="button" className={CELL}>
-            <Menu className="h-5 w-5" aria-hidden />
-            Menu
-          </button>
-        }
-      />
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger className={CELL}>
+          <Menu className="h-5 w-5" aria-hidden />
+          Menu
+        </SheetTrigger>
+        <SheetContent
+          side="left"
+          className="w-[min(320px,85vw)] overflow-y-auto p-2 pt-[calc(var(--sim-strip-h)+0.75rem)] [&>button]:top-[calc(var(--sim-strip-h)+0.75rem)]"
+        >
+          <SheetTitle className="px-3 text-base">SPEHR</SheetTitle>
+          <SheetDescription className="sr-only">Pages for {role.label}</SheetDescription>
+          <NavSections onNavigate={() => setOpen(false)} />
+        </SheetContent>
+      </Sheet>
     </nav>
   );
 }

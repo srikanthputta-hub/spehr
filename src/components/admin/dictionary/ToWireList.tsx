@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { btnNeutral } from "@/components/admin/dictionary/packet-ui";
 import { closeAuditFinding, evidenceLine, type AuditFinding } from "@/lib/value-set-audit";
 import {
   BoardSection,
   EmptyNote,
   ShowMore,
-  rowCls,
   useLimited,
 } from "@/components/admin/dictionary/board-ui";
 
@@ -16,10 +14,7 @@ const GROUPS: Array<{ kind: string; label: string }> = [
   { kind: "unbound_matches_data", label: "Sets nothing uses yet" },
   { kind: "inert_binding", label: "Bound, but never matches" },
   { kind: "subset_duplicate", label: "Duplicates" },
-  { kind: "other", label: "Other" },
 ];
-/** The group of a finding: one of a kind this list does not know is still listed. */
-const groupOf = (f: AuditFinding) => (GROUPS.some((g) => g.kind === f.kind) ? f.kind : "other");
 
 /**
  * What stands between a published value set and being used. Kept current by the Auto Terminologist's usage audit;
@@ -61,9 +56,10 @@ export function ToWireList({
       count={rows === null ? null : rows.length}
       title="To wire"
       hint="What stands between a published set and being used. Kept current by the Auto Terminologist."
+      tone="sky"
     >
       {problem && (
-        <p role="alert" className="px-3 py-2 text-sm text-critical" data-testid="to-wire-error">
+        <p role="alert" className="py-2 text-sm text-red-700" data-testid="to-wire-error">
           {problem}
         </p>
       )}
@@ -72,30 +68,36 @@ export function ToWireList({
         <EmptyNote testId="to-wire-empty">Every published value set is in use.</EmptyNote>
       )}
       {GROUPS.map((g) => {
-        const inGroup = shown.filter((f) => groupOf(f) === g.kind);
+        const inGroup = shown.filter((f) => f.kind === g.kind);
         if (inGroup.length === 0) return null;
         return (
-          <div key={g.kind}>
-            <h3 className="border-b border-line bg-surface-2 px-3 py-0.5 text-xs font-semibold text-ink-2">
+          <div key={g.kind} className="pt-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               {g.label}
             </h3>
-            <ul className="border-b border-line">
+            <ul className="mt-1 divide-y divide-slate-100">
               {inGroup.map((f) => (
-                <li key={f.id} data-testid="to-wire-row" className={rowCls}>
+                <li
+                  key={f.id}
+                  data-testid="to-wire-row"
+                  className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2"
+                >
                   <div className="min-w-[14rem] flex-1">
-                    <div className="break-words font-semibold text-ink">{f.headline}</div>
+                    <div className="break-words text-sm font-medium text-slate-900">
+                      {f.headline}
+                    </div>
                     {f.suggestedAction && (
-                      <div className="text-xs text-ink-2">Next: {f.suggestedAction}</div>
+                      <div className="text-xs text-slate-600">Next: {f.suggestedAction}</div>
                     )}
                     {(f.detail || evidenceLine(f.evidence)) && (
-                      <details className="mt-0.5 text-xs text-ink-2">
-                        <summary className="cursor-pointer select-none font-semibold text-teal">
+                      <details className="mt-0.5 text-xs text-slate-600">
+                        <summary className="cursor-pointer select-none font-semibold text-sky-700">
                           Why
                         </summary>
                         <div className="mt-1 space-y-0.5">
                           {f.detail && <p>{f.detail}</p>}
                           {evidenceLine(f.evidence) && <p>Matches: {evidenceLine(f.evidence)}</p>}
-                          <p className="text-ink-3">{f.source}</p>
+                          <p className="text-slate-500">{f.source}</p>
                         </div>
                       </details>
                     )}
@@ -105,7 +107,7 @@ export function ToWireList({
                     disabled={busy !== null}
                     data-testid="to-wire-dismiss"
                     onClick={() => void dismiss(f.id)}
-                    className={btnNeutral}
+                    className="rounded-md px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
                   >
                     {busy === f.id ? "Dismissing…" : "Dismiss"}
                   </button>

@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { BoardLists } from "./AuthoringBoard";
-import { EntryPage } from "./EntryPage";
+import { EntryPage } from "./PacketView";
 import { PacketKindChip } from "./packet-ui";
 import { normalizePacket, type VsacPacket } from "@/lib/vsac-packets";
 import { revisionPacket } from "@/lib/test-support/revision-packet";

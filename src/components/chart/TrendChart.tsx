@@ -22,7 +22,7 @@ export interface TrendPoint {
   marks?: { value: string; second: string };
 }
 
-const tick = { fontSize: 11, fill: "var(--ink-3)" } as const;
+const tick = { fontSize: 11, fill: "var(--muted-foreground)" } as const;
 const clock = (t: number) => formatTime(t).replace(" UTC", "");
 const day = (t: number) => new Date(t).getUTCDate();
 
@@ -86,7 +86,7 @@ export function TrendChart({
   return (
     <div>
       {names.length === 2 && (
-        <div className="flex gap-4 px-1 text-xs text-ink">
+        <div className="flex gap-4 px-1 text-[12px] text-foreground">
           {names.map((n, i) => (
             <span key={n} className="inline-flex items-center gap-1.5">
               <i
@@ -112,14 +112,14 @@ export function TrendChart({
                     key={i}
                     y1={r.lo ?? lo}
                     y2={r.hi ?? hi}
-                    fill="var(--ink-3)"
+                    fill="var(--muted-foreground)"
                     fillOpacity={0.14}
                     strokeOpacity={0}
                     ifOverflow="hidden"
                   />
                 ),
             )}
-            <CartesianGrid vertical={false} stroke="var(--line)" />
+            <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis
               dataKey="t"
               type="number"
@@ -146,13 +146,13 @@ export function TrendChart({
             />
             <Tooltip
               isAnimationActive={false}
-              cursor={{ stroke: "var(--ink-3)", strokeWidth: 1 }}
+              cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
               content={({ active, payload }) => {
                 const p = payload?.[0]?.payload as TrendPoint | undefined;
                 if (!active || !p) return null;
                 return (
-                  <div className="rounded-md border border-line-strong bg-surface px-2 py-1 text-xs text-ink">
-                    <div className="text-ink-2">{formatDateTime(p.t)}</div>
+                  <div className="rounded-md border border-border bg-popover px-2.5 py-1.5 text-[12px] text-popover-foreground shadow-md">
+                    <div className="text-muted-foreground">{formatDateTime(p.t)}</div>
                     <div className="font-semibold tabular-nums">
                       {p.second === undefined ? p.value : `${p.value}/${p.second}`} {unit}
                       {p.flag && ` ${p.flag}`}

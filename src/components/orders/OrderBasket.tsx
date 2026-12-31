@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowLeft, Loader2, PenLine } from "lucide-react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/common/InlineError";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { Button } from "@/components/ui/button";
 import { useActiveStaff } from "@/lib/facility-context";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -14,11 +14,10 @@ import {
   type SignOptions,
   type SignResult,
 } from "@/lib/order-basket";
-import type { OrderChart } from "@/lib/order-chart";
+import { isActive, type OrderChart } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
 import type { SearchHit } from "@/lib/order-search";
 import { cn } from "@/lib/utils";
-import { listNameOf } from "@/lib/patient-name";
 import {
   addLines,
   clearResults,
@@ -36,6 +35,7 @@ import {
 } from "./basket-store";
 import { ActiveOrders } from "./ActiveOrders";
 import { BasketLineCard, OrderDataLists, ReviewLine } from "./BasketLineCard";
+import { btnCls, primaryCls } from "./fields";
 import { OrderSearch } from "./OrderSearch";
 import { useFavorites } from "./useFavorites";
 
@@ -92,10 +92,12 @@ export function OrderBasket({
   const md = useActiveStaff("MD");
   const basket = useBasket(mrn);
   const { lines, chart, chartError, signing, results } = basket;
+  const [view, setView] = useState<"new" | "active">("new");
   const [reviewing, setReviewing] = useState(false);
   const favorites = useFavorites(md.name, signing);
   const searchRef = useRef<HTMLInputElement>(null);
   const wasReviewing = useRef(false);
+  const tabsId = useId();
   const reviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export function OrderBasket({
   }, [reviewing]);
 
   const problems = openProblems(basket);
+  const active = (chart?.orders ?? []).filter(isActive).length;
 
   const add = async (hit: SearchHit) => {
     const many = hit.type === "Panel" || hit.type === "Order set";
@@ -155,7 +158,7 @@ export function OrderBasket({
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || view !== "new") return;
     e.preventDefault();
     // Holding the keys must not carry on from the review into the signature.
     if (e.repeat) return;
@@ -175,55 +178,48 @@ export function OrderBasket({
     lines: lines.filter((l) => (l.group ?? "") === g),
   }));
 
-  const problemText = signing
-    ? `Signing: ${results.length} of ${lines.length}`
-    : problems.length === 0
-      ? reviewing
-        ? `Signing as ${md.name}`
-        : `${lines.length} ready to sign`
-      : reviewing
-        ? `${itemName(problems[0].item)}: ${lineProblems(problems[0], warningsOf(basket, problems[0]))[0]}`
-        : `${problems.length} of ${lines.length} not ready to sign`;
-  const signBar = lines.length > 0 && (
-    <footer
-      className={cn(
-        "sticky z-10 flex flex-wrap items-center gap-2 border-t border-line-strong bg-surface-3 px-2 py-1.5",
-        inDialog ? "-bottom-4 sm:-bottom-6" : "bottom-0",
-      )}
-    >
-      <div className="min-w-0 flex-1 basis-40 text-xs text-ink-2" aria-live="polite">
-        {problemText}
-      </div>
-      {reviewing && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={signing}
-          onClick={() => setReviewing(false)}
-        >
-          Back to edit
-        </Button>
-      )}
-      <Button
-        type="button"
-        size="sm"
-        title="Ctrl+Enter"
-        disabled={signing || (reviewing && problems.length > 0)}
-        onClick={reviewing ? () => void sign() : review}
-      >
-        {reviewing ? `Sign all (${lines.length})` : `Review and sign (${lines.length})`}
-      </Button>
-    </footer>
-  );
-
   return (
-    <div
-      onKeyDown={onKeyDown}
-      data-testid="order-basket"
-      className="@container min-w-0 space-y-2 text-sm text-ink"
-    >
+    <div onKeyDown={onKeyDown} data-testid="order-basket" className="min-w-0 space-y-3">
       <OrderDataLists />
+      {!reviewing && (
+        <div
+          role="tablist"
+          aria-label="Orders"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const next = view === "new" ? "active" : "new";
+            setView(next);
+            document.getElementById(`${tabsId}-${next}`)?.focus();
+          }}
+          className="flex gap-4 border-b border-slate-200"
+        >
+          {(
+            [
+              ["new", `New orders${lines.length ? ` (${lines.length})` : ""}`],
+              ["active", `Active orders${chart ? ` (${active})` : ""}`],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              id={`${tabsId}-${v}`}
+              tabIndex={view === v ? 0 : -1}
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={cn(
+                "-mb-px border-b-2 px-1 pb-1.5 text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                view === v
+                  ? "border-[#0c2340] text-slate-900"
+                  : "border-transparent text-slate-600 hover:text-slate-900",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {chartError && (
         <InlineError
           message={`${chartError} Duplicate orders cannot be checked until it is.`}
@@ -231,48 +227,43 @@ export function OrderBasket({
         />
       )}
 
-      {reviewing ? (
+      {view === "active" && !reviewing ? (
+        <ActiveOrders patient={patient} clinician={md.name} />
+      ) : reviewing ? (
         <div
           ref={reviewRef}
           tabIndex={-1}
           role="region"
-          aria-label={`Review ${lines.length} orders for ${listNameOf(patient.name)}`}
-          className="border border-line-strong focus:outline-none"
+          aria-label={`Review ${lines.length} orders for ${patient.name}`}
+          className="space-y-3 focus:outline-none"
         >
-          <h3 className="border-b border-line bg-surface-3 px-2 py-1 font-semibold">
-            Review {lines.length} order{lines.length === 1 ? "" : "s"} for{" "}
-            {listNameOf(patient.name)}
+          <h3 className="text-sm font-semibold text-slate-900">
+            Review {lines.length} order{lines.length === 1 ? "" : "s"} for {patient.name}
           </h3>
           <PatientFacts chart={chart} />
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-slate-200 rounded border border-slate-300">
             {lines.map((l) => (
               <ReviewLine key={l.id} {...lineProps(l)} />
             ))}
           </ul>
-          {signBar}
         </div>
       ) : (
-        // In a wide window the unsigned orders wait on the right; in a narrow pane they follow the search.
-        <div className="grid items-start gap-2 @3xl:grid-cols-[minmax(0,1fr)_400px] @3xl:grid-rows-[auto_1fr] @3xl:gap-3">
+        <>
+          <Results results={results} signing={signing} onClear={() => clearResults(mrn)} />
           <OrderSearch inputRef={searchRef} favorites={favorites} onAdd={(h) => void add(h)} />
-          <div className="min-w-0 space-y-2 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
-            <Results results={results} signing={signing} onClear={() => clearResults(mrn)} />
-            <section aria-label="Unsigned orders" className="@container border border-line-strong">
-              <h3 className="border-b border-line bg-surface-3 px-2 py-1 font-semibold">
-                Unsigned orders ({lines.length})
-              </h3>
-              {lines.length === 0 && (
-                <p className="px-2 py-1.5 text-ink-2">
-                  None. What you add waits here until you sign it.
-                </p>
-              )}
-              {groups.map((g) => (
-                <div key={g.name} className="border-b border-line last:border-0">
-                  {g.name && (
-                    <header className="flex flex-wrap items-center gap-x-2 border-b border-line bg-surface-2 px-2">
-                      <h4 className="min-w-0 flex-1 basis-40 py-0.5 text-xs font-semibold text-ink-2">
-                        {g.name}
-                      </h4>
+          {lines.length === 0 ? (
+            <p className="rounded border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
+              The basket is empty. Search above to add orders.
+            </p>
+          ) : (
+            groups.map((g) => (
+              <section key={g.name} className="rounded border border-slate-300">
+                {g.name && (
+                  <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5">
+                    <h3 className="min-w-0 truncate text-[12px] font-semibold text-slate-800">
+                      {g.name}
+                    </h3>
+                    <span className="flex shrink-0 items-center gap-1.5">
                       {g.lines.some((l) => l.item.kind !== "med") && (
                         <select
                           aria-label={`Priority of all of ${g.name}`}
@@ -283,18 +274,16 @@ export function OrderBasket({
                             for (const l of g.lines)
                               if (l.item.kind !== "med") updateItem(mrn, l.id, { priority });
                           }}
-                          className="h-6 rounded-md border border-input bg-surface px-1 text-xs"
+                          className={cn(btnCls, "py-0.5")}
                         >
-                          <option value="">Priority of all</option>
+                          <option value="">Set priority of all</option>
                           {PRIORITIES.map((p) => (
                             <option key={p}>{p}</option>
                           ))}
                         </select>
                       )}
-                      <Button
+                      <button
                         type="button"
-                        size="sm"
-                        variant="ghost"
                         disabled={signing}
                         onClick={() => {
                           removeLines(
@@ -303,31 +292,75 @@ export function OrderBasket({
                           );
                           searchRef.current?.focus();
                         }}
+                        className={cn(btnCls, "py-0.5")}
                       >
                         Remove all {g.lines.length}
-                      </Button>
-                    </header>
-                  )}
-                  <ul className="divide-y divide-line">
-                    {g.lines.map((l) => (
-                      <BasketLineCard
-                        key={l.id}
-                        {...lineProps(l)}
-                        favorites={favorites}
-                        onChange={(patch) => updateItem(mrn, l.id, patch)}
-                        onRemove={() => {
-                          removeLines(mrn, [l.id]);
-                          searchRef.current?.focus();
-                        }}
-                      />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              {signBar}
-            </section>
+                      </button>
+                    </span>
+                  </header>
+                )}
+                <ul className="divide-y divide-slate-200">
+                  {g.lines.map((l) => (
+                    <BasketLineCard
+                      key={l.id}
+                      {...lineProps(l)}
+                      favorites={favorites}
+                      onChange={(patch) => updateItem(mrn, l.id, patch)}
+                      onRemove={() => {
+                        removeLines(mrn, [l.id]);
+                        searchRef.current?.focus();
+                      }}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+        </>
+      )}
+
+      {view === "new" && lines.length > 0 && (
+        <div
+          className={cn(
+            "z-10 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white py-2.5",
+            inDialog && "sticky -bottom-4 -mb-4 sm:-bottom-6 sm:-mb-6",
+          )}
+        >
+          <div className="min-w-0 flex-1 basis-48 text-[12px] text-slate-700" aria-live="polite">
+            {signing
+              ? `Signing: ${results.length} of ${lines.length}`
+              : reviewing && problems.length > 0
+                ? `${itemName(problems[0].item)}: ${lineProblems(problems[0], warningsOf(basket, problems[0]))[0]}`
+                : problems.length > 0
+                  ? `${problems.length} of ${lines.length} not ready to sign`
+                  : reviewing
+                    ? `Signing as ${md.name}`
+                    : `${lines.length} ready to sign`}
           </div>
-          <ActiveOrders patient={patient} clinician={md.name} />
+          {reviewing && (
+            <button
+              type="button"
+              disabled={signing}
+              onClick={() => setReviewing(false)}
+              className={btnCls}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to edit
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={signing || (reviewing && problems.length > 0)}
+            onClick={reviewing ? () => void sign() : review}
+            className={primaryCls}
+          >
+            {signing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              reviewing && <PenLine className="h-3.5 w-3.5" />
+            )}
+            {reviewing ? `Sign all (${lines.length})` : `Review and sign (${lines.length})`}
+            <kbd className="font-sans text-[10px] font-normal opacity-80">Ctrl+Enter</kbd>
+          </button>
         </div>
       )}
     </div>
@@ -352,23 +385,25 @@ function PatientFacts({ chart }: { chart: OrderChart | null }) {
     ["Weight", "No measured weight stored for this patient", false],
   ] as const;
   return (
-    <div className="border-b border-line bg-surface-2 px-3 py-1.5">
-      <dl className="grid gap-x-6 gap-y-1 @lg:grid-cols-3">
+    <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-3">
         {facts.map(([label, value, alert]) => (
           <div key={label}>
-            <dt className="text-xs text-ink-3">{label}</dt>
-            <dd className={cn(alert && "font-semibold text-critical")}>{value}</dd>
+            <dt className="text-[11px] font-medium text-slate-600">{label}</dt>
+            <dd className={cn("text-[13px]", alert ? "font-bold text-red-800" : "text-slate-900")}>
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
-      <div className="mt-1">
-        <span className="text-xs text-ink-3">Active safety alerts: </span>
+      <div className="mt-2 border-t border-slate-200 pt-1.5 text-[12px]">
+        <span className="font-medium text-slate-600">Active safety alerts: </span>
         {!chart ? (
           "Not read"
         ) : chart.alerts.length === 0 ? (
           "None"
         ) : (
-          <ul className="mt-0.5 list-disc pl-4 font-semibold text-critical">
+          <ul className="mt-0.5 list-disc pl-4 text-red-900">
             {chart.alerts.map((a) => (
               <li key={a.id}>{a.text}</li>
             ))}
@@ -390,24 +425,28 @@ function Results({
 }) {
   if (results.length === 0 || signing) return null;
   return (
-    <section aria-label="Result of signing" className="border border-line">
-      <header className="flex items-center justify-between border-b border-line bg-surface-3 px-2">
-        <h3 className="font-semibold">Signed just now</h3>
-        <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+    <section aria-label="Result of signing" className="rounded border border-slate-300">
+      <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
+        <h3 className="text-[12px] font-semibold text-slate-800">Signed just now</h3>
+        <button type="button" onClick={onClear} className={cn(btnCls, "py-0.5")}>
           Clear
-        </Button>
+        </button>
       </header>
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-slate-200">
         {results.map((r) => (
-          <li key={r.lineId} data-testid="sign-result" className="flex items-start gap-2 px-2 py-1">
+          <li
+            key={r.lineId}
+            data-testid="sign-result"
+            className="flex items-start gap-2 px-3 py-1.5 text-[13px]"
+          >
             <StatusBadge
               status={OUTCOME[r.outcome].tone}
               label={OUTCOME[r.outcome].label}
               className="mt-0.5 w-[88px] shrink-0 justify-center"
             />
             <span className="min-w-0">
-              <strong className="font-semibold">{r.name}</strong> {r.detail}
-              {r.message && <span className="block text-xs text-ink-2">{r.message}</span>}
+              <b>{r.name}</b> <span className="text-slate-700">{r.detail}</span>
+              {r.message && <span className="block text-[12px] text-slate-800">{r.message}</span>}
             </span>
           </li>
         ))}

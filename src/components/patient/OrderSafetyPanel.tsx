@@ -1,14 +1,7 @@
-import { inputCls } from "@/components/orders/fields";
-import { alertText } from "@/lib/order-basket";
+import { AlertOctagon } from "lucide-react";
 import type { FireInput } from "@/lib/safety-alerts-engine";
 
 export type OrderSafety = { state: "checking" | "checked" | "failed"; alerts: FireInput[] };
-
-const KIND: Record<FireInput["kind"], string> = {
-  "Drug-Allergy": "allergy",
-  "Drug-Drug": "interaction",
-  "Clinical-Acuity": "clinical risk",
-};
 
 /** The interruptive alert at drug selection, and the reason needed to order past it. */
 export function OrderSafetyPanel({
@@ -21,32 +14,37 @@ export function OrderSafetyPanel({
   onReason: (v: string) => void;
 }) {
   if (safety.state === "checking")
-    return <p className="text-xs text-ink-3">Checking allergies and interactions…</p>;
+    return (
+      <p className="text-[11px] text-muted-foreground">Checking allergies and interactions…</p>
+    );
   if (safety.state === "failed")
     return (
-      <p role="alert" className="border-l-[3px] border-l-warning px-2 text-sm text-ink">
+      <p
+        role="alert"
+        className="rounded border border-warning/50 bg-warning-soft px-2 py-1.5 text-[11px] text-foreground"
+      >
         The allergy and interaction check could not run. Check the chart yourself; a conflicting
         order will still be held for review.
       </p>
     );
   if (safety.alerts.length === 0) return null;
   return (
-    <div
-      role="alert"
-      className="space-y-1 border-l-[3px] border-l-critical bg-critical-soft px-2 py-1 text-sm text-ink"
-    >
+    <div role="alert" className="space-y-1.5 rounded border-2 border-critical bg-critical-soft p-2">
       {safety.alerts.map((a) => (
-        <p key={a.ruleKey}>
-          <strong className="text-critical">Stop: {KIND[a.kind]}.</strong> {alertText(a.message)}
-          {a.drug_b ? ` (with ${a.drug_b})` : ""}
-        </p>
+        <div key={a.ruleKey} className="flex items-start gap-1.5 text-[12px] text-foreground">
+          <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-critical" />
+          <span>
+            <b className="uppercase">Stop · {a.kind}</b> {a.message}
+            {a.drug_b ? ` (with ${a.drug_b})` : ""}
+          </span>
+        </div>
       ))}
       <input
         value={reason}
         onChange={(e) => onReason(e.target.value)}
         aria-label="Override reason"
         placeholder="Reason to order anyway (required)"
-        className={inputCls}
+        className="w-full rounded border border-critical/50 bg-background text-foreground px-2 py-1 text-[12px]"
       />
     </div>
   );

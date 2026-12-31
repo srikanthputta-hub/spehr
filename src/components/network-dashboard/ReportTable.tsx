@@ -69,7 +69,7 @@ export function ReportTable({
     bars.map((c) => [c, Math.max(1, ...all.map((r) => Number(sortValue(r[c])) || 0))]),
   );
   const shown = (c: Cell) => (typeof c === "number" ? c.toLocaleString("en-US") : cellText(c));
-  const line = "border-b border-nd-line px-2 py-1 group-last:border-0";
+  const line = "border-b border-nd-line px-2.5 py-[5px] group-last:border-0";
 
   return (
     <CardFrame
@@ -77,7 +77,6 @@ export function ReportTable({
       sub={sub}
       tag={tag}
       className={className}
-      flush
       tools={
         <DownloadButton
           title={title}
@@ -87,7 +86,7 @@ export function ReportTable({
       }
     >
       {long && (
-        <div className="flex items-center gap-2 border-b border-nd-line px-2 py-1">
+        <div className="mb-2 flex items-center gap-2.5">
           <label className="relative min-w-0 max-w-[240px] flex-1">
             <span className="sr-only">Filter rows: {title}</span>
             <Search
@@ -99,7 +98,7 @@ export function ReportTable({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter rows"
-              className="h-7 w-full rounded border border-input bg-nd-card pl-7 pr-2 text-sm placeholder:text-nd-ink-2"
+              className="h-7 w-full rounded-md border border-nd-line-2 bg-nd-card pl-7 pr-2 text-xs placeholder:text-nd-ink-2"
             />
           </label>
           <span role="status" className="text-xs tabular-nums text-nd-ink-2">
@@ -113,7 +112,7 @@ export function ReportTable({
         role="region"
         aria-label={`${title}, table`}
       >
-        <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+        <table className="w-full border-separate border-spacing-0 text-[12.5px] tabular-nums">
           <caption className="sr-only">{title}, as a table</caption>
           <thead>
             <tr>
@@ -125,8 +124,8 @@ export function ReportTable({
                     key={h}
                     scope="col"
                     aria-sort={on ? (on.desc ? "descending" : "ascending") : undefined}
-                    className={`sticky top-0 border-b border-nd-line-2 bg-surface-2 px-2 py-1 align-bottom text-xs font-semibold text-nd-ink-2 ${
-                      c ? "z-10" : "left-0 z-20"
+                    className={`sticky top-0 border-b border-nd-line-2 bg-nd-card px-2.5 py-1.5 align-bottom text-xs font-medium text-nd-ink-2 ${
+                      c ? "z-10" : "left-0 z-20 !pl-0"
                     } ${c && !text[c] ? "text-right" : "text-left"}`}
                   >
                     {sortable ? (
@@ -138,7 +137,7 @@ export function ReportTable({
                         }
                         className={`rounded hover:text-nd-ink ${
                           c && !text[c] ? "text-right" : "text-left"
-                        } ${on ? "text-nd-ink" : ""}`}
+                        } ${on ? "font-semibold text-nd-ink" : ""}`}
                       >
                         {h.slice(0, h.lastIndexOf(" ") + 1)}
                         {/* the arrow never wraps to a line of its own */}
@@ -162,13 +161,13 @@ export function ReportTable({
             {order.map((i) => {
               const r = all[i];
               const { color, selected, onSelect } = row?.(i) ?? {};
-              const back = selected ? "bg-teal-soft" : "bg-nd-card group-hover:bg-nd-hover";
+              const back = selected ? "bg-nd-mark-soft" : "bg-nd-card group-hover:bg-nd-hover";
               const name = cell?.(i, 0) ?? shown(r[0]);
               return (
                 <tr key={i} className="group">
                   <th
                     scope="row"
-                    className={`${line} ${back} sticky left-0 z-[5] min-w-[104px] max-w-[300px] text-left font-semibold ${
+                    className={`${line} ${back} sticky left-0 z-[5] min-w-[104px] max-w-[300px] !pl-0 text-left font-medium ${
                       cellText(r[0]).length > 36 ? "" : "min-[640px]:whitespace-nowrap"
                     }`}
                   >
@@ -246,7 +245,7 @@ function Bar({ share, children }: { share: number; children: string }) {
 export function TableGrid({ columns = 2, children }: { columns?: 2 | 3; children: ReactNode }) {
   return (
     <div
-      className={`col-span-12 grid grid-cols-1 gap-2 ${
+      className={`col-span-12 grid grid-cols-1 gap-3 ${
         columns === 3
           ? "min-[1100px]:grid-cols-3"
           : "min-[1100px]:grid-cols-2 min-[1100px]:[&>:last-child:nth-child(odd)]:col-span-2"

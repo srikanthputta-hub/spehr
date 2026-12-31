@@ -66,12 +66,12 @@ const event = (over: Partial<TaskEvent> = {}): TaskEvent => ({
 });
 
 describe("due times", () => {
-  it("says Overdue in words, only once the time has passed", () => {
+  it("says OVERDUE in words, only once the time has passed", () => {
     expect(dueState(NOW, NOW)).toEqual({ overdue: false, label: "Due now" });
     expect(dueState(NOW + 12 * 60_000, NOW).label).toBe("Due in 12 min");
     expect(dueState(NOW - 65 * 60_000, NOW)).toEqual({
       overdue: true,
-      label: "Overdue by 1 h 05 min",
+      label: "OVERDUE by 1 h 05 min",
     });
   });
   it("counts criticals overdue after 30 minutes, and discharged patients apart", () => {
@@ -284,7 +284,7 @@ describe("handoff", () => {
       criticals: [{ text: "Troponin I 2.93 ng/mL", due: dueState(NOW - 60_000, NOW) }],
       pendingResults: ["BNP"],
     });
-    expect(s.recommendation[0]).toMatch(/critical result.*2\.93.*Overdue by 1 min/);
+    expect(s.recommendation[0]).toMatch(/critical result.*2\.93.*OVERDUE by 1 min/);
     expect(s.recommendation.at(-1)).toBe("Follow up pending: BNP");
     expect(buildSbar({ ...base, vitals: null }).recommendation).toEqual(["No open work recorded"]);
     expect(buildSbar({ ...base, vitals: null }).assessment[0]).toBe("Vital signs: no reading");
