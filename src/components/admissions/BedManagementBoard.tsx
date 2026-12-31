@@ -3,10 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
+import { readFailed } from "@/lib/read-error";
 import { loadPublishedValueSetsForConsumer } from "@/lib/value-set-registry";
 import { precautionsByMrn } from "@/lib/patient-codes";
 import { EmptyState } from "@/components/common/EmptyState";
 import { InlineError } from "@/components/common/InlineError";
+import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { InfoHint } from "@/components/ui/info-hint";
 import {
   Dialog,
@@ -119,7 +121,7 @@ export function BedManagementBoard({
       .order("room_number", { ascending: true })
       .order("bed_letter", { ascending: true });
     if (cancelled) return;
-    setError(failed ? `Could not load the beds: ${failed.message}.` : null);
+    setError(failed ? readFailed("The beds", failed) : null);
     if (failed) {
       // The beds already on screen stay.
       setLoading(false);
@@ -263,6 +265,16 @@ export function BedManagementBoard({
     return c;
   }, [beds]);
 
+  // Beds already on screen are still counted after a failed read; the message says that they may be out of date.
+  const count = (n: number) =>
+    loading ? (
+      "…"
+    ) : (
+      <LoadingValue loading={false} failed={!!error && beds.length === 0}>
+        {n}
+      </LoadingValue>
+    );
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogFullScreen>
@@ -277,22 +289,25 @@ export function BedManagementBoard({
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Available {counts.available}
+              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Available{" "}
+              {count(counts.available)}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-sky-400" /> Occupied {counts.occupied}
+              <span className="h-2 w-2 rounded-full bg-sky-400" /> Occupied {count(counts.occupied)}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-400" /> Cleaning {counts.cleaning}
+              <span className="h-2 w-2 rounded-full bg-amber-400" /> Cleaning{" "}
+              {count(counts.cleaning)}
               <InfoHint text="Phase 1 of the 3-phase turnover cycle (45 seconds). Terminal wipe-down of high-touch surfaces immediately after discharge before the bed can be disinfected." />
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-violet-400" /> Disinfecting{" "}
-              {counts.disinfecting}
+              {count(counts.disinfecting)}
               <InfoHint text="Phase 2 of the 3-phase turnover cycle (45 seconds). Hospital-grade disinfectant applied to the mattress, rails and equipment surfaces (extended protocol for isolation-precaution patients)." />
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-teal-400" /> Making Bed {counts.makingBed}
+              <span className="h-2 w-2 rounded-full bg-teal-400" /> Making Bed{" "}
+              {count(counts.makingBed)}
               <InfoHint text="Phase 3 of the 3-phase turnover cycle (45 seconds). Fresh linens, pillows and privacy curtain are set up. Bed auto-flips to Available when this phase completes." />
             </span>
             <DialogClose className="absolute right-4 top-3 md:right-6 inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/20 px-3 h-8 text-xs font-semibold">
@@ -303,7 +318,10 @@ export function BedManagementBoard({
         <div className="flex-1 overflow-auto bg-slate-100 p-4 md:p-6">
           {error && (
             <div className="mx-auto mb-4 max-w-[1400px]">
-              <InlineError message={error} onRetry={() => void load()} />
+              <InlineError
+                message={beds.length ? `${error} The beds below may be out of date.` : error}
+                onRetry={() => void load()}
+              />
             </div>
           )}
           {loading ? (

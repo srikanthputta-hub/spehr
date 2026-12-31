@@ -38,6 +38,8 @@ import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { titleHead } from "@/lib/page-title";
+import { readFailed, readFailureReason } from "@/lib/read-error";
+import { BedsNotReadError } from "@/hooks/useAIAutomation";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { utcDay, utcDayRange } from "@/lib/utc-day";
 
@@ -78,11 +80,15 @@ function AdmissionsBoard() {
   const { tab } = Route.useSearch();
   const navigate = Route.useNavigate();
   const setTab = (next: DeskTab | undefined) => void navigate({ search: { tab: next } });
-  const [bedCounts, setBedCounts] = useState({ available: 0, total: 0 });
+  // Null while loading, "failed" when the latest read failed.
+  const [bedCounts, setBedCounts] = useState<
+    { available: number; total: number } | "failed" | null
+  >(null);
   const tabRow = useCurrentTabInView<HTMLElement>(tab);
 
   useEffect(() => {
     let cancelled = false;
+    setBedCounts(null);
     const load = async () => {
       const { data } = await fetchWithTimeout(
         async () => {
@@ -92,9 +98,10 @@ function AdmissionsBoard() {
             .eq("facility_name", facility);
           return { data: res.data, error: res.error };
         },
-        { data: [] as Array<{ status: string | null }>, error: null },
+        { data: null, error: DATABASE_TIMEOUT },
       );
-      if (cancelled || !data) return;
+      if (cancelled) return;
+      if (!data) return setBedCounts("failed");
       const available = data.filter((b) => (b.status ?? "").toLowerCase() === "available").length;
       setBedCounts({ available, total: data.length });
     };
@@ -119,17 +126,20 @@ function AdmissionsBoard() {
   }, [facility]);
 
   const handleAdmit = async (input: AdmitInput): Promise<AdmitResult> => {
-    // Not while the beds are still being counted: admitPatient looks for a free bed itself.
-    if (bedCounts.total > 0 && bedCounts.available === 0) {
+    // Every refusal is shown in the dialog. A pop-up as well would cover its Admit button.
+    // Not while the beds are not counted: admitPatient looks for a free bed itself.
+    if (bedCounts && bedCounts !== "failed" && bedCounts.total > 0 && bedCounts.available === 0) {
       const error = `No empty beds: ${facility} is at full capacity (${bedCounts.total}/${bedCounts.total} occupied). Please direct the patient to the Patient Lounge until a bed is released.`;
-      toast.error("No empty beds available", { description: error });
       return { ok: false, error };
     }
-    const res = await admitPatient(facility, input);
-    if (!res.ok) {
-      toast.error("Could not admit patient", { description: res.error });
-      return res;
+    let res: AdmitResult;
+    try {
+      res = await admitPatient(facility, input);
+    } catch (e) {
+      if (e instanceof BedsNotReadError) return { ok: false, error: e.message };
+      throw e;
     }
+    if (!res.ok) return res;
     toast.success("Patient admitted", {
       description: `${res.patient?.first_name} ${res.patient?.last_name} · ${res.patient?.mrn}`,
     });
@@ -175,9 +185,13 @@ function AdmissionsBoard() {
             </div>
           </nav>
           <div className="hidden sm:inline-flex shrink-0 text-[11px] text-white/80 items-center gap-1">
-            {bedCounts.total
-              ? `${bedCounts.available} / ${bedCounts.total} beds open`
-              : "Counting beds"}
+            {bedCounts === null
+              ? "Counting beds"
+              : bedCounts === "failed"
+                ? "Beds could not be counted"
+                : bedCounts.total === 0
+                  ? "No beds set up"
+                  : `${bedCounts.available} / ${bedCounts.total} beds open`}
             <InfoHint
               text={`Beds where bed_management.status = "Available" at ${facility}. Beds in "Cleaning" or "Disinfecting" are not counted as open — they roll back to Available automatically when the cleaning cycle finishes.`}
             />
@@ -186,7 +200,7 @@ function AdmissionsBoard() {
       </div>
 
       <div className="max-w-[1448px] mx-auto px-4 py-4 space-y-4 md:px-6 md:py-6">
-        {!tab && <DeskHome facility={facility} onOpen={setTab} />}
+        {!tab && <DeskHome facility={facility} onOpen={setTab} onBeds={setBedCounts} />}
         {/* Keep roster mounted to preserve state and avoid remount flash on tab switch */}
         <div style={{ display: tab === "roster" ? "block" : "none" }}>
           <RosterTab facility={facility} />
@@ -328,7 +342,7 @@ function RosterTab({ facility }: { facility: string }) {
       },
       { data: null, error: DATABASE_TIMEOUT },
     );
-    setLoadError(error ? `Could not load the census: ${error.message}.` : null);
+    setLoadError(error ? readFailed("The census", error) : null);
     if (error) {
       setLoading(false);
       return;
@@ -351,6 +365,10 @@ function RosterTab({ facility }: { facility: string }) {
   };
 
   useEffect(() => {
+    // Another facility is another census: a failed read must not leave the previous one's patients under its name.
+    initialLoadRef.current = true;
+    setRows([]);
+    setLoadError(null);
     load();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleLoad = () => {
@@ -412,28 +430,34 @@ function RosterTab({ facility }: { facility: string }) {
           </button>
         </div>
       </div>
-      <DataTable
-        id="census"
-        label="Patient census"
-        // The first and last column line up with the card's heading.
-        className="[&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4 [&_th]:whitespace-nowrap"
-        columns={ROSTER_COLUMNS}
-        rows={filtered}
-        rowKey={(r) => r.mrn + r.status}
-        loading={loading}
-        error={loadError}
-        onRetry={load}
-        empty={
-          <EmptyState
-            className="border-0"
-            description={
-              rows.length === 0
-                ? "No patients on the census. New admissions appear here automatically."
-                : `No matches for “${query.trim()}”.`
-            }
-          />
-        }
-      />
+      {loadError && rows.length === 0 ? (
+        <div className="p-3">
+          <InlineError message={loadError} onRetry={load} />
+        </div>
+      ) : (
+        <DataTable
+          id="census"
+          label="Patient census"
+          // The first and last column line up with the card's heading.
+          className="[&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4 [&_th]:whitespace-nowrap"
+          columns={ROSTER_COLUMNS}
+          rows={filtered}
+          rowKey={(r) => r.mrn + r.status}
+          loading={loading}
+          error={loadError && `${loadError} The rows below may be out of date.`}
+          onRetry={load}
+          empty={
+            <EmptyState
+              className="border-0"
+              description={
+                rows.length === 0
+                  ? "No patients on the census. New admissions appear here automatically."
+                  : `No matches for “${query.trim()}”.`
+              }
+            />
+          }
+        />
+      )}
     </section>
   );
 }
@@ -565,13 +589,12 @@ function SchedulingTab({ facility }: { facility: string }) {
     ]);
     // Rows already on screen stay when a later read fails.
     if (upcomingRes.error)
-      setUpcomingError(`Could not load upcoming appointments: ${upcomingRes.error.message}.`);
+      setUpcomingError(readFailed("The upcoming appointments", upcomingRes.error));
     else {
       setUpcomingError(null);
       setUpcomingRows((upcomingRes.data ?? []) as AppointmentRow[]);
     }
-    if (historyRes.error)
-      setHistoryError(`Could not load appointment history: ${historyRes.error.message}.`);
+    if (historyRes.error) setHistoryError(readFailed("The appointment history", historyRes.error));
     else {
       setHistoryError(null);
       setHistoryRows((historyRes.data ?? []) as AppointmentRow[]);
@@ -581,6 +604,12 @@ function SchedulingTab({ facility }: { facility: string }) {
   };
 
   useEffect(() => {
+    // As for the census: no other facility's appointments after a failed read.
+    initialLoadRef.current = true;
+    setUpcomingRows([]);
+    setHistoryRows([]);
+    setUpcomingError(null);
+    setHistoryError(null);
     load();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleLoad = () => {
@@ -871,7 +900,10 @@ function AppointmentTable({
     <>
       {error && (
         <div className={rows.length > 0 ? "border-b border-slate-200 p-3" : "p-3"}>
-          <InlineError message={error} onRetry={onRetry} />
+          <InlineError
+            message={rows.length > 0 ? `${error} The rows below may be out of date.` : error}
+            onRetry={onRetry}
+          />
         </div>
       )}
       <div
@@ -1138,7 +1170,7 @@ function BookAppointmentModal({
       .limit(50);
     setLooking(false);
     if (error) {
-      toast.error("Auto-fill failed", { description: error.message });
+      toast.error("Auto-fill failed", { description: readFailureReason(error) });
       return;
     }
     const candidates = (data ?? []).filter((p) => p.mrn);
@@ -1190,7 +1222,7 @@ function BookAppointmentModal({
         .order("admission_time", { ascending: false, nullsFirst: false })
         .limit(8);
       if (cancelled) return;
-      if (error) toast.error("Patient search failed", { description: error.message });
+      if (error) toast.error("Patient search failed", { description: readFailureReason(error) });
       setPatientHits(error ? null : (data ?? []));
     }, 250);
     return () => {
