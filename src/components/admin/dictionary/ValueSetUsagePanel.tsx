@@ -59,27 +59,37 @@ export function ValueSetUsagePanel() {
   const sum = usageSummary(rows);
   return (
     <section className="space-y-2" data-testid="value-set-usage" aria-labelledby="usage-heading">
-      <h2 id="usage-heading" className="text-lg font-semibold text-navy-ink">
+      <h2 id="usage-heading" className="text-base font-semibold text-navy-ink">
         Value set usage{" "}
         <span className="text-sm font-normal text-slate-500">
           ({sum.inUse} in use, {sum.idle} idle of {sum.total})
         </span>
       </h2>
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-[12px]">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[560px] text-xs">
           <thead>
-            <tr className="text-left text-slate-500">
-              <th className="px-3 py-2 font-semibold">Value set</th>
-              <th className="px-3 py-2 font-semibold">Codes</th>
-              <th className="px-3 py-2 font-semibold">Used by</th>
+            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
+              <th className="py-2 pl-4 pr-3 font-semibold md:pl-5">Value set</th>
+              <th className="px-3 py-2 text-right font-semibold">Codes</th>
+              <th className="py-2 pl-6 pr-4 font-semibold md:pr-5">Used by</th>
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={3} className="px-4 py-6 text-center text-[13px] text-slate-500">
+                  No value set is published yet.
+                </td>
+              </tr>
+            )}
             {rows.map((r) => (
-              <tr key={r.id} className="border-t border-slate-100">
-                <td className="px-3 py-1.5 font-medium text-slate-800">{r.name}</td>
-                <td className="px-3 py-1.5 font-mono text-slate-600">{r.codeCount}</td>
-                <td className="px-3 py-1.5">
+              <tr
+                key={r.id}
+                className="border-t border-slate-100 first:border-t-0 hover:bg-slate-50"
+              >
+                <td className="py-2 pl-4 pr-3 font-medium text-slate-800 md:pl-5">{r.name}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-700">{r.codeCount}</td>
+                <td className="py-2 pl-6 pr-4 md:pr-5">
                   {r.inUse ? (
                     <span className="text-slate-700" title={r.consumers.join("\n")}>
                       {groupConsumers(r.consumers)
@@ -87,7 +97,7 @@ export function ValueSetUsagePanel() {
                         .join(", ")}
                     </span>
                   ) : (
-                    <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                    <span className="whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                       Idle — nothing reads it yet
                     </span>
                   )}

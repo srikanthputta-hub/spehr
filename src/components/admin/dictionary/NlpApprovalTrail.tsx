@@ -75,16 +75,16 @@ export default function NlpApprovalTrail() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold text-slate-900">
             <Sparkles className="h-4 w-4 text-indigo-600" /> NLP Approval Trail
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
               Last 150 · Approved
             </span>
             <InfoHint
               className="ml-1.5"
-              text="The 50 most recently approved audit rows across the 6-stream pipeline. Human approvals are tagged green; AI auto-approvals (after the 3-minute grace window elapses untouched) are tagged blue."
+              text="The 150 most recently approved audit rows across the 6-stream pipeline. Human approvals are tagged green; AI auto-approvals (after the 3-minute grace window elapses untouched) are tagged blue."
             />
           </h2>
         </div>
@@ -95,9 +95,10 @@ export default function NlpApprovalTrail() {
 
       <Input
         placeholder="Filter by MRN or text…"
+        aria-label="Filter by MRN or text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        className="max-w-md h-8 text-xs"
+        className="max-w-md bg-white md:text-[13px]"
       />
 
       {loading ? (

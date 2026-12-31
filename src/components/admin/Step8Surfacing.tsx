@@ -261,10 +261,10 @@ export function CdsOverridesFeed() {
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
-      <div className="flex items-center justify-between mb-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-orange-600" /> CDS Hook Decisions · Overrides &amp;
-          Rejections
+          <ShieldAlert className="h-4 w-4 shrink-0 text-orange-600" /> CDS Hook Decisions ·
+          Overrides &amp; Rejections
           <InfoHint
             className="ml-1.5"
             text="Historical record of every Safety Alert decision, manual or SLA auto-resolved, including the computed risk score, the auto-decision threshold, and the full rationale behind each Override or Reject."
@@ -301,7 +301,7 @@ export function CdsOverridesFeed() {
                 <button
                   type="button"
                   onClick={() => setExpandedId(isOpen ? null : r.id)}
-                  className="w-full grid grid-cols-12 gap-2 py-2 text-xs text-left cursor-pointer hover:bg-slate-50 rounded transition-colors items-center"
+                  className="grid w-full min-w-[980px] cursor-pointer grid-cols-12 items-center gap-2 rounded py-2 text-left text-xs transition-colors hover:bg-slate-50"
                   aria-expanded={isOpen}
                 >
                   <div className="col-span-2 font-mono text-[10px] text-slate-500 flex items-center gap-1">

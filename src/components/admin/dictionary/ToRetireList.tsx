@@ -76,9 +76,9 @@ export function ToRetireList({
             <li
               key={r.requestId}
               data-testid={`to-retire-row-${r.setId}`}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
             >
-              <div className="min-w-[14rem] flex-1">
+              <div className="min-w-0 basis-full space-y-0.5 sm:flex-1 sm:basis-0">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="break-words text-sm font-semibold text-slate-900">{r.name}</span>
                   <span className="text-xs text-slate-500">{daysAgo(r.proposedAt)}</span>

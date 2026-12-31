@@ -78,6 +78,10 @@ type ValueSet = {
   change_history?: Array<{ at: string; actor: string; change: string }> | null;
 };
 
+const BADGE =
+  "inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-4";
+const FIELD_LABEL = "mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+
 const STATUS_STYLES: Record<string, string> = {
   published: "bg-emerald-100 text-emerald-800 border-emerald-200",
   review: "bg-amber-100 text-amber-800 border-amber-200",
@@ -693,7 +697,7 @@ export function ValueSetLibrary() {
       value: (r) => r.name,
       // L14: the width cap and two-line clamp keep a long name from wrapping over five or six lines. The full name is
       // in the title.
-      className: "max-w-[260px] font-semibold text-ink",
+      className: "min-w-[180px] max-w-[300px] font-semibold text-ink",
       cell: (r) => (
         <>
           <span className="line-clamp-2 break-words" title={r.name}>
@@ -701,7 +705,7 @@ export function ValueSetLibrary() {
           </span>
           {r.steward && (
             <span
-              className="ml-1.5 inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 align-middle"
+              className="mt-0.5 block text-[11px] font-normal text-slate-500"
               title={
                 isSpehrLocalOid(r.oid)
                   ? "Steward of record — locally authored by spehr under its own self-assigned OID root, not sourced from VSAC"
@@ -718,19 +722,20 @@ export function ValueSetLibrary() {
       id: "oid",
       header: "OID / Identifier",
       value: (r) => r.oid,
-      className: "font-mono text-[11px]",
+      className: "whitespace-nowrap font-mono text-[11px]",
     },
-    { id: "vocabulary", header: "Vocabulary", value: (r) => r.vocabulary },
+    {
+      id: "vocabulary",
+      header: "Vocabulary",
+      value: (r) => r.vocabulary,
+      className: "min-w-[90px]",
+    },
     {
       id: "type",
       header: "Type",
       value: (r) => r.type,
       cell: (r) => (
-        <span
-          className={`inline-block px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${TYPE_STYLES[r.type] ?? ""}`}
-        >
-          {r.type}
-        </span>
+        <span className={`${BADGE} capitalize ${TYPE_STYLES[r.type] ?? ""}`}>{r.type}</span>
       ),
     },
     {
@@ -738,6 +743,7 @@ export function ValueSetLibrary() {
       header: "Codes",
       align: "right",
       value: (r) => (Array.isArray(r.codes) ? r.codes.length : 0),
+      className: "tabular-nums",
     },
     {
       id: "status",
@@ -760,6 +766,7 @@ export function ValueSetLibrary() {
       value: (r) => r.updated_at,
       text: (r) => formatDate(r.updated_at),
       cell: (r) => formatDate(r.updated_at),
+      className: "whitespace-nowrap tabular-nums",
     },
     {
       id: "actions",
@@ -771,14 +778,14 @@ export function ValueSetLibrary() {
             (r.fhir_published_at ? (
               <span
                 title={`On FHIR server since ${formatDateTime(r.fhir_published_at)}`}
-                className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                className={`${BADGE} gap-1 border-emerald-200 bg-emerald-50 text-emerald-700`}
               >
                 <Check className="h-3 w-3" /> On FHIR · {formatDate(r.fhir_published_at)}
               </span>
             ) : (
               <span
                 title="Local placeholder only — not pushed to real FHIR server"
-                className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                className={`${BADGE} border-amber-200 bg-amber-50 text-amber-700`}
               >
                 Not on FHIR
               </span>
@@ -787,6 +794,7 @@ export function ValueSetLibrary() {
             <Button
               size="sm"
               variant="ghost"
+              className="w-8 px-0"
               disabled={fhirPublishing === r.id}
               title="Publish to FHIR server"
               aria-label={`Publish ${r.name} to the FHIR server`}
@@ -806,6 +814,7 @@ export function ValueSetLibrary() {
             <Button
               size="sm"
               variant="ghost"
+              className="w-8 px-0"
               {...stewardGate("dictionary.steward_approve", (e) => {
                 e.stopPropagation();
                 void openResync(r);
@@ -834,7 +843,7 @@ export function ValueSetLibrary() {
             size="sm"
             variant="ghost"
             aria-label={`Delete ${r.name}`}
-            className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            className="w-8 px-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
             onClick={(e) => {
               e.stopPropagation();
               setDeleteTarget(r);
@@ -849,8 +858,8 @@ export function ValueSetLibrary() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               📚 Value Set Library
@@ -864,6 +873,7 @@ export function ValueSetLibrary() {
             <Button
               size="sm"
               variant="outline"
+              className="h-9"
               onClick={() => {
                 setVsacOpen(true);
                 setVsacError(null);
@@ -873,14 +883,15 @@ export function ValueSetLibrary() {
             >
               <Upload className="h-3.5 w-3.5" /> Import from VSAC
             </Button>
-            <Button size="sm" variant="outline" onClick={() => exportBundle(rows)}>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => exportBundle(rows)}>
               <Download className="h-3.5 w-3.5" /> Export FHIR Bundle
             </Button>
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search value sets..."
-              className="h-8 text-xs w-56"
+              placeholder="Search value sets…"
+              aria-label="Search value sets"
+              className="w-full sm:w-64 md:text-[13px]"
             />
           </div>
         </div>
@@ -894,7 +905,7 @@ export function ValueSetLibrary() {
                 key={chip.key}
                 type="button"
                 onClick={() => setStatusFilter(chip.key)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                className={`inline-flex items-center h-7 gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors ${
                   active
                     ? "border-navy-ink bg-navy text-white"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -902,7 +913,7 @@ export function ValueSetLibrary() {
               >
                 {chip.label}
                 <span
-                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${
                     active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
                   }`}
                 >
@@ -928,7 +939,7 @@ export function ValueSetLibrary() {
         <DataTable
           id="value-sets"
           label="Value sets"
-          className="overflow-hidden rounded border border-line"
+          className="overflow-hidden rounded-lg border border-line [&_:is(th,td):first-child]:pl-3 [&_:is(th,td):last-child]:pr-3 [&_th]:whitespace-nowrap"
           columns={columns}
           rows={filtered}
           rowKey={(r) => r.id}
@@ -939,12 +950,18 @@ export function ValueSetLibrary() {
             void refreshRows();
           }}
           onRowActivate={setSelected}
-          empty={<p className="px-3 py-6 text-center text-sm text-ink-3">No value sets match.</p>}
+          empty={
+            <p className="px-3 py-8 text-center text-[13px] text-ink-3">
+              {query.trim()
+                ? `No value set matches “${query.trim()}”.`
+                : `No value set is ${statusFilter === "review" ? "in review" : statusFilter} right now.`}
+            </p>
+          }
         />
       </div>
 
-      <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[10px]">
-        <div className="font-semibold text-slate-600 mb-1">Library Activity Log</div>
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] md:px-5">
+        <div className="mb-1 text-xs font-semibold text-slate-700">Library Activity Log</div>
         {log.length === 0 ? (
           <div className="text-slate-400">No activity yet.</div>
         ) : (
@@ -996,7 +1013,8 @@ export function ValueSetLibrary() {
               make it available for clinical use. Confirm?
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2">
+          {!stewardAllowed && <p className="text-xs text-amber-700">{DISABLED_MESSAGE}</p>}
+          <DialogFooter>
             <Button
               variant="outline"
               {...stewardGate("dictionary.steward_approve", async () => {
@@ -1022,9 +1040,6 @@ export function ValueSetLibrary() {
               Approve & Publish
             </Button>
           </DialogFooter>
-          {!stewardAllowed && (
-            <div className="text-[10px] text-amber-700 mt-1">{DISABLED_MESSAGE}</div>
-          )}
         </DialogContent>
       </Dialog>
 
@@ -1040,7 +1055,7 @@ export function ValueSetLibrary() {
               it is retired or kept.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setDeprecateTarget(null)}>
               Cancel
             </Button>
@@ -1073,7 +1088,7 @@ export function ValueSetLibrary() {
               removed. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>
               Cancel
             </Button>
@@ -1112,14 +1127,14 @@ export function ValueSetLibrary() {
           </DialogHeader>
 
           <div className="space-y-3">
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-60 flex-1">
                 <label className="text-xs font-semibold text-slate-700 block mb-1">VSAC OID</label>
                 <Input
                   value={vsacOid}
                   onChange={(e) => setVsacOid(e.target.value)}
                   placeholder="e.g. 2.16.840.1.113883.3.464.1003.103.12.1001"
-                  className="font-mono text-xs"
+                  className="font-mono md:text-xs"
                 />
               </div>
               <Button onClick={handleVsacFetch} disabled={vsacLoading || !vsacOid.trim()}>
@@ -1133,7 +1148,7 @@ export function ValueSetLibrary() {
             </div>
 
             {vsacError && (
-              <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {vsacError}
               </div>
             )}
@@ -1143,7 +1158,7 @@ export function ValueSetLibrary() {
                 looked like the click did nothing. Name the conflict and
                 give the user a real choice instead. */}
             {vsacDuplicate && (
-              <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 space-y-2">
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 space-y-2">
                 <div>
                   A value set already exists for this OID:{" "}
                   <span className="font-semibold">{vsacDuplicate.name}</span> (
@@ -1155,7 +1170,7 @@ export function ValueSetLibrary() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-[11px]"
+                    className="bg-white"
                     onClick={() => {
                       const existing = vsacDuplicate;
                       setVsacOpen(false);
@@ -1168,7 +1183,7 @@ export function ValueSetLibrary() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-[11px]"
+                    className="bg-white"
                     onClick={() => {
                       const existing = vsacDuplicate;
                       setVsacOpen(false);
@@ -1180,7 +1195,7 @@ export function ValueSetLibrary() {
                   </Button>
                   <Button
                     size="sm"
-                    className="h-7 text-[11px] bg-navy hover:bg-navy/90 text-white"
+                    className="bg-navy hover:bg-navy/90 text-white"
                     onClick={() => void handleVsacImport(true)}
                     disabled={vsacImporting}
                   >
@@ -1192,7 +1207,7 @@ export function ValueSetLibrary() {
 
             {vsacResult && (
               <div className="space-y-2">
-                <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <div className="space-y-0.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <div>
                     <span className="font-semibold">Name:</span> {vsacResult.name ?? "—"}
                   </div>
@@ -1226,7 +1241,7 @@ export function ValueSetLibrary() {
                     Preview (first {Math.min(30, vsacResult.codes.length)} of{" "}
                     {vsacResult.codes.length})
                   </div>
-                  <div className="max-h-64 overflow-auto rounded border border-slate-200">
+                  <div className="max-h-64 overflow-auto rounded-md border border-slate-200">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 text-slate-600 sticky top-0">
                         <tr>
@@ -1251,7 +1266,7 @@ export function ValueSetLibrary() {
             )}
           </div>
 
-          <DialogFooter className="gap-2">
+          <DialogFooter>
             <Button
               variant="outline"
               onClick={() => {
@@ -1310,14 +1325,14 @@ export function ValueSetLibrary() {
             )}
 
             {resyncError && (
-              <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {resyncError}
               </div>
             )}
 
             {resyncPreview && resyncTarget && (
               <div className="space-y-2">
-                <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <div className="space-y-0.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <div>
                     <span className="font-semibold">Codes now:</span>{" "}
                     {Array.isArray(resyncTarget.codes) ? resyncTarget.codes.length : 0}
@@ -1344,7 +1359,7 @@ export function ValueSetLibrary() {
                 </div>
 
                 {resyncPreview.added.length === 0 && resyncPreview.removed.length === 0 ? (
-                  <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                     No changes — this value set is already up to date with VSAC.
                   </div>
                 ) : (
@@ -1353,7 +1368,7 @@ export function ValueSetLibrary() {
                       <div className="text-xs font-semibold text-emerald-700 mb-1">
                         Added ({resyncPreview.added.length})
                       </div>
-                      <div className="max-h-40 overflow-auto rounded border border-slate-200">
+                      <div className="max-h-40 overflow-auto rounded-md border border-slate-200">
                         {resyncPreview.added.length === 0 ? (
                           <div className="px-2 py-1.5 text-[11px] text-slate-400">None</div>
                         ) : (
@@ -1372,7 +1387,7 @@ export function ValueSetLibrary() {
                       <div className="text-xs font-semibold text-rose-700 mb-1">
                         Removed ({resyncPreview.removed.length})
                       </div>
-                      <div className="max-h-40 overflow-auto rounded border border-slate-200">
+                      <div className="max-h-40 overflow-auto rounded-md border border-slate-200">
                         {resyncPreview.removed.length === 0 ? (
                           <div className="px-2 py-1.5 text-[11px] text-slate-400">None</div>
                         ) : (
@@ -1393,7 +1408,8 @@ export function ValueSetLibrary() {
             )}
           </div>
 
-          <DialogFooter className="gap-2">
+          {!stewardAllowed && <p className="text-xs text-amber-700">{DISABLED_MESSAGE}</p>}
+          <DialogFooter>
             <Button variant="outline" onClick={() => setResyncTarget(null)}>
               Cancel
             </Button>
@@ -1410,17 +1426,14 @@ export function ValueSetLibrary() {
               Apply Re-sync
             </Button>
           </DialogFooter>
-          {!stewardAllowed && (
-            <div className="text-[10px] text-amber-700 mt-1">{DISABLED_MESSAGE}</div>
-          )}
         </DialogContent>
       </Dialog>
 
-      <details className="rounded-md border border-emerald-200 bg-emerald-50/60 p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+      <details className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 md:px-5">
+        <summary className="cursor-pointer py-1 text-sm font-semibold text-slate-900">
           ⚡ FHIR Operation · ValueSet/$expand
         </summary>
-        <p className="text-[11px] text-slate-600 mt-1 mb-3">
+        <p className="mb-3 mt-1 text-xs text-slate-600">
           Expand a value set from the library to its explicit list of concepts as a FHIR ValueSet
           expansion.
         </p>
@@ -1452,11 +1465,11 @@ function StatusBadge({
   // FILES one for a published row — exactly the QA-reported confusion.
   // Always show the real status text; the action is now a small
   // secondary affordance next to it, not a replacement for it.
-  const cls = `inline-block px-2 py-0.5 rounded border text-[10px] font-semibold capitalize ${STATUS_STYLES[row.status] ?? ""}`;
+  const cls = `${BADGE} capitalize ${STATUS_STYLES[row.status] ?? ""}`;
   const actionBtnCls =
-    "inline-flex items-center rounded border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-700";
+    "inline-flex items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium leading-4 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700";
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="flex flex-wrap items-center gap-1.5">
       <span className={cls}>{row.status}</span>
       {row.status === "draft" && (
         <button
@@ -1802,33 +1815,32 @@ function ValueSetDrawer({
 
   return (
     <Sheet open={!!vs} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
-            {vs.name}
+      <SheetContent
+        // Below the simulation strip, which would otherwise cover the title and the close button.
+        className="top-[var(--sim-strip-h)] h-[calc(100dvh-var(--sim-strip-h))] w-full overflow-y-auto sm:max-w-2xl"
+      >
+        <SheetHeader className="pr-8 text-left">
+          <SheetTitle className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span>{vs.name}</span>
             {vs.status === "draft" ? (
               <button
-                className={`text-[10px] px-2 py-0.5 rounded border font-semibold hover:ring-2 hover:ring-slate-300 ${STATUS_STYLES[vs.status]}`}
+                className={`${BADGE} hover:ring-2 hover:ring-slate-300 ${STATUS_STYLES[vs.status]}`}
                 onClick={() => onSubmitForReview(vs)}
                 title="Submit for review"
               >
                 draft ▸ submit
               </button>
             ) : vs.status === "review" ? (
-              <span className="inline-flex items-center gap-1">
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded border font-semibold ${STATUS_STYLES[vs.status]}`}
-                >
-                  In Review
-                </span>
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span className={`${BADGE} ${STATUS_STYLES[vs.status]}`}>In Review</span>
                 <button
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-teal-fill text-white hover:bg-teal-fill/90"
+                  className="h-7 rounded-md bg-teal-fill px-2.5 text-xs font-medium text-white transition hover:bg-teal-fill/90"
                   onClick={() => onApprove(vs)}
                 >
                   Approve & Publish
                 </button>
                 <button
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-amber-600 text-white hover:bg-amber-700"
+                  className="h-7 rounded-md bg-amber-600 px-2.5 text-xs font-medium text-white transition hover:bg-amber-700"
                   onClick={() => onRequestChanges(vs)}
                 >
                   Request Changes
@@ -1836,26 +1848,18 @@ function ValueSetDrawer({
               </span>
             ) : vs.status === "published" ? (
               <button
-                className={`text-[10px] px-2 py-0.5 rounded border font-semibold capitalize cursor-pointer hover:ring-2 hover:ring-rose-300 ${STATUS_STYLES[vs.status]}`}
+                className={`${BADGE} capitalize cursor-pointer hover:ring-2 hover:ring-rose-300 ${STATUS_STYLES[vs.status]}`}
                 onClick={() => onDeprecate(vs)}
                 title="Request deprecation of this value set — files a governed request for a steward to review"
               >
                 published ▸
               </button>
             ) : (
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded border font-semibold ${STATUS_STYLES[vs.status] ?? ""}`}
-              >
-                {vs.status}
-              </span>
+              <span className={`${BADGE} ${STATUS_STYLES[vs.status] ?? ""}`}>{vs.status}</span>
             )}
-            <span
-              className={`text-[10px] px-2 py-0.5 rounded border font-semibold capitalize ${TYPE_STYLES[vs.type] ?? ""}`}
-            >
-              {vs.type}
-            </span>
+            <span className={`${BADGE} capitalize ${TYPE_STYLES[vs.type] ?? ""}`}>{vs.type}</span>
           </SheetTitle>
-          <SheetDescription className="font-mono text-[10px]">
+          <SheetDescription className="break-words font-mono text-[11px]">
             OID {vs.oid}
             {isSpehrLocalOid(vs.oid) && (
               <span className="italic text-slate-400"> (spehr local — not VSAC-registered)</span>
@@ -1865,7 +1869,7 @@ function ValueSetDrawer({
         </SheetHeader>
 
         <Tabs defaultValue="members" className="mt-4">
-          <TabsList className="grid grid-cols-5 w-full">
+          <TabsList className="flex w-full justify-start overflow-x-auto sm:grid sm:grid-cols-5 [&>button]:px-2 [&>button]:text-xs">
             <TabsTrigger value="members">Concept Members</TabsTrigger>
             <TabsTrigger value="memberOf">Member Of</TabsTrigger>
             <TabsTrigger value="rule" disabled={vs.type !== "intensional"}>
@@ -1882,28 +1886,37 @@ function ValueSetDrawer({
                 materialize the current expansion.
               </div>
             )}
-            <table className="w-full text-[11px] border border-slate-200">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="text-left px-2 py-1.5 font-semibold">Code</th>
-                  <th className="text-left px-2 py-1.5 font-semibold">Display</th>
-                  <th className="text-left px-2 py-1.5 font-semibold">Vocabulary</th>
-                  <th className="text-left px-2 py-1.5 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(vs.codes ?? []).map((c: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-50">
-                    <td className="px-2 py-1.5 font-mono">{c.code}</td>
-                    <td className="px-2 py-1.5">{c.display}</td>
-                    <td className="px-2 py-1.5 text-slate-600">{c.vocabulary ?? vs.vocabulary}</td>
-                    <td className="px-2 py-1.5">
-                      <span className="text-emerald-700">● active</span>
-                    </td>
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="text-left px-3 py-2 font-semibold">Code</th>
+                    <th className="text-left px-3 py-2 font-semibold">Display</th>
+                    <th className="text-left px-3 py-2 font-semibold">Vocabulary</th>
+                    <th className="text-left px-3 py-2 font-semibold">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(vs.codes ?? []).length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+                        No codes are stored with this value set.
+                      </td>
+                    </tr>
+                  )}
+                  {(vs.codes ?? []).map((c: any, i: number) => (
+                    <tr key={i} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 font-mono">{c.code}</td>
+                      <td className="px-3 py-2">{c.display}</td>
+                      <td className="px-3 py-2 text-slate-600">{c.vocabulary ?? vs.vocabulary}</td>
+                      <td className="px-3 py-2">
+                        <span className="text-emerald-700">● active</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </TabsContent>
 
           <TabsContent value="memberOf" className="mt-3 space-y-2 text-xs">
@@ -1929,9 +1942,7 @@ function ValueSetDrawer({
                         {m.oid ?? "—"}
                       </div>
                     </div>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded border font-semibold capitalize ${STATUS_STYLES[m.status] ?? ""}`}
-                    >
+                    <span className={`${BADGE} capitalize ${STATUS_STYLES[m.status] ?? ""}`}>
                       {m.status}
                     </span>
                   </li>
@@ -1941,34 +1952,30 @@ function ValueSetDrawer({
           </TabsContent>
 
           <TabsContent value="rule" className="mt-3 space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  Root Concept Code
-                </div>
+                <div className={FIELD_LABEL}>Root Concept Code</div>
                 <Input
                   value={ruleRoot}
                   onChange={(e) => setRuleRoot(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="font-mono md:text-xs"
                   placeholder="e.g. 22298006"
                 />
               </div>
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  Root Concept Name
-                </div>
+                <div className={FIELD_LABEL}>Root Concept Name</div>
                 <Input
                   value={ruleRootName}
                   onChange={(e) => setRuleRootName(e.target.value)}
-                  className="h-8 text-xs"
+                  className="text-xs"
                   placeholder="e.g. Myocardial infarction"
                 />
               </div>
             </div>
             <div>
-              <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">Include</div>
+              <div className={FIELD_LABEL}>Include</div>
               <Select value={ruleInclude} onValueChange={(v) => setRuleInclude(v as any)}>
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1978,13 +1985,11 @@ function ValueSetDrawer({
               </Select>
             </div>
             <div>
-              <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                Exclude concepts (comma-separated codes)
-              </div>
+              <div className={FIELD_LABEL}>Exclude concepts (comma-separated codes)</div>
               <Input
                 value={ruleExclude}
                 onChange={(e) => setRuleExclude(e.target.value)}
-                className="h-8 text-xs font-mono"
+                className="font-mono md:text-xs"
                 placeholder="e.g. 123456, 789012"
               />
             </div>
@@ -2016,7 +2021,7 @@ function ValueSetDrawer({
               </Button>
             </div>
             {previewCount !== null && (
-              <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
                 This rule currently expands to <strong>{previewCount}</strong> concepts in SNOMED
                 CT.
               </div>
@@ -2025,9 +2030,7 @@ function ValueSetDrawer({
 
           <TabsContent value="meta" className="mt-3 space-y-3 text-xs">
             <div>
-              <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                Purpose / Use Case
-              </div>
+              <div className={FIELD_LABEL}>Purpose / Use Case</div>
               <Textarea
                 value={metaPurpose}
                 onChange={(e) => setMetaPurpose(e.target.value)}
@@ -2036,18 +2039,14 @@ function ValueSetDrawer({
               />
             </div>
             <div>
-              <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                FHIR Value Set URL (auto)
-              </div>
-              <Input value={autoFhirUrl} readOnly className="h-8 text-xs font-mono bg-slate-50" />
+              <div className={FIELD_LABEL}>FHIR Value Set URL (auto)</div>
+              <Input value={autoFhirUrl} readOnly className="bg-slate-50 font-mono md:text-xs" />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  HL7 Binding Strength
-                </div>
+                <div className={FIELD_LABEL}>HL7 Binding Strength</div>
                 <Select value={metaBinding} onValueChange={setMetaBinding}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2059,11 +2058,9 @@ function ValueSetDrawer({
                 </Select>
               </div>
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  Clinical Application
-                </div>
+                <div className={FIELD_LABEL}>Clinical Application</div>
                 <Select value={metaApp || "CDS"} onValueChange={setMetaApp}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2076,25 +2073,21 @@ function ValueSetDrawer({
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  Steward
-                </div>
+                <div className={FIELD_LABEL}>Steward</div>
                 <Input
-                  value="S.P.E.H.R. Terminology Services"
+                  value={vs.steward ?? "Not recorded"}
                   readOnly
-                  className="h-8 text-xs bg-slate-50"
+                  className="bg-slate-50 md:text-xs"
                 />
               </div>
               <div>
-                <div className="text-[10px] uppercase font-semibold text-slate-500 mb-1">
-                  Version
-                </div>
+                <div className={FIELD_LABEL}>Version</div>
                 <Input
                   value={metaVersion}
                   onChange={(e) => setMetaVersion(e.target.value)}
-                  className="h-8 text-xs font-mono"
+                  className="font-mono md:text-xs"
                 />
               </div>
             </div>
@@ -2112,9 +2105,7 @@ function ValueSetDrawer({
               Save Metadata
             </Button>
             <div>
-              <div className="text-[10px] uppercase font-semibold text-slate-500 mt-3 mb-1">
-                Change History
-              </div>
+              <div className={`mt-3 ${FIELD_LABEL}`}>Change History</div>
               {changeHistory.length === 0 ? (
                 <div className="text-[11px] text-slate-500 italic">No changes recorded yet.</div>
               ) : (
@@ -2137,7 +2128,7 @@ function ValueSetDrawer({
           </TabsContent>
 
           <TabsContent value="fhir" className="mt-3 space-y-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" onClick={copyJson}>
                 {copied ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -2153,11 +2144,11 @@ function ValueSetDrawer({
                 <FileJson className="h-3.5 w-3.5" /> $expand via FHIR Server
               </Button>
             </div>
-            <pre className="rounded border border-slate-200 bg-slate-900 text-emerald-300 p-3 text-[10px] overflow-x-auto max-h-96">
+            <pre className="rounded-md border border-slate-200 bg-slate-900 text-emerald-300 p-3 text-[11px] overflow-x-auto max-h-96">
               {fhirJson}
             </pre>
             {expansion && (
-              <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-[11px]">
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-[11px]">
                 <div className="font-semibold mb-1">
                   $expand returned {expansion.expansion?.total ?? 0} concepts
                 </div>

@@ -51,7 +51,8 @@ type LoadState =
   | { kind: "setup"; detail: string }
   | { kind: "error"; message: string };
 
-const th = "border-b border-slate-200 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
+const th =
+  "whitespace-nowrap border-b border-slate-200 px-2 py-1.5 text-left text-xs font-semibold text-slate-600";
 const td = "border-b border-slate-100 px-2 py-1.5 align-top text-sm text-slate-800 break-words";
 const NOT_SET = <span className="text-slate-500 italic">(not set)</span>;
 
@@ -80,9 +81,9 @@ function FieldSection({
       aria-labelledby={id}
       data-testid={`field-${field}`}
       data-field={field}
-      className="rounded-lg border border-slate-200 bg-white p-4"
+      className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
     >
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 id={id} className="text-sm font-semibold text-slate-900">
           {label}
         </h3>
@@ -188,7 +189,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
       <div
         role="note"
         data-testid="rule-box"
-        className="rounded-lg border-2 border-sky-300 bg-sky-50 p-3 text-sm font-medium text-slate-900"
+        className="rounded-xl border-2 border-sky-300 bg-sky-50 px-4 py-3 text-sm font-medium text-slate-900"
       >
         {ruleLines.map((line) => (
           <p key={line}>{line}</p>
@@ -401,8 +402,11 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
                 </p>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
-                    <table className="w-full table-auto border-collapse" data-testid="codes-table">
+                  <div className="relative overflow-x-auto">
+                    <table
+                      className="w-full table-auto border-collapse [&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0 [&_td]:align-middle [&_tbody_tr:last-child_td]:border-b-0 [&_:is(th,td):last-child]:w-px"
+                      data-testid="codes-table"
+                    >
                       <caption className="sr-only">
                         {rev
                           ? "Codes to add to the existing value set in VSAC, exactly as listed"
@@ -447,7 +451,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
           aria-labelledby="entry-steps-heading"
           data-testid="field-entry_steps"
           data-field="entry_steps"
-          className="rounded-lg border border-slate-200 bg-white p-4"
+          className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 id="entry-steps-heading" className="text-sm font-semibold text-slate-900">
@@ -460,7 +464,7 @@ export function EntryPage({ p: stored }: { p: VsacPacket }) {
             />
           </div>
           <ol
-            className="list-decimal space-y-1 pl-5 text-sm text-slate-800"
+            className="list-decimal space-y-1 pl-7 text-sm text-slate-800"
             data-testid="entry-steps"
           >
             {steps.map((s, i) => (
@@ -501,7 +505,7 @@ function Block({
     <section
       aria-labelledby={id}
       data-testid={testId}
-      className="rounded-lg border border-slate-200 bg-white p-4"
+      className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
     >
       <h3 id={id} className="mb-2 text-sm font-semibold text-slate-900">
         {title}
@@ -687,8 +691,11 @@ function SpecReadOnly({ p: stored }: { p: VsacPacket }) {
       {p.codes.length === 0 ? (
         <p className="text-sm italic text-slate-500">None listed.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full table-auto border-collapse" data-testid="readonly-codes-table">
+        <div className="relative overflow-x-auto">
+          <table
+            className="w-full min-w-[480px] table-auto border-collapse"
+            data-testid="readonly-codes-table"
+          >
             <caption className="sr-only">Codes in the packet</caption>
             <thead>
               <tr>
@@ -752,7 +759,7 @@ function HumanPage({
         )}
       </nav>
 
-      <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
+      <header className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
         <h2 id="packet-title" className="break-words text-xl font-semibold text-navy-ink">
           <PacketKindChip p={p} />
           {p.title}
