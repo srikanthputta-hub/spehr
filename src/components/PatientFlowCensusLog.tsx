@@ -725,14 +725,12 @@ const flowColumns = (openSummary: (p: PatientRow) => void): DataTableColumn<Pati
     id: "mrn",
     header: "MRN",
     value: (p) => p.mrn,
-    hideable: false,
     className: "whitespace-nowrap font-mono",
   },
   {
     id: "name",
     header: "Patient Name",
     value: fullName,
-    hideable: false,
     className: "font-medium text-ink",
   },
   {
@@ -880,9 +878,6 @@ export function PatientFlowCensusLog() {
           loading={loading}
           error={loadError}
           onRetry={() => setAttempt((n) => n + 1)}
-          filter="Filter by name, MRN, complaint…"
-          csvName="patient-flow"
-          defaultDensity="compact"
           empty={
             <EmptyState className="border-0" description={`No patient records for ${facility}.`} />
           }

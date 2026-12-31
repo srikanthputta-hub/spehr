@@ -5,7 +5,6 @@ import {
   FileText,
   FlaskConical,
   Home,
-  Keyboard,
   LogOut,
   PenLine,
   Power,
@@ -25,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingChanges } from "@/components/chart/pending-store";
-import { CHART_TABS } from "@/components/chart/tabs";
+import { CHART_TABS, type ChartTab } from "@/components/chart/tabs";
 import { ToolbarBtn } from "@/components/chart/ToolbarBtn";
 
 /** The bar over the chart: leaving it, writing, ordering, signing, and the menu. */
@@ -39,18 +38,16 @@ export function ChartToolbar({
   onWorkload,
   onRefresh,
   onPrintSummary,
-  onHelp,
 }: {
   workloadCount: number;
   automationEnabled: boolean | null;
-  goTo: (anchor: string) => void;
+  goTo: (tab: ChartTab) => void;
   onOrders: () => void;
   onDischarge: () => void;
   onSign: () => void;
   onWorkload: () => void;
   onRefresh: () => void;
   onPrintSummary: () => void;
-  onHelp: () => void;
 }) {
   const navigate = useNavigate();
   const pending = usePendingChanges();
@@ -92,7 +89,7 @@ export function ChartToolbar({
         label="Document"
         icon={<PenLine className="h-4 w-4" />}
         onClick={() => {
-          goTo("notes");
+          goTo("providernotes");
           toast.info("Opened Provider Notes — add or sign a note");
         }}
       />
@@ -156,9 +153,6 @@ export function ChartToolbar({
           </DropdownMenuItem>
           <DropdownMenuItem className="md:hidden" onSelect={() => void handleSuspend()}>
             <Power className="h-3.5 w-3.5" /> Suspend session
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setTimeout(onHelp, 0)}>
-            <Keyboard className="h-3.5 w-3.5" /> Keyboard shortcuts
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-[11px] text-muted-foreground">

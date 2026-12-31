@@ -90,15 +90,9 @@ function useLive<T>(
 
 const RELEASED = /^(reported|resulted|completed)$/i;
 
-export interface ChartActions {
-  openOrders: () => void;
-  openDischarge: () => void;
+export interface ChartValue {
+  /** Opens the order set the decision support suggests. */
   openProtocol: () => void;
-  /** Opens a tab or a section by its anchor. */
-  goTo: (anchor: string) => void;
-}
-
-export interface ChartValue extends ChartActions {
   patient: PatientRecord;
   /** Every laboratory order; `created_at` is the release time of a released one. */
   labs: Loaded<LabRow>;
@@ -128,11 +122,11 @@ export function useChart(): ChartValue {
 
 export function ChartProvider({
   patient,
-  actions,
+  openProtocol,
   children,
 }: {
   patient: PatientRecord;
-  actions: ChartActions;
+  openProtocol: () => void;
   children: ReactNode;
 }) {
   const { id, mrn } = patient;
@@ -264,7 +258,7 @@ export function ChartProvider({
   );
   const left = patient.discharge_time ? Date.parse(patient.discharge_time) : NaN;
   const value: ChartValue = {
-    ...actions,
+    openProtocol,
     patient,
     labs,
     results,
@@ -290,14 +284,4 @@ export function useChartVitals(): { now: number; latest: VitalsReading | null } 
   const clock = useVitalsClock();
   const now = dischargedAt === null ? clock : Math.min(clock, dischargedAt);
   return useMemo(() => ({ now, latest: lastVitals(patient, now) }), [patient, now]);
-}
-
-/** The time now, once a minute: enough for dose times, and it does not redraw the grid every four seconds. */
-export function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
 }

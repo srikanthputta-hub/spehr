@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { formatDateTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Scan, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Loader2, Scan, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { BoardHeader } from "@/components/BoardShell";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
@@ -159,14 +159,12 @@ function RadiologyBoard() {
         id: "patient",
         header: "Patient",
         value: (o) => o.patient_name ?? "Unknown",
-        hideable: false,
         className: "font-medium text-ink",
       },
       {
         id: "mrn",
         header: "MRN",
         value: (o) => o.patient_mrn,
-        hideable: false,
         className: "whitespace-nowrap font-mono",
       },
       {
@@ -247,13 +245,22 @@ function RadiologyBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title="Radiology"
+        title={`Radiology Workspace: ${radiologist.name} | ${radiologist.facility}`}
         subtitle={
           countsKnown
-            ? `On duty: ${radiologist.name} · ${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
-            : `On duty: ${radiologist.name} · ${radiologist.ward}`
+            ? `${radiologist.ward} · ${pending.length} pending · ${reported.length} reported`
+            : radiologist.ward
         }
+        badge="Radiology"
       />
+      <div className="px-6 pt-3">
+        <Link
+          to="/ancillary-services"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+        >
+          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
+        </Link>
+      </div>
       <ModuleRibbon
         module="RAD"
         context={`${facility} · Central Radiology`}
@@ -453,8 +460,7 @@ function RadiologyBoard() {
               loading={loading}
               error={loadError}
               onRetry={load}
-              filter="Filter by patient, MRN, exam…"
-              csvName="reported-studies"
+              head="navy"
               empty={
                 <EmptyState
                   className="border-0 rounded-none"

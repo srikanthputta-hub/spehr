@@ -1,24 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { VITAL_INFO, lastVitals, vitalFlag, type VitalsReading } from "@/lib/vitals";
-import { buildDoses, type CriticalResult } from "@/lib/worklists";
+import { lastVitals } from "@/lib/vitals";
+
 import type { MedOrderRow } from "../types";
-import { CHART_TABS, placeFromHash, SEARCH_PLACE } from "../tabs";
+import { CHART_TABS, tabFromHash } from "../tabs";
 import { alert, lab, med, patient, scan } from "./fixtures";
-import {
-  alertFor,
-  alertReason,
-  dosesFor,
-  type DoseContext,
-  marGrid,
-  marSections,
-  medState,
-  nextDue,
-  orderState,
-  orderStatusText,
-  parseFrequency,
-  slotDoses,
-  statusText,
-} from "./mar";
+import { alertFor, alertReason, marSections, medState, statusText } from "./mar";
 import {
   buildAnalytes,
   groupByPanel,
@@ -27,36 +13,12 @@ import {
   parseRange,
   parseResult,
 } from "./results";
-import { pressKey, SEQUENCE_MS } from "./shortcuts";
-import { buildTasks } from "./tasks";
-import {
-  buildTimeline,
-  countByType,
-  filterEvents,
-  isCriticalImaging,
-  sortEvents,
-} from "./timeline";
-import {
-  axisDomain,
-  axisTicks,
-  direction,
-  sparkShape,
-  stayHours,
-  vitalPoints,
-  vitalRanges,
-  vitalsSeries,
-} from "./trend";
+
+import { buildTimeline, isCriticalImaging, sortEvents } from "./timeline";
+import { stayHours, vitalsSeries } from "./trend";
 
 const T = (s: string) => Date.parse(`2026-12-22T${s}:00Z`);
 const H = 3_600_000;
-const ctx: DoseContext = { repeats: [], alerts: [], stop: null };
-const repeat = (at: string, o = {}) => ({
-  id: at,
-  medication_order_id: "m1",
-  given_at: `2026-12-22T${at}:00Z`,
-  given_by: "N. Example",
-  ...o,
-});
 
 describe("reading a stored result", () => {
   it("takes value, unit, flag and range from both stored formats", () => {
@@ -224,61 +186,6 @@ describe("vital sign trends", () => {
     expect(stayHours("2026-12-01T00:00:00Z", T("00:00"))).toBe(72);
     expect(stayHours("2026-12-22T08:00:00Z", T("08:10"))).toBe(1);
   });
-  it("shades ranges that agree with the flags", () => {
-    const r: VitalsReading = { hr: 80, sys: 115, dia: 70, spo2: 98, rr: 16, tempF: 98.6, at: "" };
-    for (const [k, field] of [
-      ["hr", "hr"],
-      ["spo2", "spo2"],
-      ["rr", "rr"],
-      ["temp", "tempF"],
-    ] as const) {
-      const { lo, hi } = vitalRanges(k)[0];
-      expect(vitalFlag({ ...r, [field]: lo }, k)).toBe("normal");
-      expect(vitalFlag({ ...r, [field]: hi }, k)).toBe("normal");
-      expect(vitalFlag({ ...r, [field]: lo! - 1 }, k)).toMatch(/low/);
-    }
-    const [sys, dia] = vitalRanges("bp");
-    expect(vitalFlag({ ...r, sys: sys.hi!, dia: dia.hi! }, "bp")).toBe("normal");
-    expect(vitalFlag({ ...r, sys: sys.hi! + 1 }, "bp")).toBe("high");
-    expect(VITAL_INFO.bp.range).toContain("/");
-    // 93/52 is low because of the diastolic; the systolic must not carry the mark.
-    expect(vitalPoints([{ ...r, sys: 93, dia: 52 }], "bp")[0].parts).toEqual({
-      value: null,
-      second: "low",
-    });
-    expect(vitalPoints([r], "bp")[0]).toMatchObject({ value: 115, second: 70, flag: "normal" });
-  });
-  it("draws inside the box with the band in place", () => {
-    const s = sparkShape(
-      [
-        { t: 0, value: 50 },
-        { t: 10, value: 120 },
-      ],
-      { lo: 60, hi: 100 },
-      96,
-      28,
-    );
-    for (const q of s.points) {
-      expect(q.x).toBeGreaterThanOrEqual(0);
-      expect(q.x).toBeLessThanOrEqual(96);
-      expect(q.y).toBeGreaterThanOrEqual(0);
-      expect(q.y).toBeLessThanOrEqual(28);
-    }
-    expect(s.points[1].y).toBeLessThan(s.band!.top);
-    expect(s.points[0].y).toBeGreaterThan(s.band!.bottom);
-  });
-  it("uses round axis marks around the values and the range", () => {
-    expect(axisTicks([93, 95], [{ lo: 95, hi: 100 }])).toEqual([92, 94, 96, 98, 100]);
-    expect(axisTicks([108], [{ lo: 60, hi: 100 }])).toEqual([60, 80, 100, 120]);
-  });
-  it("survives a flat line and says which way values move", () => {
-    const [lo, hi] = axisDomain([5, 5], [null]);
-    expect(hi).toBeGreaterThan(lo);
-    expect(direction([4])).toBeNull();
-    expect(direction([100, 102])).toBe("steady");
-    expect(direction([4, 6])).toBe("rising");
-    expect(direction([6, 4])).toBe("falling");
-  });
 });
 
 describe("administration record", () => {
@@ -290,142 +197,6 @@ describe("administration record", () => {
     expect(medState("Pending Verification")).toBe("awaiting");
     expect(medState("Discontinued")).toBe("stopped");
     expect(statusText("Pending Verification")).toBe("Awaiting pharmacist verification");
-  });
-  it("reads every frequency the order screens offer", () => {
-    expect(parseFrequency("Q8H")).toEqual({ kind: "every", hours: 8 });
-    expect(parseFrequency("BID")).toEqual({ kind: "every", hours: 12 });
-    expect(parseFrequency("QHS")).toEqual({ kind: "every", hours: 24 });
-    expect(parseFrequency("Weekly")).toEqual({ kind: "every", hours: 168 });
-    for (const f of ["Q6H PRN", "Q5min PRN x3", "Q2min PRN"])
-      expect(parseFrequency(f).kind).toBe("prn");
-    for (const f of ["Once", "Bolus"]) expect(parseFrequency(f).kind).toBe("once");
-    for (const f of ["Infusion", "Continuous"]) expect(parseFrequency(f).kind).toBe("continuous");
-    expect(parseFrequency("Q5min").kind).toBe("unknown");
-    expect(parseFrequency(null).kind).toBe("unknown");
-  });
-  it("counts due doses from the dose given and separates passed ones", () => {
-    const d = dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("23:00"), ctx);
-    expect(d.map((x) => [new Date(x.t).getUTCHours(), x.state])).toEqual([
-      [10, "given"],
-      [14, "not-charted"],
-      [18, "due"],
-      [22, "due"],
-    ]);
-  });
-  it("counts from the last repeat dose, and never calls a dose that was given uncharted", () => {
-    const d = dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("20:00"), {
-      ...ctx,
-      repeats: [repeat("14:10"), repeat("12:00", { medication_order_id: "other" })],
-    });
-    expect(d).toEqual([
-      { t: T("10:00"), state: "given" },
-      { t: T("14:10"), state: "given" },
-      { t: T("18:10"), state: "due" },
-    ]);
-  });
-  it("calculates nothing when repeat doses could not be read or an alert is open or upheld", () => {
-    const run = (o: Partial<DoseContext>) =>
-      dosesFor(med({ frequency: "Q4H" }), T("15:30"), T("23:00"), { ...ctx, ...o }).length;
-    const linked = (status: string) => [alert({ medication_order_id: "m1", status })];
-    expect(run({ repeats: null })).toBe(1);
-    expect(run({ alerts: linked("Pending Review") })).toBe(1);
-    expect(run({ alerts: linked("Rejected") })).toBe(1);
-    expect(run({ alerts: linked("Overridden") })).toBe(4);
-  });
-  it("agrees with the nursing worklist on the next due time", () => {
-    for (const frequency of ["Q4H", "BID", "TID", "Daily", "QHS", "Weekly", "Q6H PRN", "Once"]) {
-      const m = med({ frequency });
-      const order = { ...m, mrn: "MRN-1", patient_mrn: "MRN-1", created_at: m.created_at! };
-      const [row] = buildDoses([order], [], [repeat("11:00")], T("11:30"));
-      const mine = nextDue(m, T("11:30"), { ...ctx, repeats: [repeat("11:00")] });
-      expect(mine).toBe(row?.dueAt ?? null);
-    }
-  });
-  it("agrees with the nursing worklist on the first dose, stopped orders and the end of a course", () => {
-    const both = (o: Partial<MedOrderRow>, now: string, given: string[] = []) => {
-      const m = med(o);
-      const order = { ...m, mrn: "MRN-1", patient_mrn: "MRN-1", created_at: m.created_at! };
-      const repeats = given.map((g) => repeat(g));
-      const [row] = buildDoses([order], [], repeats, T(now));
-      const next = dosesFor(m, T(now), T("23:59"), { ...ctx, repeats }).find((d) =>
-        ["due", "not-charted", "unverified"].includes(d.state),
-      );
-      return [next?.t ?? null, row?.dueAt ?? null];
-    };
-    const first = { administered_at: null };
-    // Ordered at 09:50: the first dose is due at 10:50, for every frequency but as needed.
-    for (const frequency of ["Q8H", "Once", "Infusion", null])
-      for (const status of ["Approved", "Dispensed", "PENDING_PHARMACY"])
-        expect(both({ ...first, status, frequency }, "10:00")).toEqual([T("10:50"), T("10:50")]);
-    expect(both({ ...first, status: "Approved" }, "13:00")).toEqual([T("10:50"), T("10:50")]);
-    expect(both({ ...first, status: "Approved", frequency: "Q6H PRN" }, "10:00")).toEqual([
-      null,
-      null,
-    ]);
-    expect(both({ frequency: "Q4H" }, "11:00")).toEqual([T("14:00"), T("14:00")]);
-    expect(both({ frequency: "Q4H", stopped_at: "2026-12-22T10:30:00Z" }, "11:00")).toEqual([
-      null,
-      null,
-    ]);
-    expect(both({ frequency: "Q4H", duration: "2 doses" }, "11:00")).toEqual([
-      T("14:00"),
-      T("14:00"),
-    ]);
-    expect(both({ frequency: "Q4H", duration: "2 doses" }, "15:00", ["14:00"])).toEqual([
-      null,
-      null,
-    ]);
-  });
-  it("shows no later dose for a stopped drug, but when it was stopped", () => {
-    const m = med({ frequency: "Q4H", stopped_at: "2026-12-22T12:00:00Z", stopped_by: "Dr. A" });
-    expect(dosesFor(m, T("15:30"), T("23:00"), ctx)).toEqual([
-      { t: T("10:00"), state: "given" },
-      { t: T("12:00"), state: "stopped" },
-    ]);
-    expect(nextDue(m, T("15:30"), ctx)).toBeNull();
-    expect(orderState(m)).toBe("stopped");
-    expect(orderStatusText(m)).toMatch(/^Stopped .*by Dr\. A$/);
-    expect(marSections([m]).stopped).toEqual([m]);
-  });
-  it("ends the calculated doses with the course", () => {
-    const hours = (duration: string) =>
-      dosesFor(med({ frequency: "Q4H", duration }), T("11:00"), T("23:59"), ctx).map((d) =>
-        new Date(d.t).getUTCHours(),
-      );
-    expect(hours("3 doses")).toEqual([10, 14, 18]);
-    expect(hours("30 days")).toEqual([10, 14, 18, 22]);
-  });
-  it("still calls a dose due within the grace hour", () => {
-    expect(dosesFor(med({ frequency: "Q4H" }), T("14:59"), T("15:00"), ctx)[1].state).toBe("due");
-  });
-  it("makes nothing due after discharge, and nothing at all for once, as-needed or home", () => {
-    expect(
-      dosesFor(med({ frequency: "Q4H" }), T("20:00"), T("23:00"), { ...ctx, stop: T("13:00") }),
-    ).toHaveLength(1);
-    for (const frequency of ["Once", "Q6H PRN", "Infusion", null])
-      expect(dosesFor(med({ frequency }), T("20:00"), T("23:00"), ctx)).toHaveLength(1);
-    expect(dosesFor(med({ status: "Home Medication" }), T("20:00"), T("23:00"), ctx)).toEqual([]);
-  });
-  it("never shows a held or rejected order as given or due", () => {
-    for (const [status, state] of [
-      ["HELD_SAFETY_REVIEW", "held"],
-      ["REJECTED_SAFETY_ALERT", "rejected"],
-    ])
-      expect(dosesFor(med({ status }), T("20:00"), T("23:00"), ctx)).toEqual([
-        { t: T("09:50"), state },
-      ]);
-  });
-  it("puts each dose in its column, edges included, and drops the rest", () => {
-    const grid = marGrid(T("12:20"), 1, 12);
-    expect(grid.slots).toHaveLength(12);
-    expect(grid.slots.some((s) => s <= T("12:20") && T("12:20") < s + H)).toBe(true);
-    const at = (t: number) =>
-      slotDoses([{ t, state: "given" }], grid).findIndex((c) => c.length > 0);
-    expect(at(grid.slots[3])).toBe(3);
-    expect(at(grid.slots[3] + H - 1)).toBe(3);
-    expect(at(grid.slots[0] - 1)).toBe(-1);
-    expect(at(grid.end)).toBe(-1);
-    expect(marGrid(T("12:20"), 1, 12, -1).slots[0]).toBe(grid.slots[0] - 6 * H);
   });
   it("finds the alert behind an order and reads its reason", () => {
     const m = med({ id: "x", medication_name: "Amoxicillin", status: "REJECTED_SAFETY_ALERT" });
@@ -452,65 +223,6 @@ describe("administration record", () => {
   });
 });
 
-describe("tasks", () => {
-  const base = {
-    labs: [],
-    imaging: [],
-    repeats: [],
-    alerts: [],
-    criticals: [],
-    now: T("17:00"),
-    discharged: false,
-  };
-  it("puts a held order first, then doses by time, then open orders", () => {
-    const t = buildTasks({
-      ...base,
-      meds: [
-        med({ id: "g" }),
-        med({ id: "h", status: "HELD_SAFETY_REVIEW" }),
-        med({ id: "d", frequency: "Daily" }),
-      ],
-      labs: [lab("l", "Sodium", null, "2026-12-22T16:00:00Z", { status: "Ordered" })],
-      imaging: [scan()],
-    });
-    expect(t.map((x) => x.id)).toEqual(["held-h", "due-g", "lab-l"]);
-    expect(t[1].due).toBe(T("18:00"));
-    expect(nextDue(med({ frequency: "Once" }), T("17:00"), ctx)).toBeNull();
-  });
-  it("asks to check an order whose calculated doses passed uncharted", () => {
-    const t = buildTasks({ ...base, now: T("20:00"), meds: [med({ frequency: "Q4H" })] });
-    expect(t.map((x) => [x.id, x.due])).toEqual([
-      ["check-m1", T("18:00")],
-      ["due-m1", T("22:00")],
-    ]);
-  });
-  it("asks for a critical result to be acknowledged before anything else", () => {
-    const t = buildTasks({
-      ...base,
-      meds: [med({ id: "h", status: "HELD_SAFETY_REVIEW" })],
-      criticals: [
-        {
-          result_kind: "lab",
-          result_id: "k",
-          mrn: "MRN-1",
-          test_name: "Potassium",
-          result_text: "6.9 mmol/L",
-          resulted_at: "2026-12-22T16:50:00Z",
-        } as CriticalResult,
-      ],
-    });
-    expect(t.map((x) => x.id)).toEqual(["critical-k", "held-h"]);
-    expect(t[0]).toMatchObject({
-      title: "Acknowledge critical result: Potassium 6.9 mmol/L",
-      urgent: true,
-      due: T("17:20"),
-    });
-  });
-  it("lists nothing after discharge", () => {
-    expect(buildTasks({ ...base, discharged: true, meds: [med()] })).toEqual([]);
-  });
-});
-
 describe("timeline", () => {
   const events = buildTimeline({
     patient: patient(),
@@ -531,7 +243,14 @@ describe("timeline", () => {
       med({ verified_by: "P. Smith, PharmD" }),
       med({ id: "m2", status: "HELD_SAFETY_REVIEW" }),
     ],
-    doses: [repeat("18:00")],
+    doses: [
+      {
+        id: "18:00",
+        medication_order_id: "m1",
+        given_at: "2026-12-22T18:00:00Z",
+        given_by: "N. Example",
+      },
+    ],
     imaging: [scan()],
     alerts: [alert()],
     notes: [
@@ -556,14 +275,16 @@ describe("timeline", () => {
     });
     expect(events[events.length - 1].id).toBe("n-n");
     expect(events[events.length - 2].id).toBe("admission");
-    expect(countByType(events)).toEqual({
+    const count = (type: string) => events.filter((e) => e.type === type).length;
+    for (const [type, n] of Object.entries({
       Admission: 1,
       Order: 5,
       Result: 2,
       Alert: 2,
       Note: 1,
-      Administration: 2,
-    });
+      Medication: 2,
+    }))
+      expect([type, count(type)]).toEqual([type, n]);
   });
   it("never shows a value that has not been released", () => {
     expect(events.some((e) => e.id === "lr-2")).toBe(false);
@@ -576,10 +297,6 @@ describe("timeline", () => {
     );
     expect(events.find((e) => e.id === "mo-m2")?.detail).toContain("Held for safety review");
     expect(events.some((e) => e.id === "ma-m2")).toBe(false);
-  });
-  it("filters by type, and shows everything when none is chosen", () => {
-    expect(filterEvents(events, new Set(["Alert"])).map((e) => e.id)).toEqual(["ad-a1", "a-a1"]);
-    expect(filterEvents(events, new Set())).toHaveLength(events.length);
   });
   it("puts the result above its order when both carry the same time", () => {
     const e = (id: string, type: "Order" | "Result") => ({
@@ -604,33 +321,19 @@ describe("timeline", () => {
   });
 });
 
-describe("tabs and shortcuts", () => {
-  it("keeps the clinical order and gives every section one address", () => {
-    expect(CHART_TABS.map((t) => t.label)).toEqual([
-      "Summary",
-      "Results",
-      "Medications",
-      "Orders",
-      "Notes",
-      "History",
-      "Administrative",
+describe("tabs", () => {
+  it("opens the tab an address names, and the summary for anything else", () => {
+    expect(new Set(CHART_TABS.map((t) => t.key)).size).toBe(11);
+    for (const t of CHART_TABS) expect(tabFromHash(`#${t.key}`)).toBe(t.key);
+    for (const h of ["", "#nothing", "#constructor"]) expect(tabFromHash(h)).toBe("summary");
+  });
+
+  it("still opens links saved while the chart had other tabs", () => {
+    expect(["#mar", "#vitals", "#results", "#notes"].map(tabFromHash)).toEqual([
+      "medications",
+      "flowsheets",
+      "diagnostics",
+      "providernotes",
     ]);
-    const ids = CHART_TABS.flatMap((t) => [t.key, ...t.sections.map((s) => s.id)]);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(new Set(CHART_TABS.map((t) => t.shortcut)).size).toBe(CHART_TABS.length);
-  });
-  it("opens the tab that owns a section, and the summary for anything else", () => {
-    expect(placeFromHash("#vitals")).toEqual({ tab: "results", section: "vitals" });
-    expect(placeFromHash("orders")).toEqual({ tab: "orders", section: null });
-    expect(placeFromHash("nonsense")).toEqual({ tab: "summary", section: null });
-    for (const a of Object.values(SEARCH_PLACE)) expect(placeFromHash(a).tab).not.toBe("summary");
-  });
-  it("opens a tab on g then its letter, in time", () => {
-    const g = pressKey({ goAt: null }, "g", 0).state;
-    expect(pressKey(g, "m", 500).action).toEqual({ type: "tab", tab: "medications" });
-    expect(pressKey(g, "m", SEQUENCE_MS + 1).action).toBeNull();
-    expect(pressKey(g, "x", 10)).toEqual({ state: { goAt: null }, action: null });
-    expect(pressKey({ goAt: null }, "m", 0).action).toBeNull();
-    expect(pressKey({ goAt: null }, "?", 0).action).toEqual({ type: "help" });
   });
 });

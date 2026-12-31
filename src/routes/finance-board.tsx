@@ -258,7 +258,6 @@ function FinanceBoard() {
       id: "invoice",
       header: "Invoice #",
       value: (i) => i.invoice_no,
-      hideable: false,
       className: "whitespace-nowrap font-mono text-xs",
     },
     {
@@ -271,7 +270,6 @@ function FinanceBoard() {
       id: "patient",
       header: "Patient",
       value: (i) => i.patient_name,
-      hideable: false,
       className: "font-medium text-ink",
     },
     {
@@ -341,8 +339,9 @@ function FinanceBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title="Finance & Accounts"
-        subtitle={`On duty: ${officer.name} · ${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
+        title={`Finance & Accounts: ${officer.name} | ${officer.facility}`}
+        badge="Finance · Revenue Cycle"
+        subtitle={`${officer.ward} · FHIR R4 Invoice & ChargeItem · Charge capture`}
       />
 
       {/* KPI strip */}
@@ -467,7 +466,6 @@ function FinanceBoard() {
             error={loadError}
             onRetry={() => void refresh({ longTimeout: true })}
             pageSize={50}
-            csvName={`invoices-${tab}`}
             scrollClassName="max-h-[640px]"
             empty={
               <EmptyState
@@ -514,7 +512,6 @@ const GAP_COLUMNS: DataTableColumn<CoverageGap>[] = [
     id: "mrn",
     header: "MRN",
     value: (g) => g.mrn,
-    hideable: false,
     className: "whitespace-nowrap font-mono text-xs",
   },
   { id: "patient", header: "Patient", value: (g) => g.name, className: "font-medium text-ink" },
@@ -606,7 +603,6 @@ function RiskAdjustmentGaps({
           severity={() => "critical"}
           loading={loading}
           error={error}
-          csvName="coverage-gaps"
           empty={
             // L18: this check is narrow and correct for what it actually
             // measures (discharged, chronic-diagnosis patients at this

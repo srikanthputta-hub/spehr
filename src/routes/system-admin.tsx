@@ -236,14 +236,14 @@ function getFeatureIcon(featureKey: string): IconComponent {
   return ToggleRight;
 }
 
-/** The sections of this page. The navigation rail links to each one through `?tab=`. */
+/** The sections of this page, each with its own address (`?tab=`). */
 const TABS = [
-  { id: "feature_controls" as const, label: "Feature Controls" },
-  { id: "users" as const, label: "Users" },
-  { id: "audit" as const, label: "Audit Log" },
-  { id: "analytics" as const, label: "Network Analytics" },
-  { id: "dictionary" as const, label: "Medical Dictionary" },
-  { id: "fhir_interop" as const, label: "FHIR Interoperability" },
+  { id: "feature_controls" as const, label: "🎛️ UI & Feature Controls", icon: ToggleRight },
+  { id: "users" as const, label: "👥 Users", icon: Users },
+  { id: "audit" as const, label: "📜 Audit Log", icon: Activity },
+  { id: "analytics" as const, label: "📊 Network Analytics", icon: BarChart3 },
+  { id: "dictionary" as const, label: "📚 Medical Dictionary", icon: BookMarked },
+  { id: "fhir_interop" as const, label: "🔗 FHIR Interoperability", icon: Network },
 ];
 
 // Keyed on the live `role_permissions.target_role` values actually used by
@@ -720,9 +720,38 @@ function SystemAdminPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title={`Command Center · ${TABS.find((t) => t.id === tab)?.label}`}
+        title="Command Center · System Administration"
         subtitle="System administration for the hospital network"
+        badge="EHR"
+        hideFacilitySwitcher
       />
+      <div className="on-dark bg-navy text-white">
+        <nav
+          aria-label="System administration"
+          className="max-w-6xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto"
+        >
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setTab(t.id)}
+                className={`inline-flex flex-none items-center gap-2 whitespace-nowrap px-4 py-2.5 text-xs font-semibold rounded-t-md transition cursor-pointer focus-visible:-outline-offset-2 ${
+                  active
+                    ? "bg-slate-50 text-navy-ink"
+                    : "text-slate-300 hover:text-white hover:bg-white/5"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                {t.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* Nothing in here belongs to the analytics tab, which has its own spacing below. */}
       <section className={tab === "analytics" ? "hidden" : "max-w-6xl mx-auto px-6 py-8"}>
@@ -1186,7 +1215,6 @@ const staffColumns = (edit: (s: StaffMember) => void): DataTableColumn<StaffMemb
     id: "name",
     header: "Staff Name",
     value: (s) => s.name,
-    hideable: false,
     cell: (s) => (
       <div className="flex items-center gap-2.5">
         <Avatar className="h-8 w-8 border border-slate-200">
@@ -1359,8 +1387,7 @@ function UserDirectory() {
           loading={loading}
           error={loadError}
           onRetry={load}
-          filter="Filter by name, role, facility…"
-          csvName="staff-directory"
+          head="black"
           empty={<EmptyState className="border-0" description="No staff on record yet." />}
         />
       </div>
@@ -4326,7 +4353,6 @@ const AUDIT_COLUMNS: DataTableColumn<AuditEvent>[] = [
     value: (e) => e.tsMs,
     text: (e) => e.ts,
     cell: (e) => e.ts,
-    hideable: false,
     className: "whitespace-nowrap font-mono text-xs",
   },
   {
@@ -4348,7 +4374,7 @@ const AUDIT_COLUMNS: DataTableColumn<AuditEvent>[] = [
     value: (e) => e.facility,
     className: "whitespace-nowrap",
   },
-  { id: "details", header: "Action Details", value: (e) => e.details, hideable: false },
+  { id: "details", header: "Action Details", value: (e) => e.details },
 ];
 
 function AuditLog() {
@@ -4787,7 +4813,7 @@ function AuditLog() {
             📜 Enterprise Event Ledger
             <InfoHint
               className="ml-1.5"
-              text="Immutable, append-only log of clinical, automation, security, and system events across the entire network, newest first. Use the CSV button for compliance review."
+              text="Immutable, append-only log of clinical, automation, security, and system events across the entire network, newest first. Use Download CSV for compliance review."
             />
           </h2>
         </div>
@@ -4802,7 +4828,7 @@ function AuditLog() {
           rowKey={(e) => e.key}
           loading={loading}
           csvName="audit-log"
-          defaultDensity="compact"
+          head="black"
           toolbar={
             <Input
               type="search"

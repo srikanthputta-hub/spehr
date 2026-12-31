@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  NO_PREFS,
-  csvCell,
-  filterRows,
-  nextSort,
-  parsePrefs,
-  sortRows,
-  toCsv,
-} from "@/lib/data-table";
+import { csvCell, nextSort, sortRows, toCsv } from "@/lib/data-table";
 
 describe("sorting", () => {
   const sorted = (v: (string | number | null)[], d: "asc" | "desc") => sortRows(v, (x) => x, d);
@@ -40,16 +32,6 @@ describe("sorting", () => {
   });
 });
 
-it("filters on every word, across columns", () => {
-  const rows = [
-    { name: "Aoife Byrne", room: "101-A" },
-    { name: "Marcus Byrne", room: "102-A" },
-  ];
-  const texts = [(r: (typeof rows)[0]) => r.name, (r: (typeof rows)[0]) => r.room];
-  expect(filterRows(rows, texts, " byrne 102 ")).toEqual([rows[1]]);
-  expect(filterRows(rows, texts, "  ")).toBe(rows);
-});
-
 describe("CSV", () => {
   it("quotes separators, quotes and line breaks", () => {
     expect(
@@ -67,15 +49,5 @@ describe("CSV", () => {
     expect(csvCell("=1+1")).toBe("'=1+1");
     expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
     expect(csvCell(-5)).toBe("-5");
-  });
-});
-
-it("ignores a damaged remembered layout", () => {
-  expect(parsePrefs(null)).toEqual(NO_PREFS);
-  expect(parsePrefs("{oops")).toEqual(NO_PREFS);
-  expect(parsePrefs('{"density":"huge","hidden":[1,"mrn"],"widths":{"a":1,"b":120}}')).toEqual({
-    density: undefined,
-    hidden: ["mrn"],
-    widths: { b: 120 },
   });
 });

@@ -3,8 +3,6 @@ import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { formatDateTime } from "@/lib/format";
 import { loadIntakeFor, type IntakeRecord } from "@/lib/intake-record";
-import { EmptyLine } from "@/components/chart/DataGate";
-import { Card } from "@/components/chart/WidgetHeader";
 import type { PatientRecord } from "@/components/chart/types";
 
 /* ============================================================ */
@@ -17,12 +15,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
   useEffect(() => {
     setRec(loadIntakeFor(patient));
   }, [patient]);
-  if (!rec)
-    return (
-      <Card title="Admission case history">
-        <EmptyLine>No structured intake record was captured for this admission.</EmptyLine>
-      </Card>
-    );
+  if (!rec) return null;
 
   const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
     <>
@@ -31,23 +24,23 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
     </>
   );
   const Box = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <section className="rounded border border-border bg-card">
-      <div className="flex items-center px-2.5 py-1.5 border-b border-border bg-muted text-[13px] font-semibold text-foreground">
+    <section className="rounded border border-slate-300 bg-white">
+      <div className="flex items-center px-2.5 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[12px] font-semibold text-blue-900">
         <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block mr-1.5" />
         {title}
       </div>
-      <div className="px-2.5 py-2 text-[13px]">{children}</div>
+      <div className="px-2.5 py-2 text-[12px]">{children}</div>
     </section>
   );
 
   return (
-    <div>
-      <div className="rounded border border-border bg-muted">
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+    <div className="px-2 pb-3">
+      <div className="rounded border border-blue-300 bg-[#f5faff]">
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-blue-300 bg-[#e6f1ff]">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-blue-900">
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
-          <span className="text-[11px] font-mono text-foreground">
+          <span className="text-[10px] font-mono text-blue-800">
             Captured {formatDateTime(rec.capturedAt)}
           </span>
         </div>

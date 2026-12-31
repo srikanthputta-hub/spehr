@@ -87,7 +87,7 @@ export function PatientInvoicesPanel({ mrn }: { mrn: string }) {
   if (rows.length === 0)
     return <EmptyState description="No invoices have been generated for this patient yet." />;
   return (
-    <table className="w-full text-[13px]">
+    <table className="w-full text-[12px]">
       <thead className="bg-muted text-muted-foreground">
         <tr>
           <th className="text-left px-3 py-1.5">Invoice #</th>

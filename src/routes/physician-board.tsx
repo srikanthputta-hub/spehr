@@ -12,13 +12,6 @@ import {
   ArrowRightLeft,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
-import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
-import {
-  NO_FILTER,
-  departmentOptions,
-  matchesCensusFilter,
-  type CensusFilter,
-} from "@/components/shell/census-filters";
 import { codeStatus } from "@/lib/code-status";
 import { useBoardAlerts, type BoardPatient } from "@/hooks/useBoardAlerts";
 import { useAllergyStatus } from "@/hooks/useAllergyStatus";
@@ -268,24 +261,7 @@ function PhysicianBoard() {
   const filteredPatients = allPatients.filter((p) => p.facility_name === activeFacilityName);
 
   const alerts = useBoardAlerts(activeFacilityName, patients, vitalsNow);
-  const { alertsFor, severityOf, safetyMrns } = alerts;
-
-  // Filters narrow the list only. The patient being ordered for stays selected even when filtered out of view.
-  const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
-  const listedPatients = filteredPatients.filter((p) =>
-    matchesCensusFilter(
-      {
-        department: p.assigned_department,
-        acuity: severityOf(boardPatient(p)),
-        safetyAlert: safetyMrns.has(p.mrn),
-        unreadLabs: p.unread_labs_alert,
-        admittedAt: p.admission_time,
-        codeStatus: p.code_status,
-      },
-      censusFilter,
-      vitalsNow,
-    ),
-  );
+  const { alertsFor, safetyMrns } = alerts;
 
   const selected = useMemo(
     () => filteredPatients.find((p) => p.mrn === selectedMrn) ?? null,
@@ -344,8 +320,9 @@ function PhysicianBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title="Physician Workspace"
-        subtitle={`${md.name} · ${md.ward} · Computerized Provider Order Entry`}
+        title={`Physician Workspace: ${md.name} | ${md.facility}`}
+        badge="Provider · MD"
+        subtitle={`${md.ward} · Computerized Provider Order Entry`}
       />
       <ModuleRibbon
         module="EDM"
@@ -388,18 +365,6 @@ function PhysicianBoard() {
           <CriticalResultsBadge facility={facility} />
           <CohortCountsStrip facilityName={facility} />
         </div>
-        <div className="lg:col-span-3 overflow-hidden rounded-lg border border-border">
-          <CensusFilterBar
-            value={censusFilter}
-            onChange={setCensusFilter}
-            departments={departmentOptions(
-              filteredPatients.map((p) => ({ department: p.assigned_department })),
-              censusFilter.department,
-            )}
-            shown={listedPatients.length}
-            total={filteredPatients.length}
-          />
-        </div>
         {alerts.problem && (
           <div className="lg:col-span-3">
             <InlineError message={alerts.problem} />
@@ -411,7 +376,7 @@ function PhysicianBoard() {
             <SectionHeader
               title="Active Census"
               subtitle={`${facility}`}
-              right={<span className="font-mono">{listedPatients.length}</span>}
+              right={<span className="font-mono">{filteredPatients.length}</span>}
             />
             <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-100">
               {loading && (
@@ -430,15 +395,7 @@ function PhysicianBoard() {
                   description={`No patients are currently admitted to ${facility}. Patients appear here once they're admitted and assigned a bed.`}
                 />
               )}
-              {!loading && filteredPatients.length > 0 && listedPatients.length === 0 && (
-                <EmptyState
-                  className="border-0 py-8"
-                  title="No matches"
-                  description="No patient in this census matches the filters."
-                  action={{ label: "Clear filters", onClick: () => setCensusFilter(NO_FILTER) }}
-                />
-              )}
-              {listedPatients.map((p) => {
+              {filteredPatients.map((p) => {
                 const active = p.mrn === selectedMrn;
                 const reading = lastVitals(p, vitalsNow);
                 return (

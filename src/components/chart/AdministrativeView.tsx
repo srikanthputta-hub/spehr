@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { codeStatus } from "@/lib/code-status";
 import { formatDateTime } from "@/lib/format";
 import { loadIntakeFor, type IntakeRecord } from "@/lib/intake-record";
+import { PatientInvoicesPanel } from "@/components/chart/PatientInvoicesPanel";
 import { WidgetHeader } from "@/components/chart/WidgetHeader";
 import { formatDob, NOT_RECORDED } from "@/components/chart/patient-fields";
 import { widgetBox } from "@/components/chart/styles";
@@ -29,7 +30,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className={widgetBox}>
         <WidgetHeader title="Demographics" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[13px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
           <dt className="text-muted-foreground">Name</dt>
           <dd className="font-semibold text-foreground">{fullName}</dd>
           <dt className="text-muted-foreground">MRN</dt>
@@ -48,7 +49,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Encounter / Account" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[13px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
           <dt className="text-muted-foreground">Account #</dt>
           <dd className="font-mono text-foreground">SE{patient.mrn.slice(-7)}</dd>
           <dt className="text-muted-foreground">Admit Time</dt>
@@ -65,7 +66,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Insurance / Payor" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[13px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
           <dt className="text-muted-foreground">Primary</dt>
           <dd className="text-foreground">
             {recorded(patient.insurance_provider, intake?.insuranceProvider)}
@@ -80,7 +81,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Contacts" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[13px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
           <dt className="text-muted-foreground">Emergency Contact</dt>
           <dd className="text-foreground">{emergency}</dd>
           <dt className="text-muted-foreground">PCP</dt>
@@ -88,6 +89,10 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
             {recorded(patient.primary_care_physician, intake?.pcp)}
           </dd>
         </dl>
+      </section>
+      <section className={`${widgetBox} md:col-span-2`}>
+        <WidgetHeader title="Invoices (MySPEHR)" />
+        <PatientInvoicesPanel mrn={patient.mrn} />
       </section>
     </div>
   );

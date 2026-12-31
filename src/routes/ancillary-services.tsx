@@ -121,7 +121,11 @@ function AncillaryHub() {
 
   return (
     <main className="min-h-screen bg-slate-50">
-      <BoardHeader title="Ancillary Services" subtitle="Pharmacy · Laboratory · Radiology" />
+      <BoardHeader
+        title={`Clinical Ancillary Services | ${facility}`}
+        subtitle="Pharmacy · Laboratory · Radiology"
+        badge="Ancillary Services"
+      />
       <ModuleRibbon
         module="ANC"
         context={`${facility} · Ancillary Services Hub`}

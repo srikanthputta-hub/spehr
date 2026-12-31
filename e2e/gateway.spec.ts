@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chooseInUserMenu, open } from "./helpers";
+import { open, switchRole } from "./helpers";
 
 const ROLES: [label: RegExp, path: string, heading: RegExp][] = [
   [/Admissions \/ Reception/, "/admissions-board", /Admissions Desk/],
@@ -8,7 +8,7 @@ const ROLES: [label: RegExp, path: string, heading: RegExp][] = [
   [/Clinical Pharmacist/, "/pharmacy-queue", /Pharmacy/],
   [/Laboratory Technician/, "/lab-board", /Lab/],
   [/Radiologist/, "/radiology-board", /Radiology/],
-  [/Clinical Site Manager/, "/admin-dashboard", /Site Operations/],
+  [/Clinical Site Manager/, "/admin-dashboard", /Admin Workspace/],
   [/Corporate Finance/, "/finance-board", /Finance & Accounts/],
   [/Command Center/, "/system-admin", /Command Center/],
 ];
@@ -34,9 +34,11 @@ for (const [label, path, heading] of ROLES) {
   });
 }
 
-test("the user menu changes role without going back to the gateway", async ({ page }) => {
+test("Switch Role opens the other workspace without going back to the gateway", async ({
+  page,
+}) => {
   await open(page, "/nursing-board");
-  await chooseInUserMenu(page, /Corporate Finance/);
+  await switchRole(page, /Corporate Finance/);
   await expect(page).toHaveURL(/finance-board/);
   await expect(page.getByRole("heading", { level: 1, name: /Finance & Accounts/ })).toBeVisible();
 });

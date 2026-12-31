@@ -3,14 +3,7 @@ import { BoardHeader } from "@/components/BoardShell";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import { CensusFilterBar } from "@/components/shell/CensusFilterBar";
-import {
-  NO_FILTER,
-  departmentOptions,
-  isFiltered,
-  matchesCensusFilter,
-  type CensusFilter,
-} from "@/components/shell/census-filters";
+import { LiveClock } from "@/components/common/LiveClock";
 import { BedManagementBoard } from "@/components/admissions/BedManagementBoard";
 import {
   Loader2,
@@ -183,7 +176,6 @@ function Dashboard() {
   const [email, setEmail] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");
-  const [censusFilter, setCensusFilter] = useState<CensusFilter>(NO_FILTER);
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const initialLoadRef = useRef(true);
@@ -468,23 +460,10 @@ function Dashboard() {
     if (showOnlyMedsDue) {
       list = list.filter((p) => (p.medsDue ?? 0) > 0);
     }
-    return list.filter(
-      (p) =>
-        matchesCensus([p.name, p.mrn, p.room, p.diagnosis, p.codedDiagnosis], query) &&
-        matchesCensusFilter(
-          {
-            department: p.department,
-            acuity: severityOf(boardPatient(p)),
-            safetyAlert: safetyMrns.has(p.mrn),
-            unreadLabs: p.unreadLabs,
-            admittedAt: p.admittedAt,
-            codeStatus: p.code,
-          },
-          censusFilter,
-          vitalsNow,
-        ),
+    return list.filter((p) =>
+      matchesCensus([p.name, p.mrn, p.room, p.diagnosis, p.codedDiagnosis], query),
     );
-  }, [query, patients, showOnlyMedsDue, facility, censusFilter, severityOf, safetyMrns, vitalsNow]);
+  }, [query, patients, showOnlyMedsDue, facility]);
 
   const facilityPatients = useMemo(
     () => patients.filter((p) => p.facility === facility),
@@ -499,7 +478,7 @@ function Dashboard() {
     [facilityPatients, alertsFor],
   );
 
-  const narrowed = query.trim() !== "" || isFiltered(censusFilter);
+  const narrowed = query.trim() !== "";
 
   if (!ready) {
     return (
@@ -525,20 +504,30 @@ function Dashboard() {
 
   return (
     <main className="min-h-screen bg-background">
-      <BoardHeader title="Status Board" subtitle={`${nurse.name} · ${nurse.ward}`} />
-      <div className="sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-card">
+      <BoardHeader
+        title="Status Board"
+        subtitle={`RN: ${nurse.name.replace(/, RN$/, "")} · ${nurse.facility} — ${nurse.ward}`}
+        badge="RN"
+      />
+      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-navy text-white">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-4">
           <div className="flex-1 max-w-md">
-            <div className="flex items-center gap-2 h-9 rounded-md border border-input bg-background px-3 text-foreground focus-within:ring-2 focus-within:ring-ring transition">
-              <Search className="h-4 w-4 text-muted-foreground" />
+            <div className="flex items-center gap-2 h-9 rounded-md bg-white/10 ring-1 ring-white/10 px-3 focus-within:bg-white/15 focus-within:ring-2 focus-within:ring-sky-300 transition">
+              <Search className="h-4 w-4 text-white/60" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search name, MRN, room, diagnosis…"
                 aria-label="Search patients by name, MRN, room, chief complaint or diagnosis"
-                className="w-full bg-transparent outline-none text-sm placeholder:text-muted-foreground"
+                className="w-full bg-transparent outline-none text-sm placeholder:text-white/70"
               />
             </div>
+          </div>
+          <div className="hidden sm:flex flex-col items-end leading-tight tabular-nums">
+            <LiveClock
+              className="text-sm font-semibold tracking-tight"
+              dateClassName="text-[10px] uppercase tracking-wider text-white/70"
+            />
           </div>
         </div>
       </div>
@@ -623,14 +612,6 @@ function Dashboard() {
             </div>
           </div>
 
-          <CensusFilterBar
-            value={censusFilter}
-            onChange={setCensusFilter}
-            departments={departmentOptions(facilityPatients, censusFilter.department)}
-            shown={rows.length}
-            total={facilityPatients.length}
-          />
-
           {alerts.problem && (
             <div className="px-5 py-2">
               <InlineError message={alerts.problem} />
@@ -678,17 +659,14 @@ function Dashboard() {
                         action={
                           narrowed
                             ? {
-                                label: "Clear search and filters",
-                                onClick: () => {
-                                  setQuery("");
-                                  setCensusFilter(NO_FILTER);
-                                },
+                                label: "Clear search",
+                                onClick: () => setQuery(""),
                               }
                             : undefined
                         }
                         description={
                           narrowed
-                            ? "No patient on this floor matches the search and filters."
+                            ? `No patient on this floor matches “${query.trim()}”.`
                             : `No occupied beds at ${facility} right now — this list fills in automatically as patients are triaged and admitted.`
                         }
                       />

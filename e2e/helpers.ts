@@ -55,19 +55,28 @@ export async function openStrokeSet(page: Page) {
   return page.getByRole("dialog", { name: /Stroke/ });
 }
 
-/** A page from the role's own list in the navigation rail. */
-export const railLink = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
+/** A tab of the admissions desk or of the command center. */
+export const pageTab = (page: Page, name: string | RegExp) =>
+  page
+    .getByRole("navigation", { name: /Admissions desk|System administration/ })
+    .getByRole("button", { name });
 
-/** Facility and role are both chosen in the menu under the signed-in name. */
-export async function chooseInUserMenu(page: Page, name: RegExp) {
-  await page.getByRole("button", { name: /Change facility or role/ }).click();
-  await page.getByRole("menuitemradio", { name }).click();
+/** The facility selector in the page header. */
+export const chooseFacility = (page: Page, name: string) =>
+  page
+    .getByRole("combobox", { name: /facility/i })
+    .first()
+    .selectOption(name);
+
+/** The role menu in the page header. */
+export async function switchRole(page: Page, name: RegExp) {
+  await page.getByRole("button", { name: "Switch Role" }).click();
+  await page.getByRole("menuitem", { name }).click();
 }
 
 export async function openBooking(page: Page) {
   await open(page, "/admissions-board");
-  await railLink(page, "Scheduling").click();
+  await pageTab(page, "Scheduling").click();
   await page.getByRole("button", { name: /Book Appointment/ }).click();
   return page.getByRole("dialog", { name: /Book Appointment/ });
 }
