@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import {
   attentionReason,
   beingVerified,
@@ -10,7 +12,6 @@ import {
   PacketLink,
   SetupNotFinishedNotice,
   StatusChip,
-  btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
 import { usePackets } from "@/components/admin/dictionary/use-packets";
 
@@ -66,15 +67,7 @@ export function AttentionView() {
       )}
       {state.kind === "setup" && <SetupNotFinishedNotice detail={state.detail} />}
       {state.kind === "error" && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
-        >
-          <span>Could not load: {state.message}</span>
-          <button type="button" className={btnNeutral} onClick={reload}>
-            Try again
-          </button>
-        </div>
+        <InlineError message={readFailed("The packets", state.message)} onRetry={reload} />
       )}
 
       {state.kind === "ready" && (

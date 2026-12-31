@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import type { ReactNode } from "react";
 import {
   authored,
@@ -15,7 +17,6 @@ import {
   PacketLink,
   RevisesLine,
   SetupNotFinishedNotice,
-  btnNeutral,
 } from "@/components/admin/dictionary/packet-ui";
 import { authoredContentOf, contentCaption } from "@/lib/packet-content";
 import {
@@ -117,15 +118,8 @@ export function AuthoringBoard() {
       )}
       {state.kind === "setup" && <SetupNotFinishedNotice detail={state.detail} />}
       {state.kind === "error" && (
-        <div
-          role="alert"
-          data-testid="board-error"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
-        >
-          <span>Could not load the board: {state.message}</span>
-          <button type="button" className={btnNeutral} onClick={reload}>
-            Try again
-          </button>
+        <div data-testid="board-error">
+          <InlineError message={readFailed("The board", state.message)} onRetry={reload} />
         </div>
       )}
 
