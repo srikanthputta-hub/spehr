@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { patientName, recordTask, type Actor, type UnitPatient } from "@/lib/worklist-data";
 import type { TaskRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
+import { DueBadge, Panel, TABLE, TD, TH, THEAD } from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 export function TaskWorklist({
@@ -72,13 +72,13 @@ export function TaskWorklist({
       {tasks.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          className="m-4"
+          className="border-0 py-8"
           description="No nursing task applies to the patients on this unit."
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
+          <table className={TABLE}>
+            <thead className={THEAD}>
               <tr>
                 <th className={TH}>Due</th>
                 <th className={TH}>Patient</th>
@@ -113,7 +113,7 @@ export function TaskWorklist({
                       >
                         {p ? patientName(p) : t.mrn}
                       </Link>
-                      <div className="text-xs text-muted-foreground">
+                      <div className="whitespace-nowrap text-xs text-muted-foreground">
                         {t.mrn} · Room {p?.room ?? "—"}
                       </div>
                     </td>
