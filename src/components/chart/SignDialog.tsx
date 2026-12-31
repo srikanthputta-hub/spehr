@@ -52,10 +52,10 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           </strong>
           :
         </p>
-        <ul className="divide-y divide-border rounded border border-border bg-muted text-[12px]">
+        <ul className="divide-y divide-border rounded-md border border-border bg-muted text-[12px]">
           {pending.map((p) => (
-            <li key={p.id} className="flex items-center gap-2 px-2.5 py-1.5">
-              <PenLine className="h-3 w-3 text-muted-foreground" />
+            <li key={p.id} className="flex items-center gap-2 px-3 py-1.5">
+              <PenLine className="h-3 w-3 shrink-0 text-muted-foreground" />
               <span className="truncate">{p.label}</span>
             </li>
           ))}
@@ -73,7 +73,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           autoFocus
           aria-label="Clinician PIN"
           placeholder="••••"
-          className="h-12 w-full rounded border-2 border-border bg-background px-3 text-center font-mono text-2xl tracking-[0.6em]"
+          className="h-12 w-full rounded-md border-2 border-input bg-background px-3 text-center font-mono text-2xl tracking-[0.6em]"
         />
         {error && (
           <p role="alert" className="text-center text-[12px] font-bold text-critical">
@@ -84,7 +84,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           type="button"
           onClick={() => void verifyAndCommitAll()}
           disabled={signing || pin.length !== 4}
-          className="h-9 w-full rounded bg-emerald-700 px-3 text-[12px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="h-9 w-full rounded-md bg-emerald-700 px-3 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
         >
           {signing ? "Signing…" : "Verify & Sign"}
         </button>

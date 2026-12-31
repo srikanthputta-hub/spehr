@@ -220,7 +220,7 @@ export function CdsProtocolModal({
     }
   };
 
-  const btn = "rounded px-3 h-8 text-[11.5px] font-semibold disabled:opacity-50";
+  const btn = "h-9 rounded-md px-3 sm:px-4 text-[13px] font-semibold disabled:opacity-50";
   if (basketOpen)
     return (
       <OrdersDialog
@@ -267,16 +267,16 @@ export function CdsProtocolModal({
             {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
           </p>
         )}
-        <ul className="space-y-1.5">
+        <ul className="space-y-2">
           {suggestion.items.map((it, i) => (
-            <li key={i} className="text-[12.5px] text-foreground">
+            <li key={i} className="text-[13px] text-foreground">
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
                   checked={!!checked[i]}
                   disabled={done[i] || busy}
                   onChange={(e) => setChecked((c) => ({ ...c, [i]: e.target.checked }))}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0"
                 />
                 <span>
                   {it}
@@ -307,7 +307,7 @@ export function CdsProtocolModal({
               onChange={(e) => setDismissReason(e.target.value)}
               list="cds-dismiss-reasons"
               placeholder="Reason (required)"
-              className="mt-1 w-full rounded border border-input bg-background px-2 py-1.5"
+              className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
             />
             <datalist id="cds-dismiss-reasons">
               {DISMISS_REASONS.map((r) => (

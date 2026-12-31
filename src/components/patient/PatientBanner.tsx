@@ -33,10 +33,10 @@ function Item({
 }) {
   return (
     <div className={cn("min-w-0 leading-tight", className)}>
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {label}
       </dt>
-      <dd className="truncate text-[13px] font-medium text-foreground">{children}</dd>
+      <dd className="h-5 truncate text-[13px] font-medium leading-5 text-foreground">{children}</dd>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { careProfileFor } from "@/lib/clinical-scenarios";
 import { useChart } from "@/components/chart/chart-context";
-import { RadStatusBadge } from "@/components/chart/badges";
+import { LabStatusBadge, RadStatusBadge } from "@/components/chart/badges";
 import { DataGate } from "@/components/chart/DataGate";
 import { Card, SuggestedNote } from "@/components/chart/WidgetHeader";
 
@@ -18,9 +18,9 @@ function MicrobiologyList() {
       {(rows) => (
         <ul className="divide-y divide-slate-200 text-[12px]">
           {rows.map((m) => (
-            <li key={m.id} className="flex justify-between gap-2 px-3 py-2">
+            <li key={m.id} className="flex items-center justify-between gap-2 px-3 py-2">
               <span>{m.test_type}</span>
-              <span className="text-muted-foreground">{m.status ?? "Ordered"}</span>
+              <LabStatusBadge status={m.status ?? "Ordered"} />
             </li>
           ))}
         </ul>
@@ -36,7 +36,7 @@ function DietActivity() {
     <>
       <p className="px-3 pt-2 text-[12px] text-muted-foreground">Not charted: no order on file.</p>
       <SuggestedNote />
-      <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 pb-2 pt-1 text-[12px]">
+      <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 py-2 text-[12px]">
         <dt className="text-muted-foreground">Diet</dt>
         <dd data-testid="diet">{care.diet}</dd>
         <dt className="text-muted-foreground">Activity</dt>
@@ -55,7 +55,7 @@ function ImagingList() {
       {(rows) => (
         <ul className="divide-y divide-slate-200 text-[12px]">
           {rows.map((r) => (
-            <li key={r.id} className="flex justify-between gap-2 px-3 py-2">
+            <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2">
               <span>{r.exam_type ?? "Imaging"}</span>
               <RadStatusBadge status={r.status} />
             </li>
@@ -68,7 +68,7 @@ function ImagingList() {
 
 export function OtherClinicalView() {
   return (
-    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
       <Card title="Imaging">
         <ImagingList />
       </Card>

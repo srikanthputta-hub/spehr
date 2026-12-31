@@ -8,7 +8,10 @@ import {
 import { orderState, orderStatusText } from "@/components/chart/logic/mar";
 import { criticalText, warningText } from "@/components/chart/styles";
 import type { MedOrderRow } from "@/components/chart/types";
+import { sentence } from "@/components/chart/patient-fields";
 import { cn } from "@/lib/utils";
+
+const oneLine = "whitespace-nowrap";
 
 export function LabStatusBadge({ status }: { status: string | null }) {
   const s = (status ?? "").toLowerCase();
@@ -17,7 +20,7 @@ export function LabStatusBadge({ status }: { status: string | null }) {
     : s.includes("process") || s.includes("progress")
       ? "info"
       : "neutral";
-  return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
+  return <StatusBadge status={badgeStatus} label={sentence(status) || "—"} className={oneLine} />;
 }
 
 export function MedStatusBadge({
@@ -34,7 +37,7 @@ export function MedStatusBadge({
         : state === "awaiting"
           ? "warning"
           : "neutral";
-  return <StatusBadge status={tone} label={orderStatusText(order)} />;
+  return <StatusBadge status={tone} label={orderStatusText(order)} className={oneLine} />;
 }
 
 export function RadStatusBadge({ status }: { status: string | null }) {
@@ -44,14 +47,14 @@ export function RadStatusBadge({ status }: { status: string | null }) {
     : s.includes("progress") || s.includes("read")
       ? "info"
       : "warning";
-  return <StatusBadge status={badgeStatus} label={status ?? "—"} />;
+  return <StatusBadge status={badgeStatus} label={sentence(status) || "—"} className={oneLine} />;
 }
 
 /** H, L or CRITICAL beside a result, in words. Nothing for a normal one. */
 export function FlagText({ flag }: { flag: ResultFlag | null }) {
   if (!flag) return null;
   return isCriticalFlag(flag) ? (
-    <span className="rounded-sm bg-critical px-1 py-px text-[11px] font-bold text-destructive-foreground">
+    <span className="whitespace-nowrap rounded-sm bg-critical px-1 py-px text-[11px] font-bold text-destructive-foreground print:border print:border-black print:text-black">
       {RESULT_FLAG_TEXT[flag]}
     </span>
   ) : (

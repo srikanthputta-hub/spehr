@@ -21,7 +21,7 @@ export function OrderSafetyPanel({
     return (
       <p
         role="alert"
-        className="rounded border border-warning/50 bg-warning-soft px-2 py-1.5 text-[11px] text-foreground"
+        className="rounded-md border border-warning/50 bg-warning-soft px-2 py-1.5 text-[11px] text-foreground"
       >
         The allergy and interaction check could not run. Check the chart yourself; a conflicting
         order will still be held for review.
@@ -29,7 +29,10 @@ export function OrderSafetyPanel({
     );
   if (safety.alerts.length === 0) return null;
   return (
-    <div role="alert" className="space-y-1.5 rounded border-2 border-critical bg-critical-soft p-2">
+    <div
+      role="alert"
+      className="space-y-1.5 rounded-md border-2 border-critical bg-critical-soft p-2"
+    >
       {safety.alerts.map((a) => (
         <div key={a.ruleKey} className="flex items-start gap-1.5 text-[12px] text-foreground">
           <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-critical" />
@@ -44,7 +47,7 @@ export function OrderSafetyPanel({
         onChange={(e) => onReason(e.target.value)}
         aria-label="Override reason"
         placeholder="Reason to order anyway (required)"
-        className="w-full rounded border border-critical/50 bg-background text-foreground px-2 py-1 text-[12px]"
+        className="h-8 w-full rounded-md border border-critical/50 bg-background text-foreground px-2 text-[12px]"
       />
     </div>
   );

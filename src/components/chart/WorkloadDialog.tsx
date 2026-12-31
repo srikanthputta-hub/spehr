@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
+import { InlineError } from "@/components/common/InlineError";
 import { CardSkeleton } from "@/components/common/LoadingSkeleton";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { sentence } from "@/components/chart/patient-fields";
 import { supabase } from "@/integrations/supabase/client";
 import type { PatientRecord } from "@/components/chart/types";
 
@@ -16,6 +18,7 @@ export function WorkloadDialog({
   const fullName =
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [labs, setLabs] = useState<
     Array<{ id: string; test_type: string | null; status: string | null }>
   >([]);
@@ -49,6 +52,7 @@ export function WorkloadDialog({
           .order("created_at", { ascending: false }),
       ]);
       if (cancelled) return;
+      setFailed(!!labsRes.error || !!medsRes.error);
       setLabs(
         (labsRes.data ?? []).map((r) => ({
           id: r.id,
@@ -79,21 +83,25 @@ export function WorkloadDialog({
       size="lg"
       onClose={onClose}
       footer={
-        <>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded border border-border bg-card hover:bg-muted"
-          >
-            Close
-          </button>
-        </>
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-9 rounded-md border border-border bg-card px-4 text-[13px] font-semibold hover:bg-muted"
+        >
+          Close
+        </button>
       }
     >
       <div className="space-y-4">
         {loading ? (
           <CardSkeleton lines={4} />
+        ) : failed ? (
+          <InlineError message="The pending orders could not be read. Close this window and try again." />
         ) : total === 0 ? (
-          <EmptyState description={`No pending labs or medication orders for ${fullName}.`} />
+          <EmptyState
+            className="py-8"
+            description={`No pending labs or medication orders for ${fullName}.`}
+          />
         ) : (
           <>
             <section>
@@ -101,16 +109,16 @@ export function WorkloadDialog({
                 Pending Labs · {labs.length}
               </div>
               {labs.length === 0 ? (
-                <div className="text-xs text-muted-foreground italic px-1">None</div>
+                <div className="text-[13px] text-muted-foreground">None</div>
               ) : (
-                <ul className="divide-y divide-border border border-border rounded">
+                <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
                   {labs.map((l) => (
                     <li
                       key={l.id}
-                      className="px-3 py-1.5 flex items-center justify-between text-xs"
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]"
                     >
                       <span className="text-foreground">{l.test_type ?? "—"}</span>
-                      <StatusBadge status="warning" label={l.status ?? "—"} />
+                      <StatusBadge status="warning" label={sentence(l.status) || "—"} />
                     </li>
                   ))}
                 </ul>
@@ -121,13 +129,13 @@ export function WorkloadDialog({
                 Pending Medications · {meds.length}
               </div>
               {meds.length === 0 ? (
-                <div className="text-xs text-muted-foreground italic px-1">None</div>
+                <div className="text-[13px] text-muted-foreground">None</div>
               ) : (
-                <ul className="divide-y divide-border border border-border rounded">
+                <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
                   {meds.map((m) => (
                     <li
                       key={m.id}
-                      className="px-3 py-1.5 flex items-center justify-between text-xs"
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]"
                     >
                       <span className="text-foreground">
                         <span className="font-medium">{m.name ?? "—"}</span>
@@ -135,7 +143,7 @@ export function WorkloadDialog({
                           <span className="text-muted-foreground ml-1">· {m.dose}</span>
                         ) : null}
                       </span>
-                      <StatusBadge status="warning" label={m.status ?? "—"} />
+                      <StatusBadge status="warning" label={sentence(m.status) || "—"} />
                     </li>
                   ))}
                 </ul>

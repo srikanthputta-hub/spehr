@@ -62,10 +62,10 @@ export function ChartToolbar({
     <div className="on-dark flex items-stretch bg-[#2c2c2c] text-white print:hidden">
       <Link
         to="/nursing-board"
-        className="flex flex-col items-center justify-center px-2 py-1.5 border-r border-white/10 hover:bg-white/10 transition min-w-[56px] xl:min-w-[64px]"
+        className="flex flex-col items-center justify-center px-1 py-1.5 border-r border-white/10 hover:bg-white/10 transition min-w-[56px] md:min-w-[60px] md:px-2 xl:min-w-[72px]"
       >
-        <ArrowLeft className="h-4 w-4 text-emerald-400 mb-0.5" />
-        <span className="text-[10px] tracking-wide">Return To</span>
+        <ArrowLeft className="h-4 w-4 text-emerald-400" />
+        <span className="mt-0.5 whitespace-nowrap text-[11px] md:tracking-wide">Return To</span>
       </Link>
       <ToolbarBtn
         wideOnly

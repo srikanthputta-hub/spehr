@@ -16,8 +16,9 @@
  */
 import { consultHitsFor, isolationHitsFor, loadDiagnosisCodesForMrn } from "@/lib/patient-codes";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ShieldAlert, Stethoscope, X } from "lucide-react";
+import { AlertTriangle, ShieldAlert, Stethoscope } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { DismissButton } from "@/components/patient/DismissButton";
 import { toastWithUndo } from "@/components/worklists/undo-toast";
 import {
   loadPublishedValueSetsForConsumer,
@@ -145,14 +146,12 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
   const iso = useDismissable(mrn, "isolation");
   const inp = useDismissable(mrn, "inpatient");
 
-  if (!consultHits.length && !isolationHits.length && !inpatientHits.length) return null;
-
   return (
-    <div className="space-y-1.5 px-3 pt-2">
+    <>
       {consultHits.length > 0 && !consult.dismissed && (
         <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
           <Stethoscope className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {consultHits.map((c) => (
               <div key={c.code}>
                 Consider <strong>{c.recommended_specialty ?? "specialist"}</strong> consult —{" "}
@@ -160,21 +159,15 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
               </div>
             ))}
           </div>
-          <button
-            onClick={consult.dismissWithUndo}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <DismissButton onClick={consult.dismissWithUndo} />
         </div>
       )}
       {isolationHits.length > 0 && !iso.dismissed && (
         <div className="flex items-start gap-2 rounded-md border border-warning/60 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
           <ShieldAlert className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {isolationHits.map((c) => (
-              <div key={c.code} className="flex items-center gap-2">
+              <div key={c.code} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="inline-flex items-center rounded-full border border-warning/60 bg-card px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                   {c.precaution_type ?? "Contact"} precautions
                 </span>
@@ -182,19 +175,13 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
               </div>
             ))}
           </div>
-          <button
-            onClick={iso.dismiss}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <DismissButton onClick={iso.dismiss} />
         </div>
       )}
       {inpatientHits.length > 0 && !inp.dismissed && (
         <div className="flex items-start gap-2 rounded-md border border-info/50 bg-info-soft px-3 py-2 text-[12px] text-foreground">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {inpatientHits.map((c) => (
               <div key={c.code}>
                 Recommend <strong>inpatient status</strong> (not observation) — {c.display} is on
@@ -202,15 +189,9 @@ export default function ClinicalTriggersBanner({ mrn }: { mrn: string }) {
               </div>
             ))}
           </div>
-          <button
-            onClick={inp.dismissWithUndo}
-            className="text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <DismissButton onClick={inp.dismissWithUndo} />
         </div>
       )}
-    </div>
+    </>
   );
 }

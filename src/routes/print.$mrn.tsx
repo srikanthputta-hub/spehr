@@ -104,7 +104,10 @@ function PrintPage() {
           <Button size="sm" variant="ghost" onClick={() => router.history.back()}>
             <ArrowLeft aria-hidden /> Back
           </Button>
-          <nav aria-label="Document" className="flex gap-1">
+          <nav
+            aria-label="Document"
+            className="order-last flex w-full gap-1 sm:order-none sm:w-auto"
+          >
             {(Object.keys(CHART_DOCUMENTS) as ChartDocument[]).map((d) => (
               <Link
                 key={d}
@@ -114,7 +117,7 @@ function PrintPage() {
                 replace
                 aria-current={d === doc ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-8 items-center rounded-md px-3 text-xs font-medium",
+                  "inline-flex min-h-10 items-center rounded-md sm:min-h-8 px-3 text-xs font-medium",
                   d === doc ? "bg-navy text-white" : "text-ink-2 hover:bg-accent",
                 )}
               >
