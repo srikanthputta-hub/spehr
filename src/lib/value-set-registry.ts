@@ -49,6 +49,7 @@ export {
   ACTIVE_REQUEST_STATUSES,
   suggestedRootConceptForStorage,
   buildVsacImportInsert,
+  codesInPublishedSets,
   isValidVsacOid,
   isSpehrLocalOid,
   SPEHR_LOCAL_OID_ROOT,

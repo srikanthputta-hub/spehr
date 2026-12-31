@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { sortTiles, usesFor, type ValueSetUseOf } from "@/lib/value-set-uses";
 import { patientSnomedCodes, type CodesClient } from "@/lib/patient-codes";
+import { everyWhileVisible, shareReads } from "@/lib/share-reads";
 
 /**
  * Cohort tiles — each counts CURRENTLY ADMITTED patients whose active
@@ -18,7 +19,8 @@ import { patientSnomedCodes, type CodesClient } from "@/lib/patient-codes";
  * structurally guaranteed to be zero rather than informative.
  *
  * Value-set codes refresh at most every 5 min; the admitted-patient count
- * refreshes every 60s.
+ * refreshes every 60s while the tab is in view, from one patient list that all
+ * the tiles share.
  */
 
 // The published set's own name: no hyphen. (A hyphenated name here matched nothing, so the tile always read 0.)
@@ -165,6 +167,21 @@ export interface HighAcuityPatient {
 
 export type CohortPatient = HighAcuityPatient;
 
+type AdmittedRow = HighAcuityPatient & { snomed_codes?: unknown };
+
+const shareAdmitted = shareReads<AdmittedRow[] | null>(30_000, (rows) => rows !== null);
+
+/** Admitted patients with their admission codes; null when the read fails. */
+async function readAdmitted(client: CodesClient, facility?: string): Promise<AdmittedRow[] | null> {
+  let q = client
+    .from("patients")
+    .select("mrn, first_name, last_name, name, room, snomed_codes")
+    .eq("status", "Admitted");
+  if (facility) q = q.eq("facility_name", facility);
+  const { data, error } = await q;
+  return error ? null : ((data ?? []) as AdmittedRow[]);
+}
+
 /**
  * The admitted patients in a cohort: an active condition row with a set code, or a set code on the patient row's
  * snomed_codes. Sorted by last name. Null when a read fails. Exported for tests (client and code loader injectable).
@@ -180,18 +197,12 @@ export async function loadAdmittedCohort(
   const codeSet = new Set(codes);
 
   // 1) Currently-admitted patients (optionally facility-scoped), with their admission codes.
-  let q = client
-    .from("patients")
-    .select("mrn, first_name, last_name, name, room, snomed_codes")
-    .eq("status", "Admitted");
-  if (facilityName) q = q.eq("facility_name", facilityName);
-  const { data: admitted, error: aerr } = await q;
-  if (aerr) return null;
+  const read = () => readAdmitted(client, facilityName);
+  const admitted = await (client === supabase ? shareAdmitted(facilityName ?? "", read) : read());
+  if (!admitted) return null;
   const byMrn = new Map<string, HighAcuityPatient>();
   const seen = new Set<string>();
-  for (const r of (admitted ?? []) as Array<
-    HighAcuityPatient & { mrn: string | null; snomed_codes?: unknown }
-  >) {
+  for (const r of admitted) {
     if (!r.mrn) continue;
     byMrn.set(r.mrn, {
       mrn: r.mrn,
@@ -246,10 +257,10 @@ export function useCohort(valueSetName: string, facilityName?: string, refreshMs
       }
     };
     void tick();
-    const id = setInterval(() => void tick(), refreshMs);
+    const stop = everyWhileVisible(() => void tick(), refreshMs);
     return () => {
       mounted.current = false;
-      clearInterval(id);
+      stop();
     };
   }, [valueSetName, facilityName, refreshMs]);
 

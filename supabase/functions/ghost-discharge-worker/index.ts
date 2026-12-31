@@ -77,17 +77,33 @@ const SPEHR_APP_URL = (Deno.env.get("SPEHR_APP_URL") ?? "https://www.spehr.live"
 );
 
 /**
- * Published value sets (same table Safety Alerts Engine's Rule 1 reads) —
- * fetched once per discharge so the discharge-medication / allergy
- * reconciliation check (C3) can reuse the exact same matching logic as the
- * live Drug-Allergy Conflict alert instead of forking it.
+ * Published drug (RxNorm) value sets (same table Safety Alerts Engine's Rule 1
+ * reads), so the discharge-medication / allergy reconciliation check (C3) can
+ * reuse the exact same matching logic as the live Drug-Allergy Conflict alert
+ * instead of forking it. Discharge medications carry RxNorm codes, so a
+ * diagnosis set can never match one. Read once per run; a failed read is
+ * tried again for the next patient.
  */
-async function fetchPublishedValueSets(admin: any): Promise<MatchableValueSet[]> {
+const drugSetsByRun = new WeakMap<object, Promise<MatchableValueSet[]>>();
+function fetchPublishedValueSets(admin: any): Promise<MatchableValueSet[]> {
+  let sets = drugSetsByRun.get(admin);
+  if (!sets) {
+    sets = readPublishedDrugSets(admin);
+    drugSetsByRun.set(admin, sets);
+  }
+  return sets;
+}
+
+async function readPublishedDrugSets(admin: any): Promise<MatchableValueSet[]> {
   const { data, error } = await admin
     .from("custom_value_sets")
     .select("name, codes")
-    .eq("status", "published");
-  if (error || !data) return [];
+    .eq("status", "published")
+    .ilike("vocabulary", "rxnorm%");
+  if (error || !data) {
+    drugSetsByRun.delete(admin);
+    return [];
+  }
   return data as MatchableValueSet[];
 }
 

@@ -11,6 +11,7 @@ import { resolveConcept, type Vocabulary } from "@/lib/terminology-resolver";
 import { runMedicationOrderRules } from "@/lib/safety-alerts-engine";
 import {
   ACTIVE_REQUEST_STATUSES,
+  codesInPublishedSets,
   recommendDefinitionType,
   suggestedRootConceptForStorage,
 } from "@/lib/value-set-registry";
@@ -81,18 +82,9 @@ async function requestCoverageIfMissing(args: {
   const name = (display ?? "").trim();
   if (!code || !name || !vocabulary) return;
   try {
-    const { data: sets } = await supabase
-      .from("custom_value_sets")
-      .select("codes")
-      .eq("status", "published");
-    for (const row of sets ?? []) {
-      const codes = Array.isArray(row?.codes) ? row.codes : [];
-      const hasCode = codes.some(
-        (c) =>
-          c && typeof c === "object" && !Array.isArray(c) && String(c.code ?? "").trim() === code,
-      );
-      if (hasCode) return;
-    }
+    const covered = await codesInPublishedSets(supabase, [code]);
+    // null: the lookup failed, so whether this is a gap is unknown.
+    if (!covered || covered.has(code.trim())) return;
     const { data: existing } = await supabase
       .from("terminology_requests")
       .select("id")

@@ -144,8 +144,11 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}) {
       this.filters.push((r) => Array.isArray(r[c]) && r[c].some((x: unknown) => arr.includes(x)));
       return this;
     }
+    /** jsonb columns only: like the real client, an array of objects does not become valid JSON. */
     contains(c: string, v: unknown) {
-      this.filters.push((r) => jsonContains(r[c], v));
+      if (Array.isArray(v)) throw new Error("jsonb contains() needs a JSON string, not an array");
+      const needle = typeof v === "string" ? JSON.parse(v) : v;
+      this.filters.push((r) => jsonContains(r[c], needle));
       return this;
     }
     or() {
