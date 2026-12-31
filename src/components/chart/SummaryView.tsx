@@ -34,7 +34,7 @@ export function TriageInfo() {
   ];
   return (
     <Card title="Triage Info">
-      <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-2.5 py-2 text-[12px]">
+      <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-slate-600">{k}</dt>
@@ -68,19 +68,19 @@ function CommonLabs() {
               <li
                 key={a.key}
                 className={cn(
-                  "grid grid-cols-[110px_1fr_84px] items-center gap-2 px-2.5 py-1.5 text-[12px]",
+                  "grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_auto] items-center gap-2 px-3 py-1.5 text-[12px]",
                   isCriticalFlag(a.latest.flag) && "bg-critical-soft",
                 )}
               >
                 <span className="text-slate-700">{a.name}</span>
                 <ResultValue result={a.latest} />
-                <span className="text-right font-mono text-[10.5px] text-slate-500">
+                <span className="whitespace-nowrap text-right font-mono text-[11px] text-slate-500">
                   {formatDate(a.latest.at)}
                 </span>
               </li>
             ))}
             {analytes.length > shown.length && (
-              <li className="px-2.5 py-1.5 text-[11px] text-slate-500">
+              <li className="px-3 py-1.5 text-[11px] text-slate-500">
                 {analytes.length - shown.length} more under Diagnostics
               </li>
             )}
@@ -107,11 +107,11 @@ function ActiveMedications() {
             {rows.slice(0, MEDS_SHOWN).map((m) => (
               <li
                 key={m.id}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px]"
+                className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-800">{medName(m)}</div>
-                  <div className="font-mono text-[10.5px] text-slate-500">
+                  <div className="font-mono text-[11px] text-slate-500">
                     {m.dose ?? "—"} · {m.route ?? "—"}
                   </div>
                 </div>
@@ -119,7 +119,7 @@ function ActiveMedications() {
               </li>
             ))}
             {rows.length > MEDS_SHOWN && (
-              <li className="px-2.5 py-1.5 text-[11px] text-slate-500">
+              <li className="px-3 py-1.5 text-[11px] text-slate-500">
                 {rows.length - MEDS_SHOWN} more under Medications
               </li>
             )}
@@ -135,11 +135,11 @@ function Visits() {
   return (
     <Card title="Visits" icon={<Calendar className="h-3.5 w-3.5" />}>
       <div className="text-[12px]">
-        <div className="grid grid-cols-[96px_1fr] border-b border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="grid grid-cols-[96px_1fr] border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
           <span>Date</span>
           <span>Location / Provider</span>
         </div>
-        <div className="grid grid-cols-[96px_1fr] items-start px-2.5 py-1.5">
+        <div className="grid grid-cols-[96px_1fr] items-baseline px-3 py-1.5">
           <span className="font-mono text-[11px] text-slate-600">
             {formatDate(patient.admission_time, { empty: NOT_RECORDED })}
           </span>
@@ -167,16 +167,16 @@ function Documents() {
   const { notes } = useChart();
   return (
     <Card title="Documents" icon={<FileText className="h-3.5 w-3.5" />}>
-      <div className="flex items-center justify-between border-b border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-700">
+      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 text-[12px] text-slate-700">
         <span className="font-semibold">Departmental</span>
-        <span className="text-[10.5px] text-slate-500">Most Recent</span>
+        <span className="text-[11px] text-slate-500">Most Recent</span>
       </div>
       <DataGate data={notes} what="Documents" empty="No documents on file for this patient yet.">
         {([latest]) => (
-          <div className="grid grid-cols-[1fr_24px_96px] items-center px-2.5 py-1.5 text-[12px]">
+          <div className="grid grid-cols-[minmax(0,1fr)_24px_auto] items-center px-3 py-1.5 text-[12px]">
             <span className="truncate text-slate-800">{latest.note_type ?? "Note"}</span>
             <FileText className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-            <span className="text-right font-mono text-[10.5px] text-slate-500">
+            <span className="text-right font-mono text-[11px] text-slate-500">
               {formatDate(latest.signed_at, { empty: "Not signed" })}
             </span>
           </div>
@@ -190,23 +190,26 @@ function ActiveProblems() {
   const { problems } = useChart();
   return (
     <Card title="Active">
-      <div className="px-2.5 py-2 text-[12px]">
-        <div className="grid grid-cols-3 gap-1 border-b border-slate-200 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-          <span className="col-span-2">Problem</span>
+      <div className="text-[12px]">
+        <div className="grid grid-cols-[minmax(0,1fr)_100px] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <span>Problem</span>
           <span>Type</span>
         </div>
-        <ul data-testid="problem-list">
+        <ul className="py-1" data-testid="problem-list">
           {problems.map((x) => (
-            <li key={x.name} className="grid grid-cols-3 gap-1 py-1 text-slate-800">
-              <span className="col-span-2 font-semibold">
+            <li
+              key={x.name}
+              className="grid grid-cols-[minmax(0,1fr)_100px] items-baseline gap-2 px-3 py-1 text-slate-800"
+            >
+              <span className="font-semibold">
                 {x.name}
                 {x.icd10 && (
-                  <span className="ml-1 font-mono text-[10px] font-normal text-slate-500">
+                  <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
                     {x.icd10}
                   </span>
                 )}
               </span>
-              <span className="text-[10.5px] text-slate-600">{x.kind}</span>
+              <span className="whitespace-nowrap text-[11px] text-slate-600">{x.kind}</span>
             </li>
           ))}
         </ul>
@@ -215,31 +218,35 @@ function ActiveProblems() {
   );
 }
 
+/** The last card of a column reaches the bottom of the tallest one, so the three columns end on one line. */
+const column = "flex flex-col gap-2 [&>:last-child]:flex-1";
+
 export function SummaryView() {
   const { patient } = useChart();
   return (
     <div className="space-y-3">
       <ConditionFlagChips mrn={patient.mrn} />
-      <div className="rounded border border-slate-300 bg-[#f7f5ef]">
+      <div className="overflow-hidden rounded-md border border-slate-300 bg-[#f7f5ef]">
         <div className="flex items-center gap-2 border-b border-slate-300 bg-[#f0ecdc] px-3 py-2">
           <ChevronUp className="h-4 w-4 text-slate-600" aria-hidden />
           <h2 className="text-[15px] font-semibold text-slate-800">Summary</h2>
         </div>
-        <div className="px-3 py-2 text-[11px] font-semibold text-emerald-700">
-          ● Widget data for the admission of {formatDate(patient.admission_time)}
+        <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-emerald-700">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" aria-hidden />
+          Widget data for the admission of {formatDate(patient.admission_time)}
         </div>
         <AdmissionCaseHistory patient={patient} />
-        <div className="grid grid-cols-12 gap-2 px-2 pb-3">
-          <div className="col-span-12 space-y-2 lg:col-span-5">
+        <div className="grid grid-cols-12 gap-2 px-2 pb-2">
+          <div className={`col-span-12 lg:col-span-5 ${column}`}>
             <TriageInfo />
             <CommonLabs />
             <ActiveMedications />
           </div>
-          <div className="col-span-12 space-y-2 lg:col-span-4">
+          <div className={`col-span-12 lg:col-span-4 ${column}`}>
             <Visits />
             <Documents />
           </div>
-          <div className="col-span-12 space-y-2 lg:col-span-3">
+          <div className={`col-span-12 lg:col-span-3 ${column}`}>
             <ActiveProblems />
             <Card title="Allergies">
               <AllergiesWidget
@@ -248,7 +255,7 @@ export function SummaryView() {
               />
             </Card>
             <Card title="Vitals: Current" icon={<TrendingUp className="h-3.5 w-3.5" />}>
-              <div className="px-2.5 py-2">
+              <div className="px-3 py-2">
                 <CurrentVitals />
               </div>
             </Card>

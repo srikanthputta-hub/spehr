@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { EmptyState } from "@/components/common/EmptyState";
 import { InlineError } from "@/components/common/InlineError";
 import { CardSkeleton } from "@/components/common/LoadingSkeleton";
 import type { Loaded } from "@/components/chart/chart-context";
@@ -37,15 +36,12 @@ export function DataGate<T>({
   return (
     <>
       {failed}
-      {data.rows.length === 0 ? (
-        <EmptyState className="border-0 py-8" description={empty} />
-      ) : (
-        children(data.rows)
-      )}
+      {data.rows.length === 0 ? <EmptyLine>{empty}</EmptyLine> : children(data.rows)}
     </>
   );
 }
 
+/** One plain line for an empty card, the same everywhere in the chart. */
 export const EmptyLine = ({ children }: { children: ReactNode }) => (
-  <p className="px-3 py-3 text-[12px] text-muted-foreground">{children}</p>
+  <p className="px-3 py-2 text-[12px] text-muted-foreground">{children}</p>
 );

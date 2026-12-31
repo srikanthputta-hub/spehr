@@ -22,15 +22,15 @@ export function RadiologyView() {
 
 function ImagingTable({ rows }: { rows: RadRow[] }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[680px]">
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-[680px] md:min-w-[820px] print:min-w-0">
         <thead>
           <tr>
-            <th className={thClass}>Exam Type</th>
-            <th className={thClass}>Status</th>
-            <th className={thClass}>Report / Impression</th>
-            <th className={thClass}>Ordered By</th>
-            <th className={thClass}>Time</th>
+            <th className={`${thClass} md:w-[22%]`}>Exam Type</th>
+            <th className={`${thClass} md:w-[12%]`}>Status</th>
+            <th className={`${thClass} md:w-[36%]`}>Report / Impression</th>
+            <th className={`${thClass} md:w-[14%]`}>Ordered By</th>
+            <th className={`${thClass} md:w-[16%]`}>Time</th>
           </tr>
         </thead>
         <tbody>
@@ -40,7 +40,7 @@ function ImagingTable({ rows }: { rows: RadRow[] }) {
               s === "resulted" || s === "reported" || s === "completed" || s === "final";
             const hasBody = !!(r.impression || r.report_text);
             return (
-              <tr key={r.id} className="hover:bg-muted">
+              <tr key={r.id} className="hover:bg-slate-50">
                 <td className={`${tdClass} font-semibold`}>
                   {r.exam_type ?? "—"}
                   <div className="text-[11px] font-normal text-muted-foreground mt-0.5">
@@ -83,19 +83,19 @@ function ImagingTable({ rows }: { rows: RadRow[] }) {
                         </div>
                       ) : null}
                       {r.report_text ? (
-                        <div className="text-[11px] text-foreground whitespace-pre-wrap leading-relaxed">
+                        <div className="text-[12px] text-foreground whitespace-pre-wrap leading-relaxed">
                           {r.report_text}
                         </div>
                       ) : null}
                     </div>
                   ) : (
-                    <span className="text-[11px] italic text-muted-foreground">
-                      Awaiting radiologist read
-                    </span>
+                    <span className="text-muted-foreground">Awaiting radiologist read</span>
                   )}
                 </td>
-                <td className={`${tdClass} text-muted-foreground`}>{r.requested_by ?? "—"}</td>
-                <td className={`${tdClass} font-mono text-[11px] text-muted-foreground`}>
+                <td className={`${tdClass} text-slate-600`}>{r.requested_by ?? "—"}</td>
+                <td
+                  className={`${tdClass} whitespace-nowrap font-mono text-[11px] print:whitespace-normal text-slate-600`}
+                >
                   {formatDateTime(r.resulted_at ?? r.ordered_at ?? r.created_at)}
                 </td>
               </tr>

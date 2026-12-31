@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { formatDob } from "@/components/chart/patient-fields";
 import { formatDateTime } from "@/lib/format";
 import { loadIntakeFor, type IntakeRecord } from "@/lib/intake-record";
 import type { PatientRecord } from "@/components/chart/types";
@@ -24,23 +25,23 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
     </>
   );
   const Box = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <section className="rounded border border-slate-300 bg-white">
-      <div className="flex items-center px-2.5 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[12px] font-semibold text-blue-900">
+    <section className="h-full overflow-hidden rounded-md border border-slate-300 bg-white">
+      <div className="flex items-center px-3 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[12px] font-semibold text-blue-900">
         <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block mr-1.5" />
         {title}
       </div>
-      <div className="px-2.5 py-2 text-[12px]">{children}</div>
+      <div className="px-3 py-2 text-[12px]">{children}</div>
     </section>
   );
 
   return (
-    <div className="px-2 pb-3">
-      <div className="rounded border border-blue-300 bg-[#f5faff]">
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-blue-300 bg-[#e6f1ff]">
+    <div className="px-2 pb-2">
+      <div className="overflow-hidden rounded-md border border-blue-300 bg-[#f5faff]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-1.5 border-b border-blue-300 bg-[#e6f1ff]">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-blue-900">
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
-          <span className="text-[10px] font-mono text-blue-800">
+          <span className="text-[11px] font-mono text-blue-800">
             Captured {formatDateTime(rec.capturedAt)}
           </span>
         </div>
@@ -49,7 +50,10 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
             <Box title="1 · Demographics & Administrative">
               <dl className="grid grid-cols-[140px_1fr] gap-y-1">
                 <Row k="Full Name" v={`${rec.firstName} ${rec.lastName}`} />
-                <Row k="Age / DOB" v={`${rec.age || "—"} · ${rec.dob || "—"}`} />
+                <Row
+                  k="Age / DOB"
+                  v={`${rec.age || "—"} · ${rec.dob ? formatDob(rec.dob) : "—"}`}
+                />
                 <Row k="Sex / Gender" v={`${rec.sex || "—"} · ${rec.genderIdentity || "—"}`} />
                 <Row k="Phone" v={rec.phone} />
                 <Row k="Address" v={rec.address} />
@@ -75,7 +79,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
               </dl>
             </Box>
           </div>
-          <div className="col-span-12 lg:col-span-6 space-y-2">
+          <div className="col-span-12 flex flex-col gap-2 lg:col-span-6 [&>:first-child]:h-auto [&>:last-child]:flex-1">
             <Box title="2 · Chief Complaint (Patient's Own Words)">
               <p className="italic text-foreground">"{rec.chiefComplaint || "—"}"</p>
             </Box>

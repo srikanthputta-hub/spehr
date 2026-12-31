@@ -19,16 +19,16 @@ export function LabsView() {
       empty="No lab results have been released for this patient yet."
     >
       {(rows) => (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px]" data-testid="lab-results">
+        <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full md:min-w-[820px] print:min-w-0" data-testid="lab-results">
             <thead>
               <tr>
-                <th className={thClass}>Test Type</th>
-                <th className={thClass}>LOINC</th>
-                <th className={thClass}>Status</th>
-                <th className={thClass}>Result Value</th>
-                <th className={thClass}>Ordered By</th>
-                <th className={thClass}>Time</th>
+                <th className={`${thClass} md:w-[16%]`}>Test Type</th>
+                <th className={`${thClass} md:w-[18%]`}>LOINC</th>
+                <th className={`${thClass} md:w-[11%]`}>Status</th>
+                <th className={`${thClass} md:w-[25%]`}>Result Value</th>
+                <th className={`${thClass} md:w-[14%]`}>Ordered By</th>
+                <th className={`${thClass} md:w-[16%]`}>Time</th>
               </tr>
             </thead>
             <tbody>
@@ -66,16 +66,18 @@ function LabResultRow({ row }: { row: LabRow }) {
       </td>
       <td className={tdClass}>
         <ResultValue result={result} />
-        <span className="block text-[10.5px] text-slate-500">{refText(result)}</span>
+        <span className="block text-[11px] text-slate-500">{refText(result)}</span>
         {report.includes("\n") && (
-          <details className="text-[11.5px]">
+          <details className="text-[12px]">
             <summary className="cursor-pointer text-slate-600">Full report</summary>
             <p className="whitespace-pre-wrap pt-1">{report}</p>
           </details>
         )}
       </td>
       <td className={`${tdClass} text-slate-600`}>{row.ordered_by ?? "—"}</td>
-      <td className={`${tdClass} whitespace-nowrap font-mono text-[11px] text-slate-600`}>
+      <td
+        className={`${tdClass} whitespace-nowrap font-mono text-[11px] print:whitespace-normal text-slate-600`}
+      >
         {formatDateTime(row.created_at)}
       </td>
     </tr>
