@@ -34,6 +34,9 @@ import {
   TD,
   TH,
   THEAD,
+  PatientMeta,
+  PHONE_ONLY,
+  WIDE_ONLY,
 } from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
@@ -193,8 +196,8 @@ export function CriticalTable({
             <th className={TH}>Time left</th>
             <th className={TH}>Patient</th>
             <th className={TH}>Result</th>
-            <th className={TH}>Reported</th>
-            <th className={cn(TH, "text-right")}>Action</th>
+            <th className={cn(TH, WIDE_ONLY)}>Reported</th>
+            <th className={cn(TH, WIDE_ONLY, "text-right")}>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -219,11 +222,11 @@ export function CriticalTable({
                   >
                     {r.patient_name}
                   </Link>
-                  <div className="whitespace-nowrap text-xs text-muted-foreground">
-                    {r.mrn} · Room {r.room ?? "—"} · {r.department ?? "No unit"}
-                  </div>
+                  <PatientMeta
+                    parts={[r.mrn, `Room ${r.room ?? "—"}`, r.department ?? "No unit"]}
+                  />
                 </td>
-                <td className={cn(TD, "min-w-[200px] max-w-md")}>
+                <td className={cn(TD, "max-w-md sm:min-w-[200px]")}>
                   <StatusBadge
                     status="critical"
                     label={r.result_kind === "lab" ? "CRITICAL lab" : "CRITICAL imaging"}
@@ -236,11 +239,23 @@ export function CriticalTable({
                       Reference {r.reference_range}
                     </div>
                   )}
+                  <div className={PHONE_ONLY}>
+                    <div className="text-xs text-muted-foreground">
+                      Reported {formatDateTime(r.resulted_at)}
+                    </div>
+                    <Button
+                      className="mt-2 h-10 whitespace-normal leading-tight"
+                      size="sm"
+                      onClick={() => onAcknowledge(r)}
+                    >
+                      Acknowledge with read-back
+                    </Button>
+                  </div>
                 </td>
-                <td className={cn(TD, "whitespace-nowrap tabular-nums")}>
+                <td className={cn(TD, WIDE_ONLY, "whitespace-nowrap tabular-nums")}>
                   {formatDateTime(r.resulted_at)}
                 </td>
-                <td className={cn(TD, "text-right")}>
+                <td className={cn(TD, WIDE_ONLY, "text-right")}>
                   <Button size="sm" onClick={() => onAcknowledge(r)}>
                     Acknowledge with read-back
                   </Button>

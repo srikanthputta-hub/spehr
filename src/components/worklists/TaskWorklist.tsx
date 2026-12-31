@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { patientName, recordTask, type Actor, type UnitPatient } from "@/lib/worklist-data";
 import type { TaskRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TABLE, TD, TH, THEAD } from "./parts";
+import { DueBadge, Panel, TABLE, TD, TH, THEAD, PatientMeta, PHONE_ONLY, WIDE_ONLY } from "./parts";
 import { toastError, toastWithUndo } from "./undo-toast";
 
 export function TaskWorklist({
@@ -83,13 +83,24 @@ export function TaskWorklist({
                 <th className={TH}>Due</th>
                 <th className={TH}>Patient</th>
                 <th className={TH}>Task</th>
-                <th className={cn(TH, "text-right")}>Action</th>
+                <th className={cn(TH, WIDE_ONLY, "text-right")}>Action</th>
               </tr>
             </thead>
             <tbody>
               {tasks.map((t) => {
                 const p = patients.get(t.mrn);
                 const late = !t.done && t.dueAt !== null && now > t.dueAt;
+                const markDoneButton = !t.done && t.canMarkDone && (
+                  <Button
+                    size="sm"
+                    className="max-sm:h-10"
+                    variant="outline"
+                    disabled={busy === t.id}
+                    onClick={() => void markDone(t)}
+                  >
+                    Mark done
+                  </Button>
+                );
                 return (
                   <tr
                     key={t.id}
@@ -113,28 +124,18 @@ export function TaskWorklist({
                       >
                         {p ? patientName(p) : t.mrn}
                       </Link>
-                      <div className="whitespace-nowrap text-xs text-muted-foreground">
-                        {t.mrn} · Room {p?.room ?? "—"}
-                      </div>
+                      <PatientMeta parts={[t.mrn, `Room ${p?.room ?? "—"}`]} />
                     </td>
                     <td className={TD}>
                       {t.label}
                       <div className="text-xs text-muted-foreground">
                         {t.done ? `${t.done.actor}, ${formatDateTime(t.done.created_at)}` : t.hint}
                       </div>
-                    </td>
-                    <td className={cn(TD, "text-right")}>
-                      {!t.done && t.canMarkDone && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy === t.id}
-                          onClick={() => void markDone(t)}
-                        >
-                          Mark done
-                        </Button>
+                      {markDoneButton && (
+                        <div className={cn(PHONE_ONLY, "mt-2")}>{markDoneButton}</div>
                       )}
                     </td>
+                    <td className={cn(TD, WIDE_ONLY, "text-right")}>{markDoneButton}</td>
                   </tr>
                 );
               })}

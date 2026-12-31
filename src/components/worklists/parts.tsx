@@ -102,7 +102,27 @@ export function Panel({
 /** The heading row, as on the other boards. */
 export const THEAD = "border-b border-slate-300 bg-slate-100";
 export const TH =
-  "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4";
-export const TD = "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4";
-/** On a phone the table scrolls inside its card instead of squeezing every column. */
-export const TABLE = "w-full min-w-[640px]";
+  "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4 max-sm:px-2 max-sm:first:pl-3";
+export const TD =
+  "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4 max-sm:px-2 max-sm:first:pl-3";
+export const TABLE = "w-full sm:min-w-[640px]";
+/**
+ * On a phone the last columns would be off the screen, and with them why a drug is held. There their content stands in
+ * the column before them (PHONE_ONLY) and the columns themselves go (WIDE_ONLY).
+ */
+export const PHONE_ONLY = "sm:hidden";
+export const WIDE_ONLY = "max-sm:hidden";
+
+/** "MRN-1 · Room 101-A", on one line where there is room; on a phone each part stays whole on its own line. */
+export function PatientMeta({ parts }: { parts: string[] }) {
+  return (
+    <div className="text-xs text-muted-foreground sm:whitespace-nowrap">
+      {parts.map((part, i) => (
+        <span key={part} className={i < 2 ? "whitespace-nowrap max-sm:block" : "max-sm:block"}>
+          {i > 0 && <span className={WIDE_ONLY}> · </span>}
+          {part}
+        </span>
+      ))}
+    </div>
+  );
+}

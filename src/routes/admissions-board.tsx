@@ -256,7 +256,7 @@ const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
     id: "name",
     header: "Patient",
     value: (r) => r.name || null,
-    className: "whitespace-nowrap font-semibold text-ink",
+    className: "min-w-[140px] font-semibold text-ink",
   },
   { id: "room", header: "Room", value: (r) => r.room, className: "whitespace-nowrap font-mono" },
   {

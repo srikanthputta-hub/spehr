@@ -93,3 +93,24 @@ test("alerts that could not be read are named on both boards", async ({ page, pr
   expect(problems.filter((p) => !p.includes("value_set_uses"))).toEqual([]);
   problems.length = 0;
 });
+
+test("a phone shows the critical value, its button and why a drug is held without scrolling sideways", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/worklists");
+  const row = page.getByRole("row", { name: /Marcus Oyelaran/ });
+  for (const item of [
+    row.getByText("CRITICAL lab"),
+    row.getByText(/6\.9 mmol\/L/),
+    row.getByRole("button", { name: /Acknowledge/ }),
+  ])
+    await expect(item).toBeInViewport({ ratio: 1 });
+  await open(page, "/worklists?tab=pharmacy");
+  await expect(
+    page
+      .getByRole("row", { name: /Amoxicillin/ })
+      .getByText(/Held/)
+      .filter({ visible: true }),
+  ).toBeInViewport({ ratio: 1 });
+});

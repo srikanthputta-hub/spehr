@@ -7,7 +7,6 @@ import {
   type TabDef,
 } from "@/components/chart/tabs";
 import { useChart } from "@/components/chart/chart-context";
-import { ChevronDown } from "lucide-react";
 import { cdsButtonLabel } from "@/lib/care-gaps";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +68,7 @@ export function ChartTabBar({
         <select
           value={active}
           onChange={(e) => onOpen(e.target.value as ChartTab)}
-          className="h-10 w-full appearance-none rounded-md border border-slate-400 bg-white pl-3 pr-9 text-sm font-semibold text-slate-900"
+          className="h-10 w-full rounded-md border border-slate-400 bg-white pl-3 pr-9 text-sm font-semibold text-slate-900"
         >
           {CHART_TABS.map((t) => (
             <option key={t.key} value={t.key}>
@@ -77,10 +76,6 @@ export function ChartTabBar({
             </option>
           ))}
         </select>
-        <ChevronDown
-          className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-slate-600"
-          aria-hidden
-        />
       </label>
       <div className={cn("items-stretch gap-1", suggestion ? "flex" : "hidden md:flex")}>
         <div className="hidden min-w-0 flex-1 md:block">

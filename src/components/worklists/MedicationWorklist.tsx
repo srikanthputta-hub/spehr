@@ -17,7 +17,7 @@ import {
 } from "@/lib/worklist-data";
 import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TABLE, TD, TH, THEAD } from "./parts";
+import { DueBadge, Panel, PatientMeta, PHONE_ONLY, TABLE, TD, TH, THEAD, WIDE_ONLY } from "./parts";
 
 type Patients = Map<string, UnitPatient>;
 
@@ -36,10 +36,23 @@ function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
       >
         {p ? patientName(p) : mrn}
       </Link>
-      <div className="whitespace-nowrap text-xs text-muted-foreground">
-        {mrn} · Room {p?.room ?? "—"}
-      </div>
+      <PatientMeta parts={[mrn, `Room ${p?.room ?? "—"}`]} />
     </td>
+  );
+}
+
+const doseState = (d: DoseRow) =>
+  d.blocked ?? (d.kind === "first" ? "First dose, verified" : "Repeat dose");
+
+/** Why an order cannot be given now. */
+function BlockedBadge({ dose }: { dose: DoseRow }) {
+  const quiet = dose.group === "unverified" || dose.blocked?.startsWith("Home");
+  return (
+    <StatusBadge
+      className="max-sm:whitespace-normal"
+      status={quiet ? "neutral" : "warning"}
+      label={dose.blocked ?? "Not for administration"}
+    />
   );
 }
 
@@ -233,7 +246,7 @@ export function MedicationWorklist({
                   <th className={TH}>Due</th>
                   <th className={TH}>Patient</th>
                   <th className={TH}>Medication</th>
-                  <th className={TH}>State</th>
+                  <th className={cn(TH, WIDE_ONLY)}>State</th>
                 </tr>
               </thead>
               <tbody>
@@ -273,10 +286,9 @@ export function MedicationWorklist({
                     <td className={TD}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
+                      <div className={cn(PHONE_ONLY, "mt-1 text-xs")}>{doseState(d)}</div>
                     </td>
-                    <td className={cn(TD, "text-xs")}>
-                      {d.blocked ?? (d.kind === "first" ? "First dose, verified" : "Repeat dose")}
-                    </td>
+                    <td className={cn(TD, WIDE_ONLY, "text-xs")}>{doseState(d)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -296,7 +308,7 @@ export function MedicationWorklist({
                 <tr>
                   <th className={TH}>Patient</th>
                   <th className={TH}>Medication</th>
-                  <th className={TH}>Reason</th>
+                  <th className={cn(TH, WIDE_ONLY)}>Reason</th>
                 </tr>
               </thead>
               <tbody>
@@ -306,13 +318,12 @@ export function MedicationWorklist({
                     <td className={TD}>
                       {d.medication}
                       <div className="text-xs text-muted-foreground">{d.detail}</div>
+                      <div className={cn(PHONE_ONLY, "mt-1")}>
+                        <BlockedBadge dose={d} />
+                      </div>
                     </td>
-                    <td className={TD}>
-                      <StatusBadge
-                        className="whitespace-nowrap"
-                        status={d.blocked?.startsWith("Home") ? "neutral" : "warning"}
-                        label={d.blocked ?? "Not for administration"}
-                      />
+                    <td className={cn(TD, WIDE_ONLY)}>
+                      <BlockedBadge dose={d} />
                     </td>
                   </tr>
                 ))}
@@ -377,7 +388,7 @@ export function PharmacyWorklist({
                 <th className={TH}>First dose</th>
                 <th className={TH}>Patient</th>
                 <th className={TH}>Medication</th>
-                <th className={TH}>State</th>
+                <th className={cn(TH, WIDE_ONLY)}>State</th>
               </tr>
             </thead>
             <tbody>
@@ -396,13 +407,12 @@ export function PharmacyWorklist({
                   <td className={TD}>
                     {d.medication}
                     <div className="text-xs text-muted-foreground">{d.detail}</div>
+                    <div className={cn(PHONE_ONLY, "mt-1")}>
+                      <BlockedBadge dose={d} />
+                    </div>
                   </td>
-                  <td className={TD}>
-                    <StatusBadge
-                      className="whitespace-nowrap"
-                      status={d.group === "unverified" ? "neutral" : "warning"}
-                      label={d.blocked ?? ""}
-                    />
+                  <td className={cn(TD, WIDE_ONLY)}>
+                    <BlockedBadge dose={d} />
                   </td>
                 </tr>
               ))}
