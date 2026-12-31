@@ -131,7 +131,7 @@ export function ChartSearch({
               setOpen(true);
             }}
             placeholder="Search chart: results, notes, meds, problems"
-            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none! placeholder:text-muted-foreground"
           />
         </label>
       </form>
@@ -146,7 +146,7 @@ export function ChartSearch({
               <button
                 type="button"
                 onClick={() => void load()}
-                className="rounded border border-border px-2 py-1 text-[12px] font-semibold"
+                className="h-8 rounded-md border border-border bg-card px-3 text-[12px] font-semibold hover:bg-muted"
               >
                 Retry
               </button>

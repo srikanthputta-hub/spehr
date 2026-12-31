@@ -23,7 +23,7 @@ export function ConditionFlagChips({ mrn }: { mrn: string }) {
         <span
           key={f.label}
           title={`${f.title} — code ${f.matched} is in the published value set`}
-          className="inline-flex items-center rounded-full border border-info/50 bg-info-soft px-2 py-0.5 text-[10.5px] font-bold text-foreground"
+          className="inline-flex items-center rounded-full border border-info/50 bg-info-soft px-2 py-0.5 text-[11px] font-bold text-foreground"
         >
           {f.label}
         </span>
