@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  codesInPublishedSets,
   recommendDefinitionType,
   suggestedRootConceptForStorage,
   linkPendingDependencies,
@@ -10,6 +11,7 @@ import {
   loadPublishedValueSetsForConsumer,
   type LinkedDependency,
 } from "./value-set-registry";
+import { makeFakeDb } from "./test-support/fake-supabase";
 
 /**
  * H16: "Link VSAC OID" / "Import from VSAC" used to accept any non-empty
@@ -56,7 +58,9 @@ describe("isValidVsacOid — H16 OID format validation", () => {
 type InvokeHandler = (action: string, params: Record<string, unknown>) => unknown;
 
 function makeClient(opts: { invoke: InvokeHandler; publishedSets?: PublishedRow[] }) {
-  const publishedSets = opts.publishedSets ?? [];
+  const sets = makeFakeDb({
+    custom_value_sets: (opts.publishedSets ?? []).map((v) => ({ ...v, status: "published" })),
+  });
   return {
     functions: {
       invoke: vi.fn(
@@ -70,16 +74,7 @@ function makeClient(opts: { invoke: InvokeHandler; publishedSets?: PublishedRow[
         },
       ),
     },
-    from: vi.fn((table: string) => ({
-      select: vi.fn(() => ({
-        eq: vi.fn((col: string, val: string) => {
-          if (table === "custom_value_sets" && col === "status" && val === "published") {
-            return Promise.resolve({ data: publishedSets, error: null });
-          }
-          return Promise.resolve({ data: [], error: null });
-        }),
-      })),
-    })),
+    from: vi.fn((table: string) => sets.from(table)),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
 }
@@ -977,5 +972,65 @@ describe("loadPublishedValueSetsForConsumer — recording reads", () => {
       client,
     );
     expect(hits).toHaveLength(1);
+  });
+});
+
+describe("codesInPublishedSets: coverage is asked of the database, never by downloading code lists", () => {
+  const setRow = (id: string, status: string, vocabulary: string, ...codes: string[]) => ({
+    id,
+    name: id,
+    status,
+    vocabulary,
+    codes: codes.map((code) => ({ code, display: code })),
+  });
+  const db = () =>
+    makeFakeDb({
+      custom_value_sets: [
+        setRow("a", "published", "SNOMED CT", "1", "2"),
+        setRow("b", "draft", "SNOMED CT", "3"),
+        setRow("c", "published", "RxNorm", "4"),
+      ],
+    });
+
+  it("counts published sets only, and only the vocabulary asked for", async () => {
+    expect(await codesInPublishedSets(db(), ["1", " 2 ", "3", "4", ""])).toEqual(
+      new Set(["1", "2", "4"]),
+    );
+    expect(await codesInPublishedSets(db(), ["1", "4"], "SNOMED CT")).toEqual(new Set(["1"]));
+  });
+
+  it("answers null, not 'nothing is covered', when a lookup fails", async () => {
+    const q = { select: () => q, eq: () => q, contains: async () => ({ data: null, error: {} }) };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await codesInPublishedSets({ from: () => q } as any, ["1"])).toBeNull();
+  });
+});
+
+describe("possible existing match reads only the code lists that can reach 80%", () => {
+  const codes = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ code: String(from + i), display: "d" }));
+  const run = async (seedCount: number, held: { code: string }[]) => {
+    const client = makeClient({
+      invoke: () => null,
+      publishedSets: [
+        { id: "other", name: "Other", oid: null, codes: codes(9000, 5) },
+        { id: "hit", name: "Target", oid: "1.2", codes: held },
+      ],
+    });
+    const rec = await recommendDefinitionType(
+      { vocabulary: "SNOMED CT", candidates: codes(1, seedCount), requestedName: "zzzz" },
+      client,
+    );
+    return rec.possibleExistingMatch?.value_set_id ?? null;
+  };
+
+  it("finds a set at exactly 80% even when the codes it lacks come first", async () => {
+    expect(await run(5, codes(2, 4))).toBe("hit");
+    expect(await run(10, codes(3, 8))).toBe("hit");
+  });
+
+  it("does not match below 80%", async () => {
+    expect(await run(5, codes(1, 3))).toBeNull();
+    expect(await run(10, codes(1, 7))).toBeNull();
   });
 });

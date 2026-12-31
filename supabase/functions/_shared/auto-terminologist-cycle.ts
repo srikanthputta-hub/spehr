@@ -95,6 +95,7 @@
 
 import {
   cleanedSearchKeyword,
+  codeListFilter,
   recommendDefinitionType,
   requestTerminologyUpdate,
   suggestedRootConceptForStorage,
@@ -1684,7 +1685,7 @@ async function findLiveConditionRequestName(
       .eq("request_type", "create")
       .like("requested_name", "Condition coverage for %")
       .in("status", ["pending", "awaiting_steward", "clarification_needed"])
-      .contains("seed_codes", [{ code }])
+      .contains("seed_codes", codeListFilter(code))
       .limit(1)
       .maybeSingle();
     const name = (data as { requested_name?: string } | null)?.requested_name;
@@ -2088,12 +2089,18 @@ export async function runValueSetDormancyPass(
       .eq("enabled", true);
     const hasUse = new Set<string>(
       ((useRows ?? []) as Array<{ value_set_name?: string }>).map((r) =>
-        String(r.value_set_name ?? "").trim().toLowerCase(),
+        String(r.value_set_name ?? "")
+          .trim()
+          .toLowerCase(),
       ),
     );
     const inUse = (vs: SweepValueSetRow): boolean =>
       hasRead.has(vs.id) ||
-      hasUse.has(String(vs.name ?? "").trim().toLowerCase()) ||
+      hasUse.has(
+        String(vs.name ?? "")
+          .trim()
+          .toLowerCase(),
+      ) ||
       (consumersOf.get(vs.id) ?? []).some((c) => EVENT_DRIVEN_CONSUMERS.test(c)) ||
       (!!vs.name && alertText.includes(String(vs.name).toLowerCase()));
 
@@ -2105,7 +2112,10 @@ export async function runValueSetDormancyPass(
         .eq("request_type", "deprecate")
         .in("status", ["pending", "awaiting_steward", "drafted"]);
       const byId = new Map(publishedVs.map((v) => [v.id, v]));
-      for (const r of (openRows ?? []) as Array<{ id: string; target_value_set_id: string | null }>) {
+      for (const r of (openRows ?? []) as Array<{
+        id: string;
+        target_value_set_id: string | null;
+      }>) {
         const vs = r.target_value_set_id ? byId.get(r.target_value_set_id) : undefined;
         if (!vs || !inUse(vs)) continue;
         await client

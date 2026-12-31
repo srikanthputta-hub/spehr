@@ -16,6 +16,7 @@
  * background sweep also picks up unowned admissions.
  */
 
+import { codesInPublishedSets } from "@/lib/value-set-registry";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { toBillableIcd10 } from "@/lib/icd10-billable";
@@ -1307,24 +1308,9 @@ export async function approveMrnCoding(
   // review (including the inert drafts the Auto Terminologist stages from VSAC)
   // are unreviewed and drive no consumer, so they must not hide a real gap —
   // same `published` rule every other consumer of custom_value_sets applies.
-  const { data: vsets } = await supabase
-    .from("custom_value_sets")
-    .select("codes")
-    .eq("status", "published");
-  const covered = new Set<string>();
-  for (const vs of vsets ?? []) {
-    const codes = Array.isArray(vs.codes) ? vs.codes : [];
-    for (const c of codes) {
-      const code =
-        typeof c === "string"
-          ? c
-          : c && typeof c === "object" && !Array.isArray(c) && "code" in c
-            ? c.code
-            : undefined;
-      if (code) covered.add(String(code));
-    }
-  }
-  const gaps = snomedCodes.filter((c) => !covered.has(c));
+  const covered = await codesInPublishedSets(supabase, snomedCodes.map(String));
+  if (!covered) return; // the lookup failed: a gap cannot be told from an outage
+  const gaps = snomedCodes.filter((c) => !covered.has(String(c).trim()));
   if (gaps.length === 0) return;
   await supabase.from("auto_terminologist_log").insert(
     gaps.map((code) => ({

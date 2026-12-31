@@ -1,3 +1,4 @@
+import { atMostEvery } from "@/lib/share-reads";
 import { useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -513,7 +514,8 @@ export function useBackgroundFhirSync() {
     };
 
     void loadRows();
-    const refresh = setInterval(() => void loadRows(), 30_000);
+    // Changes arrive over realtime; this only catches one that was missed.
+    const refresh = setInterval(() => void loadRows(), 5 * 60_000);
 
     // Event-driven drain: whenever realtime enqueues an MRN (or loadRows
     // discovers a changed row), keep pushing until the queue is empty.
@@ -531,12 +533,15 @@ export function useBackgroundFhirSync() {
       }
     };
 
+    // The list is 200 patients, and the simulation changes several a minute: one download per minute covers them all.
+    const refreshRows = atMostEvery(() => void loadRows().then(() => void drain()), 60_000);
+
     const requeueByMrn = (mrn: string | null | undefined) => {
       if (!mrn) return;
       const row = rowsRef.current.get(mrn);
       if (!row) {
         // Unknown MRN — refresh the discharged set so we pick it up.
-        void loadRows().then(() => void drain());
+        refreshRows.call();
         return;
       }
       enqueue(mrn);
@@ -549,7 +554,7 @@ export function useBackgroundFhirSync() {
         const mrn = p?.new?.mrn ?? p?.old?.mrn;
         // Refresh row map on any patient change so newly admitted /
         // updated patients enter the live sync queue immediately.
-        void loadRows().then(() => void drain());
+        refreshRows.call();
         requeueByMrn(mrn);
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "lab_orders" }, (p: any) =>
@@ -603,6 +608,7 @@ export function useBackgroundFhirSync() {
     return () => {
       cancelled = true;
       clearInterval(refresh);
+      refreshRows.cancel();
       void supabase.removeChannel(channel);
     };
   }, []);

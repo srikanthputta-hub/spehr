@@ -513,25 +513,113 @@ const EXISTING_MATCH_MIN_NAME_LEN = 4;
 // contains at least this fraction of the request's seed codes.
 const EXISTING_MATCH_CODE_OVERLAP_THRESHOLD = 0.8;
 
-/** Loads the published value sets this check needs, once per
- * `recommendDefinitionType` call. A local-DB query only — no UMLS traffic —
- * and never throws (an error here just means the check finds nothing). */
+/**
+ * jsonb filter value for "this code list contains `code`". It has to be a JSON STRING: supabase-js turns an
+ * array into a Postgres array literal (`{[object Object]}`), which the API rejects for a jsonb column.
+ */
+export function codeListFilter(code: string): string {
+  return JSON.stringify([{ code }]);
+}
+
+/**
+ * Ids of the published sets whose code list holds `code`; null when the lookup failed. The database does the
+ * matching: downloading every code list to compare a few codes used most of the project's transfer allowance.
+ */
+async function publishedSetIdsWithCode(
+  client: MinimalUmlsClient,
+  code: string,
+  vocabulary?: string,
+): Promise<string[] | null> {
+  try {
+    let q = client
+      .from("custom_value_sets")
+      .select("id")
+      .eq("status", "published")
+      .contains("codes", codeListFilter(code));
+    if (vocabulary) q = q.eq("vocabulary", vocabulary);
+    const { data, error } = await q;
+    if (error || !Array.isArray(data)) return null;
+    return data.map((r: { id?: unknown }) => String(r?.id ?? "")).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+const COVERAGE_LOOKUPS_AT_ONCE = 8;
+
+/**
+ * Which of `codes` are in at least one published value set. null when any lookup failed: the caller cannot
+ * tell a gap from an outage then, and must not report one.
+ */
+export async function codesInPublishedSets(
+  client: MinimalUmlsClient,
+  codes: readonly string[],
+  vocabulary?: string,
+): Promise<Set<string> | null> {
+  const wanted = [...new Set(codes.map((c) => String(c ?? "").trim()).filter(Boolean))];
+  const covered = new Set<string>();
+  for (let i = 0; i < wanted.length; i += COVERAGE_LOOKUPS_AT_ONCE) {
+    const part = wanted.slice(i, i + COVERAGE_LOOKUPS_AT_ONCE);
+    const found = await Promise.all(
+      part.map((code) => publishedSetIdsWithCode(client, code, vocabulary)),
+    );
+    for (const [n, ids] of found.entries()) {
+      if (ids === null) return null;
+      if (ids.length > 0) covered.add(part[n]);
+    }
+  }
+  return covered;
+}
+
+/**
+ * Every published set by name, with the code list only on those that can reach the overlap threshold. A set
+ * holding at least 80% of the seed codes misses at most 20% of them, so it holds one of the first
+ * (20% + 1) seed codes: only sets that hold one of those are read in full. Never throws (an error here just
+ * means the check finds nothing).
+ */
 async function loadPublishedSetsForMatch(
   client: MinimalUmlsClient,
+  seedCodes: ReadonlyArray<{ code: string }>,
 ): Promise<PublishedSetForMatch[]> {
   try {
     const { data, error } = await client
       .from("custom_value_sets")
-      .select("id, name, oid, codes")
+      .select("id, name, oid")
       .eq("status", "published");
     if (error || !data) return [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (data as any[]).map((r) => ({
+    const sets: PublishedSetForMatch[] = (data as any[]).map((r) => ({
       id: String(r?.id ?? ""),
       name: String(r?.name ?? ""),
       oid: (r?.oid ?? null) as string | null,
-      codes: r?.codes,
+      codes: null,
     }));
+
+    const seeds = [...new Set(seedCodes.map((c) => c.code).filter(Boolean))];
+    if (sets.length === 0 || seeds.length === 0) return sets;
+    const mayMiss =
+      seeds.length - Math.ceil(seeds.length * EXISTING_MATCH_CODE_OVERLAP_THRESHOLD - 1e-9);
+    const candidates = new Set<string>();
+    const probes = seeds.slice(0, mayMiss + 1);
+    for (let i = 0; i < probes.length; i += COVERAGE_LOOKUPS_AT_ONCE) {
+      const found = await Promise.all(
+        probes
+          .slice(i, i + COVERAGE_LOOKUPS_AT_ONCE)
+          .map((code) => publishedSetIdsWithCode(client, code)),
+      );
+      for (const ids of found) for (const id of ids ?? []) candidates.add(id);
+    }
+    if (candidates.size === 0) return sets;
+
+    const full = await client
+      .from("custom_value_sets")
+      .select("id, codes")
+      .in("id", [...candidates]);
+    const codesById = new Map<string, unknown>();
+    for (const r of (full.data ?? []) as Array<{ id?: unknown; codes?: unknown }>) {
+      codesById.set(String(r?.id ?? ""), r?.codes);
+    }
+    return sets.map((v) => ({ ...v, codes: codesById.get(v.id) ?? null }));
   } catch {
     return [];
   }
@@ -1087,7 +1175,7 @@ export async function recommendDefinitionType(
 
   // Capability 1's published-value-set lookup, fetched once and reused by
   // capability 4's grouping-children match below.
-  const publishedSets = await loadPublishedSetsForMatch(client);
+  const publishedSets = await loadPublishedSetsForMatch(client, seedCodes);
   const possibleExistingMatch = findPossibleExistingMatch(
     publishedSets,
     requestedName ?? "",

@@ -6,6 +6,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   ACTIVE_REQUEST_STATUSES,
+  codesInPublishedSets,
   recommendDefinitionType,
   suggestedRootConceptForStorage,
   loadPublishedValueSetsForConsumer,
@@ -460,23 +461,9 @@ export async function runAutoDocPipeline(mrn: string) {
   try {
     if (snomedFinal.length > 0) {
       const wanted = new Set(snomedFinal.map((c) => String(c).trim()).filter(Boolean));
-      const { data: publishedSets } = await sb
-        .from("custom_value_sets")
-        .select("codes")
-        .eq("vocabulary", "SNOMED CT")
-        .eq("status", "published");
-      let covered = false;
-      for (const row of (publishedSets ?? []) as any[]) {
-        const rowCodes: any[] = Array.isArray(row?.codes) ? row.codes : [];
-        for (const c of rowCodes) {
-          const k = String(c?.code ?? "").trim();
-          if (k && wanted.has(k)) {
-            covered = true;
-            break;
-          }
-        }
-        if (covered) break;
-      }
+      const inSets = await codesInPublishedSets(sb, [...wanted], "SNOMED CT");
+      // null: the lookup failed, so do not report a gap that may not exist.
+      const covered = inSets === null || inSets.size > 0;
 
       if (!covered) {
         const seedCodes = snomedFinal.map((code) => ({
@@ -1586,6 +1573,41 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
           vocabulary: "ICD-10",
         }));
 
+        // Every invoice reports into this one request, so add to it when it is already open; the full
+        // recommendation (UMLS and library lookups) is only worth running for a new one.
+        const mergeIntoOpenRequest = async (): Promise<boolean> => {
+          const { data: existingReq } = await sb
+            .from("terminology_requests" as any)
+            .select("id, seed_codes")
+            .eq("requesting_consumer", "Auto Admin")
+            .eq("requested_name", "Billing Coverage Gaps")
+            .in("status", ACTIVE_REQUEST_STATUSES)
+            .maybeSingle();
+          if (existingReq) {
+            const prevCodes: Array<{ code: string; display?: string }> = Array.isArray(
+              (existingReq as any).seed_codes,
+            )
+              ? (existingReq as any).seed_codes
+              : [];
+            const seen = new Set(prevCodes.map((c) => String(c?.code ?? "")));
+            const merged = [...prevCodes];
+            for (const c of seedCodes) {
+              const code = String(c?.code ?? "").trim();
+              if (!code || seen.has(code)) continue;
+              seen.add(code);
+              merged.push(c);
+            }
+            if (merged.length !== prevCodes.length) {
+              await sb
+                .from("terminology_requests" as any)
+                .update({ seed_codes: merged, updated_at: new Date().toISOString() } as any)
+                .eq("id", (existingReq as any).id);
+            }
+          }
+          return !!existingReq;
+        };
+        if (await mergeIntoOpenRequest()) return;
+
         const billingJustification = `Invoice ${invoiceNo} for MRN-${mrn} includes ${unmatchedIcd10.length} ICD-10 diagnosis code(s) with no match in any published Billing value set — these codes are being charged without a governed coverage/risk-adjustment mapping.`;
         const recommendation = await recommendDefinitionType(
           {
@@ -1621,35 +1643,8 @@ export async function generateInvoiceForPatient(mrn: string): Promise<{
         if (!insertErr) {
           // fresh pending request created
         } else if ((insertErr as any).code === "23505") {
-          // Unique-violation: a pending request already exists — merge seed codes.
-          const { data: existingReq } = await sb
-            .from("terminology_requests" as any)
-            .select("id, seed_codes")
-            .eq("requesting_consumer", "Auto Admin")
-            .eq("requested_name", "Billing Coverage Gaps")
-            .in("status", ACTIVE_REQUEST_STATUSES)
-            .maybeSingle();
-          if (existingReq) {
-            const prevCodes: Array<{ code: string; display?: string }> = Array.isArray(
-              (existingReq as any).seed_codes,
-            )
-              ? (existingReq as any).seed_codes
-              : [];
-            const seen = new Set(prevCodes.map((c) => String(c?.code ?? "")));
-            const merged = [...prevCodes];
-            for (const c of seedCodes) {
-              const code = String(c?.code ?? "").trim();
-              if (!code || seen.has(code)) continue;
-              seen.add(code);
-              merged.push(c);
-            }
-            if (merged.length !== prevCodes.length) {
-              await sb
-                .from("terminology_requests" as any)
-                .update({ seed_codes: merged, updated_at: new Date().toISOString() } as any)
-                .eq("id", (existingReq as any).id);
-            }
-          }
+          // Another invoice opened it in the meantime.
+          await mergeIntoOpenRequest();
         } else {
           console.warn("[billing] terminology gap request insert failed", insertErr.message);
         }
