@@ -108,15 +108,15 @@ export function PatientSafetyAlertQueue({
   if (items.length === 0) return null;
 
   return (
-    <div className="rounded-lg border-2 border-red-300 bg-white shadow-sm">
-      <div className="flex items-center gap-2 border-b border-red-200 bg-red-50/60 px-5 py-3">
-        <ShieldAlert className="h-4 w-4 text-red-600" />
+    <div className="overflow-hidden rounded-xl border-2 border-red-300 bg-white shadow-sm">
+      <div className="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-red-200 bg-red-50/60 px-4 py-2">
+        <ShieldAlert className="h-4 w-4 shrink-0 text-red-600" />
         <h2 className="text-sm font-semibold text-red-800">Safety Alert — Action Required</h2>
-        <span className="ml-auto text-[10px] uppercase tracking-[0.18em] text-red-600">
+        <span className="text-[11px] font-medium text-red-600 sm:ml-auto">
           {items.length} pending · after 45 s the simulation decides, signed {AUTO_DECIDER}
         </span>
       </div>
-      <div className="space-y-2 p-4">
+      <div className="space-y-2 px-4 py-3">
         {items.map((c) => {
           const score = c.risk_score ?? 50;
           const willReject = autoDecisionFor(c) === "Rejected";
@@ -124,74 +124,72 @@ export function PatientSafetyAlertQueue({
             ? "border-red-300 bg-red-50 text-red-700"
             : "border-emerald-300 bg-emerald-50 text-emerald-700";
           return (
-            <div key={c.id} className="rounded-xl border border-red-300 bg-white p-4">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">
-                      <AlertTriangle className="h-3 w-3" /> Auto-commit halted
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        c.kind === "Drug-Drug"
-                          ? "border-purple-200 bg-purple-50 text-purple-700"
-                          : "border-amber-200 bg-amber-50 text-amber-700"
-                      }`}
-                    >
-                      {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : c.kind}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 text-sm text-slate-800">
-                    {c.kind === "Drug-Drug" ? (
-                      <>
-                        Co-prescribed <span className="font-semibold">{c.drug}</span> +{" "}
-                        <span className="font-semibold">{c.drug_b}</span> —{" "}
-                        <span className="font-mono text-[11px]">{c.family}</span>.
-                      </>
-                    ) : c.kind === "Clinical-Acuity" ? (
-                      <>
-                        <span className="font-semibold">{c.drug}</span> — {c.family}
-                      </>
-                    ) : (
-                      <>
-                        Ordered <span className="font-semibold">{c.drug}</span> conflicts with
-                        documented allergy to{" "}
-                        <span className="font-semibold">{c.allergy_name}</span> — cross-reactivity
-                        family: <span className="font-mono text-[11px]">{c.family}</span>.
-                      </>
-                    )}
-                  </div>
-                  {(() => {
-                    const m = String(c.family ?? "").match(
-                      /·\s*Value Sets:\s*([^\[]+?)(?:\s*\[|$)/,
-                    );
-                    const names = m
-                      ? m[1]!
-                          .split(",")
-                          .map((s) => s.trim())
-                          .filter(Boolean)
-                      : [];
-                    if (names.length === 0) return null;
-                    return (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-700">
-                        <span className="font-semibold uppercase tracking-wider text-slate-500">
-                          Triggered by value set{names.length > 1 ? "s" : ""}:
-                        </span>
-                        {names.map((n) => (
-                          <span
-                            key={n}
-                            className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono"
-                          >
-                            {n}
-                          </span>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                </div>
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <div key={c.id} className="rounded-lg border border-red-300 bg-white px-3 py-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">
+                    <AlertTriangle className="h-3 w-3" /> Auto-commit halted
+                  </span>
                   <span
-                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${scoreTone}`}
+                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      c.kind === "Drug-Drug"
+                        ? "border-purple-200 bg-purple-50 text-purple-700"
+                        : "border-amber-200 bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    {c.kind === "Drug-Drug" ? `DDI · ${c.severity ?? "Major"}` : c.kind}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-sm text-slate-800">
+                  {c.kind === "Drug-Drug" ? (
+                    <>
+                      Co-prescribed <span className="font-semibold">{c.drug}</span> +{" "}
+                      <span className="font-semibold">{c.drug_b}</span> —{" "}
+                      <span className="font-medium">{c.family}</span>.
+                    </>
+                  ) : c.kind === "Clinical-Acuity" ? (
+                    <>
+                      <span className="font-semibold">{c.drug}</span> — {c.family}
+                    </>
+                  ) : (
+                    <>
+                      Ordered <span className="font-semibold">{c.drug}</span> conflicts with
+                      documented allergy to <span className="font-semibold">{c.allergy_name}</span>{" "}
+                      — cross-reactivity family: <span className="font-medium">{c.family}</span>.
+                    </>
+                  )}
+                </div>
+                {(() => {
+                  const m = String(c.family ?? "").match(/·\s*Value Sets:\s*([^\[]+?)(?:\s*\[|$)/);
+                  const names = m
+                    ? m[1]!
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : [];
+                  if (names.length === 0) return null;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-700">
+                      <span className="font-semibold uppercase tracking-wider text-slate-500">
+                        Triggered by value set{names.length > 1 ? "s" : ""}:
+                      </span>
+                      {names.map((n) => (
+                        <span
+                          key={n}
+                          className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono"
+                        >
+                          {n}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+              {/* What happens by itself on the left, the decision on the right. */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-red-200 pt-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center rounded-md border px-2 py-1 text-[11px] font-semibold ${scoreTone}`}
                     title={`Auto-decision band: score ≥ ${SAFETY_AUTO_REJECT_THRESHOLD} = Reject, < ${SAFETY_AUTO_REJECT_THRESHOLD} = Override`}
                   >
                     Risk {score}/100 — the simulation will {willReject ? "reject" : "override"} this
@@ -202,23 +200,23 @@ export function PatientSafetyAlertQueue({
                     createdAt={c.created_at}
                     nowTs={nowTs}
                   />
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      className="h-7 bg-navy hover:bg-navy/90 text-white"
-                      onClick={() => act(c, "Overridden")}
-                    >
-                      <Check className="h-3 w-3" /> Override
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-red-600 border-red-200 hover:bg-red-50"
-                      onClick={() => act(c, "Rejected")}
-                    >
-                      <X className="h-3 w-3" /> Reject
-                    </Button>
-                  </div>
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    className="bg-navy hover:bg-navy/90 text-white"
+                    onClick={() => act(c, "Overridden")}
+                  >
+                    <Check className="h-3 w-3" /> Override
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                    onClick={() => act(c, "Rejected")}
+                  >
+                    <X className="h-3 w-3" /> Reject
+                  </Button>
                 </div>
               </div>
             </div>
