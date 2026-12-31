@@ -4,14 +4,16 @@ import { supabase } from "@/integrations/supabase/client";
 import { BoardHeader } from "@/components/BoardShell";
 import { Search } from "lucide-react";
 import { PopulationHealth } from "@/components/admin/PopulationHealth";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { parseNetworkSearch } from "@/lib/network-dashboard-search";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { InlineError } from "@/components/common/InlineError";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { titleHead } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 import { formatDateTime } from "@/lib/format";
 
 // Lazy: the dashboard brings the chart library, which nothing else on System Admin needs.
@@ -63,11 +65,12 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
           .limit(FEED_ROWS);
         return { data: res.data, error: res.error };
       },
-      { data: [], error: null },
+      { data: null, error: DATABASE_TIMEOUT },
     );
-    if (error) setError(error.message);
-    else setPatients((data as Patient[]) ?? []);
+    setError(error ? error.message : null);
     setLoading(false);
+    if (error) return;
+    setPatients((data as Patient[]) ?? []);
     setLastUpdated(Date.now());
   };
 
@@ -167,79 +170,88 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
               />
             </div>
           </div>
-          <div className="max-h-[480px] overflow-auto">
-            <table className="w-full min-w-[860px] text-[12.5px] [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-[0.14em] text-slate-500 sticky top-0">
-                <tr className="border-b border-slate-200">
-                  <th className="text-left px-4 py-2 font-semibold">Timestamp</th>
-                  <th className="text-left px-4 py-2 font-semibold">MRN</th>
-                  <th className="text-left px-4 py-2 font-semibold">Patient</th>
-                  <th className="text-left px-4 py-2 font-semibold">Chief Complaint</th>
-                  <th className="text-left px-4 py-2 font-semibold">Facility</th>
-                  <th className="text-left px-4 py-2 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading && feed.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-3">
-                      <TableSkeleton rows={5} columns={6} />
-                    </td>
+          {error && (
+            <div className="px-5 py-3">
+              <InlineError
+                message={
+                  readFailed("The admissions", error) +
+                  (lastUpdated ? " What is shown may be out of date." : "")
+                }
+                onRetry={() => {
+                  setLoading(true);
+                  void load();
+                }}
+              />
+            </div>
+          )}
+          {!(error && patients.length === 0) && (
+            <div className="max-h-[480px] overflow-auto">
+              <table className="w-full min-w-[860px] text-[12.5px] [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
+                <thead className="bg-slate-50 text-[10px] uppercase tracking-[0.14em] text-slate-500 sticky top-0">
+                  <tr className="border-b border-slate-200">
+                    <th className="text-left px-4 py-2 font-semibold">Timestamp</th>
+                    <th className="text-left px-4 py-2 font-semibold">MRN</th>
+                    <th className="text-left px-4 py-2 font-semibold">Patient</th>
+                    <th className="text-left px-4 py-2 font-semibold">Chief Complaint</th>
+                    <th className="text-left px-4 py-2 font-semibold">Facility</th>
+                    <th className="text-left px-4 py-2 font-semibold">Status</th>
                   </tr>
-                )}
-                {error && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-rose-600">
-                      {error}
-                    </td>
-                  </tr>
-                )}
-                {!loading && feed.length === 0 && !error && (
-                  <tr>
-                    <td colSpan={6} className="p-4">
-                      <EmptyState
-                        className="border-0"
-                        description={
-                          searchTerm.trim()
-                            ? `No recent admission matches “${searchTerm.trim()}”.`
-                            : "No recent admissions across the network in this window."
-                        }
-                      />
-                    </td>
-                  </tr>
-                )}
-                {feed.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2 tabular-nums text-slate-600 whitespace-nowrap">
-                      {formatDateTime(p.admission_time)}
-                    </td>
-                    <td className="px-4 py-2 whitespace-nowrap font-mono text-slate-900">
-                      {p.mrn ?? "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2 font-medium text-slate-900">
-                      {fullName(p)}
-                    </td>
-                    <td className="px-4 py-2 text-slate-700">{p.chief_complaint ?? "—"}</td>
-                    <td className="px-4 py-2 whitespace-nowrap text-slate-700">
-                      {p.facility_name ?? "—"}
-                    </td>
-                    <td className="px-4 py-2">
-                      <StatusBadge
-                        status={
-                          p.status === "Admitted"
-                            ? "success"
-                            : p.status === "Discharged"
-                              ? "neutral"
-                              : "warning"
-                        }
-                        label={p.status ?? "Unknown"}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loading && feed.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-3">
+                        <TableSkeleton rows={5} columns={6} />
+                      </td>
+                    </tr>
+                  )}
+                  {!loading && feed.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-4">
+                        <EmptyState
+                          className="border-0"
+                          description={
+                            searchTerm.trim()
+                              ? `No recent admission matches “${searchTerm.trim()}”.`
+                              : "No recent admissions across the network in this window."
+                          }
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  {feed.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2 tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateTime(p.admission_time)}
+                      </td>
+                      <td className="px-4 py-2 whitespace-nowrap font-mono text-slate-900">
+                        {p.mrn ?? "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 font-medium text-slate-900">
+                        {fullName(p)}
+                      </td>
+                      <td className="px-4 py-2 text-slate-700">{p.chief_complaint ?? "—"}</td>
+                      <td className="px-4 py-2 whitespace-nowrap text-slate-700">
+                        {p.facility_name ?? "—"}
+                      </td>
+                      <td className="px-4 py-2">
+                        <StatusBadge
+                          status={
+                            p.status === "Admitted"
+                              ? "success"
+                              : p.status === "Discharged"
+                                ? "neutral"
+                                : "warning"
+                          }
+                          label={p.status ?? "Unknown"}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </section>
     </Wrapper>

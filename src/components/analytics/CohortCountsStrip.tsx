@@ -7,8 +7,11 @@ import {
   type CohortTile,
   type HighAcuityPatient,
 } from "@/hooks/useCohortCounts";
+import { InlineError } from "@/components/common/InlineError";
+import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { readFailed } from "@/lib/read-error";
 
 type Variant = "pill" | "card";
 
@@ -44,7 +47,14 @@ function PatientList({
   if (loading && patients === null) {
     return <div className="text-xs text-slate-500 px-2 py-3">Loading…</div>;
   }
-  if (!patients || patients.length === 0) {
+  // No Retry here: every tile shares one read, which is tried again each minute.
+  if (patients === null)
+    return (
+      <InlineError
+        message={`${readFailed(`The ${noun} patients`, null)} SPEHR tries again every minute.`}
+      />
+    );
+  if (patients.length === 0) {
     return (
       <div className="text-xs text-slate-500 px-2 py-3">
         No {noun} admissions{facilityName ? ` at ${facilityName}` : ""}.
@@ -136,7 +146,15 @@ function CohortTileView({
   const { count, patients, loading } = useCohort(tile.valueSetName, facilityName);
   const noun = tile.label.toLowerCase();
   const urgent = cohortIsUrgent(tile.key, count);
-  const display = loading && count === null ? "…" : count === null ? "—" : String(count);
+  const failed = !loading && count === null;
+  const display =
+    loading && count === null ? (
+      "…"
+    ) : (
+      <LoadingValue loading={false} failed={failed}>
+        {count}
+      </LoadingValue>
+    );
   const examples = tile.description ? ` (${tile.description})` : "";
   const hintText = `Currently admitted patients (patients.status = "Admitted") who have at least one active condition or admission code in the published "${tile.valueSetName}" value set${examples}.${scopeSuffix(facilityName)} Click the tile to see the matched patients.`;
   const list = (
@@ -151,31 +169,22 @@ function CohortTileView({
             <button
               type="button"
               aria-label={`Currently admitted ${noun} patients — open list`}
-              className={`text-left rounded-xl border bg-white p-5 shadow-sm w-full h-full transition-colors ${
+              // The same frame, sizes and order as KpiTile, so it stands as tall as the tiles beside it.
+              className={`flex h-full w-full flex-col justify-center gap-0.5 rounded-xl border bg-white px-4 py-3 pr-12 text-left shadow-sm transition-colors ${
                 urgent
                   ? "border-red-300 hover:border-red-400"
                   : "border-slate-200 hover:border-slate-300"
               }`}
             >
-              <div className="flex items-center justify-between">
-                {/* the padding is for the hint, which sits on top: a button must not contain a button */}
-                <div className="pr-7 text-xs font-medium uppercase tracking-widest text-slate-500 flex items-center">
-                  Admitted · {tile.label}
-                </div>
-                <div
-                  className={`grid place-items-center h-8 w-8 rounded-md ${urgent ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}
-                >
-                  {urgent ? <AlertTriangle className="h-5 w-5" /> : <Users className="h-5 w-5" />}
-                </div>
-              </div>
-              <div className="mt-2 text-3xl font-bold text-slate-900 flex items-center gap-2">
+              <span className="flex items-center gap-1.5 text-[22px] font-semibold leading-tight tabular-nums text-card-foreground">
                 {display}
-                <ChevronDown className="h-4 w-4 text-slate-400" />
-              </div>
-              <div className="mt-1 text-xs text-slate-500">{tile.subtitle}</div>
+                <ChevronDown className="h-4 w-4 text-slate-500" />
+                {urgent && <AlertTriangle className="h-5 w-5 text-red-700" />}
+              </span>
+              <span className="text-xs text-muted-foreground">Admitted · {tile.label}</span>
             </button>
           </PopoverTrigger>
-          <InfoHint className="absolute right-[60px] top-[27px]" text={hintText} />
+          <InfoHint className="absolute right-4 top-4" text={hintText} />
         </div>
         <PopoverContent align="start" className="w-80 p-2">
           {list}

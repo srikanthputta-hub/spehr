@@ -33,6 +33,10 @@ export function PrintFrame() {
       >
         {SYNTHETIC_FOOTER}
       </div>
+      {/* Keeps the foot of every page free for the line above: a table footer, which browsers repeat on each page. */}
+      <div className="hidden print:table-footer-group break-inside-avoid" aria-hidden>
+        <div className="h-6" data-testid="print-footer-space" />
+      </div>
     </>
   );
 }

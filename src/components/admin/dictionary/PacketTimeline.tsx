@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { useEffect, useState } from "react";
 import { listPacketEvents, type TimelineEvent, type VsacPacket } from "@/lib/vsac-packets";
 import { formatWhen } from "@/components/admin/dictionary/packet-ui";
@@ -20,6 +22,7 @@ const OPERATION_LABELS: Record<string, string> = {
 export function PacketTimeline({ packet }: { packet: VsacPacket }) {
   const [events, setEvents] = useState<TimelineEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -36,7 +39,7 @@ export function PacketTimeline({ packet }: { packet: VsacPacket }) {
     };
     // Re-read whenever the packet changes (every write bumps updated_at).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packet.id, packet.slug, packet.updated_at, packet.status, packet.version]);
+  }, [packet.id, packet.slug, packet.updated_at, packet.status, packet.version, attempt]);
 
   return (
     <section
@@ -53,9 +56,12 @@ export function PacketTimeline({ packet }: { packet: VsacPacket }) {
         shown are claimed identities: this app has no sign-in.
       </p>
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          Could not load the timeline: {error}
-        </p>
+        <div className="mt-2">
+          <InlineError
+            message={readFailed("The timeline", error)}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
+        </div>
       ) : events === null ? (
         <p role="status" className="mt-2 text-sm text-slate-500">
           Loading timeline…

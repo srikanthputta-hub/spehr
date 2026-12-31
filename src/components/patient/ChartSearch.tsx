@@ -116,7 +116,7 @@ export function ChartSearch({
           void load();
         }}
       >
-        <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
+        <label className="flex h-9 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-foreground has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-1 has-[input:focus-visible]:outline-ring">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="sr-only">Search this chart</span>
           <input

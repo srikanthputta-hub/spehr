@@ -6,8 +6,10 @@ import { ModuleRibbon } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useFacility } from "@/lib/facility-context";
 import { KpiTile } from "@/components/common/KpiTile";
+import { InlineError } from "@/components/common/InlineError";
 import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { pageTitle } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 import { LAB_STATUSES, MED_STATUSES, RAD_STATUSES } from "@/lib/order-status";
 
 export const Route = createFileRoute("/ancillary-services")({
@@ -46,6 +48,13 @@ function AncillaryHub() {
   const { facility } = useFacility();
   const [counts, setCounts] = useState<Counts>(EMPTY);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  // The counts of the facility chosen before are not this one's.
+  useEffect(() => {
+    setState("loading");
+  }, [facility]);
 
   useEffect(() => {
     let active = true;
@@ -84,9 +93,10 @@ function AncillaryHub() {
       ]);
       if (!active) return;
       // A count that could not be read is not zero.
-      const failed = [pharmPending, pharmGiven, labPend, labRes, radPend, radRep].some(
+      const failed = [pharmPending, pharmGiven, labPend, labRes, radPend, radRep].find(
         (r) => r.error,
-      );
+      )?.error;
+      setError(failed ? readFailed("The counts", failed) : null);
       setState(failed ? "failed" : "ready");
       if (failed) return;
       setCounts({
@@ -111,7 +121,7 @@ function AncillaryHub() {
       clearInterval(iv);
       supabase.removeChannel(channel);
     };
-  }, [facility]);
+  }, [facility, attempt]);
 
   const count = (n: number) => (
     <LoadingValue loading={state === "loading"} failed={state === "failed"}>
@@ -149,6 +159,17 @@ function AncillaryHub() {
         ]}
       />
       <section className="p-4 md:p-6">
+        {state === "failed" && (
+          <div className="mb-4">
+            <InlineError
+              message={error!}
+              onRetry={() => {
+                setState("loading");
+                setAttempt((n) => n + 1);
+              }}
+            />
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <TileCard
             to="/pharmacy-queue"

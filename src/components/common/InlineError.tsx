@@ -13,7 +13,7 @@ export function InlineError({ message, onRetry }: { message: string; onRetry?: (
         <span className="min-w-0 break-words">{message}</span>
       </span>
       {onRetry && (
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button size="sm" variant="outline" className="max-md:h-10" onClick={onRetry}>
           <RefreshCw className="h-3.5 w-3.5" /> Retry
         </Button>
       )}

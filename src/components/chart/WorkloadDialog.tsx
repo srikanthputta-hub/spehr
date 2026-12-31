@@ -6,6 +6,7 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { sentence } from "@/components/chart/patient-fields";
 import { supabase } from "@/integrations/supabase/client";
+import { readFailed } from "@/lib/read-error";
 import type { PatientRecord } from "@/components/chart/types";
 
 export function WorkloadDialog({
@@ -18,7 +19,8 @@ export function WorkloadDialog({
   const fullName =
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [labs, setLabs] = useState<
     Array<{ id: string; test_type: string | null; status: string | null }>
   >([]);
@@ -52,7 +54,8 @@ export function WorkloadDialog({
           .order("created_at", { ascending: false }),
       ]);
       if (cancelled) return;
-      setFailed(!!labsRes.error || !!medsRes.error);
+      const failed = labsRes.error ?? medsRes.error;
+      setError(failed && readFailed("The pending orders", failed));
       setLabs(
         (labsRes.data ?? []).map((r) => ({
           id: r.id,
@@ -73,7 +76,7 @@ export function WorkloadDialog({
     return () => {
       cancelled = true;
     };
-  }, [patient.mrn]);
+  }, [patient.mrn, attempt]);
 
   const total = labs.length + meds.length;
 
@@ -95,8 +98,8 @@ export function WorkloadDialog({
       <div className="space-y-4">
         {loading ? (
           <CardSkeleton lines={4} />
-        ) : failed ? (
-          <InlineError message="The pending orders could not be read. Close this window and try again." />
+        ) : error ? (
+          <InlineError message={error} onRetry={() => setAttempt((n) => n + 1)} />
         ) : total === 0 ? (
           <EmptyState
             className="py-8"

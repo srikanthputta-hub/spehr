@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useActiveStaff } from "@/lib/facility-context";
@@ -1085,6 +1087,7 @@ function ImportSection({ packet, actor, busy, run }: SectionProps) {
 function BindingSection({ packet, actor, busy, run }: SectionProps) {
   const [deps, setDeps] = useState<BindableDependency[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [noConsumer, setNoConsumer] = useState("no consumer: ");
 
@@ -1104,7 +1107,7 @@ function BindingSection({ packet, actor, busy, run }: SectionProps) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relevant, packet.id, packet.updated_at]);
+  }, [relevant, packet.id, packet.updated_at, attempt]);
 
   const editable = packet.status === "imported";
   const reason = editable
@@ -1135,9 +1138,10 @@ function BindingSection({ packet, actor, busy, run }: SectionProps) {
         </p>
       )}
       {relevant && loadError && (
-        <p role="alert" className="text-sm text-red-700">
-          Could not load dependencies: {loadError}
-        </p>
+        <InlineError
+          message={readFailed("The dependencies", loadError)}
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
       )}
       {relevant && !loadError && deps === null && (
         <p role="status" className="text-sm text-slate-500">

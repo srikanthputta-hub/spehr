@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { InlineError } from "@/components/common/InlineError";
 import { CardSkeleton } from "@/components/common/LoadingSkeleton";
+import { readFailed } from "@/lib/read-error";
 import type { Loaded } from "@/components/chart/chart-context";
 
 /** Loading, failed or empty state of one read; `children` once there are rows. A failure never reads as "none". */
@@ -20,7 +21,9 @@ export function DataGate<T>({
   const failed = data.error && (
     <div className="p-2">
       <InlineError
-        message={`${what} could not be ${data.rows ? "refreshed; this may be out of date" : "read"}.`}
+        message={
+          readFailed(what, data.error) + (data.rows ? " What is shown may be out of date." : "")
+        }
         onRetry={data.reload}
       />
     </div>

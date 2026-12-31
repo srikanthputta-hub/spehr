@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { formatDate, formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { BoardHeader } from "@/components/BoardShell";
-import { useEffect, useMemo, useRef, useState, memo } from "react";
+import { useEffect, useMemo, useRef, useState, memo, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
@@ -65,7 +65,7 @@ import { Label } from "@/components/ui/label";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { CardSkeleton, TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { CardSkeleton, LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { AnalyticsPage as GlobalNetworkAnalytics } from "./analytics";
@@ -161,7 +161,8 @@ import {
   useVitalsSimulationEnabled,
   setVitalsSimulationEnabled,
 } from "@/hooks/useAutomationEnabled";
-import { fetchWithTimeout } from "@/lib/async-timeout";
+import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
+import { readFailed } from "@/lib/read-error";
 import { updateSystemSettings } from "@/lib/auto-api.functions";
 import { titleHead } from "@/lib/page-title";
 import { InlineError } from "@/components/common/InlineError";
@@ -463,6 +464,9 @@ function SystemAdminPage() {
     else if (b.right > a.right) row.scrollLeft += b.right - a.right + 12;
   }, [tab]);
   const [perms, setPerms] = useState<Perm[]>([]);
+  const [permsError, setPermsError] = useState<string | null>(null);
+  // The facility of the permissions on the screen.
+  const permsForRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
   const [selectedFacility, setSelectedFacility] = useState<Facility>("Memorial Hospital");
@@ -605,20 +609,26 @@ function SystemAdminPage() {
 
   const load = async () => {
     setLoading(true);
-    const { data, error } = await fetchWithTimeout(
-      () =>
+    const { data, error } = await fetchWithTimeout<{
+      data: unknown;
+      error: { message: string } | null;
+    }>(
+      async () =>
         supabase
           .from("role_permissions")
           .select("id, target_role, feature_key, feature_name, is_active")
           .eq("facility_name", selectedFacility)
           .order("target_role")
           .order("feature_key"),
-      { data: [], error: null } as any,
+      { data: null, error: DATABASE_TIMEOUT },
     );
-    if (error) {
-      toast.error("Failed to load permissions", { description: error.message });
-    } else {
+    setPermsError(error ? readFailed("The permissions", error) : null);
+    if (!error) {
       setPerms((data as any) ?? []);
+      permsForRef.current = selectedFacility;
+    } else if (permsForRef.current !== selectedFacility) {
+      // The switches of another facility must not stand under this one's name.
+      setPerms([]);
     }
     setLoading(false);
   };
@@ -973,12 +983,21 @@ function SystemAdminPage() {
               </p>
             </div>
 
+            {!loading && permsError && (
+              <InlineError
+                message={
+                  permsError + (perms.length > 0 ? " What is shown may be out of date." : "")
+                }
+                onRetry={load}
+              />
+            )}
+
             {loading ? (
               <div className="grid gap-4 md:grid-cols-2">
                 <CardSkeleton lines={4} />
                 <CardSkeleton lines={4} />
               </div>
-            ) : (
+            ) : permsError && perms.length === 0 ? null : (
               <div className="grid gap-4 md:grid-cols-2">
                 {Object.entries(grouped).map(([role, list]) => (
                   <div
@@ -1341,7 +1360,7 @@ function UserDirectory() {
         "id, name, role, facility_name, status, avatar_url, hourly_rate, assigned_patients, max_capacity, created_at",
       )
       .order("name");
-    setLoadError(error ? `Failed to load the staff directory: ${error.message}` : null);
+    setLoadError(error ? readFailed("The staff directory", error) : null);
     if (error) {
       setLoading(false);
       return;
@@ -1408,7 +1427,9 @@ function UserDirectory() {
           rows={staff}
           rowKey={(s) => s.id}
           loading={loading}
-          error={loadError}
+          error={
+            loadError && loadError + (staff.length > 0 ? " What is shown may be out of date." : "")
+          }
           onRetry={load}
           head="black"
           empty={<EmptyState className="border-0" description="No staff on record yet." />}
@@ -1750,11 +1771,17 @@ function SafetyQueue({ facility }: { facility: string }) {
   const [items, setItems] = useState<DbSafetyAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [nowTs, setNowTs] = useState<number>(Date.now());
-  const [counts, setCounts] = useState<{ pending: number; overridden: number; rejected: number }>({
-    pending: 0,
-    overridden: 0,
-    rejected: 0,
-  });
+  // null: the three counts are not known, which is not the same as zero.
+  const [counts, setCounts] = useState<{
+    pending: number;
+    overridden: number;
+    rejected: number;
+  } | null>(null);
+  const [itemsError, setItemsError] = useState<string | null>(null);
+  const [countsError, setCountsError] = useState<string | null>(null);
+  // The facility of the alerts on the screen, and which read is the latest.
+  const itemsForRef = useRef<string | null>(null);
+  const readRef = useRef(0);
 
   // 1s ticker drives the live countdown UI on each pending card.
   useEffect(() => {
@@ -1763,6 +1790,7 @@ function SafetyQueue({ facility }: { facility: string }) {
   }, []);
 
   const refresh = async () => {
+    const mine = ++readRef.current;
     setLoading(true);
     let q = supabase
       .from("clinical_safety_alerts")
@@ -1773,8 +1801,14 @@ function SafetyQueue({ facility }: { facility: string }) {
       q = q.eq("facility_name", facility);
     }
     const { data, error } = await q;
-    if (error) toast.error("Could not load safety alerts", { description: error.message });
-    setItems((data ?? []) as DbSafetyAlert[]);
+    if (mine !== readRef.current) return;
+    setItemsError(error ? error.message : null);
+    if (!error) {
+      setItems((data ?? []) as DbSafetyAlert[]);
+      itemsForRef.current = facility;
+    } else if (itemsForRef.current !== facility) {
+      setItems([]);
+    }
     // Real aggregate counts across all rows for this facility (not the
     // visible slice), so metric tiles stay accurate.
     const buildCount = (status: string) => {
@@ -1790,11 +1824,14 @@ function SafetyQueue({ facility }: { facility: string }) {
       buildCount("Overridden"),
       buildCount("Rejected"),
     ]);
-    setCounts({
-      pending: pR.count ?? 0,
-      overridden: oR.count ?? 0,
-      rejected: rR.count ?? 0,
-    });
+    if (mine !== readRef.current) return;
+    const failed = pR.error ?? oR.error ?? rR.error;
+    setCountsError(failed ? failed.message : null);
+    setCounts(
+      failed
+        ? null
+        : { pending: pR.count ?? 0, overridden: oR.count ?? 0, rejected: rR.count ?? 0 },
+    );
     setLoading(false);
   };
 
@@ -1823,6 +1860,8 @@ function SafetyQueue({ facility }: { facility: string }) {
    * No clinician decided, so it is signed AUTO_DECIDER, never a doctor.
    * ---------------------------------------------------------------- */
   useEffect(() => {
+    // Nothing is decided on a list that could not be read again: it may be out of date.
+    if (itemsError) return;
     const FALLBACK_MS = 45_000;
     const inflight = new Set<string>();
     const tick = async () => {
@@ -1884,7 +1923,7 @@ function SafetyQueue({ facility }: { facility: string }) {
     const id = setInterval(tick, 1_000);
     tick();
     return () => clearInterval(id);
-  }, [items]);
+  }, [items, itemsError]);
 
   const act = async (c: DbSafetyAlert, status: "Overridden" | "Rejected") => {
     const words = status === "Overridden" ? window.prompt(OVERRIDE_PROMPT) : "";
@@ -1938,18 +1977,45 @@ function SafetyQueue({ facility }: { facility: string }) {
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-3 md:gap-4">
-        <Stat label="Pending review" value={counts.pending} tone="red" />
-        <Stat label="Overridden" value={counts.overridden} tone="amber" />
-        <Stat label="Rejected" value={counts.rejected} tone="slate" />
+      <div className="grid grid-cols-3 gap-3 md:gap-4" data-testid="safety-tiles">
+        {(
+          [
+            ["Pending review", "pending", "red"],
+            ["Overridden", "overridden", "amber"],
+            ["Rejected", "rejected", "slate"],
+          ] as const
+        ).map(([label, key, tone]) => (
+          <Stat
+            key={key}
+            label={label}
+            tone={tone}
+            value={
+              <LoadingValue loading={loading && !counts} failed={!counts}>
+                {counts?.[key]}
+              </LoadingValue>
+            }
+          />
+        ))}
       </div>
+
+      {!loading && (itemsError ?? countsError) && (
+        <InlineError
+          message={
+            readFailed(
+              itemsError ? "The safety alerts" : "The alert counts",
+              itemsError ?? countsError,
+            ) + (itemsError && pending.length > 0 ? " What is shown may be out of date." : "")
+          }
+          onRetry={refresh}
+        />
+      )}
 
       {loading ? (
         <div className="space-y-3">
           <CardSkeleton lines={3} />
           <CardSkeleton lines={3} />
         </div>
-      ) : pending.length === 0 ? (
+      ) : pending.length === 0 && itemsError ? null : pending.length === 0 ? (
         <div className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/50 p-8 text-center text-sm text-emerald-800">
           <span className="text-balance">
             <FileCheck2 className="inline h-4 w-4 mr-1.5" />
@@ -2084,7 +2150,7 @@ function Stat({
   tone,
 }: {
   label: string;
-  value: number;
+  value: ReactNode;
   tone: "red" | "amber" | "slate";
 }) {
   const palette = {
@@ -2094,7 +2160,7 @@ function Stat({
   }[tone];
   return (
     <div className={`rounded-xl border p-3 ${palette}`}>
-      <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{label}</div>
+      <div className="text-[10px] font-bold uppercase tracking-wider">{label}</div>
       <div className="text-2xl font-bold mt-0.5 tabular-nums">{value}</div>
     </div>
   );
@@ -3039,11 +3105,17 @@ type MatrixCell = {
   qa_approved?: boolean;
 };
 
+const NOT_ANSWERED = { data: null, error: DATABASE_TIMEOUT };
+
 function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility: string }) {
   const [rows, setRows] = useState<MatrixCell[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** The patients were read, but some of their orders, codes or approvals were not. */
+  const [partError, setPartError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  // The facility of the patients on the screen.
+  const rowsForRef = useRef<string | null>(null);
   // step-8 coded columns indexed by MRN
   const [coded, setCoded] = useState<
     Record<
@@ -3073,11 +3145,12 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
         pq = pq.eq("facility_name", facility);
       }
       const { data: patients, error } = await fetchWithTimeout(() => pq, {
-        data: [],
-        error: null,
+        data: null,
+        error: DATABASE_TIMEOUT,
       } as any);
       if (error) {
         if (cancelled) return;
+        if (rowsForRef.current !== facility) setRows([]);
         setLoadError(error.message);
         setLoading(false);
         return;
@@ -3088,7 +3161,7 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
       // This matrix intentionally shows all admissions (not an approved-only
       // gate) so reviewers can see what's still pending, alongside what's
       // already been approved.
-      const { data: approvedLogs } = await fetchWithTimeout(
+      const { data: approvedLogs, error: approvedError } = await fetchWithTimeout(
         () =>
           supabase
             .from("nlp_audit_logs" as any)
@@ -3096,7 +3169,7 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
             .in("patient_mrn", mrns)
             .eq("status", "approved")
             .order("updated_at", { ascending: false }),
-        { data: [] } as any,
+        { data: null, error: DATABASE_TIMEOUT } as any,
       );
       const approvedByMrn = new Map<string, { raw_text: string | null }>();
       for (const r of (approvedLogs ?? []) as any[]) {
@@ -3118,11 +3191,7 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
               .select("mrn, snomed_code, snomed_display, icd10_code, icd10_display, display_text")
               .in("mrn", mrns),
           ]),
-        [
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-        ] as any,
+        [NOT_ANSWERED, NOT_ANSWERED, NOT_ANSWERED] as any,
       );
       // Pull coded columns from step-8 schema (auto-coded by `auto-code.ts`).
       const [labsCoded, medsCoded, procsRes] = await fetchWithTimeout(
@@ -3144,11 +3213,7 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
               .in("mrn", mrns)
               .not("cpt_code", "is", null),
           ]),
-        [
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-        ] as any,
+        [NOT_ANSWERED, NOT_ANSWERED, NOT_ANSWERED] as any,
       );
       const labMap = new Map<string, Set<string>>();
       for (const r of (labsRes.data ?? []) as any[]) {
@@ -3205,10 +3270,21 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
         icd10_codes: (p.icd10_codes ?? []) as string[],
         snomed_codes: (p.snomed_codes ?? []) as string[],
         raw_text: approvedByMrn.get(p.mrn)?.raw_text ?? null,
-        qa_approved: approvedByMrn.has(p.mrn),
+        qa_approved: approvedError ? undefined : approvedByMrn.has(p.mrn),
       }));
+      const part = [
+        { error: approvedError },
+        labsRes,
+        medsRes,
+        condsRes,
+        labsCoded,
+        medsCoded,
+        procsRes,
+      ].find((r) => r.error)?.error;
       if (!cancelled) {
         setRows(cells);
+        rowsForRef.current = facility;
+        setPartError(part ? part.message : null);
         setCoded(codedIdx);
         setLoadError(null);
         setLoading(false);
@@ -3278,135 +3354,149 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
           </h2>
         </div>
         <div className="text-xs text-slate-500">
-          {rows.length} {rows.length === 1 ? "patient" : "patients"}
+          <LoadingValue loading={false} failed={!!loadError && rows.length === 0}>
+            {rows.length}
+          </LoadingValue>{" "}
+          {rows.length === 1 ? "patient" : "patients"}
         </div>
       </div>
-      {loadError && (
+      {!loading && (loadError ?? partError) && (
         <InlineError
-          message={`Could not load the matrix: ${loadError}.`}
+          message={
+            loadError
+              ? readFailed("The matrix", loadError) +
+                (rows.length > 0 ? " What is shown may be out of date." : "")
+              : `${readFailed("Some of the codes", partError)} The rows below are not complete.`
+          }
           onRetry={() => setRefreshTick((t) => t + 1)}
         />
       )}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-xs">
-            <thead className="bg-slate-900 text-slate-100">
-              <tr>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  MRN
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  Patient
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  SNOMED CT
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  ICD-10
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  CPT
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  LOINC
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  RxNorm
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && (
+      {!(loadError && !loading && rows.length === 0) && (
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] text-xs">
+              <thead className="bg-slate-900 text-slate-100">
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
-                    <Loader2 className="inline h-3.5 w-3.5 animate-spin mr-1.5" />
-                    Loading matrix…
-                  </td>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    MRN
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    Patient
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    SNOMED CT
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    ICD-10
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    CPT
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    LOINC
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    RxNorm
+                  </th>
                 </tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
-                    No admissions to display.
-                  </td>
-                </tr>
-              )}
-              {rows.map((r) => {
-                const cc = r.chief_complaint ? [r.chief_complaint] : [];
-                const liveCoded = coded[r.mrn];
-                const liveToDict = (
-                  sys: string,
-                  list: { code: string; display?: string | null }[],
-                ): DictEntry[] =>
-                  list.slice(0, 6).map(
-                    (x) =>
-                      ({
-                        id: `live-${sys}-${x.code}`,
-                        code_system: sys,
-                        code: x.code,
-                        display: x.display ?? x.code,
-                        category: "AUTO API · live",
-                        description: null,
-                      }) as unknown as DictEntry,
-                  );
-                const snomed = liveCoded?.snomed?.length
-                  ? liveToDict("SNOMED CT", liveCoded.snomed)
-                  : r.snomed_codes.length
-                    ? findByExactCodes("SNOMED CT", r.snomed_codes)
-                    : findCodes("SNOMED CT", cc);
-                const icd10 = liveCoded?.icd10?.length
-                  ? liveToDict("ICD-10", liveCoded.icd10)
-                  : r.icd10_codes.length
-                    ? findByExactCodes("ICD-10", r.icd10_codes)
-                    : findCodes("ICD-10", cc);
-                const loinc = liveCoded?.loinc?.length
-                  ? liveToDict("LOINC", liveCoded.loinc)
-                  : findCodes("LOINC", r.labs);
-                const rxnorm = liveCoded?.rxnorm?.length
-                  ? liveToDict("RxNorm", liveCoded.rxnorm)
-                  : findCodes("RxNorm", r.meds);
-                const cpt = liveCoded?.cpt?.length ? liveToDict("CPT", liveCoded.cpt) : [];
-                return (
-                  <tr key={r.mrn} className="hover:bg-slate-50/60">
-                    <td className="px-3 py-2.5 font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
-                      {r.mrn}
-                    </td>
-                    <td className="px-3 py-2.5 text-slate-800 whitespace-nowrap">
-                      <div className="font-medium">{r.name}</div>
-                      <div className="mt-0.5">
-                        {r.qa_approved ? (
-                          <span className="inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                            QA Approved
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
-                            Pending Review
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <PillRow entries={snomed} system="SNOMED CT" rawText={r.raw_text} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <PillRow entries={icd10} system="ICD-10" rawText={r.raw_text} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <PillRow entries={cpt} system="CPT" rawText={r.raw_text} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <PillRow entries={loinc} system="LOINC" rawText={r.raw_text} />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <PillRow entries={rxnorm} system="RxNorm" rawText={r.raw_text} />
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
+                      <Loader2 className="inline h-3.5 w-3.5 animate-spin mr-1.5" />
+                      Loading matrix…
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                )}
+                {!loading && rows.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
+                      No admissions to display.
+                    </td>
+                  </tr>
+                )}
+                {rows.map((r) => {
+                  const cc = r.chief_complaint ? [r.chief_complaint] : [];
+                  const liveCoded = coded[r.mrn];
+                  const liveToDict = (
+                    sys: string,
+                    list: { code: string; display?: string | null }[],
+                  ): DictEntry[] =>
+                    list.slice(0, 6).map(
+                      (x) =>
+                        ({
+                          id: `live-${sys}-${x.code}`,
+                          code_system: sys,
+                          code: x.code,
+                          display: x.display ?? x.code,
+                          category: "AUTO API · live",
+                          description: null,
+                        }) as unknown as DictEntry,
+                    );
+                  const snomed = liveCoded?.snomed?.length
+                    ? liveToDict("SNOMED CT", liveCoded.snomed)
+                    : r.snomed_codes.length
+                      ? findByExactCodes("SNOMED CT", r.snomed_codes)
+                      : findCodes("SNOMED CT", cc);
+                  const icd10 = liveCoded?.icd10?.length
+                    ? liveToDict("ICD-10", liveCoded.icd10)
+                    : r.icd10_codes.length
+                      ? findByExactCodes("ICD-10", r.icd10_codes)
+                      : findCodes("ICD-10", cc);
+                  const loinc = liveCoded?.loinc?.length
+                    ? liveToDict("LOINC", liveCoded.loinc)
+                    : findCodes("LOINC", r.labs);
+                  const rxnorm = liveCoded?.rxnorm?.length
+                    ? liveToDict("RxNorm", liveCoded.rxnorm)
+                    : findCodes("RxNorm", r.meds);
+                  const cpt = liveCoded?.cpt?.length ? liveToDict("CPT", liveCoded.cpt) : [];
+                  return (
+                    <tr key={r.mrn} className="hover:bg-slate-50/60">
+                      <td className="px-3 py-2.5 font-mono text-[11px] font-semibold text-slate-900 whitespace-nowrap">
+                        {r.mrn}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-800 whitespace-nowrap">
+                        <div className="font-medium">{r.name}</div>
+                        <div className="mt-0.5">
+                          {r.qa_approved === undefined ? (
+                            <span className="text-[11px] text-slate-500">
+                              Approval could not be read
+                            </span>
+                          ) : r.qa_approved ? (
+                            <span className="inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                              QA Approved
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                              Pending Review
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PillRow entries={snomed} system="SNOMED CT" rawText={r.raw_text} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PillRow entries={icd10} system="ICD-10" rawText={r.raw_text} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PillRow entries={cpt} system="CPT" rawText={r.raw_text} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PillRow entries={loinc} system="LOINC" rawText={r.raw_text} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PillRow entries={rxnorm} system="RxNorm" rawText={r.raw_text} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -3600,6 +3690,8 @@ function FhirInteropTopLevel() {
 function FhirInteroperability({ facility }: { facility: string }) {
   const [rows, setRows] = useState<FhirEncounterRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [openMrn, setOpenMrn] = useState<string | null>(null);
   const [bundle, setBundle] = useState<any | null>(null);
   const [bundleLoading, setBundleLoading] = useState(false);
@@ -3709,8 +3801,12 @@ function FhirInteroperability({ facility }: { facility: string }) {
         .order("admission_time", { ascending: false })
         .limit(50);
       if (facility !== "all") q = q.eq("facility_name", facility);
-      const { data } = await fetchWithTimeout(() => q, { data: [], error: null } as any);
+      const { data, error } = await fetchWithTimeout(() => q, {
+        data: null,
+        error: DATABASE_TIMEOUT,
+      } as any);
       if (cancelled) return;
+      setLoadError(error ? readFailed("The encounters", error) : null);
       const out: FhirEncounterRow[] = ((data ?? []) as any[])
         .filter((p) => !!p.mrn)
         .map((p) => ({
@@ -3729,7 +3825,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
     return () => {
       cancelled = true;
     };
-  }, [facility]);
+  }, [facility, attempt]);
 
   const statusBadge = (
     r: FhirEncounterRow,
@@ -4001,63 +4097,73 @@ function FhirInteroperability({ facility }: { facility: string }) {
             />
           </h2>
         </div>
-        <div className="text-xs text-slate-500">{rows.length} encounters</div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-900 text-slate-100">
-              <tr>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  Timestamp
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  MRN
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  Patient
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  Facility
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  Status
-                </th>
-                <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
-                  FHIR
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-3">
-                    <TableSkeleton rows={6} columns={6} />
-                  </td>
-                </tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10">
-                    <EmptyState description="No encounters to display." />
-                  </td>
-                </tr>
-              )}
-              {rows.map((r) => (
-                <FhirEncounterTableRow
-                  key={r.mrn}
-                  row={r}
-                  badge={statusBadge(r)}
-                  autoStatus={autoStatus[r.mrn]}
-                  lastSyncAt={lastSyncAt[r.mrn]}
-                  onOpen={openBundle}
-                />
-              ))}
-            </tbody>
-          </table>
+        <div className="text-xs text-slate-500">
+          <LoadingValue loading={loading} failed={!!loadError}>
+            {rows.length}
+          </LoadingValue>{" "}
+          encounters
         </div>
       </div>
+
+      {!loading && loadError && (
+        <InlineError message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+      )}
+      {(loading || !loadError) && (
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-900 text-slate-100">
+                <tr>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    Timestamp
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    MRN
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    Patient
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    Facility
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    Status
+                  </th>
+                  <th className="text-left font-semibold uppercase tracking-wider text-[10px] px-3 py-2.5">
+                    FHIR
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-3">
+                      <TableSkeleton rows={6} columns={6} />
+                    </td>
+                  </tr>
+                )}
+                {!loading && rows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10">
+                      <EmptyState description="No encounters to display." />
+                    </td>
+                  </tr>
+                )}
+                {rows.map((r) => (
+                  <FhirEncounterTableRow
+                    key={r.mrn}
+                    row={r}
+                    badge={statusBadge(r)}
+                    autoStatus={autoStatus[r.mrn]}
+                    lastSyncAt={lastSyncAt[r.mrn]}
+                    onOpen={openBundle}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <Dialog
         open={!!openMrn}
@@ -4407,6 +4513,7 @@ const AUDIT_COLUMNS: DataTableColumn<AuditEvent>[] = [
 function AuditLog() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // `load()` is only ever (re)created by the mount effect below (empty dep
   // array) so it can be shared with the realtime subscription without
@@ -4486,15 +4593,7 @@ function AuditLog() {
               .eq("id", 1)
               .maybeSingle(),
           ]),
-        [
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: [], error: null },
-          { data: null, error: null },
-        ] as any,
+        Array(7).fill(NOT_ANSWERED) as any,
       );
 
     // Targeted, uncapped-by-global-noise second pass for a specific MRN.
@@ -4503,6 +4602,19 @@ function AuditLog() {
     let mrnMeds: any[] = [];
     let mrnRad: any[] = [];
     let mrnAllergies: any[] = [];
+    // Which kinds of event could not be read, by the start of their keys, and why.
+    const missing = new Map<string, { message: string }>();
+    const note = (prefix: string, r: { error: { message: string } | null }) => {
+      if (r.error) missing.set(prefix, r.error);
+    };
+    note("adm-", patientsRes);
+    note("dis-", patientsRes);
+    note("lab-", labsRes);
+    note("med-", medsRes);
+    note("rad-", radRes);
+    note("allergy-", allergiesRes);
+    note("perm-", permsRes);
+    note("automation-", settingsRes);
     if (mrnForQuery) {
       const [pr, lr, mr, rr, ar] = await Promise.all([
         supabase
@@ -4543,6 +4655,12 @@ function AuditLog() {
           .order("created_at", { ascending: false })
           .limit(200),
       ]);
+      note("adm-", pr);
+      note("dis-", pr);
+      note("lab-", lr);
+      note("med-", mr);
+      note("rad-", rr);
+      note("allergy-", ar);
       mrnPatients = pr.data ?? [];
       mrnLabs = lr.data ?? [];
       mrnMeds = mr.data ?? [];
@@ -4785,8 +4903,20 @@ function AuditLog() {
       });
     }
 
-    out.sort((a, b) => b.tsMs - a.tsMs);
-    setEvents(out.slice(0, 150));
+    // Events that could not be read again stay as they were: a failed read never empties the log.
+    setEvents((prev) => {
+      const read = new Set(out.map((e) => e.key));
+      const kept = prev.filter(
+        (e) => !read.has(e.key) && [...missing.keys()].some((k) => e.key.startsWith(k)),
+      );
+      return [...out, ...kept].sort((a, b) => b.tsMs - a.tsMs).slice(0, 150);
+    });
+    const failure = [...missing.values()][0];
+    setLoadError(
+      failure
+        ? readFailed(missing.size === 8 ? "The audit log" : "Part of the audit log", failure)
+        : null,
+    );
     setLoading(false);
   };
 
@@ -4855,6 +4985,14 @@ function AuditLog() {
           rows={filteredEvents}
           rowKey={(e) => e.key}
           loading={loading}
+          error={
+            loadError &&
+            loadError + (events.length > 0 ? " Events may be missing or out of date." : "")
+          }
+          onRetry={() => {
+            setLoading(events.length === 0);
+            void load();
+          }}
           csvName="audit-log"
           head="black"
           toolbar={
@@ -5341,7 +5479,7 @@ function MedicalDictionary({
   /*  recent 15 patients in the selected facility (or network).    */
   /* ------------------------------------------------------------ */
   const [usedCodes, setUsedCodes] = useState<Record<string, Set<string>>>({});
-  const [usageError, setUsageError] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
   const [usageNonce, setUsageNonce] = useState(0);
   const [usageMeta, setUsageMeta] = useState<{ count: number; labels: string[]; meds: string[] }>({
     count: 0,
@@ -5362,7 +5500,6 @@ function MedicalDictionary({
       }
       const { data: patients, error: patientsError } = await pq;
       if (patientsError) throw new Error(patientsError.message);
-      if (!cancelled) setUsageError(false);
       const list = (patients ?? []) as any[];
       const mrns = list.map((p) => p.mrn).filter(Boolean);
       const [labsRes, medsRes] = await Promise.all([
@@ -5376,6 +5513,10 @@ function MedicalDictionary({
               .in("patient_mrn", mrns)
           : Promise.resolve({ data: [] as any[] }),
       ]);
+      const ordersError = [labsRes, medsRes]
+        .map((r) => ("error" in r ? r.error : null))
+        .find(Boolean);
+      if (ordersError) throw new Error(ordersError.message);
       const labLabels = new Set<string>();
       for (const r of (labsRes.data ?? []) as any[])
         if (r.test_type) labLabels.add(String(r.test_type));
@@ -5394,6 +5535,7 @@ function MedicalDictionary({
         for (const c of (p.snomed_codes ?? []) as string[]) exactSnomed.add(c);
       }
       if (cancelled) return;
+      setUsageError(null);
       setUsageMeta({
         count: list.length,
         labels: Array.from(labLabels),
@@ -5424,8 +5566,8 @@ function MedicalDictionary({
         RxNorm: matchSet("RxNorm", Array.from(medLabels)),
         VSAC: new Set(rows.filter((r) => r.code_system === "VSAC").map((r) => r.code)),
       });
-    })().catch(() => {
-      if (!cancelled) setUsageError(true);
+    })().catch((e: unknown) => {
+      if (!cancelled) setUsageError(e instanceof Error ? e.message : String(e));
     });
     return () => {
       cancelled = true;
@@ -5578,33 +5720,32 @@ function MedicalDictionary({
   // entry that's actually in use on patient records.
   const countDependents = async (entry: DictEntry): Promise<number> => {
     try {
-      if (entry.code_system === "ICD-10") {
+      // throwOnError: a refused read must not count as "not in use".
+      const counted = { count: "exact", head: true } as const;
+      if (entry.code_system === "ICD-10" || entry.code_system === "SNOMED CT") {
+        const column = entry.code_system === "ICD-10" ? "icd10_code" : "snomed_code";
         const { count } = await supabase
           .from("conditions")
-          .select("id", { count: "exact", head: true })
-          .eq("icd10_code", entry.code);
-        return count ?? 0;
-      }
-      if (entry.code_system === "SNOMED CT") {
-        const { count } = await supabase
-          .from("conditions")
-          .select("id", { count: "exact", head: true })
-          .eq("snomed_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq(column, entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       if (entry.code_system === "LOINC") {
         const { count } = await supabase
           .from("lab_orders")
-          .select("id", { count: "exact", head: true })
-          .eq("loinc_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq("loinc_code", entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       if (entry.code_system === "RxNorm") {
         const { count } = await supabase
           .from("medication_orders")
-          .select("id", { count: "exact", head: true })
-          .eq("rxnorm_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq("rxnorm_code", entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       // VSAC entries aren't referenced directly by a clinical coding column.
       return 0;
@@ -5679,7 +5820,8 @@ function MedicalDictionary({
           {subtab === "library" && (
             <p className="mt-1 text-pretty text-xs text-slate-500">
               VSAC-aligned value set repository · codes marked as in use come from the{" "}
-              {usageMeta.count} most recent admissions
+              {!usageError && usageMeta.count > 0 ? `${usageMeta.count} ` : ""}most recent
+              admissions
               {facilityFilter !== "all" ? ` at ${facilityFilter}` : " across the network"}, not from
               everyone currently admitted.
             </p>
@@ -5727,8 +5869,9 @@ function MedicalDictionary({
         <InlineError
           message={
             loadError
-              ? `Could not load the dictionary: ${loadError}.`
-              : "Could not read which codes recent admissions use."
+              ? readFailed("The dictionary", loadError) +
+                (rows.length > 0 ? " What is shown may be out of date." : "")
+              : readFailed("The codes used by recent admissions", usageError)
           }
           onRetry={() => {
             if (loadError) void load();
@@ -5761,7 +5904,7 @@ function MedicalDictionary({
               onClick={() => setSubtab(id)}
               title={label}
               aria-current={active ? "true" : undefined}
-              className={`flex items-center justify-center gap-2 min-h-9 px-3 py-2 text-[13px] font-semibold rounded-lg transition cursor-pointer text-center ${
+              className={`flex items-center justify-center gap-2 min-h-10 px-3 py-2 text-[13px] sm:min-h-9 font-semibold rounded-lg transition cursor-pointer text-center ${
                 active
                   ? "bg-white text-navy-ink shadow-sm ring-1 ring-slate-200"
                   : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
@@ -5791,7 +5934,7 @@ function MedicalDictionary({
             <CardSkeleton lines={5} />
             <CardSkeleton lines={5} />
           </div>
-        ) : (
+        ) : loadError && rows.length === 0 ? null : (
           <TaxonomyTree rows={rows} usedCodes={usedCodes} onDelete={confirmedRemoveTerminology} />
         ))}
 

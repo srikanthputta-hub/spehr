@@ -21,6 +21,7 @@ import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { snomedByCpt, type ImagingOrder } from "@/lib/imaging-codes";
 import { titleHead } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 import { InlineError } from "@/components/common/InlineError";
 import {
   DEFAULT_FACILITY,
@@ -103,7 +104,7 @@ function FinanceBoard() {
     );
     const read: Record<string, PatientTimes> = {};
     const failed = pages.find((p) => p.error)?.error;
-    setPatientsError(failed ? `The patients could not be read: ${failed.message}` : null);
+    setPatientsError(failed ? readFailed("The patients", failed) : null);
     for (const { data } of pages) {
       for (const { mrn, ...p } of data ?? []) read[String(mrn)] = p;
     }
@@ -143,9 +144,8 @@ function FinanceBoard() {
       if (mine === readRef.current) ({ data, error } = await read());
     }
     if (mine !== readRef.current) return;
-    setLoadError(error ? `Unable to load invoices: ${error.message}` : null);
-    if (error) toast.error(`Unable to load invoices: ${error.message}`);
-    else {
+    setLoadError(error ? readFailed("The invoices", error) : null);
+    if (!error) {
       await readPatients((data ?? []).map((r) => r.mrn));
       if (mine !== readRef.current) return;
       setInvoices(
@@ -158,6 +158,7 @@ function FinanceBoard() {
   useEffect(() => {
     setInvoices([]);
     setSelected(null);
+    setLoadError(null);
     void refresh({ first: true });
     // A change brings the changed row with it: put that row in the list, and do not read every invoice again.
     const channel = supabase
@@ -344,6 +345,10 @@ function FinanceBoard() {
     },
   ];
   const unknown = { loading, failed: !!loadError && invoices.length === 0 };
+  const retry = () => {
+    setLoading(invoices.length === 0);
+    void refresh({ longTimeout: true });
+  };
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -472,8 +477,11 @@ function FinanceBoard() {
             rows={filtered}
             rowKey={(i) => i.id}
             loading={loading}
-            error={loadError}
-            onRetry={() => void refresh({ longTimeout: true })}
+            error={
+              loadError &&
+              loadError + (invoices.length > 0 ? " What is shown may be out of date." : "")
+            }
+            onRetry={retry}
             pageSize={50}
             scrollClassName="max-h-[640px]"
             className="[&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5 [&_table]:min-w-[1120px]"
@@ -496,6 +504,8 @@ function FinanceBoard() {
         invoices={facilityInvoices}
         patients={patientTimes}
         failed={loadError ?? patientsError}
+        reading={loading}
+        onRetry={retry}
       />
 
       <section className="px-4 pb-4 md:px-6">
@@ -539,14 +549,21 @@ function RiskAdjustmentGaps({
   invoices,
   patients,
   failed,
+  reading,
+  onRetry,
 }: {
   invoices: InvoiceRow[];
   patients: Record<string, PatientTimes>;
   /** Why the invoices or patients could not be read: then an empty list would not mean "no gaps". */
   failed: string | null;
+  /** The invoices are still being read. */
+  reading: boolean;
+  /** Reads the invoices and their patients again. */
+  onRetry: () => void;
 }) {
   const [covered, setCovered] = useState<ReadonlySet<string> | null>(null);
   const [chargesError, setChargesError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const error = failed ?? chargesError;
 
   // The current encounter's invoice of each patient with a chronic diagnosis. `invoices` is latest discharge first, so
@@ -580,15 +597,16 @@ function RiskAdjustmentGaps({
     ).then((pages) => {
       if (cancelled) return;
       const failed = pages.find((p) => p.error)?.error;
-      setChargesError(failed ? `The charge lines could not be read: ${failed.message}` : null);
-      setCovered(new Set(pages.flatMap((p) => (p.data ?? []).map((r) => String(r.invoice_id)))));
+      setChargesError(failed ? readFailed("The charge lines", failed) : null);
+      if (!failed)
+        setCovered(new Set(pages.flatMap((p) => (p.data ?? []).map((r) => String(r.invoice_id)))));
     });
     return () => {
       cancelled = true;
     };
-  }, [ids]);
+  }, [ids, attempt]);
 
-  const loading = !covered;
+  const loading = reading || (!covered && !error);
   const gaps = error ? [] : chronic.filter((c) => covered && !covered.has(c.invoiceId));
 
   return (
@@ -614,6 +632,7 @@ function RiskAdjustmentGaps({
           severity={() => "critical"}
           loading={loading}
           error={error}
+          onRetry={() => (failed ? onRetry() : setAttempt((n) => n + 1))}
           empty={
             // L18: this check is narrow and correct for what it actually
             // measures (discharged, chronic-diagnosis patients at this
@@ -889,7 +908,7 @@ function BillModal({
           {!loading && failed.patient && (
             <div className="mb-6">
               <InlineError
-                message={`The patient and encounter details could not be read: ${failed.patient}`}
+                message={readFailed("The patient and encounter details", failed.patient)}
                 onRetry={() => setAttempt((n) => n + 1)}
               />
             </div>
@@ -913,7 +932,7 @@ function BillModal({
                 </p>
                 {failed.charges ? (
                   <InlineError
-                    message={`The charge lines could not be read, so this bill is not complete: ${failed.charges}`}
+                    message={`${readFailed("The charge lines", failed.charges)} This bill is not complete.`}
                     onRetry={() => setAttempt((n) => n + 1)}
                   />
                 ) : (

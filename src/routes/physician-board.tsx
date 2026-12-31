@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Brain,
@@ -56,8 +56,9 @@ import { OrderPanelPicker } from "@/components/physician/OrderPanelPicker";
 import { RadiologyOrderPanel } from "@/components/physician/RadiologyOrderPanel";
 import { PatientSafetyAlertQueue } from "@/components/physician/PatientSafetyAlertQueue";
 import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
+import { readFailed } from "@/lib/read-error";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
-import { TableSkeleton, CardSkeleton } from "@/components/common/LoadingSkeleton";
+import { CardSkeleton, LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { EmptyState } from "@/components/common/EmptyState";
 import { titleHead } from "@/lib/page-title";
 import { formatTime } from "@/lib/format";
@@ -159,7 +160,9 @@ function PhysicianBoard() {
   const md = useActiveStaff("MD");
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Why the latest read of the census failed. Patients already on screen stay. */
   const [error, setError] = useState<string | null>(null);
+  const reload = useRef(() => {});
   const [selectedMrn, setSelectedMrn] = useState<string | null>(null);
   const [chartView, setChartView] = useState<"workspace" | "chart">("workspace");
 
@@ -204,7 +207,7 @@ function PhysicianBoard() {
     // Another facility is a new census: loading, not the previous one's error or "nobody is admitted".
     setLoading(true);
     setError(null);
-    (async () => {
+    const load = async () => {
       const { data, error } = await fetchWithTimeout(
         async () => {
           const res = await supabase
@@ -219,12 +222,15 @@ function PhysicianBoard() {
       );
       if (!active) return;
       if (error) {
-        setError(error.message);
+        setError(readFailed("The census", error));
       } else {
         setPatients((data ?? []) as Patient[]);
+        setError(null);
       }
       setLoading(false);
-    })();
+    };
+    reload.current = load;
+    void load();
 
     const channel = supabase
       .channel(`physician-patients-${facility ?? "Memorial Hospital"}`)
@@ -240,19 +246,7 @@ function PhysicianBoard() {
           // system triggered a full `patients` table refetch here.
           filter: `facility_name=eq.${facility ?? "Memorial Hospital"}`,
         },
-        () => {
-          supabase
-            .from("patients")
-            .select(PATIENT_COLUMNS)
-            .eq("status", "Admitted")
-            .eq("facility_name", facility ?? "Memorial Hospital")
-            .order("room", { ascending: true })
-            .then(({ data }) => {
-              if (!active || !data) return;
-              setPatients(data as Patient[]);
-              setError(null);
-            });
-        },
+        () => void load(),
       )
       .subscribe();
     return () => {
@@ -264,6 +258,16 @@ function PhysicianBoard() {
   const activeFacilityName = facility ?? "Memorial Hospital";
   const allPatients = patients;
   const filteredPatients = allPatients.filter((p) => p.facility_name === activeFacilityName);
+
+  // After a failed read the patients of an earlier one stay, but "nobody" is not repeated.
+  const censusCount = (
+    <LoadingValue
+      loading={loading && filteredPatients.length === 0}
+      failed={!!error && filteredPatients.length === 0}
+    >
+      {filteredPatients.length}
+    </LoadingValue>
+  );
 
   const alerts = useBoardAlerts(activeFacilityName, patients, vitalsNow);
   const { alertsFor, safetyMrns } = alerts;
@@ -333,7 +337,7 @@ function PhysicianBoard() {
         module="EDM"
         context={`${facility} · CPOE`}
         stats={[
-          { label: "Census", value: filteredPatients.length, tone: "info" },
+          { label: "Census", value: censusCount, tone: "info" },
           { label: "Selected", value: selected ? `Rm ${selected.room ?? "—"}` : "—" },
           { label: "Provider", value: md.name },
           { label: "View", value: chartView === "chart" ? "Chart" : "Workspace", tone: "good" },
@@ -377,7 +381,10 @@ function PhysicianBoard() {
         </div>
         {alerts.problem && (
           <div className="lg:col-span-3">
-            <InlineError message={alerts.problem} />
+            <InlineError
+              message={`${alerts.problem} They are read again every 30 seconds.`}
+              onRetry={alerts.retry}
+            />
           </div>
         )}
         {/* Patient list */}
@@ -386,11 +393,7 @@ function PhysicianBoard() {
             <SectionHeader
               title="Active Census"
               subtitle={`${facility}`}
-              right={
-                <span className="text-[11px] font-semibold tabular-nums">
-                  {filteredPatients.length}
-                </span>
-              }
+              right={<span className="text-[11px] font-semibold tabular-nums">{censusCount}</span>}
             />
             <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-200">
               {loading && (
@@ -400,7 +403,20 @@ function PhysicianBoard() {
               )}
               {error && (
                 <div className="p-3">
-                  <InlineError message={`Could not load the census: ${error}.`} />
+                  <InlineError
+                    message={
+                      filteredPatients.length > 0
+                        ? `${error} The patients below may be out of date.`
+                        : error
+                    }
+                    onRetry={() => {
+                      if (filteredPatients.length === 0) {
+                        setLoading(true);
+                        setError(null);
+                      }
+                      reload.current();
+                    }}
+                  />
                 </div>
               )}
               {!loading && filteredPatients.length === 0 && !error && (

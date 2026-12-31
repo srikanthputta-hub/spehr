@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { EmptyState } from "@/components/common/EmptyState";
 import { InlineError } from "@/components/common/InlineError";
-import { TableSkeleton } from "@/components/common/LoadingSkeleton";
+import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { useVisibilityRefetch } from "@/hooks/useVisibilityRefetch";
 import { appointmentStatusLabel } from "@/lib/appointment-booking";
@@ -17,6 +17,7 @@ import {
   type DeskAppointment,
   type DeskPatient,
 } from "@/lib/desk-summary";
+import { readFailed } from "@/lib/read-error";
 import { utcDayRange } from "@/lib/utc-day";
 
 /** Rows a panel lists; when there are more, it says how many and where the rest is. */
@@ -130,24 +131,30 @@ function More({ total, label, onOpen }: { total: number; label: string; onOpen: 
 export function DeskHome({
   facility,
   onOpen,
+  onBeds,
 }: {
   facility: string;
   onOpen: (tab: "roster" | "scheduling" | "beds" | "admit") => void;
+  /** Gets the beds each time the desk has read them. Pass a state setter. */
+  onBeds: (beds: BedTally) => void;
 }) {
   const [desk, setDesk] = useState<Desk | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setDesk(await loadDesk(facility));
+      const next = await loadDesk(facility);
+      setDesk(next);
+      onBeds(next.beds);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(readFailed("The figures for today", e instanceof Error ? e : String(e)));
     }
-  }, [facility]);
+  }, [facility, onBeds]);
 
   useEffect(() => {
     setDesk(null);
+    setError(null);
     void load();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
@@ -180,20 +187,35 @@ export function DeskHome({
       <TableSkeleton rows={4} columns={3} />
     </div>
   );
-  const n = (v: number | undefined) => v ?? "…";
+  const unread = (
+    <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">Could not be loaded.</p>
+  );
+  const n = (v: number | undefined) =>
+    v ??
+    (error ? (
+      <LoadingValue loading={false} failed>
+        {v}
+      </LoadingValue>
+    ) : (
+      "…"
+    ));
 
   return (
     <div className="space-y-4" data-testid="desk-home">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">Today at {facility}</h2>
         <span className="text-xs text-muted-foreground">
-          {desk ? `${formatDate(desk.at)}, updated ${formatTime(desk.at)}` : "Loading…"}
+          {desk
+            ? `${formatDate(desk.at)}, updated ${formatTime(desk.at)}`
+            : error
+              ? "Not loaded"
+              : "Loading…"}
         </span>
       </div>
 
       {error && (
         <InlineError
-          message={`Could not load the desk${desk ? "; showing the last figures" : ""}: ${error}`}
+          message={desk ? `${error} The figures below may be out of date.` : error}
           onRetry={() => void load()}
         />
       )}
@@ -202,7 +224,13 @@ export function DeskHome({
         <Tile
           label="Beds available"
           value={n(desk?.beds.available)}
-          note={desk ? `of ${desk.beds.total}; ${desk.beds.turnover} being cleaned` : undefined}
+          note={
+            !desk
+              ? undefined
+              : desk.beds.total === 0
+                ? "no beds are set up"
+                : `of ${desk.beds.total}; ${desk.beds.turnover} being cleaned`
+          }
         />
         <Tile label="Still to arrive" value={n(desk?.arrivals.length)} note="appointments today" />
         <Tile label="Admitted today" value={n(desk?.admissions.length)} note="since 00:00 UTC" />
@@ -229,7 +257,11 @@ export function DeskHome({
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Expected arrivals" action={link("All appointments", "scheduling")}>
           {!desk ? (
-            !error && wait
+            error ? (
+              unread
+            ) : (
+              wait
+            )
           ) : desk.arrivals.length === 0 ? (
             <EmptyState
               className="flex-1 border-0 py-8"
@@ -261,7 +293,11 @@ export function DeskHome({
         </Panel>
         <Panel title="Admitted today" action={link("Patient census", "roster")}>
           {!desk ? (
-            !error && wait
+            error ? (
+              unread
+            ) : (
+              wait
+            )
           ) : desk.admissions.length === 0 ? (
             <EmptyState className="flex-1 border-0 py-8" description="No admissions yet today." />
           ) : (

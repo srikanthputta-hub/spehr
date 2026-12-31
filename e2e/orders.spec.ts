@@ -85,3 +85,34 @@ test("stroke order set: dismissing needs a reason, which is recorded", async ({
     reason: "Goals of care",
   });
 });
+
+test("orders for a chart that cannot be read say why in plain words", async ({
+  page,
+  problems,
+}) => {
+  await openChart(page, DIABETIC.mrn);
+  let down = true;
+  await page.route("**/rest/v1/clinical_safety_alerts*", (route) =>
+    down
+      ? route.fulfill({
+          status: 402,
+          json: { message: "exceed_egress_quota" },
+          headers: { "access-control-allow-origin": "*" },
+        })
+      : route.fallback(),
+  );
+  await chartTool(page, "Orders").click();
+  const dialog = page.getByRole("dialog", { name: /Orders/ });
+  const error = dialog.getByRole("alert");
+  await expect(error).toContainText(
+    "The chart could not be loaded. The database has reached its data limit.",
+  );
+  await expect(dialog).not.toContainText(/exceed_egress/);
+  await dialog.getByRole("tab", { name: "Active orders" }).click();
+  await expect(error).toHaveCount(1);
+  down = false;
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(error).toHaveCount(0);
+  // The browser itself logs the refused requests.
+  expect(problems.splice(0).filter((p) => !p.includes("status of 402"))).toEqual([]);
+});

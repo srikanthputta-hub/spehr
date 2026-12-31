@@ -10,6 +10,7 @@ import {
   type UsageSetRow,
 } from "@/lib/value-set-usage-history";
 import { formatDateTime } from "@/lib/format";
+import { readFailed } from "@/lib/read-error";
 
 const KIND_LABEL: Record<UsageKind, string> = {
   used: "Used",
@@ -107,7 +108,7 @@ export function UsageHistoryPanel() {
     return (
       <div data-testid="usage-history-error">
         <InlineError
-          message={`Could not load usage history: ${error}`}
+          message={readFailed("The usage history", error)}
           onRetry={() => {
             setError(null);
             setNonce((n) => n + 1);

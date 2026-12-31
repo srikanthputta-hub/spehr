@@ -218,8 +218,8 @@ function ActiveProblems() {
   );
 }
 
-/** The last card of a column reaches the bottom of the tallest one, so the three columns end on one line. */
-const column = "flex flex-col gap-2 [&>:last-child]:flex-1";
+/** Each card is as high as its content: one stretched to the end of the longest column would be a large blank box. */
+const column = "flex flex-col gap-2";
 
 export function SummaryView() {
   const { patient } = useChart();

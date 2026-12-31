@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Download, Activity } from "lucide-react";
 import { runPopulationQuery, getCodedKeywordSuggestions } from "@/lib/auto-api.functions";
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { supabase } from "@/integrations/supabase/client";
 import { InfoHint } from "@/components/ui/info-hint";
 import { FACILITY_NAMES, facilityOptionLabel } from "@/lib/facility-specialties";
@@ -363,9 +365,10 @@ export function PopulationHealth() {
           )}
         </div>
         {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-            Query failed: {error}
-          </div>
+          <InlineError
+            message={readFailed("The matching patients", error)}
+            onRetry={() => void submit()}
+          />
         )}
 
         {result && (

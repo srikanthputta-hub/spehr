@@ -21,6 +21,7 @@ import { codeStatus } from "@/lib/code-status";
 import { useFacility, useActiveNurse } from "@/lib/facility-context";
 import { DISABLED_MESSAGE, useRolePermissions } from "@/hooks/useRolePermissions";
 import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
+import { readFailed } from "@/lib/read-error";
 import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { dischargePatientViaWorker } from "@/lib/discharge-patient";
 import { reconcileOrphanedBeds } from "@/lib/admit-patient";
@@ -81,6 +82,12 @@ interface PatientRow {
 // `reconcileOrphanedBeds` (releases beds whose `current_patient_mrn` no
 // longer maps to an actively admitted patient) is shared from
 // @/lib/admit-patient — it used to be duplicated here verbatim.
+
+/** A number on a tile: null while loading, "failed" when the latest read failed. Neither is 0. */
+type Tally<T> = T | "failed" | null;
+
+/** useBoardAlerts reads again by itself. */
+const ALERTS_RETRY = "They are read again every 30 seconds.";
 
 const BOARD_VITALS: VitalKey[] = ["hr", "bp", "spo2", "rr", "temp"];
 
@@ -181,13 +188,19 @@ function Dashboard() {
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const initialLoadRef = useRef(true);
+  /** Why the latest read of the census failed. Rows already on screen stay. */
   const [fetchError, setFetchError] = useState<string | null>(null);
+  /** The facility whose census has been read; until then the number of patients is unknown, not 0. */
+  const [censusOf, setCensusOf] = useState<string | null>(null);
+  const reloadCensus = useRef(() => {});
+  const reloadTally = useRef(() => {});
   const [liveConnected, setLiveConnected] = useState(false);
   const [discharging, setDischarging] = useState<PatientRow | null>(null);
   const [showOnlyMedsDue, setShowOnlyMedsDue] = useState(false);
   const [bedBoardOpen, setBedBoardOpen] = useState(false);
-  const [bedCounts, setBedCounts] = useState<{ available: number; total: number } | null>(null);
-  const [admittedFacilityCount, setAdmittedFacilityCount] = useState<number>(0);
+  // Null while loading, "failed" when the latest read failed.
+  const [bedCounts, setBedCounts] = useState<Tally<{ available: number; total: number }>>(null);
+  const [admittedFacilityCount, setAdmittedFacilityCount] = useState<Tally<number>>(null);
   // Codes per admitted patient (patients.snomed_codes); conditions are read by useBoardAlerts.
   const [codeRows, setCodeRows] = useState<Array<{ mrn: string; snomed_codes: string[] | null }>>(
     [],
@@ -205,24 +218,31 @@ function Dashboard() {
   useEffect(() => {
     if (!facility) return;
     let cancelled = false;
+    setBedCounts(null);
+    setAdmittedFacilityCount(null);
     const load = async () => {
       await reconcileOrphanedBeds(facility).catch(() => {});
       const { data } = await supabase
         .from("bed_management")
         .select("status")
         .eq("facility_name", facility);
-      if (cancelled || !data) return;
-      const available = data.filter(
-        (b: { status: string | null }) => (b.status ?? "").toLowerCase() === "available",
-      ).length;
-      setBedCounts({ available, total: data.length });
+      if (cancelled) return;
+      setBedCounts(
+        data
+          ? {
+              available: data.filter((b) => (b.status ?? "").toLowerCase() === "available").length,
+              total: data.length,
+            }
+          : "failed",
+      );
       const { count } = await supabase
         .from("patients")
         .select("mrn", { count: "exact", head: true })
         .eq("facility_name", facility)
         .eq("status", "Admitted");
-      if (!cancelled) setAdmittedFacilityCount(count ?? 0);
+      if (!cancelled) setAdmittedFacilityCount(count ?? "failed");
     };
+    reloadTally.current = load;
     load();
     const ch = supabase
       .channel(`bed-count-${facility}`)
@@ -258,10 +278,11 @@ function Dashboard() {
     // Another facility is a new board: show the loading state, not the previous facility's rows or zero alerts.
     initialLoadRef.current = true;
     setLoading(true);
+    setFetchError(null);
+    setCensusOf(null);
     setPatients([]);
     const load = async () => {
       if (initialLoadRef.current) setLoading(true);
-      setFetchError(null);
       // Floor census is bed-driven. The authoritative list of patients
       // currently on the unit is "every Occupied bed in this facility".
       // We then hydrate patient rows by MRN so the Floor Overview count
@@ -280,9 +301,8 @@ function Dashboard() {
       );
       if (cancelled) return;
       if (bedErr) {
-        setFetchError(bedErr.message);
+        setFetchError(readFailed("The patients", bedErr));
         setLoading(false);
-        initialLoadRef.current = false;
         return;
       }
       const bedByMrn = new Map<string, { room: string }>();
@@ -295,6 +315,8 @@ function Dashboard() {
       const mrns = Array.from(bedByMrn.keys());
       if (mrns.length === 0) {
         setPatients([]);
+        setFetchError(null);
+        setCensusOf(facility);
         setLoading(false);
         initialLoadRef.current = false;
         return;
@@ -313,9 +335,8 @@ function Dashboard() {
       );
       if (cancelled) return;
       if (error) {
-        setFetchError(error.message);
+        setFetchError(readFailed("The patients", error));
         setLoading(false);
-        initialLoadRef.current = false;
         return;
       }
       const patientByMrn = new Map<string, NonNullable<typeof data>[number]>();
@@ -355,6 +376,8 @@ function Dashboard() {
         return (a.room ?? "").localeCompare(b.room ?? "");
       });
       setPatients(rows);
+      setFetchError(null);
+      setCensusOf(facility);
       setLoading(false);
       initialLoadRef.current = false;
     };
@@ -366,6 +389,7 @@ function Dashboard() {
         void load();
       }, 250);
     };
+    reloadCensus.current = load;
     load();
     // Re-load whenever bed_management OR patients change for this facility
     // so the Floor Overview tally never drifts from the bed KPI.
@@ -481,6 +505,12 @@ function Dashboard() {
   );
 
   const narrowed = query.trim() !== "";
+  // After a failed read the rows of an earlier one stay, but "nobody" is not repeated.
+  const known = censusOf === facility && !(fetchError && facilityPatients.length === 0);
+  const beds = bedCounts === "failed" ? null : bedCounts;
+  // Alerts that are not read yet, or could not be, may hide a critical one.
+  const alertsPending = !alerts.complete && !alerts.problem && criticalAlertCount === 0;
+  const alertsUnread = !!alerts.problem && criticalAlertCount === 0;
 
   if (!ready) {
     return (
@@ -542,7 +572,10 @@ function Dashboard() {
             icon={Users}
             label="Total Patients"
             value={
-              <LoadingValue loading={loading} failed={!!fetchError}>
+              <LoadingValue
+                loading={admittedFacilityCount === null}
+                failed={admittedFacilityCount === "failed"}
+              >
                 {admittedFacilityCount}
               </LoadingValue>
             }
@@ -553,28 +586,47 @@ function Dashboard() {
             icon={AlertTriangle}
             label="Critical Alerts"
             value={
-              <LoadingValue loading={loading} failed={!!fetchError}>
+              <LoadingValue
+                loading={loading || (known && alertsPending)}
+                failed={!known || alertsUnread}
+              >
                 {criticalAlertCount}
               </LoadingValue>
             }
-            tone={!loading && criticalAlertCount > 0 ? "red" : "navy"}
-            sub={loading ? "Loading vital signs…" : "Patients with a critical alert"}
+            tone={!loading && known && criticalAlertCount > 0 ? "red" : "navy"}
+            sub={
+              loading
+                ? "Loading vital signs…"
+                : known && alerts.problem && criticalAlertCount > 0
+                  ? "Patients with a critical alert. Some alerts could not be read, so there may be more"
+                  : known && fetchError
+                    ? "Patients with a critical alert; may be out of date"
+                    : "Patients with a critical alert"
+            }
             info="Counts patients with at least one critical alert in the Clinical Alerts column below: SpO₂ < 90%, systolic BP > 180 or diastolic > 120, systolic BP < 90, temperature < 95°F or > 104°F, respiratory rate < 9 or > 29, heart rate < 40 or > 130, a critical result nobody has acknowledged, or a stroke, sepsis or STEMI alert. A patient whose vital signs have not loaded is not counted. The tile uses the same reading as each row."
           />
           <CohortCountsStrip facilityName={facility} variant="card" />
           <StatCard
             icon={BedDouble}
             label="Available Beds"
-            value={<LoadingValue loading={!bedCounts}>{bedCounts?.available}</LoadingValue>}
+            value={
+              <LoadingValue loading={bedCounts === null} failed={bedCounts === "failed"}>
+                {beds?.available}
+              </LoadingValue>
+            }
             tone="teal"
             sub={
-              !bedCounts
-                ? "Counting beds · click to manage"
-                : bedCounts.available === 0 && bedCounts.total > 0
-                  ? `⚠ No empty beds available · 0 of ${bedCounts.total} open · click to manage`
-                  : `${bedCounts.available} of ${bedCounts.total} beds open · click to manage`
+              bedCounts === "failed"
+                ? "Beds could not be counted · click to manage"
+                : !beds
+                  ? "Counting beds · click to manage"
+                  : beds.total === 0
+                    ? "No beds are set up · click to manage"
+                    : beds.available === 0
+                      ? `⚠ No empty beds available · 0 of ${beds.total} open · click to manage`
+                      : `${beds.available} of ${beds.total} beds open · click to manage`
             }
-            warn={!!bedCounts && bedCounts.available === 0 && bedCounts.total > 0}
+            warn={!!beds && beds.available === 0 && beds.total > 0}
             interactive
             active={bedBoardOpen}
             onClick={() => setBedBoardOpen(true)}
@@ -590,7 +642,11 @@ function Dashboard() {
                 Floor Overview -&nbsp;{nurse.ward.split(" - ").pop()}
               </h2>
               <span className="text-xs text-muted-foreground">
-                · {rows.length} of {facilityPatients.length} patients
+                ·{" "}
+                <LoadingValue loading={loading} failed={!known}>
+                  {rows.length} of {facilityPatients.length}
+                </LoadingValue>{" "}
+                patients
               </span>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -613,11 +669,23 @@ function Dashboard() {
 
           {alerts.problem && (
             <div className="border-b border-slate-200 p-3">
-              <InlineError message={alerts.problem} />
+              <InlineError message={`${alerts.problem} ${ALERTS_RETRY}`} onRetry={alerts.retry} />
+            </div>
+          )}
+          {/* Outside the scrolling table, so the sentence is not cut off on a phone. */}
+          {!loading && fetchError && (
+            <div className={cn("p-3", known && "border-b border-slate-200")}>
+              <InlineError
+                message={known ? `${fetchError} The rows below may be out of date.` : fetchError}
+                onRetry={() => {
+                  reloadCensus.current();
+                  reloadTally.current();
+                }}
+              />
             </div>
           )}
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" hidden={!loading && !known}>
             <table className="w-full text-[12.5px] font-sans border-collapse">
               <thead>
                 <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300 [&>th]:whitespace-nowrap">
@@ -641,7 +709,6 @@ function Dashboard() {
                   </tr>
                 )}
                 {!loading &&
-                  !fetchError &&
                   rows.map((p, i) => {
                     const room = p.room?.trim() || "—";
                     const tasks = alerts.tasksOf(p.mrn);
@@ -725,7 +792,7 @@ function Dashboard() {
                             <Link
                               to="/patient/$mrn"
                               params={{ mrn: p.mrn }}
-                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-8 text-xs font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
+                              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 h-8 max-sm:h-10 text-xs font-semibold text-slate-700 hover:bg-navy hover:text-white hover:border-[var(--navy)] transition"
                             >
                               Open Chart
                               <ChevronRight className="h-3 w-3" />
@@ -734,7 +801,7 @@ function Dashboard() {
                               {...gate("btn_discharge_patient", () => setDischarging(p))}
                               title={can("btn_discharge_patient") ? "Discharge" : DISABLED_MESSAGE}
                               aria-label={`Discharge ${p.name}`}
-                              className="inline-grid place-items-center h-8 w-8 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="inline-grid place-items-center h-8 w-8 max-sm:h-10 max-sm:w-10 rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <LogOut className="h-3.5 w-3.5" />
                             </button>
@@ -746,13 +813,7 @@ function Dashboard() {
               </tbody>
             </table>
           </div>
-          {/* Outside the scrolling table, so the sentence is not cut off on a phone. */}
-          {!loading && fetchError && (
-            <div className="p-3">
-              <InlineError message={`Could not load the patients: ${fetchError}.`} />
-            </div>
-          )}
-          {!loading && !fetchError && rows.length === 0 && (
+          {!loading && known && rows.length === 0 && (
             <EmptyState
               className="border-0 py-8"
               title={narrowed ? "No matches" : "Floor census empty"}

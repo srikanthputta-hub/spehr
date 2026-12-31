@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { useState } from "react";
 import { keepValueSet, retireValueSet, type RetirementProposal } from "@/lib/value-set-retirement";
 import { btnDanger, btnNeutral } from "@/components/admin/dictionary/packet-ui";
@@ -50,8 +52,6 @@ export function ToRetireList({
     }
   };
 
-  const problem = error ?? failure;
-
   return (
     <BoardSection
       id="to-retire"
@@ -61,12 +61,23 @@ export function ToRetireList({
       hint="Published sets nobody uses. Delete in VSAC if it is one of ours, then Retire in SPEHR."
       tone="rose"
     >
-      {problem && (
-        <p role="alert" className="py-2 text-sm text-red-700" data-testid="to-retire-error">
-          {problem}
+      {error && (
+        <div className="py-2" data-testid="to-retire-error">
+          <InlineError
+            message={
+              readFailed("The sets to retire", error) +
+              (rows?.length ? " What is shown may be out of date." : "")
+            }
+            onRetry={onChanged}
+          />
+        </div>
+      )}
+      {failure && (
+        <p role="alert" className="py-2 text-sm text-red-700">
+          {failure}
         </p>
       )}
-      {rows === null && !problem && <EmptyNote>Loading…</EmptyNote>}
+      {rows === null && !error && <EmptyNote>Loading…</EmptyNote>}
       {rows !== null && rows.length === 0 && (
         <EmptyNote testId="to-retire-empty">Nothing to retire right now.</EmptyNote>
       )}

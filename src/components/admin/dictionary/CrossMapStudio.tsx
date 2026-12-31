@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Loader2, Download, Copy } from "lucide-react";
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -183,17 +185,21 @@ export function CrossMapStudio() {
   const [log, setLog] = useState<
     Array<{ id: string; created_at: string; actor: string; message: string }>
   >([]);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logAttempt, setLogAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("terminology_activity_log" as any)
         .select("id, created_at, actor, message")
         .eq("feature", "crossmap")
         .order("created_at", { ascending: false })
         .limit(50);
-      if (!cancelled && data) setLog(data as any);
+      if (cancelled) return;
+      setLogError(error ? readFailed("The activity log", error) : null);
+      if (data) setLog(data as any);
     };
     load();
     const ch = supabase
@@ -213,7 +219,7 @@ export function CrossMapStudio() {
       cancelled = true;
       supabase.removeChannel(ch);
     };
-  }, []);
+  }, [logAttempt]);
 
   const logActivity = (action: string, message: string) => {
     void supabase.from("terminology_activity_log" as any).insert({
@@ -435,7 +441,7 @@ export function CrossMapStudio() {
               value={src.label}
               onValueChange={(v) => setSrc(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
+              <SelectTrigger aria-label="Source Vocabulary" className="h-9 bg-white text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -468,7 +474,7 @@ export function CrossMapStudio() {
               value={tgt.label}
               onValueChange={(v) => setTgt(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
+              <SelectTrigger aria-label="Target Vocabulary" className="h-9 bg-white text-[13px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -683,7 +689,8 @@ export function CrossMapStudio() {
 
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] md:px-5">
         <div className="mb-1 text-xs font-semibold text-slate-700">Cross-Map Activity Log</div>
-        {log.length === 0 ? (
+        {logError && <InlineError message={logError} onRetry={() => setLogAttempt((n) => n + 1)} />}
+        {log.length === 0 && logError ? null : log.length === 0 ? (
           <div className="text-slate-500">No activity yet.</div>
         ) : (
           <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
