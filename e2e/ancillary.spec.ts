@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { open, railLink } from "./helpers";
+import { open, switchRole } from "./helpers";
 import { DIABETIC, PENICILLIN } from "./mock/data";
 
 test("the lab queue shows LOINC codes for waiting and finished tests", async ({ page }) => {
@@ -113,12 +113,16 @@ test("a culture is not given a made-up result", async ({ page, backend }) => {
 });
 
 test("opening another department does not change who is signed in", async ({ page }) => {
-  await open(page, "/pharmacy-queue");
-  const user = page.getByRole("button", { name: /Change facility or role/ });
-  const pharmacist = await user.innerText();
-  await railLink(page, "Laboratory").click();
-  await expect(page.getByRole("heading", { level: 1, name: /Lab/ })).toBeVisible();
-  expect(await user.innerText()).toBe(pharmacist);
+  await open(page, "/nursing-board");
+  await switchRole(page, /Clinical Ancillary Services/);
+  await expect(page).toHaveURL(/ancillary-services/);
+  const role = () => page.evaluate(() => localStorage.getItem("spehr.activeRole"));
+  expect(await role()).toBe("PharmD");
+  await open(page, "/lab-board");
+  await expect(page.getByRole("heading", { level: 1, name: /Laboratory/ })).toBeVisible();
+  expect(await role()).toBe("PharmD");
+  await page.getByRole("link", { name: /Back to Ancillary Services/ }).click();
+  await expect(page).toHaveURL(/ancillary-services/);
 });
 
 // Not on main yet: RxNorm codes in the pharmacy queue. Drugs are coded in RxNorm; LOINC applies to the lab only.

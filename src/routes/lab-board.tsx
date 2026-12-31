@@ -1,10 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { formatDateTime } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, FlaskConical, Sparkles, CheckCircle2, TestTube } from "lucide-react";
+import { ArrowLeft, Loader2, FlaskConical, Sparkles, CheckCircle2, TestTube } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
-import { Link } from "@tanstack/react-router";
 import { ModuleRibbon, SectionHeader } from "@/components/ClinicalShell";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -323,14 +322,12 @@ function LabBoard() {
         id: "patient",
         header: "Patient",
         value: (o) => o.patient_name,
-        hideable: false,
         className: "font-medium text-ink",
       },
       {
         id: "mrn",
         header: "MRN",
         value: (o) => o.patient_mrn,
-        hideable: false,
         className: "whitespace-nowrap font-mono",
       },
       {
@@ -476,13 +473,22 @@ function LabBoard() {
   return (
     <main className="min-h-screen bg-slate-50">
       <BoardHeader
-        title="Laboratory"
+        title={`Laboratory Workspace: ${tech.name} | ${tech.facility}`}
         subtitle={
           countsKnown
-            ? `On duty: ${tech.name} · ${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
-            : `On duty: ${tech.name} · ${tech.ward}`
+            ? `${tech.ward} · ${pendingCount} pending · ${resultedCount} resulted`
+            : tech.ward
         }
+        badge="Lab Tech"
       />
+      <div className="px-6 pt-3">
+        <Link
+          to="/ancillary-services"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
+        >
+          <ArrowLeft className="h-3 w-3" /> Back to Ancillary Services
+        </Link>
+      </div>
       <ModuleRibbon
         module="LAB"
         context={`${facility} · Central Lab`}
@@ -727,8 +733,7 @@ function LabBoard() {
               loading={loading}
               error={loadError}
               onRetry={load}
-              filter="Filter by patient, MRN, test…"
-              csvName="completed-labs"
+              head="navy"
               empty={
                 <EmptyState
                   className="border-0 rounded-none"

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chartTool, chooseInUserMenu, expectNoSidewaysScroll, open, openChart } from "./helpers";
+import { chartTool, expectNoSidewaysScroll, open, openChart, switchRole } from "./helpers";
 import { NOW } from "./env";
 import { DIABETIC, HYPOXIC, PENICILLIN, STROKE } from "./mock/data";
 
@@ -83,10 +83,11 @@ test("a note is signed by the person signed in, with role and time; one without 
     signed_at: null,
     created_at: NOW,
   });
+  await open(page, "/nursing-board");
+  await switchRole(page, /Attending Physician/);
+  await expect(page).toHaveURL(/physician-board/);
   await openChart(page, STROKE.mrn);
-  await chooseInUserMenu(page, /Attending Physician/);
-  await openChart(page, STROKE.mrn);
-  await page.getByRole("button", { name: "Notes", exact: true }).click();
+  await page.getByRole("button", { name: "Provider Notes", exact: true }).click();
   const unsigned = page.getByRole("article").filter({ hasText: "Old note without a signature." });
   await expect(unsigned).toContainText("Author not recorded");
   await expect(unsigned).toContainText("Not signed");
@@ -112,4 +113,36 @@ test("a note is signed by the person signed in, with role and time; one without 
   expect(signer).not.toBe("");
   expect(signer).not.toContain("Sarah Jenkins");
   expect(Date.parse(String(saved.rows[0].signed_at))).toBeGreaterThanOrEqual(Date.parse(NOW));
+});
+
+test("every chart tab opens and has its own address", async ({ page }) => {
+  await openChart(page, HYPOXIC.mrn);
+  const tabs = page.getByRole("navigation", { name: "Chart sections" });
+  for (const [name, content] of [
+    ["Diagnostics", "Laboratory Results"],
+    ["Nurse/Allied Health", "Nursing Assessment"],
+    ["Medications", "Medication Administration Record"],
+    ["History & Problems", "Past Medical History"],
+    ["Administrative", "Demographics"],
+    ["Other Clinical", "Microbiology"],
+    ["Activity", "Encounter Activity Timeline"],
+    ["Flowsheets", "Vital Signs Flowsheet"],
+    ["Health Mgmt", "Preventive / Screening"],
+    ["Summary", "Triage Info"],
+  ]) {
+    await tabs.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { name: content, exact: true })).toBeVisible();
+  }
+  await page.goto(`/patient/${HYPOXIC.mrn}#flowsheets`);
+  await expect(page.getByTestId("flowsheet")).toBeVisible();
+});
+
+test("an order that may not be given stays on the medication record with its reason", async ({
+  page,
+}) => {
+  await openChart(page, PENICILLIN.mrn);
+  await page.getByRole("button", { name: "Medications", exact: true }).click();
+  const row = page.getByTestId("mar").getByRole("row", { name: /Amoxicillin/i });
+  await expect(row).toContainText(/Held|Rejected/);
+  await expect(row).toContainText(/Penicillin/);
 });

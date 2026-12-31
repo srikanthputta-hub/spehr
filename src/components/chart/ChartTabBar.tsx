@@ -1,8 +1,57 @@
-import { useEffect, useRef } from "react";
-import { CHART_TABS, type ChartTab } from "@/components/chart/tabs";
+import {
+  CHART_TABS,
+  TABS_ROW1,
+  TABS_ROW2,
+  TABS_ROW3,
+  type ChartTab,
+  type TabDef,
+} from "@/components/chart/tabs";
+import { useChart } from "@/components/chart/chart-context";
+import { cdsButtonLabel } from "@/lib/care-gaps";
 import { cn } from "@/lib/utils";
 
-/** The one row of chart tabs, pinned under the patient banner. Scrolls sideways on a narrow screen. */
+function TabRow({
+  tabs,
+  active,
+  onOpen,
+  cream = false,
+}: {
+  tabs: TabDef[];
+  active: ChartTab;
+  onOpen: (tab: ChartTab) => void;
+  cream?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      {tabs.map((t) => {
+        const isActive = active === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => onOpen(t.key)}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              "flex-1 rounded-b-sm rounded-t-[14px] border border-b-0 px-3 py-1.5 text-[13px] font-medium text-slate-900 transition",
+              isActive && "font-semibold shadow-inner",
+              cream
+                ? isActive
+                  ? "border-amber-400 bg-[#fdfbe8]"
+                  : "border-amber-300/60 bg-[#f0ecdc] hover:bg-[#fdfbe8]"
+                : isActive
+                  ? "border-[#5b8bc7] bg-[#7fa9d8]"
+                  : "border-[#7fa9d8] bg-[#a8c5e3] hover:bg-[#7fa9d8]",
+            )}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The three rows of chart tabs, or one list on a phone, with the suggested order set beside them. */
 export function ChartTabBar({
   active,
   onOpen,
@@ -10,59 +59,46 @@ export function ChartTabBar({
   active: ChartTab;
   onOpen: (tab: ChartTab) => void;
 }) {
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = row.current;
-    const tab = box?.querySelector<HTMLElement>("[aria-current]");
-    if (box && tab) box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
-  }, [active]);
+  const { cds, openProtocol } = useChart();
+  const suggestion = cds.rows?.[0];
   return (
-    <nav aria-label="Chart tabs" className="border-b border-border bg-card print:hidden">
-      <div ref={row} className="relative flex overflow-x-auto px-1 md:px-3 [scrollbar-width:none]">
-        {CHART_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            title={`${t.label} (g then ${t.shortcut})`}
-            aria-current={active === t.key ? "page" : undefined}
-            onClick={() => onOpen(t.key)}
-            className={cn(
-              "h-10 shrink-0 border-b-2 px-3 text-[13px] font-semibold outline-offset-[-2px]",
-              active === t.key
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-    </nav>
-  );
-}
-
-/** Links to the sections of the open tab. */
-export function SectionLinks({ tab, onOpen }: { tab: ChartTab; onOpen: (anchor: string) => void }) {
-  const sections = CHART_TABS.find((t) => t.key === tab)?.sections ?? [];
-  if (sections.length < 2) return null;
-  return (
-    <nav
-      aria-label="Sections on this tab"
-      className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] print:hidden"
-    >
-      {sections.map((s) => (
-        <a
-          key={s.id}
-          href={`#${s.id}`}
-          onClick={(e) => {
-            e.preventDefault();
-            onOpen(s.id);
-          }}
-          className="font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
+    <nav className="space-y-1.5 print:hidden" aria-label="Chart sections">
+      <label className="block md:hidden">
+        <span className="sr-only">Chart section</span>
+        <select
+          value={active}
+          onChange={(e) => onOpen(e.target.value as ChartTab)}
+          className="h-10 w-full rounded-md border border-slate-400 bg-white px-2.5 text-sm font-semibold text-slate-900"
         >
-          {s.label}
-        </a>
-      ))}
+          {CHART_TABS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex items-center gap-1">
+        <div className="hidden min-w-0 flex-1 md:block">
+          <TabRow tabs={TABS_ROW1} active={active} onOpen={onOpen} />
+        </div>
+        {suggestion && (
+          <button
+            type="button"
+            onClick={openProtocol}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-critical bg-critical-soft px-3 py-1 font-semibold text-critical md:w-auto md:whitespace-nowrap"
+          >
+            <span className="relative flex h-2 w-2" aria-hidden>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-red-600" />
+            </span>
+            <span>{cdsButtonLabel(suggestion.label)}</span>
+          </button>
+        )}
+      </div>
+      <div className="hidden space-y-1.5 md:block">
+        <TabRow tabs={TABS_ROW2} active={active} onOpen={onOpen} />
+        <TabRow tabs={TABS_ROW3} active={active} onOpen={onOpen} cream />
+      </div>
     </nav>
   );
 }

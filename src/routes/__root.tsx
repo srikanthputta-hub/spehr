@@ -13,7 +13,6 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
 import { FacilityProvider } from "@/lib/facility-context";
-import { AppShell } from "@/components/shell/AppShell";
 import { PrintFrame } from "@/components/PrintFrame";
 import { SimulationStrip } from "@/components/SimulationStrip";
 import { useAIAutomation } from "@/hooks/useAIAutomation";
@@ -27,7 +26,6 @@ import { useCdsSuggestionsWatcher } from "@/hooks/useCdsSuggestionsWatcher";
 import { startLocalGcSweeper } from "@/lib/local-gc";
 import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
-import { THEME_SCRIPT } from "@/lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -138,10 +136,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    // The head script adds the theme class before React runs, so this one attribute may differ from the server's.
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -193,13 +189,9 @@ function RootComponent() {
         )}
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
-        {isOfficeRoute ? (
+        <div className={isOfficeRoute ? undefined : "app-screen"}>
           <Outlet />
-        ) : (
-          <AppShell>
-            <Outlet />
-          </AppShell>
-        )}
+        </div>
         <Toaster />
       </FacilityProvider>
     </QueryClientProvider>

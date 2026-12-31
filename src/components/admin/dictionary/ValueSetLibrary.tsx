@@ -691,7 +691,6 @@ export function ValueSetLibrary() {
       id: "name",
       header: "Value Set Name",
       value: (r) => r.name,
-      hideable: false,
       // L14: the width cap and two-line clamp keep a long name from wrapping over five or six lines. The full name is
       // in the title.
       className: "max-w-[260px] font-semibold text-ink",
@@ -743,7 +742,6 @@ export function ValueSetLibrary() {
     {
       id: "status",
       header: "Status",
-      className: "whitespace-nowrap",
       value: (r) => r.status,
       cell: (r) => (
         <StatusBadge
@@ -762,12 +760,10 @@ export function ValueSetLibrary() {
       value: (r) => r.updated_at,
       text: (r) => formatDate(r.updated_at),
       cell: (r) => formatDate(r.updated_at),
-      className: "whitespace-nowrap",
     },
     {
       id: "actions",
       header: "Actions",
-      className: "whitespace-nowrap",
       align: "right",
       cell: (r) => (
         <div className="inline-flex items-center gap-1">
@@ -943,8 +939,6 @@ export function ValueSetLibrary() {
             void refreshRows();
           }}
           onRowActivate={setSelected}
-          csvName="value-sets"
-          defaultDensity="compact"
           empty={<p className="px-3 py-6 text-center text-sm text-ink-3">No value sets match.</p>}
         />
       </div>

@@ -56,7 +56,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             <Brain className="h-3 w-3" /> Differential · Decision support, unsigned
           </span>
         </div>
-        <p className="text-[13px] leading-relaxed text-foreground whitespace-pre-wrap">
+        <p className="text-[12px] leading-relaxed text-foreground whitespace-pre-wrap">
           {differentialNote(patient)}
         </p>
       </div>
@@ -64,7 +64,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
       <div className="flex justify-end">
         <button
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded bg-primary text-primary-foreground px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-primary/90 transition"
+          className="inline-flex items-center gap-1.5 rounded bg-navy text-white px-3 h-8 text-[11px] font-bold uppercase tracking-wider hover:bg-teal-fill transition"
         >
           <Plus className="h-3.5 w-3.5" /> Add Clinical Note
         </button>
@@ -79,7 +79,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             <select
               value={noteType}
               onChange={(e) => setNoteType(e.target.value)}
-              className="flex-1 h-8 rounded border border-border px-2 text-[13px] bg-card"
+              className="flex-1 h-8 rounded border border-border px-2 text-[12px] bg-card"
             >
               <option>Progress Note</option>
               <option>Nursing Shift Note</option>
@@ -93,7 +93,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             onChange={(e) => setContent(e.target.value)}
             rows={6}
             placeholder="Document clinical observations, interventions, and patient response…"
-            className="w-full rounded border border-border p-2 text-[13px] font-sans focus:outline-none focus:ring-1 focus:ring-[var(--teal,#13b5b1)]"
+            className="w-full rounded border border-border p-2 text-[12px] font-sans focus:outline-none focus:ring-1 focus:ring-[var(--teal,#13b5b1)]"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -126,10 +126,10 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
                   <article key={n.id} className={`${panelClass} p-3`}>
                     <header className="flex items-center justify-between border-b border-border pb-1.5 mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-primary text-primary-foreground px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                        <span className="rounded bg-navy text-white px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                           {n.note_type ?? "Note"}
                         </span>
-                        <span className="text-[13px] font-semibold text-foreground truncate">
+                        <span className="text-[12px] font-semibold text-foreground truncate">
                           {author}
                         </span>
                         <span className="text-[11px] text-muted-foreground">
@@ -141,7 +141,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
                         {signed ? `Signed ${formatDateTime(n.signed_at)}` : "Not signed"}
                       </div>
                     </header>
-                    <p className="text-[13px] text-foreground whitespace-pre-wrap leading-relaxed">
+                    <p className="text-[12px] text-foreground whitespace-pre-wrap leading-relaxed">
                       {n.content}
                     </p>
                   </article>

@@ -15,6 +15,7 @@ import {
   Wand2,
   UserPlus,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,6 +29,7 @@ import { DeskHome } from "@/components/admissions/DeskHome";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { matchesCensus } from "@/lib/census-search";
 import { DATABASE_TIMEOUT, fetchWithTimeout } from "@/lib/async-timeout";
+import { InfoHint } from "@/components/ui/info-hint";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/LoadingSkeleton";
@@ -50,7 +52,7 @@ import {
 
 export const Route = createFileRoute("/admissions-board")({
   head: titleHead("Admissions Desk"),
-  // ?tab=admit|roster|scheduling|beds, which the navigation rail links to. Anything else is the desk's home.
+  // ?tab=admit|roster|scheduling|beds, so a tab can be linked to. Anything else is the desk's home.
   validateSearch: (search: Record<string, unknown>): { tab?: DeskTab } => ({
     tab: DESK_TABS.find((t) => t === search.tab),
   }),
@@ -60,12 +62,20 @@ export const Route = createFileRoute("/admissions-board")({
 const DESK_TABS = ["admit", "roster", "scheduling", "beds"] as const;
 type DeskTab = (typeof DESK_TABS)[number];
 
+const TAB_BAR: { key: DeskTab | undefined; label: string; icon: LucideIcon }[] = [
+  { key: undefined, label: "Home", icon: ClipboardList },
+  { key: "admit", label: "Admit Patient", icon: UserPlus },
+  { key: "roster", label: "Patient Census", icon: Users },
+  { key: "scheduling", label: "Scheduling", icon: CalendarClock },
+  { key: "beds", label: "Bed Management", icon: BedDouble },
+];
+
 function AdmissionsBoard() {
   const { facility } = useFacility();
   const staff = useActiveStaff("Reception");
   const { tab } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const setTab = (next: DeskTab) => void navigate({ search: { tab: next } });
+  const setTab = (next: DeskTab | undefined) => void navigate({ search: { tab: next } });
   const [bedCounts, setBedCounts] = useState({ available: 0, total: 0 });
 
   useEffect(() => {
@@ -126,8 +136,48 @@ function AdmissionsBoard() {
     <main className="min-h-screen bg-background">
       <BoardHeader
         title="Admissions Desk"
-        subtitle={`${staff.name} · ${staff.ward} · ${bedCounts.total ? `${bedCounts.available} of ${bedCounts.total} beds open` : "counting beds"}`}
+        subtitle={`${staff.name} · ${staff.facility} — ${staff.ward}`}
+        badge="Reception"
       />
+
+      <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-navy text-white">
+        <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-2">
+          <nav
+            aria-label="Admissions desk"
+            className="flex-1 min-w-0 overflow-x-auto snap-x snap-mandatory board-tabs-scroll"
+          >
+            <div className="flex items-center gap-1 w-max">
+              {TAB_BAR.map((t) => {
+                const Icon = t.icon;
+                const active = tab === t.key;
+                return (
+                  <button
+                    key={t.label}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setTab(t.key)}
+                    className={`snap-start shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-xs font-semibold transition ${
+                      active
+                        ? "bg-teal-fill text-white shadow"
+                        : "text-white/80 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden /> {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+          <div className="hidden sm:inline-flex shrink-0 text-[11px] text-white/80 items-center gap-1">
+            {bedCounts.total
+              ? `${bedCounts.available} / ${bedCounts.total} beds open`
+              : "Counting beds"}
+            <InfoHint
+              text={`Beds where bed_management.status = "Available" at ${facility}. Beds in "Cleaning" or "Disinfecting" are not counted as open — they roll back to Available automatically when the cleaning cycle finishes.`}
+            />
+          </div>
+        </div>
+      </div>
 
       <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-4 md:px-5 md:py-6">
         {!tab && <DeskHome facility={facility} onOpen={setTab} />}
@@ -194,14 +244,12 @@ const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
     id: "mrn",
     header: "MRN",
     value: (r) => r.mrn,
-    hideable: false,
     className: "whitespace-nowrap font-mono",
   },
   {
     id: "name",
     header: "Patient",
     value: (r) => r.name || null,
-    hideable: false,
     className: "font-semibold text-ink",
   },
   { id: "room", header: "Room", value: (r) => r.room, className: "whitespace-nowrap font-mono" },
@@ -361,7 +409,6 @@ function RosterTab({ facility }: { facility: string }) {
         loading={loading}
         error={loadError}
         onRetry={load}
-        csvName="patient-census"
         empty={
           <EmptyState
             className="border-0"

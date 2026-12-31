@@ -75,7 +75,7 @@ function ImagingTable({ rows }: { rows: RadRow[] }) {
                         </a>
                       ) : null}
                       {r.impression ? (
-                        <div className="text-[13px] font-semibold text-foreground">
+                        <div className="text-[12px] font-semibold text-foreground">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-success mr-1">
                             Impression:
                           </span>

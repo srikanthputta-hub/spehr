@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { chooseInUserMenu, open } from "./helpers";
+import { chooseFacility, open } from "./helpers";
 import { CITY, DIABETIC, HYPOXIC, MEMORIAL, PEOPLE, PENICILLIN, STROKE } from "./mock/data";
 
 const at = (facility: string) => PEOPLE.filter((p) => p.facility === facility);
@@ -44,7 +44,7 @@ test("search finds patients by diagnosis", async ({ page }) => {
 test("another facility shows its own census and nobody else's", async ({ page }) => {
   await open(page, "/nursing-board");
   await expect(page.getByRole("cell", { name: PENICILLIN.mrn })).toBeVisible();
-  await chooseInUserMenu(page, new RegExp(CITY));
+  await chooseFacility(page, CITY);
   for (const p of at(CITY)) await expect(page.getByRole("cell", { name: p.mrn })).toBeVisible();
   await expect(page.getByRole("cell", { name: PENICILLIN.mrn })).toHaveCount(0);
 });
@@ -75,9 +75,6 @@ test("the old task list opens the medication worklist", async ({ page }) => {
     "aria-current",
     "page",
   );
-  await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Task list/ }),
-  ).toHaveCount(0);
 });
 
 test("alerts that could not be read are named on both boards", async ({ page, problems }) => {

@@ -9,8 +9,8 @@ vi.mock("@/components/chart/chart-context", () => ({ useChart: () => chart.value
 
 import { AdministrativeView } from "./AdministrativeView";
 import { readDraft, saveDraft } from "./discharge-draft";
-import { EncounterView } from "./EncounterView";
 import { patient } from "./logic/fixtures";
+import { TriageInfo } from "./SummaryView";
 
 const text = (el: React.ReactElement) =>
   renderToStaticMarkup(el)
@@ -48,8 +48,8 @@ describe("administrative details", () => {
   });
   it("invents nothing about triage", () => {
     chart.value = { patient: patient(), dischargedAt: null };
-    const t = text(<EncounterView />);
-    for (const label of ["Triage level", "Arrival mode", "Triage time"])
+    const t = text(<TriageInfo />);
+    for (const label of ["ED Triage Level", "Arrival Mode", "Triage Note"])
       expect(t).toContain(`${label} Not recorded`);
     expect(t).not.toMatch(/URGENT|Ambulance|SA Main ED/);
   });

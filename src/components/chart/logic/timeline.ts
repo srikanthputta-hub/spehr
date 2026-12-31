@@ -11,15 +11,7 @@ import type {
 import { alertReason, medName, medState, statusText } from "./mar";
 import { isCriticalFlag, parseResult, RESULT_FLAG_TEXT } from "./results";
 
-export const EVENT_TYPES = [
-  "Admission",
-  "Order",
-  "Result",
-  "Alert",
-  "Note",
-  "Administration",
-] as const;
-export type EventType = (typeof EVENT_TYPES)[number];
+export type EventType = "Admission" | "Order" | "Result" | "Alert" | "Note" | "Medication";
 
 export interface ChartEvent {
   id: string;
@@ -135,7 +127,7 @@ export function buildTimeline(input: {
     if (state === "active" && m.administered_at)
       out.push({
         id: `ma-${m.id}`,
-        type: "Administration",
+        type: "Medication",
         at: m.administered_at,
         title: `Given: ${name}`,
         detail: join(m.dose, m.route, m.verified_by && `Verified by ${m.verified_by}`),
@@ -155,7 +147,7 @@ export function buildTimeline(input: {
     if (!m) continue;
     out.push({
       id: `md-${d.id}`,
-      type: "Administration",
+      type: "Medication",
       at: d.given_at,
       title: `Given: ${medName(m)}`,
       detail: join(m.dose, m.route, d.given_by && `Given by ${d.given_by}`),
@@ -201,7 +193,7 @@ export function sortEvents(events: ChartEvent[]): ChartEvent[] {
     Order: 1,
     Alert: 2,
     Result: 3,
-    Administration: 4,
+    Medication: 4,
     Note: 5,
   };
   return [...events].sort((a, b) => {
@@ -211,15 +203,6 @@ export function sortEvents(events: ChartEvent[]): ChartEvent[] {
     return y - x || step[b.type] - step[a.type];
   });
 }
-
-/** An empty choice shows everything. */
-export const filterEvents = (events: ChartEvent[], types: ReadonlySet<EventType>) =>
-  types.size === 0 ? events : events.filter((e) => types.has(e.type));
-
-export const countByType = (events: ChartEvent[]) =>
-  Object.fromEntries(
-    EVENT_TYPES.map((t) => [t, events.filter((e) => e.type === t).length]),
-  ) as Record<EventType, number>;
 
 /** The radiologist's own words: a report that says it is a critical result. "Not critical" and the like do not count. */
 export const isCriticalImaging = (i: Pick<RadRow, "impression" | "report_text">) =>

@@ -5,7 +5,7 @@ import {
   useParams,
   useRouterState,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CdsProtocolModal } from "@/components/patient/CdsProtocolModal";
@@ -17,19 +17,18 @@ import { PatientBanner } from "@/components/patient/PatientBanner";
 import SafetyAlertBanner from "@/components/patient/SafetyAlertBanner";
 import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { supabase } from "@/integrations/supabase/client";
-import { cdsButtonLabel } from "@/lib/care-gaps";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { titleHead } from "@/lib/page-title";
-import { ChartProvider, useChart, type ChartActions } from "@/components/chart/chart-context";
-import { ChartTabBar, SectionLinks } from "@/components/chart/ChartTabBar";
+import { ChartProvider, useChart } from "@/components/chart/chart-context";
+import { ChartSidebar } from "@/components/chart/ChartSidebar";
+import { ChartTabBar } from "@/components/chart/ChartTabBar";
 import { ChartTabContent } from "@/components/chart/ChartTabContent";
 import { ChartToolbar } from "@/components/chart/ChartToolbar";
 import { DischargeDialog } from "@/components/chart/DischargeDialog";
 import { pendingStore } from "@/components/chart/pending-store";
 import { PrintSummary } from "@/components/chart/PrintSummary";
-import { ShortcutHelp, useChartShortcuts } from "@/components/chart/ShortcutHelp";
 import { SignDialog } from "@/components/chart/SignDialog";
-import { placeFromHash, SEARCH_PLACE } from "@/components/chart/tabs";
+import { tabFromHash, type ChartTab } from "@/components/chart/tabs";
 import type { PatientRecord } from "@/components/chart/types";
 import { WorkloadDialog } from "@/components/chart/WorkloadDialog";
 
@@ -37,10 +36,6 @@ export const Route = createFileRoute("/patient/$mrn")({
   head: titleHead("Patient Chart"),
   component: PatientChart,
 });
-
-/** Paper is light whatever the screen theme: the tokens the chart uses, set to their light values for printing. */
-const PAPER =
-  "print:bg-white print:text-black print:[--background:#fff] print:[--card:#fff] print:[--foreground:#0f172a] print:[--card-foreground:#0f172a] print:[--muted:#f1f5f9] print:[--muted-foreground:#475569] print:[--border:#cbd5e1] print:[--primary:#0f172a] print:[--critical:#b91c1c] print:[--critical-soft:#fee2e2] print:[--warning:#92400e] print:[--warning-soft:#fef3c7] print:[--info-soft:#e0f2fe] print:[--success:#166534] print:[--success-soft:#dcfce7]";
 
 /** Loads the patient; the chart itself is ChartScreen. */
 function PatientChart() {
@@ -74,7 +69,7 @@ function PatientChart() {
 
   if (loading) {
     return (
-      <div className="min-h-screen grid place-items-center bg-background">
+      <div className="min-h-screen grid place-items-center bg-slate-50">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
@@ -82,7 +77,7 @@ function PatientChart() {
 
   if (error || !patient) {
     return (
-      <div className="min-h-screen grid place-items-center bg-background p-6">
+      <div className="min-h-screen grid place-items-center bg-slate-50 p-6">
         <div className="text-center max-w-sm">
           <AlertTriangle className="h-6 w-6 text-critical mx-auto mb-2" />
           <h1 className="text-lg font-semibold">Chart not found</h1>
@@ -167,46 +162,28 @@ function useWorkloadCount(patient: PatientRecord): number {
 
 function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh: () => void }) {
   const navigate = useNavigate();
-  const hash = useRouterState({ select: (s) => s.location.hash });
-  const { tab, section } = placeFromHash(hash);
+  const tab = tabFromHash(useRouterState({ select: (s) => s.location.hash }));
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [dischargeOpen, setDischargeOpen] = useState(false);
   const [workloadOpen, setWorkloadOpen] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
-  /** Counts requests to go somewhere, so choosing the section already open scrolls to it again. */
-  const [visit, setVisit] = useState(0);
   const automationEnabled = useAutomationEnabled();
   const workloadCount = useWorkloadCount(patient);
 
-  const goTo = useCallback(
-    (anchor: string) => {
-      setPrinting(false);
-      setVisit((v) => v + 1);
-      void navigate({
-        to: ".",
-        hash: anchor,
-        // Back leaves the chart, as before; it does not step through the tabs.
-        replace: true,
-        resetScroll: false,
-        hashScrollIntoView: false,
-      });
-    },
-    [navigate],
-  );
-  useChartShortcuts((a) => (a.type === "help" ? setHelpOpen(true) : goTo(a.tab)));
-
-  const actions = useMemo<ChartActions>(
-    () => ({
-      goTo,
-      openOrders: () => setOrdersOpen(true),
-      openDischarge: () => setDischargeOpen(true),
-      openProtocol: () => setProtocolOpen(true),
-    }),
-    [goTo],
-  );
+  const goTo = (next: ChartTab) => {
+    setPrinting(false);
+    void navigate({
+      to: ".",
+      hash: next,
+      // Back leaves the chart; it does not step through the tabs.
+      replace: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
+    window.scrollTo({ top: 0 });
+  };
 
   const orderPatient = {
     id: patient.id,
@@ -219,17 +196,15 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
     `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() || "Unknown Patient";
 
   return (
-    <main
-      className={`scroll-mt-[var(--sim-strip-h)] min-h-screen bg-background text-foreground [--chart-line-2:#0d9488] [--chart-line:#2f6fdb] dark:[--chart-line-2:#14a89a] dark:[--chart-line:#4f8ae8] ${PAPER}`}
-    >
-      {/* Pinned together: the toolbar, who this chart belongs to, and the tabs. */}
+    <main className="min-h-screen bg-[#e9e7e0] print:bg-white">
+      {/* Pinned together: the toolbar, and under it who this chart belongs to. */}
       <header className="sticky top-[var(--sim-strip-h)] z-30">
         <ChartToolbar
           workloadCount={workloadCount}
           automationEnabled={automationEnabled}
           goTo={goTo}
-          onOrders={actions.openOrders}
-          onDischarge={actions.openDischarge}
+          onOrders={() => setOrdersOpen(true)}
+          onDischarge={() => setDischargeOpen(true)}
           onSign={() =>
             pendingStore.get().length === 0
               ? toast.info("No unsigned changes — make an edit and click Save first")
@@ -241,7 +216,6 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
             setPrinting(true);
             window.scrollTo({ top: 0 });
           }}
-          onHelp={() => setHelpOpen(true)}
         />
         <PatientBanner
           name={fullName}
@@ -257,7 +231,6 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
           facility={patient.facility_name}
           complaint={presentingComplaint(patient.chief_complaint)}
         />
-        <ChartTabBar active={tab} onOpen={goTo} />
       </header>
 
       {ordersOpen && (
@@ -279,9 +252,8 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
         />
       )}
       {signOpen && <SignDialog onClose={() => setSignOpen(false)} />}
-      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
 
-      <ChartProvider patient={patient} actions={actions}>
+      <ChartProvider patient={patient} openProtocol={() => setProtocolOpen(true)}>
         <Protocol
           open={protocolOpen}
           patient={orderPatient}
@@ -296,40 +268,22 @@ function ChartScreen({ patient, onRefresh }: { patient: PatientRecord; onRefresh
             <DischargeConformanceBanner mrn={patient.mrn} />
             <SafetyAlertBanner mrn={patient.mrn} />
             <ClinicalTriggersBanner mrn={patient.mrn} />
-            <div className="space-y-3 px-2 pb-8 pt-3 md:px-4">
-              <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <div className="min-w-0 flex-1 basis-64 md:max-w-md">
-                  <ChartSearch
-                    mrn={patient.mrn}
-                    patient={patient}
-                    onOpen={(t) => goTo(SEARCH_PLACE[t])}
-                  />
+            <div className="flex">
+              <div className="min-w-0 flex-1 px-2 pb-6 pt-3">
+                <div className="mb-3 space-y-1.5 print:hidden">
+                  <ChartSearch mrn={patient.mrn} patient={patient} onOpen={goTo} />
+                  <ChartTabBar active={tab} onOpen={goTo} />
                 </div>
-                <ProtocolButton />
+                <div data-testid={`chart-tab-${tab}`}>
+                  <ChartTabContent tab={tab} />
+                </div>
               </div>
-              <SectionLinks tab={tab} onOpen={goTo} />
-              <ChartTabContent tab={tab} section={section} visit={visit} />
+              <ChartSidebar />
             </div>
           </>
         )}
       </ChartProvider>
     </main>
-  );
-}
-
-/** Opens the newest order set the decision support suggests for this patient; nothing when there is none. */
-function ProtocolButton() {
-  const { cds, openProtocol } = useChart();
-  const suggestion = cds.rows?.[0];
-  if (!suggestion) return null;
-  return (
-    <button
-      type="button"
-      onClick={openProtocol}
-      className="min-h-9 rounded-md border border-critical bg-critical-soft px-3 text-[13px] font-semibold text-foreground"
-    >
-      {cdsButtonLabel(suggestion.label)}
-    </button>
   );
 }
 
