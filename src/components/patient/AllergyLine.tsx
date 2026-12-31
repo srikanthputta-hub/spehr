@@ -98,7 +98,7 @@ export function AllergyLine({
               <PopoverTrigger
                 type="button"
                 aria-label={`${more(items.length - shown)}: show the full list of allergies`}
-                // The line stays as low as it is; the touch area around the words is 44 px high.
+                // The line stays as low as it is; the touch area around the words is at least 40 px high.
                 className="relative min-h-0 min-w-0 shrink-0 cursor-pointer whitespace-nowrap rounded-sm underline underline-offset-2 after:absolute after:-inset-x-1.5 after:-inset-y-3 after:content-['']"
               >
                 {more(items.length - shown)}
