@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "./fixtures";
 import { open } from "./helpers";
+import { DATA_LIMIT, expectOnlyFailedReads, failReads } from "./failed-reads";
 
 async function openDashboard(page: Page, search = "") {
   await open(page, `/analytics${search}`);
@@ -129,4 +130,28 @@ test("a saved view survives a reload and restores its filters", async ({ page })
     "true",
   );
   await expect(d.getByRole("button", { name: "Last 6h", ...pressed })).toBeVisible();
+});
+
+test("admissions that cannot be read are an error with Retry, not an empty list", async ({
+  page,
+  backend,
+  problems,
+}) => {
+  const handle = backend.handle.bind(backend);
+  let down = true;
+  // Only the list under the dashboard: the dashboard has its own message.
+  backend.handle = (req) =>
+    down && /\/patients\?/.test(req.url) && /chief_complaint/.test(decodeURIComponent(req.url))
+      ? { ...handle(req), status: 402, body: JSON.stringify({ message: "exceed_egress_quota" }) }
+      : handle(req);
+  await open(page, "/analytics");
+  const error = page.getByRole("alert").filter({ hasText: "The admissions could not be loaded." });
+  await expect(error).toContainText(DATA_LIMIT);
+  await expect(page.getByText(/No recent admissions/)).toHaveCount(0);
+  await expect(page.getByText(/exceed_egress_quota/)).toHaveCount(0);
+  down = false;
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(error).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Chief Complaint" })).toBeVisible();
+  expectOnlyFailedReads(problems);
 });

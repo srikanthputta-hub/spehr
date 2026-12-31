@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures";
-import { open, switchRole } from "./helpers";
-import { DIABETIC, PENICILLIN } from "./mock/data";
+import { chooseFacility, open, switchRole } from "./helpers";
+import { DATA_LIMIT, expectOnlyFailedReads, failReads } from "./failed-reads";
+import { CITY, DIABETIC, MEMORIAL, PENICILLIN } from "./mock/data";
 
 test("the lab queue shows LOINC codes for waiting and finished tests", async ({ page }) => {
   await open(page, "/lab-board");
@@ -136,4 +137,73 @@ test("a critical result waits on the worklist until someone acknowledges it", as
   const main = page.getByRole("main");
   await expect(main.getByText(/6\.9 mmol\/L/).first()).toBeVisible();
   await expect(main.getByText(/Marcus Oyelaran/).first()).toBeVisible();
+});
+
+/** The numbers in the navy bar, in order. */
+const BOARDS = [
+  { path: "/pharmacy-queue", table: "medication_orders", what: "The orders", empty: /Queue clear/ },
+  { path: "/lab-board", table: "lab_orders", what: "The lab orders", empty: /Queue clear/ },
+  {
+    path: "/radiology-board",
+    table: "radiology_orders",
+    what: "The imaging orders",
+    empty: /Queue clear/,
+  },
+  { path: "/ancillary-services", table: "lab_orders", what: "The counts", empty: /Queue clear/ },
+];
+for (const { path, table, what, empty } of BOARDS)
+  test(`${path}: a failed read is neither zero nor an empty queue, and can be read again`, async ({
+    page,
+    backend,
+    problems,
+  }) => {
+    const up = failReads(backend, table);
+    await open(page, path);
+    const main = page.getByRole("main");
+    const error = main.getByRole("alert").filter({ hasText: `${what} could not be loaded.` });
+    await expect(error.first()).toContainText(DATA_LIMIT);
+    await expect(main.getByText("could not be read", { exact: true }).first()).toBeAttached();
+    await expect(main.getByText(empty)).toHaveCount(0);
+    await expect(page.getByText(/exceed_egress_quota/)).toHaveCount(0);
+    up();
+    await error.first().getByRole("button", { name: "Retry" }).click();
+    await expect(error).toHaveCount(0);
+    expectOnlyFailedReads(problems);
+  });
+
+test("another facility's queue is unknown until it is read, not clear", async ({
+  page,
+  backend,
+}) => {
+  for (const [path, table] of [
+    ["/pharmacy-queue", "medication_orders"],
+    ["/lab-board", "lab_orders"],
+    ["/radiology-board", "radiology_orders"],
+  ]) {
+    await open(page, path);
+    await page.waitForLoadState("networkidle");
+    const release = backend.hold(table);
+    await chooseFacility(page, CITY);
+    const main = page.getByRole("main");
+    await expect(main.getByText("Loading", { exact: true }).first()).toBeAttached();
+    await expect(main.getByText(/Queue clear/)).toHaveCount(0);
+    release();
+    await expect(main.getByText("Loading", { exact: true })).toHaveCount(0);
+    await chooseFacility(page, MEMORIAL);
+  }
+});
+
+test("an imaging order that is only ordered is blue, not a warning", async ({ page, backend }) => {
+  const [done] = backend.tables.radiology_orders;
+  const waiting = { report_text: null, impression: null, resulted_at: null, accession_no: null };
+  backend.tables.radiology_orders.push({
+    ...done,
+    ...waiting,
+    id: "rad-waiting",
+    status: "Ordered",
+  });
+  await open(page, "/radiology-board");
+  await expect(
+    page.getByRole("listitem").getByText("Ordered", { exact: true }).first(),
+  ).toHaveClass(/text-info/);
 });
