@@ -394,7 +394,7 @@ function DischargeSummaryModal({
         <DialogTitle className="sr-only">
           {isDischarged ? "Discharge Summary" : "Draft Clinical Summary"} for {fullName(patient)}
         </DialogTitle>
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 pr-12 sm:px-6 sm:pr-12 print:hidden">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 pr-12 sm:px-6 sm:pr-12 print:hidden">
           <span className="text-[11px] font-mono uppercase tracking-widest text-slate-500">
             Document ID · DS-{patient.mrn ?? "—"}
           </span>
@@ -837,7 +837,7 @@ export function PatientFlowCensusLog() {
 
   return (
     <div>
-      <div className="mb-3 flex items-end justify-between flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-1.5">
             🛏️ Patient Flow & Census Log
@@ -850,15 +850,15 @@ export function PatientFlowCensusLog() {
             Last 150 admissions · {facility} · Realtime
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-700 font-medium">
+        <div className="flex items-center gap-2 text-xs">
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 font-medium tabular-nums text-emerald-700">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
               {admittedCount}
             </LoadingValue>{" "}
             Active
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600 font-medium">
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 font-medium tabular-nums text-slate-600">
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
             <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
               {dischargedCount}
@@ -868,7 +868,7 @@ export function PatientFlowCensusLog() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <DataTable
           id="patient-flow"
           label="Patient flow and census log"

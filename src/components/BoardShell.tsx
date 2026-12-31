@@ -75,27 +75,29 @@ export function BoardHeader({
     navigate({ to: "/" }).catch(() => {});
   };
   return (
-    <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 md:px-6 md:py-3">
-      <div className="flex items-center gap-2 md:gap-3 min-w-0">
+    <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1 md:gap-4 md:px-6 md:py-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
         <Link to="/" className="flex items-center shrink-0">
           <img src={spehrLogo} alt="S Group Private Network" className="h-6 w-auto md:h-8" />
         </Link>
-        <div className="leading-tight min-w-0">
-          <div className="hidden md:block text-[10px] uppercase tracking-[0.22em] text-slate-500">
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="hidden truncate text-[10px] uppercase tracking-[0.22em] text-slate-500 md:block">
             S.P.E.H.R. · {badge ?? "Clinical"}
           </div>
-          <h1 className="text-sm font-semibold text-slate-900 truncate max-w-[160px] sm:max-w-[280px] md:max-w-none">
+          <h1 className="truncate text-sm font-semibold text-slate-900" title={title}>
             {title}
           </h1>
-          {subtitle && <div className="hidden md:block text-[11px] text-slate-500">{subtitle}</div>}
-          <div className="hidden md:block text-[10px] text-slate-500 mt-0.5">
+          {subtitle && (
+            <div className="hidden truncate text-[11px] text-slate-500 md:block">{subtitle}</div>
+          )}
+          <div className="mt-0.5 hidden truncate text-[11px] text-slate-500 md:block">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 mr-1 align-middle" />
             {facility}
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 md:gap-3 shrink-0">
+      <div className="flex items-center shrink-0 gap-2 md:gap-3">
         {/* AI status pill: only the icon on a phone */}
         <span
           title={
@@ -105,7 +107,7 @@ export function BoardHeader({
                 ? "AI engines are running across the hospital network"
                 : "All AI engines paused — every action must be performed manually"
           }
-          className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 sm:px-2.5 sm:py-1.5 text-[10px] font-bold uppercase tracking-wider border ${
+          className={`inline-flex h-10 min-w-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border text-[10px] font-bold uppercase tracking-wider sm:px-2.5 md:h-8 ${
             automationEnabled === null
               ? "bg-slate-50 text-slate-600 border-slate-200"
               : automationEnabled
@@ -130,17 +132,23 @@ export function BoardHeader({
         </span>
 
         <div className="hidden md:flex items-center gap-3">
-          {!hideFacilitySwitcher && <FacilitySwitcher variant="light" />}
+          {!hideFacilitySwitcher && (
+            // Below 1280 px there is no room for the visible label; it stays the selector's accessible name.
+            <FacilitySwitcher
+              variant="light"
+              className="max-xl:[&>span]:sr-only [&_select]:max-lg:w-40"
+            />
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
               >
                 <Users className="h-3.5 w-3.5" /> Switch Role
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={6} className="w-60">
+            <DropdownMenuContent align="end" sideOffset={6} className="w-80">
               <DropdownMenuLabel className="text-[10px] uppercase tracking-[0.18em] text-slate-500">
                 Switch Clinical Role
               </DropdownMenuLabel>
@@ -149,17 +157,17 @@ export function BoardHeader({
                 <DropdownMenuItem
                   key={r.to}
                   onSelect={() => switchTo(r)}
-                  className="cursor-pointer flex items-center justify-between gap-3"
+                  className="flex cursor-pointer items-center justify-between gap-3 max-md:min-h-10"
                 >
-                  <span className="text-sm text-slate-800">{r.label}</span>
-                  <span className="text-[11px] font-semibold text-[#2d8a9e]">{r.abbrev}</span>
+                  <span className="text-[13px] text-slate-800">{r.label}</span>
+                  <span className="shrink-0 text-[11px] font-semibold text-teal">{r.abbrev}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
           <button
             onClick={logout}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
           >
             <LogOut className="h-3.5 w-3.5" /> Log Out
           </button>
@@ -171,19 +179,26 @@ export function BoardHeader({
               <button
                 type="button"
                 aria-label="More options"
-                className="inline-flex items-center justify-center h-8 w-8 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center justify-center h-10 w-10 rounded-md border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50"
               >
                 <MoreVertical className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={6} className="w-64">
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              className="w-80 max-w-[calc(100vw-1.5rem)]"
+            >
               <DropdownMenuLabel className="text-[10px] uppercase tracking-[0.18em] text-slate-500 flex items-center gap-1">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 {facility}
               </DropdownMenuLabel>
               {!hideFacilitySwitcher && (
                 <div className="px-2 py-1.5">
-                  <FacilitySwitcher variant="light" />
+                  <FacilitySwitcher
+                    variant="light"
+                    className="w-full flex-col !items-stretch [&_select]:w-full"
+                  />
                 </div>
               )}
               <DropdownMenuSeparator />
@@ -194,16 +209,16 @@ export function BoardHeader({
                 <DropdownMenuItem
                   key={r.to}
                   onSelect={() => switchTo(r)}
-                  className="cursor-pointer flex items-center justify-between gap-3"
+                  className="flex cursor-pointer items-center justify-between gap-3 max-md:min-h-10"
                 >
-                  <span className="text-sm text-slate-800">{r.label}</span>
-                  <span className="text-[11px] font-semibold text-[#2d8a9e]">{r.abbrev}</span>
+                  <span className="text-[13px] text-slate-800">{r.label}</span>
+                  <span className="shrink-0 text-[11px] font-semibold text-teal">{r.abbrev}</span>
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={logout}
-                className="cursor-pointer flex items-center gap-1.5 text-slate-800"
+                className="flex cursor-pointer items-center gap-1.5 text-[13px] text-slate-800 max-md:min-h-10"
               >
                 <LogOut className="h-3.5 w-3.5" /> Log Out
               </DropdownMenuItem>
