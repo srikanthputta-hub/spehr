@@ -594,6 +594,24 @@
 tr:focus-visible {
   outline-offset: -2px;
 }
+/* On a field the ring takes the place of its border: one line, never cut off by the card around it. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):where(
+    .bg-white,
+    .bg-card,
+    .bg-background
+  ):focus-visible {
+  outline-offset: -1px;
+}
+
+/* Every light drop-down gets the same arrow, the same distance from its edge. */
+select:where(.bg-white, .bg-card, .bg-background):not([multiple], [size]) {
+  appearance: none;
+  padding-right: 1.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.5rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+}
 .on-dark {
   --focus-ring: #7dd3fc;
 }

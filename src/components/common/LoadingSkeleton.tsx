@@ -28,7 +28,10 @@ function KpiRowSkeleton({ className, count = 3, ...props }: KpiRowSkeletonProps)
       {...props}
     >
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="rounded-lg border border-border bg-card p-4 flex flex-col gap-2">
+        <div
+          key={i}
+          className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+        >
           <Skeleton className="h-6 w-16" />
           <Skeleton className="h-3 w-24" />
         </div>
@@ -67,7 +70,10 @@ export interface CardSkeletonProps extends React.HTMLAttributes<HTMLDivElement> 
 function CardSkeleton({ className, lines = 3, ...props }: CardSkeletonProps) {
   return (
     <div
-      className={cn("rounded-lg border border-border bg-card p-4 flex flex-col gap-3", className)}
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3",
+        className,
+      )}
       {...props}
     >
       <Skeleton className="h-4 w-1/3" />

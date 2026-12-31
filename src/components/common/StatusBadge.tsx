@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
  * / critical / info / neutral), never the brand hue.
  */
 const statusBadgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold leading-none transition-colors",
+  "inline-flex min-h-5 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold leading-none [&>svg]:shrink-0",
   {
     variants: {
       status: {
