@@ -20,7 +20,7 @@ export function VsacAuthoringWorkspace({
   if (packetSlug) return <PacketView slug={packetSlug} />;
   if (view === "attention") return <AttentionView />;
   return (
-    <div>
+    <div className="space-y-8">
       <AuthoringBoard />
       <ValueSetUsagePanel />
     </div>

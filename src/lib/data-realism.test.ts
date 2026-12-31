@@ -20,6 +20,7 @@ import {
   surgeryOptions,
 } from "@/lib/synthetic-person";
 import {
+  bpCategory,
   lastVitals,
   vitalFlag,
   vitalsAt,
@@ -103,17 +104,19 @@ describe("vital signs (B-004, B-005, B-028)", () => {
     ).toEqual([{ label: "Hypoxia Alert", severity: "critical" }]);
   });
 
-  it("flags blood pressure by inpatient limits, not by the outpatient stages", () => {
-    const flag = (sys: number, dia: number) =>
-      vitalFlag({ at: "", hr: 80, sys, dia, spo2: 98, rr: 16, tempF: 98.6 }, "bp");
-    expect(flag(118, 76)).toBe("normal");
-    expect(flag(138, 88)).toBe("normal");
-    expect(flag(142, 85)).toBe("high");
-    expect(flag(130, 94)).toBe("high");
-    expect(flag(110, 55)).toBe("low");
-    expect(flag(185, 100)).toBe("critical-high");
-    expect(flag(150, 122)).toBe("critical-high");
-    expect(flag(88, 60)).toBe("critical-low");
+  it("uses the ACC/AHA blood pressure categories and marks stage 1 and above only", () => {
+    expect(
+      [
+        [118, 76],
+        [124, 78],
+        [129, 79],
+        [130, 78],
+        [124, 80],
+        [142, 85],
+        [185, 100],
+        [88, 60],
+      ].map(([s, d]) => bpCategory(s, d)),
+    ).toEqual(["normal", "elevated", "elevated", "stage1", "stage1", "stage2", "crisis", "low"]);
   });
 
   it("takes readings on the hour and keeps the last one, with its time, until the next", () => {

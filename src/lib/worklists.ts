@@ -26,7 +26,7 @@ export interface DueState {
 }
 
 export function dueState(dueAt: number, now: number): DueState {
-  if (now > dueAt) return { overdue: true, label: `Overdue by ${durationText(now - dueAt)}` };
+  if (now > dueAt) return { overdue: true, label: `OVERDUE by ${durationText(now - dueAt)}` };
   const left = dueAt - now;
   return { overdue: false, label: left < MINUTE ? "Due now" : `Due in ${durationText(left)}` };
 }
@@ -217,9 +217,6 @@ export interface DoseRow {
   status: string;
   kind: "first" | "repeat";
   dueAt: number | null;
-  /** The last dose recorded, and how many there were. */
-  lastGivenAt: number | null;
-  givenCount: number;
   /** Why it cannot be given now, or null. */
   blocked: string | null;
   /** Not a dose to give at all: held, rejected, a home medication, or not verified yet. */
@@ -272,8 +269,6 @@ export function buildDoses(
       medication: name,
       detail: [o.dose, o.route, o.frequency].filter(Boolean).join(" · "),
       status: o.status ?? "",
-      lastGivenAt: null,
-      givenCount: 0,
     };
 
     if (stage === "given") {
@@ -288,8 +283,6 @@ export function buildDoses(
           key: `${o.id}:next`,
           kind: "repeat",
           dueAt: null,
-          lastGivenAt: last || null,
-          givenCount: count,
           blocked: schedule
             ? "The time of the last dose is not recorded; check the chart"
             : "The frequency is not one this list can time; check the chart",
@@ -304,8 +297,6 @@ export function buildDoses(
         key: `${o.id}:${dueAt}`,
         kind: "repeat",
         dueAt,
-        lastGivenAt: last,
-        givenCount: count,
         blocked: alert
           ? "Safety alert open or upheld"
           : now < dueAt - EARLY_DOSE_MINUTES * MINUTE

@@ -42,5 +42,5 @@ export function DataGate<T>({
 }
 
 export const EmptyLine = ({ children }: { children: ReactNode }) => (
-  <p className="px-2 py-1.5 text-sm text-ink-3">{children}</p>
+  <p className="px-3 py-3 text-[13px] text-muted-foreground">{children}</p>
 );

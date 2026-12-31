@@ -19,8 +19,8 @@ async function render(path: string, collapsed: boolean) {
       component: () => (
         <FacilityProvider>
           <ShellProvider>
-            <NavRail collapsed={collapsed} />
-            <TopBar navOpen={!collapsed} onToggle={() => {}} />
+            <NavRail collapsed={collapsed} onToggle={() => {}} />
+            <TopBar />
           </ShellProvider>
         </FacilityProvider>
       ),
@@ -53,9 +53,6 @@ describe("navigation rail", () => {
 
   it("names the signed-in person, role and facility in the top bar", async () => {
     const out = await render("/physician-board", false);
-    const text = out.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "");
-    expect(text).toContain(
-      "Signed in as Dr. Robert Patel Attending Physician at Memorial Hospital",
-    );
+    expect(out).toContain("Signed in as Dr. Robert Patel, Attending Physician, Memorial Hospital");
   });
 });

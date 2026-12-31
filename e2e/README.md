@@ -6,7 +6,6 @@ E2E_SKIP_BUILD=1 npm run test:e2e      # reuses the last build in .e2e-app; not 
 npm run test:e2e -- chart --headed     # one file, watching
 E2E_A11Y_STRICT=1 npm run test:e2e     # serious and critical accessibility findings fail the run
 npm run typecheck:e2e
-SHOTS_DIR=/tmp/shots npm run shots      # pictures of every screen with a full census; SHOTS_ONLY=chart for some
 ```
 
 The app is the production build on plain Node. Everything behind it is mocked, and no request leaves the machine:

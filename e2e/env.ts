@@ -3,7 +3,6 @@
  * does not exist (every request to it is answered by e2e/fixtures.ts), and the app server gets a mock on localhost.
  */
 export const APP_PORT = Number(process.env.E2E_PORT ?? 4173);
-/** Not a port that fetch refuses (4190 is one): the app server could not reach the mock. */
 export const SERVER_MOCK_PORT = Number(process.env.E2E_MOCK_PORT ?? 4174);
 export const APP_URL = `http://localhost:${APP_PORT}`;
 export const SERVER_MOCK_URL = `http://127.0.0.1:${SERVER_MOCK_PORT}`;

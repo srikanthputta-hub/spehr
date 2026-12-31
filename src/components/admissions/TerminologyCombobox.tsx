@@ -4,17 +4,12 @@
  * text entry when the proxy call fails — submission is never blocked.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Input } from "@/components/ui/input";
+import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { useTerminologySearch } from "@/hooks/useTerminologySearch";
 import type { TerminologyHit, TerminologySab } from "@/lib/terminology-search";
-import { cn } from "@/lib/utils";
 
 export interface TerminologyComboboxProps {
-  id?: string;
-  name?: string;
-  /** The accessible name, where no label points at `id`. */
-  label?: string;
   value: string;
   onChange: (text: string) => void;
   onSelect: (hit: TerminologyHit) => void;
@@ -25,9 +20,6 @@ export interface TerminologyComboboxProps {
 }
 
 export function TerminologyCombobox({
-  id,
-  name,
-  label,
   value,
   onChange,
   onSelect,
@@ -39,7 +31,6 @@ export function TerminologyCombobox({
   const { query, setQuery, results, loading, error, clear } = useTerminologySearch({ sabs });
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
 
   // Keep the internal query in sync with the parent-controlled text.
@@ -76,19 +67,8 @@ export function TerminologyCombobox({
   const showDropdown = open && query.trim().length >= 2;
 
   return (
-    <div ref={wrapRef} className={cn("relative", className)}>
-      <Input
-        id={id}
-        name={name}
-        aria-label={label}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={showDropdown}
-        aria-controls={showDropdown ? listId : undefined}
-        aria-activedescendant={
-          showDropdown && results.length > 0 ? `${listId}-${active}` : undefined
-        }
-        autoComplete="off"
+    <div ref={wrapRef} className={`relative ${className ?? ""}`}>
+      <input
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -112,39 +92,43 @@ export function TerminologyCombobox({
           }
         }}
         placeholder={placeholder}
+        className="h-9 w-full rounded-md border border-border bg-background px-3 pr-8 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition"
       />
+      {loading && (
+        <Loader2 className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
+      )}
       {showDropdown && (
-        <div className="absolute z-40 mt-0.5 max-h-64 w-full min-w-64 overflow-y-auto rounded-md border border-line-strong bg-popover text-sm shadow-lg">
-          {(error || results.length === 0) && (
-            <p role="status" className="px-2 py-1.5 text-ink-2">
-              {error
-                ? "The code search did not answer. You can type the text freely."
-                : loading
-                  ? "Searching…"
-                  : "No code matches. The text is kept as typed."}
-            </p>
+        <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg text-sm">
+          {error && (
+            <div className="px-3 py-2 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-200">
+              Terminology server unavailable — you can still type freely.
+            </div>
           )}
-          <ul id={listId} role="listbox" aria-label="Matching terms">
-            {results.map((r, i) => (
-              <li
-                key={`${r.system}-${r.code}`}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  commit(r);
-                }}
-                onMouseEnter={() => setActive(i)}
-                className={cn("cursor-pointer px-2 py-1", i === active && "bg-teal-soft")}
-              >
-                <span className="text-ink">{r.display}</span>{" "}
-                <span className="text-xs text-ink-2">
-                  {r.system} {r.code}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {!error && loading && results.length === 0 && (
+            <div className="px-3 py-2 text-[11px] text-muted-foreground">Searching…</div>
+          )}
+          {!error && !loading && results.length === 0 && (
+            <div className="px-3 py-2 text-[11px] text-muted-foreground">No matches</div>
+          )}
+          {results.map((r, i) => (
+            <button
+              key={`${r.system}-${r.code}`}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                commit(r);
+              }}
+              onMouseEnter={() => setActive(i)}
+              className={`w-full text-left px-3 py-1.5 border-b border-border/60 last:border-b-0 transition ${
+                i === active ? "bg-[var(--teal)]/10" : "hover:bg-secondary/60"
+              }`}
+            >
+              <div className="text-[12px] font-medium text-slate-800">{r.display}</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {r.system} · {r.code}
+              </div>
+            </button>
+          ))}
         </div>
       )}
     </div>

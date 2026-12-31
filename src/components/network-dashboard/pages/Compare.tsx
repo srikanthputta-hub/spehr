@@ -4,7 +4,7 @@ import { ReportTable, TableGrid } from "../ReportTable";
 import { LevelPill } from "../AttentionList";
 import { LEVELS, facilityRows } from "../report";
 import { facilityLevel, LEVEL_LABEL } from "../thresholds";
-import { ChartCard, EmptyChart, Swatch, Tag } from "../ChartCard";
+import { ChartCard, EmptyChart, Swatch } from "../ChartCard";
 import { Sparkline } from "../charts/Sparkline";
 import { FACILITIES } from "../tokens";
 import { hourMark, pct } from "../format";
@@ -64,7 +64,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
       <div
         role="group"
         aria-labelledby="nd-compare"
-        className="inline-flex h-7 max-w-full overflow-x-auto rounded border border-input bg-nd-card"
+        className="inline-flex h-8 max-w-full overflow-x-auto rounded-md border border-nd-line bg-nd-card"
       >
         {FACILITIES.map((x) => (
           <button
@@ -72,7 +72,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
             type="button"
             aria-pressed={x.key === focus}
             onClick={() => pick(x.key)}
-            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-sm font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-teal-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
+            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[12.5px] font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
           >
             <Swatch color={x.color} />
             {x.name}
@@ -80,13 +80,17 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
         ))}
       </div>
       <span>with the other four facilities</span>
-      {isPartial(f) && <Tag>Department and payer filters do not apply here</Tag>}
+      {isPartial(f) && (
+        <span className="rounded bg-warning-soft px-1.5 py-px text-[11px] text-nd-watch">
+          Department and payer filters do not apply here
+        </span>
+      )}
     </div>
   );
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-3">
         {picker}
         <ChartCard
           title={againstTitle}
@@ -110,7 +114,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
           <PressureMap stats={stats} focus={focus} onSelect={pick} />
         </ChartCard>
 
-        <div className="col-span-12 grid grid-cols-1 gap-2 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
+        <div className="col-span-12 grid grid-cols-1 gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
           {FACILITIES.map((x) => {
             const n = census?.series.find((s) => s.fac === x.name)?.n ?? [];
             return (
@@ -158,7 +162,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
   // This page is about all five, whatever the filter says.
   const points = census ? censusPoints(census, { ...f, fac: null }) : [];
   return (
-    <div className="grid grid-cols-12 gap-2">
+    <div className="grid grid-cols-12 gap-3">
       {picker}
       <ReportTable
         title={againstTitle}
@@ -239,7 +243,7 @@ function RangeStrip({ row, focus }: { row: RangeRow; focus: string }) {
           />
         ))}
       </span>
-      <b className="text-sm font-semibold tabular-nums">{row.value}</b>
+      <b className="text-[13px] font-semibold tabular-nums">{row.value}</b>
       <span className="text-right tabular-nums text-nd-ink-2">{row.diff}</span>
     </li>
   );

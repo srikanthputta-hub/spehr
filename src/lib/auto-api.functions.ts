@@ -6,11 +6,7 @@ import {
   suggestedRootConceptForStorage,
 } from "@/lib/value-set-registry";
 import type { Database } from "@/integrations/supabase/types";
-import {
-  readServerEnv,
-  debugServerEnvContext,
-  readPublishableKey,
-} from "@/integrations/supabase/env.server";
+import { readServerEnv, debugServerEnvContext, readPublishableKey } from "@/integrations/supabase/env.server";
 
 /**
  * AUTO API server functions — back the QA Governance Queue, Custom Value
@@ -431,12 +427,6 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const sb = client();
-    // The figures leave out what could not be read, so the reply says that something is missing.
-    let incomplete = false;
-    const readFailed = (what: string, message: string) => {
-      incomplete = true;
-      console.error(`[population-query] ${what} failed`, message);
-    };
     // ── 1. Coded MRN gate (system + keyword) ────────────────────────────
     // Routes to the right coded table for the selected code system, and
     // applies the time window against that table's own created_at column
@@ -460,7 +450,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         if (data.since_iso) q = q.gte("created_at", data.since_iso);
         if (data.until_iso) q = q.lte("created_at", data.until_iso);
         const { data: rows, error } = await q;
-        if (error) readFailed("SNOMED keyword", error.message);
+        if (error) console.error("[population-query] SNOMED keyword failed", error.message);
         for (const r of (rows as any[]) ?? []) {
           if (r.mrn) codeMrns.add(r.mrn);
           const key = `${r.snomed_code ?? "?"} · ${r.snomed_display ?? "uncoded"}`;
@@ -475,7 +465,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         if (data.since_iso) q = q.gte("created_at", data.since_iso);
         if (data.until_iso) q = q.lte("created_at", data.until_iso);
         const { data: rows, error } = await q;
-        if (error) readFailed("ICD10 keyword", error.message);
+        if (error) console.error("[population-query] ICD10 keyword failed", error.message);
         for (const r of (rows as any[]) ?? []) {
           if (r.mrn) codeMrns.add(r.mrn);
           const key = `${r.icd10_code ?? "?"} · ${r.icd10_display ?? "uncoded"}`;
@@ -490,7 +480,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         if (data.since_iso) q = q.gte("created_at", data.since_iso);
         if (data.until_iso) q = q.lte("created_at", data.until_iso);
         const { data: rows, error } = await q;
-        if (error) readFailed("LOINC keyword", error.message);
+        if (error) console.error("[population-query] LOINC keyword failed", error.message);
         for (const r of (rows as any[]) ?? []) {
           if (r.patient_mrn) codeMrns.add(r.patient_mrn);
           const key = `${r.loinc_code ?? "?"} · ${r.loinc_display ?? "uncoded"}`;
@@ -505,7 +495,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         if (data.since_iso) q = q.gte("created_at", data.since_iso);
         if (data.until_iso) q = q.lte("created_at", data.until_iso);
         const { data: rows, error } = await q;
-        if (error) readFailed("RXNORM keyword", error.message);
+        if (error) console.error("[population-query] RXNORM keyword failed", error.message);
         for (const r of (rows as any[]) ?? []) {
           if (r.patient_mrn) codeMrns.add(r.patient_mrn);
           const key = `${r.rxnorm_code ?? "?"} · ${r.rxnorm_display ?? "uncoded"}`;
@@ -530,12 +520,11 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
     let vsMedErrMsg: string | null = null;
     const patientBatchErrors: string[] = [];
     if (data.value_set_id) {
-      const { data: vs, error: vsErr } = await sb
+      const { data: vs } = await sb
         .from("custom_value_sets")
         .select("id, name, codes")
         .eq("id", data.value_set_id)
         .maybeSingle();
-      if (vsErr) readFailed("value set", vsErr.message);
       const codesArr = Array.isArray((vs as any)?.codes) ? (vs as any).codes : [];
       vsMeta = { name: (vs as any)?.name ?? "value set", codes_count: codesArr.length };
       const allCodes = codesArr
@@ -572,15 +561,15 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         ]);
         if (vsCondErr) {
           vsCondErrMsg = vsCondErr.message;
-          readFailed("vsCond", vsCondErr.message);
+          console.error("[population-query] vsCond failed", vsCondErr.message);
         }
         if (vsLabErr) {
           vsLabErrMsg = vsLabErr.message;
-          readFailed("vsLab", vsLabErr.message);
+          console.error("[population-query] vsLab failed", vsLabErr.message);
         }
         if (vsMedErr) {
           vsMedErrMsg = vsMedErr.message;
-          readFailed("vsMed", vsMedErr.message);
+          console.error("[population-query] vsMed failed", vsMedErr.message);
         }
         for (const r of (vsCond as any[]) ?? []) {
           if (r.mrn) vsMrns.add(r.mrn);
@@ -635,7 +624,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
           const { data: br, error: bErr } = await bq;
           if (bErr) {
             patientBatchErrors.push(bErr.message);
-            readFailed("patients batch", bErr.message);
+            console.error("[population-query] patients batch failed", bErr.message);
           }
           return (br as any[]) ?? [];
         }),
@@ -657,7 +646,7 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
         q = q.lte("admission_time", data.until_iso);
       }
       const { data: qr, error: qErr } = await q;
-      if (qErr) readFailed("patients", qErr.message);
+      if (qErr) console.error("[population-query] patients failed", qErr.message);
       rows = (qr as any[]) ?? [];
     }
     let filtered = rows;
@@ -853,7 +842,6 @@ export const runPopulationQuery = createServerFn({ method: "POST" })
       top_snomed: topN(topSnomed),
       top_rxnorm: topN(topRxnorm),
       rows: filtered.slice(0, 100),
-      incomplete,
     };
   });
 

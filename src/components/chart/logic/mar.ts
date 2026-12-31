@@ -8,7 +8,7 @@
  * times; single and continuous ones have only the first.
  */
 import { firstDoseDue, orderStage, wantsDoseAt } from "@/lib/worklists";
-import { formatCellTime, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import type { AlertRow, GivenDoseRow, MedOrderRow } from "../types";
 
 export type MedState = "active" | "awaiting" | "held" | "rejected" | "stopped" | "home";
@@ -44,24 +44,15 @@ const STATUS_TEXT: Record<string, string> = {
   APPROVED: "Verified, ready to give",
   DISPENSED: "Dispensed, not yet given",
   ORDERED: "Ordered, not yet verified",
-  ADMINISTERED: "Active",
 };
 export const statusText = (status: string | null) =>
   STATUS_TEXT[norm(status)] ?? (status?.trim() || "Status not recorded");
 
-/**
- * The status of an order in words, saying when it was stopped. A drug whose doses go on is active: it is each dose that
- * is given, not the order.
- */
-export const orderStatusText = (
-  m: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by"> & { frequency?: string | null },
-) => {
-  const state = orderState(m);
-  if (state === "stopped" && m.stopped_at)
-    return `Stopped ${formatDateTime(m.stopped_at)}${m.stopped_by ? ` by ${m.stopped_by}` : ""}`;
-  if (state === "active" && parseFrequency(m.frequency ?? null).kind === "once") return "Given";
-  return statusText(m.status);
-};
+/** The status of an order in words, saying when it was stopped. */
+export const orderStatusText = (m: Pick<MedOrderRow, "status" | "stopped_at" | "stopped_by">) =>
+  orderState(m) === "stopped" && m.stopped_at
+    ? `Stopped ${formatDateTime(m.stopped_at)}${m.stopped_by ? ` by ${m.stopped_by}` : ""}`
+    : statusText(m.status);
 
 export const medName = (m: {
   medication_name: string | null;
@@ -196,39 +187,6 @@ export function marGrid(now: number, colHours: number, columns: number, page = 0
   return { slots, colMs, end: start + columns * colMs };
 }
 
-export type MarKind = "scheduled" | "prn" | "continuous";
-/** Which part of the record an order belongs to. A frequency nobody can read still needs giving, so it is scheduled. */
-export const marKind = (m: Pick<MedOrderRow, "frequency">): MarKind => {
-  const { kind } = parseFrequency(m.frequency);
-  return kind === "prn" || kind === "continuous" ? kind : "scheduled";
-};
-
-/** A dose waits to be given now or within the hour, or its time passed with nothing charted. */
-export const isDueNow = (doses: Dose[], now: number) =>
-  doses.some(
-    (d) => ["due", "not-charted", "unverified"].includes(d.state) && d.t <= now + GRACE_MS,
-  );
-
-/** Who gave the dose at `t`; null when nobody is recorded. */
-export function givenBy(m: MedOrderRow, repeats: GivenDoseRow[] | null, t: number): string | null {
-  const repeat = (repeats ?? []).find(
-    (r) => r.medication_order_id === m.id && ms(r.given_at) === t,
-  );
-  return (
-    (repeat ? repeat.given_by : ms(m.administered_at) === t ? m.administered_by : null) ?? null
-  );
-}
-
-/** "Sarah Jenkins, RN, BSN" as "SJ"; "" for no name. */
-export const initials = (name: string | null) =>
-  (name ?? "")
-    .split(",")[0]
-    .replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "")
-    .split(/\s+/)
-    .map((w) => w.match(/\p{L}/u)?.[0]?.toUpperCase() ?? "")
-    .join("")
-    .slice(0, 3);
-
 /** The doses of each column; anything outside the grid is left out. */
 export function slotDoses(doses: Dose[], grid: MarGrid): Dose[][] {
   const out: Dose[][] = grid.slots.map(() => []);
@@ -245,26 +203,6 @@ export function nextDue(m: MedOrderRow, now: number, ctx: DoseContext): number |
   // Without a repeat only a first dose can be due, which is never more than an hour away.
   const horizon = now + (f.kind === "every" ? f.hours : 1) * HOUR;
   return dosesFor(m, now, horizon, ctx).find((d) => d.state === "due")?.t ?? null;
-}
-
-/**
- * How an order stands in a few words: its status while no dose runs, the last dose on file and the next one due. Doses
- * that could not be read may include a later one, so then none is called the last.
- */
-export function doseSummary(m: MedOrderRow, now: number, ctx: DoseContext): string {
-  const state = orderState(m);
-  const given = givenTimes(m, ctx.repeats);
-  const last = given[given.length - 1];
-  const next = state === "active" || state === "awaiting" ? nextDue(m, now, ctx) : null;
-  const word =
-    parseFrequency(m.frequency).kind === "continuous" ? "Started" : ctx.repeats ? "Last" : "Given";
-  return [
-    (state !== "active" || last === undefined) && orderStatusText(m),
-    last !== undefined && `${word} ${formatCellTime(last, now)}`,
-    next !== null && `Next ${formatCellTime(next, now)}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 /** The safety alert behind a held or rejected order: linked by order, else the newest that names the drug. */

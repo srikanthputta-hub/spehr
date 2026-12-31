@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export const inputCls =
-  "h-7 w-full min-w-0 rounded-md border border-input bg-surface px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60";
+  "w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500";
+export const btnCls =
+  "inline-flex items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50";
+export const primaryCls = cn(
+  btnCls,
+  "border-[#0c2340] bg-[#0c2340] text-white hover:bg-[#0c2340]/90",
+);
 
 export function Field({
   label,
@@ -14,9 +20,9 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className={cn("block min-w-0 text-xs text-ink-2", className)}>
+    <label className={cn("block min-w-0 text-[11px] font-medium text-slate-600", className)}>
       {label}
-      <div className="mt-px">{children}</div>
+      <div className="mt-0.5">{children}</div>
     </label>
   );
 }

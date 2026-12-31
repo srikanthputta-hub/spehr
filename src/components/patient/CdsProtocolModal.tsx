@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getBasket } from "@/components/orders/basket-store";
 import { addToBasket, tellAdded } from "@/components/orders/OrderBasket";
-import { inputCls } from "@/components/orders/fields";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { OrdersDialog } from "@/components/patient/OrdersDialog";
 import { OrderSafetyPanel, type OrderSafety } from "@/components/patient/OrderSafetyPanel";
@@ -214,7 +211,7 @@ export function CdsProtocolModal({
       if (upErr) throw upErr;
       onDismissed();
     } catch (e) {
-      toast.error("The order set was not dismissed", {
+      toast.error("Could not dismiss the protocol", {
         description: e instanceof Error ? e.message : (e as { message?: string })?.message,
       });
     } finally {
@@ -223,6 +220,7 @@ export function CdsProtocolModal({
     }
   };
 
+  const btn = "rounded px-3 h-8 text-[11.5px] font-semibold disabled:opacity-50";
   if (basketOpen)
     return (
       <OrdersDialog
@@ -239,32 +237,39 @@ export function CdsProtocolModal({
       onClose={onClose}
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
-            Close
-          </Button>
-          <Button
-            variant="outline"
-            onClick={dismissing ? () => void dismiss() : () => setDismissing(true)}
-            disabled={busy || (dismissing && !dismissReason.trim())}
+          <button
+            onClick={onClose}
+            className={`${btn} border border-border bg-card text-foreground hover:bg-muted`}
           >
-            {dismissing ? "Confirm dismissal" : "Dismiss order set…"}
-          </Button>
-          <Button
-            onClick={() => void orderSelected()}
+            Close
+          </button>
+          <button
+            onClick={dismissing ? dismiss : () => setDismissing(true)}
+            disabled={busy || (dismissing && !dismissReason.trim())}
+            className={`${btn} border border-critical bg-card text-foreground hover:bg-critical-soft`}
+          >
+            {dismissing ? "Confirm dismissal" : "Dismiss Protocol"}
+          </button>
+          <button
+            onClick={orderSelected}
             disabled={busy || !coded || picked.length === 0 || blocked}
+            className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`}
           >
             {busy ? "Working…" : `Order selected${picked.length ? ` (${picked.length})` : ""}`}
-          </Button>
+          </button>
         </>
       }
     >
-      <div className="space-y-2 text-sm text-ink">
+      <div className="space-y-3">
         {suggestion.trigger_display && (
-          <p className="text-ink-2">Suggested because of: {suggestion.trigger_display}</p>
+          <p className="text-[12px] text-muted-foreground">
+            <span className="font-semibold">Triggered by:</span> {suggestion.trigger_display}
+            {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
+          </p>
         )}
-        <ul className="divide-y divide-line border-y border-line">
+        <ul className="space-y-1.5">
           {suggestion.items.map((it, i) => (
-            <li key={i} className="py-1">
+            <li key={i} className="text-[12.5px] text-foreground">
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
@@ -276,9 +281,9 @@ export function CdsProtocolModal({
                 <span>
                   {it}
                   {coded && ordersForLine(it, coded).length === 0 && (
-                    <span className="text-ink-3"> (care task)</span>
+                    <span className="text-muted-foreground"> · care task</span>
                   )}
-                  {done[i] && <span className="font-semibold"> (done)</span>}
+                  {done[i] && <span className="font-semibold text-success"> · done</span>}
                 </span>
               </label>
               {safety[i] && !done[i] && (
@@ -294,15 +299,15 @@ export function CdsProtocolModal({
           ))}
         </ul>
         {dismissing && (
-          <label className="block">
-            Why is this order set not needed?
+          <label className="block text-[12px] text-foreground">
+            Why is this protocol not needed?
             <input
               autoFocus
               value={dismissReason}
               onChange={(e) => setDismissReason(e.target.value)}
               list="cds-dismiss-reasons"
               placeholder="Reason (required)"
-              className={cn(inputCls, "mt-1")}
+              className="mt-1 w-full rounded border border-input bg-background px-2 py-1.5"
             />
             <datalist id="cds-dismiss-reasons">
               {DISMISS_REASONS.map((r) => (

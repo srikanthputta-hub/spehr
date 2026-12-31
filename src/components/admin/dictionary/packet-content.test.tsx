@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { BoardLists, captionFor } from "./AuthoringBoard";
-import { EntryPage } from "./EntryPage";
+import { EntryPage } from "./PacketView";
 import { normalizePacket } from "@/lib/vsac-packets";
 import { authoredContentOf, contentCaption, withAuthoredContent } from "@/lib/packet-content";
 import { REQUIREMENT_PENDING_CONTENT_LINES, REQUIREMENT_RULE_LINES } from "@/lib/vsac-chrome-guide";

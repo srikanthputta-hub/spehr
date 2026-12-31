@@ -146,8 +146,7 @@ export interface IntakeRecord {
   hpiCharacter: string[];
   hpiAggravating: string;
   hpiAlleviating: string;
-  /** 0 to 10; null when nobody asked. */
-  hpiSeverity: number | null;
+  hpiSeverity: number; // 0-10
 
   // Section 4 — PMH/PSH
   chronicIllnesses: string[];
@@ -199,7 +198,7 @@ export function blankIntake(): IntakeRecord {
     hpiCharacter: [],
     hpiAggravating: "",
     hpiAlleviating: "",
-    hpiSeverity: null,
+    hpiSeverity: 0,
     chronicIllnesses: [],
     priorSurgeries: "",
     pastHospitalizations: "",
@@ -483,11 +482,6 @@ const listOf = (v: string | null | undefined, sep = /[;,]/) =>
     .split(sep)
     .map((s) => s.trim())
     .filter((s) => s && !/^(none reported|none|nkda)$/i.test(s));
-/** "7/10" as 7; null when nothing was recorded. */
-const severityOf = (v: string | number | null | undefined): number | null => {
-  const n = parseInt(String(v ?? ""), 10);
-  return Number.isNaN(n) ? null : n;
-};
 
 /**
  * The intake record of a patient who is already on the chart (automatic admissions). It repeats what the chart says,
@@ -520,7 +514,7 @@ export function intakeFromPatientRow(p: IntakePatientRow): IntakeRecord {
     hpiCharacter: listOf(p.hpi_character),
     hpiAggravating: p.hpi_aggravating_factors ?? "",
     hpiAlleviating: p.hpi_alleviating_factors ?? "",
-    hpiSeverity: severityOf(p.hpi_severity),
+    hpiSeverity: parseInt(String(p.hpi_severity ?? "0"), 10) || 0,
     chronicIllnesses: listOf(p.past_medical_history),
     priorSurgeries: p.past_surgical_history ?? "",
     pastHospitalizations: p.past_hospitalizations ?? "",
@@ -562,7 +556,7 @@ export function intakeToSoap(rec: IntakeRecord): string {
   lines.push("S — SUBJECTIVE");
   lines.push(`  CC: ${rec.chiefComplaint || "—"}`);
   lines.push(
-    `  HPI: Onset ${rec.hpiOnset || "—"}; Location ${rec.hpiLocation || "—"}; ${rec.hpiDuration || "—"}; Character ${rec.hpiCharacter.join("/") || "—"}; Severity ${rec.hpiSeverity == null ? "not recorded" : `${rec.hpiSeverity}/10`}. Worse with ${rec.hpiAggravating || "—"}; better with ${rec.hpiAlleviating || "—"}.`,
+    `  HPI: Onset ${rec.hpiOnset || "—"}; Location ${rec.hpiLocation || "—"}; ${rec.hpiDuration || "—"}; Character ${rec.hpiCharacter.join("/") || "—"}; Severity ${rec.hpiSeverity}/10. Worse with ${rec.hpiAggravating || "—"}; better with ${rec.hpiAlleviating || "—"}.`,
   );
   if (rec.narrative) lines.push(`  Narrative: ${rec.narrative}`);
   lines.push("");
@@ -570,13 +564,13 @@ export function intakeToSoap(rec: IntakeRecord): string {
   lines.push(
     `  Demographics: ${rec.firstName} ${rec.lastName}, ${rec.age}${(rec.sex || "?")[0]}, DOB ${rec.dob || "—"}.`,
   );
-  lines.push(`  PMH: ${rec.chronicIllnesses.join(", ") || "Not recorded"}.`);
+  lines.push(`  PMH: ${rec.chronicIllnesses.join(", ") || "None reported"}.`);
   lines.push(`  PSH: ${rec.priorSurgeries || "—"}.`);
   lines.push(
     `  Allergies: ${intakeDrugAllergies(rec) ?? "Not recorded"}${rec.envAllergies.length ? `; env: ${rec.envAllergies.join(", ")}` : ""}.`,
   );
   lines.push(
-    `  Current Meds: ${rec.currentMeds.map((m) => `${m.name} ${m.dose} ${m.freq}`).join("; ") || "Not recorded"}.`,
+    `  Current Meds: ${rec.currentMeds.map((m) => `${m.name} ${m.dose} ${m.freq}`).join("; ") || "None"}.`,
   );
   lines.push(
     `  Family Hx: ${[rec.familyConditions.join(", "), rec.familyNotes].filter(Boolean).join(". ") || "Not recorded"}.`,

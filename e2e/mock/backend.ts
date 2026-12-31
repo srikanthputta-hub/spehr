@@ -43,13 +43,6 @@ export class Backend {
     return this.held.get(new URL(url).pathname.split("/").pop() ?? "");
   }
 
-  private readonly broken = new Set<string>();
-
-  /** Answers every read of a table with an error from now on. */
-  fail(table: string): void {
-    this.broken.add(table);
-  }
-
   handle(req: MockRequest): MockReply {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return { status: 204, headers: HEADERS, body: "" };
@@ -70,7 +63,6 @@ export class Backend {
   }
 
   private rest(req: MockRequest, table: string, q: URLSearchParams, body: unknown): MockReply {
-    if (this.broken.has(table)) return json(500, { message: "database is down" });
     const rows = (this.tables[table] ??= []);
     const prefer = req.headers["prefer"] ?? "";
     const single = (req.headers["accept"] ?? "").includes("vnd.pgrst.object");
@@ -177,13 +169,6 @@ function test(row: Row, column: string, expr: string): boolean {
     const source = want.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*");
     return new RegExp(`^${source}$`, op === "ilike" ? "is" : "s").test(String(has));
   }
-  // JSON: every wanted object is part of some object in the column's list.
-  if (op === "cs" && want.startsWith("["))
-    return (JSON.parse(want) as Row[]).every((w) =>
-      (Array.isArray(has) ? (has as Row[]) : []).some((h) =>
-        Object.entries(w).every(([k, v]) => h[k] === v),
-      ),
-    );
   if (op === "cs" || op === "ov") {
     const items = splitList(want).map(unquote);
     const list = (has as unknown[]).map(String);

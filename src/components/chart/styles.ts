@@ -1,17 +1,17 @@
-/** Class names shared by the chart's own tables and panels. Colours are theme tokens, so light and dark both work. */
-export const widgetBox = "min-w-0 border border-line bg-surface text-ink";
+/** Class names shared by the chart's own tables and cards. Colours are theme tokens, so light and dark both work. */
+export const widgetBox = "min-w-0 rounded-md border border-border bg-card text-card-foreground";
+export const panelClass = widgetBox;
 export const thClass =
-  "h-7 px-2 text-left text-xs font-semibold text-ink-2 border-b border-line-strong bg-surface-3 whitespace-nowrap";
-export const tdClass = "h-7 px-2 py-0.5 text-sm text-ink border-b border-line";
-/** The row that names a group inside a table. */
-export const groupClass =
-  "h-6 border-b border-line bg-surface-2 px-2 text-left text-xs font-semibold text-ink-2";
+  "h-8 px-2 text-left text-[11px] font-semibold text-muted-foreground border-b border-border bg-muted whitespace-nowrap";
+export const tdClass = "px-2 py-1.5 text-[13px] text-foreground border-b border-border align-top";
 /** Status text pulled toward the ink colour: the plain tokens fall below 4.5:1 on a card. */
 export const criticalText =
   "text-[color-mix(in_oklab,var(--critical)_80%,var(--foreground))] font-bold";
 export const warningText =
   "text-[color-mix(in_oklab,var(--warning)_62%,var(--foreground))] font-semibold";
-export const linkButton = "cursor-pointer rounded-sm text-xs text-teal hover:underline";
-/** Lets an anchor stop below what is pinned: the banner, actions and tabs, or from 1024 px only the tabs. */
-export const anchorOffset =
-  "scroll-mt-[calc(var(--sim-strip-h)+9rem)] lg:scroll-mt-[calc(var(--sim-strip-h)+2.75rem)]";
+export const linkButton =
+  "rounded-sm text-[12px] font-semibold text-foreground underline underline-offset-2 hover:no-underline";
+export const smallButton =
+  "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12px] font-semibold text-foreground hover:bg-muted disabled:opacity-50";
+/** Lets an anchor stop below the pinned toolbar, banner and tabs. */
+export const anchorOffset = "scroll-mt-[calc(var(--sim-strip-h)+10.5rem)]";

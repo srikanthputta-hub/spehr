@@ -1,10 +1,12 @@
+import { Printer } from "lucide-react";
+import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/ui/button";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { formatDateTime } from "@/lib/format";
 import { allergyStatus } from "@/lib/allergies";
 import { codeStatus } from "@/lib/code-status";
 import { lastVitals } from "@/lib/vitals";
-import type { UnitData, UnitPatient } from "@/lib/worklist-data";
+import { patientName, type UnitData, type UnitPatient } from "@/lib/worklist-data";
 import {
   buildSbar,
   criticalDueAt,
@@ -14,10 +16,6 @@ import {
   type Sbar,
   type TaskRow,
 } from "@/lib/worklists";
-import { alertText } from "@/lib/order-basket";
-import { listName } from "@/lib/patient-name";
-import { cn } from "@/lib/utils";
-import { ListBar, ListTitle, Nothing, PatientLink, TD, TH, WorkTable } from "./parts";
 
 /** The handoff for one patient, from the same rows the other worklists show. */
 export function sbarFor(
@@ -51,7 +49,7 @@ export function sbarFor(
     alerts: [
       ...mine(unit.alerts)
         .filter((a) => a.status === "Pending Review")
-        .map((a) => alertText(a.family) || `${a.kind}: ${a.drug}`),
+        .map((a) => a.family || `${a.kind}: ${a.drug}`),
       ...mine(unit.rapid).map(
         (r) => `Rapid response: ${r.trigger_reason ?? "early warning score"}`,
       ),
@@ -94,61 +92,52 @@ export function ShiftHandoff({
   unitLabel: string;
   preparedBy: string;
 }) {
-  if (patients.length === 0) return <Nothing>No patient is admitted to {unitLabel}.</Nothing>;
+  if (patients.length === 0)
+    return <EmptyState description={`No patient is admitted to ${unitLabel}.`} />;
   return (
-    <>
-      <ListBar
-        right={
-          <Button
-            size="sm"
-            variant="outline"
-            className="print:hidden"
-            onClick={() => window.print()}
-          >
-            Print
-          </Button>
-        }
-      >
-        <ListTitle>Shift handoff: {unitLabel}</ListTitle>
-        {patients.length} patient{patients.length === 1 ? "" : "s"} · {formatDateTime(now)} ·{" "}
-        {preparedBy} · Written from the chart by fixed rules. Check each patient before you hand
-        over.
-      </ListBar>
-      <WorkTable
-        label="Shift handoff"
-        minWidth="min-w-[960px] print:min-w-0"
-        head={
-          <>
-            <th className={cn(TH, "w-[150px]")}>Patient</th>
-            {PARTS.map(([key, title]) => (
-              <th key={key} className={TH}>
-                {title}
-              </th>
-            ))}
-          </>
-        }
-      >
+    <div>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Shift handoff: {unitLabel}</h2>
+          <p className="text-xs text-muted-foreground">
+            {patients.length} patient{patients.length === 1 ? "" : "s"} · {formatDateTime(now)} ·{" "}
+            {preparedBy} · Written from the chart by rules. Check each patient before you hand over.
+          </p>
+        </div>
+        <Button size="sm" className="ml-auto print:hidden" onClick={() => window.print()}>
+          <Printer /> Print
+        </Button>
+      </div>
+      <div className="space-y-3">
         {patients.map((p) => {
           const sbar = sbarFor(p, unit, criticals, doses, tasks, now);
           return (
-            <tr key={p.mrn} className="break-inside-avoid">
-              <td className={cn(TD, "py-1 align-top")}>
-                <span className="block font-semibold">{p.room ?? "No bed"}</span>
-                <PatientLink mrn={p.mrn} name={listName(p, p.mrn)} />
-              </td>
-              {PARTS.map(([key]) => (
-                <td key={key} className={cn(TD, "py-1 align-top leading-[18px]")}>
-                  <ul>
-                    {sbar[key].map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
-                </td>
-              ))}
-            </tr>
+            <article
+              key={p.mrn}
+              className="break-inside-avoid rounded-lg border border-border bg-card p-4"
+            >
+              <h3 className="text-sm font-semibold text-foreground">
+                Room {p.room ?? "—"}: {patientName(p)}{" "}
+                <span className="font-normal text-muted-foreground">{p.mrn}</span>
+              </h3>
+              <dl className="mt-2 grid gap-x-6 gap-y-3 md:grid-cols-2 print:grid-cols-2">
+                {PARTS.map(([key, label]) => (
+                  <div key={key}>
+                    <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+                    <dd>
+                      <ul className="text-sm text-foreground">
+                        {sbar[key].map((line, i) => (
+                          <li key={i}>{line}</li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
           );
         })}
-      </WorkTable>
-    </>
+      </div>
+    </div>
   );
 }

@@ -41,9 +41,9 @@ export async function openChart(page: Page, mrn: string) {
   await expect(page.getByRole("region", { name: "Patient banner" })).toBeVisible();
 }
 
-/** Some names are both a chart tab and an action, so actions are looked up in their own toolbar. */
+/** The chart's toolbar comes before its tabs, and some names are in both. */
 export const chartTool = (page: Page, name: string) =>
-  page.getByRole("toolbar", { name: "Chart actions" }).getByRole("button", { name, exact: true });
+  page.getByRole("button", { name, exact: true }).first();
 
 /** The order set suggested for the stroke patient, from her chart. */
 export async function openStrokeSet(page: Page) {
@@ -59,17 +59,17 @@ export async function openStrokeSet(page: Page) {
 export const railLink = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
 
-/** The role is chosen under the signed-in name, the facility in its own menu beside the product name. */
-export async function chooseInBar(page: Page, menu: "role" | "facility", name: RegExp) {
-  await page.getByRole("button", { name: new RegExp(`Change ${menu}`) }).click();
+/** Facility and role are both chosen in the menu under the signed-in name. */
+export async function chooseInUserMenu(page: Page, name: RegExp) {
+  await page.getByRole("button", { name: /Change facility or role/ }).click();
   await page.getByRole("menuitemradio", { name }).click();
 }
 
 export async function openBooking(page: Page) {
   await open(page, "/admissions-board");
   await railLink(page, "Scheduling").click();
-  await page.getByRole("button", { name: /Book appointment/ }).click();
-  return page.getByRole("dialog", { name: /Book appointment/ });
+  await page.getByRole("button", { name: /Book Appointment/ }).click();
+  return page.getByRole("dialog", { name: /Book Appointment/ });
 }
 
 /** The page itself must not scroll sideways; a table inside it may. */

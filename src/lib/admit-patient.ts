@@ -5,6 +5,7 @@ import {
   claimRequestedBed,
   releaseBedForAdmission,
 } from "@/hooks/useAIAutomation";
+import { saveAudit, type NlpResult } from "@/lib/nlp-engine";
 import {
   intakeDrugAllergies,
   intakeToSoap,
@@ -34,6 +35,7 @@ export interface AdmitInput {
   code_status: CodeStatus;
   diagnosis: string;
   mrn?: string;
+  nlp?: NlpResult;
   intake?: IntakeRecord;
 }
 
@@ -68,7 +70,7 @@ export function safeDob(rawDob: string | null | undefined, age: number, seed = "
 
 /**
  * Shared admission writer used by the Nurse and Admissions/Reception boards.
- * Performs the patient INSERT, intake/SOAP persistence,
+ * Performs the patient INSERT, NLP audit save, intake/SOAP persistence,
  * Auto-Doc seed, and verifies a bed was claimed. Pure data side effects —
  * UI/toast handling lives in the caller.
  */
@@ -176,6 +178,18 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
     // a failed insert never leaks a bed that's Occupied with no patient.
     await releaseBedForAdmission(mrn).catch(() => {});
     return { ok: false, error: error.message };
+  }
+
+  if (input.nlp) {
+    try {
+      saveAudit(input.nlp, {
+        mrn: data.mrn,
+        patient_name: `${data.first_name} ${data.last_name}`,
+        facility_name: data.facility_name,
+      });
+    } catch (e) {
+      console.warn("[admit] saveAudit failed", e);
+    }
   }
 
   if (input.intake) {

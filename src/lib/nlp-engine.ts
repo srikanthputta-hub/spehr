@@ -52,6 +52,14 @@ export type NlpResult = {
   dosingHazards: Array<{ token: string; reason: string }>; // 5.0 mg / .5 mg etc.
 };
 
+export type NlpAudit = NlpResult & {
+  id: string;
+  created_at: string;
+  mrn?: string | null;
+  patient_name?: string | null;
+  facility_name?: string | null;
+};
+
 const STOP = new Set([
   "the",
   "a",
@@ -364,4 +372,47 @@ export function analyzeNarrative(narrative: string, dict: DictRow[]): NlpResult 
     expansions,
     dosingHazards,
   };
+}
+
+/* ------------------------------------------------------------ */
+/* Audit persistence — localStorage so audits survive reloads.   */
+/* ------------------------------------------------------------ */
+const AUDIT_KEY = "spehr.nlp_audits.v1";
+const MAX_AUDITS = 200;
+
+export function loadAudits(): NlpAudit[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(AUDIT_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? (arr as NlpAudit[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAudit(
+  result: NlpResult,
+  meta: { mrn?: string | null; patient_name?: string | null; facility_name?: string | null } = {},
+): NlpAudit {
+  const audit: NlpAudit = {
+    ...result,
+    id: `nlp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    created_at: new Date().toISOString(),
+    ...meta,
+  };
+  if (typeof window !== "undefined") {
+    const all = loadAudits();
+    all.unshift(audit);
+    window.localStorage.setItem(AUDIT_KEY, JSON.stringify(all.slice(0, MAX_AUDITS)));
+    window.dispatchEvent(new CustomEvent("spehr:nlp-audit"));
+  }
+  return audit;
+}
+
+export function clearAudits() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(AUDIT_KEY);
+  window.dispatchEvent(new CustomEvent("spehr:nlp-audit"));
 }

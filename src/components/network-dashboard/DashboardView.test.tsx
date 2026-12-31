@@ -24,6 +24,8 @@ const view = (filters: Partial<Filters> = {}, props: Partial<ViewProps> = {}): R
     orders={{ data: fixtureOrders }}
     revenue={{ data: fixtureRevenue }}
     terms={{ data: fixtureTerminology }}
+    theme="light"
+    onTheme={noop}
     {...props}
   />
 );
@@ -59,7 +61,7 @@ describe("Executive overview", () => {
       "When patients arrive",
       "Facility scorecard",
     ])
-      expect(out).toContain(`<h2 class="text-sm font-semibold">${t}</h2>`);
+      expect(out).toContain(`<h2 class="text-[13.5px] font-semibold leading-snug">${t}</h2>`);
     for (const t of ["Bed occupancy", "Census by facility", "When patients arrive"])
       expect(charts()).toContain(`${t}, as a table`);
     expect(out).toContain("Census by facility, as a table");
@@ -99,7 +101,7 @@ describe("Capacity and flow", () => {
       "Patient records retired per day",
     ])
       expect(visual).toContain(`aria-label="${t}"`);
-    expect(visual).toContain("City General Infirmary 19 of 20 occupied, 0 free, 1 in turnover");
+    expect(visual).toContain("City General Infirmary: 19 occupied, 1 in turnover, 0 free");
     expect(visual).toContain("Cardiology and cardiac surgery");
   });
 });
@@ -163,7 +165,7 @@ describe("Quality and safety", () => {
       cohorts: [],
     };
     const e = html(view({ page: "quality" }, { quality: { data: empty } }));
-    expect(e).toContain("One is raised when a rule matches");
+    expect(e).toContain("The safety alerts engine writes one when a rule matches");
     expect(e).toContain("no lab result recorded yet");
     expect(e).not.toMatch(/NaN|Infinity|undefined/);
   });
@@ -177,7 +179,7 @@ describe("Orders and results", () => {
     expect(kpi(out, "Imaging orders")).toContain("167");
     expect(kpi(out, "Medication, order to given")).toContain("2.0 min");
     expect(kpi(out, "Critical results")).toContain("10 5% of lab results");
-    expect(charts({ page: "orders" })).toContain("City General 6 critical of 38 results");
+    expect(charts({ page: "orders" })).toContain("City General Infirmary, 38 results, 6 critical");
     for (const t of ["Imaging by modality", "Most ordered labs", "Most ordered medications"])
       expect(out).toContain(`aria-label="${t}"`);
   });
@@ -202,7 +204,7 @@ describe("Orders and results", () => {
     expect(e).toContain("Top 10, all others together as Other.");
     expect(e).toMatch(/<th scope="row"[^>]*>Other<\/th><td[^>]*>29<\/td>/); // 20 and Drug 11
     expect(e).toContain("No known flag");
-    expect(e).toContain("City General 0 critical of 4 results");
+    expect(e).toContain("City General Infirmary, 4 results");
     const all = html(view({ page: "orders" }, { orders }));
     expect(all).toContain("Drug 11");
     expect(all).toMatch(/No known <span[^>]*>flag/);
@@ -219,7 +221,7 @@ describe("Orders and results", () => {
         },
       ),
     );
-    expect(e).toContain("Results appear when the simulated lab reports an order");
+    expect(e).toContain("Results appear when the lab simulator reports an order");
     expect(e).not.toMatch(/NaN|Infinity|undefined/);
   });
 });
@@ -237,8 +239,8 @@ describe("Revenue cycle", () => {
     expect(visual).toMatch(
       /<th scope="row"[^>]*>Total<\/th><td[^>]*>\$331\.0K<\/td><td[^>]*>100%<\/td>/,
     );
-    expect(visual).toContain("Kaiser Permanente $61.9K billed. Filter the page");
-    expect(visual).toContain("Neurosurgery $1,586 average invoice");
+    expect(visual).toContain("Kaiser Permanente, $61.9K billed. Filter the page");
+    expect(visual).toContain("Neurosurgery, $1,586 average invoice");
   });
   it("takes the automatic share from the window of the payments", () => {
     const paid = fixtureRevenue.paid.map((p) => ({ ...p, n6: 10, auto6: 5 }));
@@ -339,7 +341,7 @@ describe("Facility compare", () => {
     const out = html(view({ page: "compare", fac: ["city"] }));
     expect(out).toContain("City General Infirmary against the network");
     expect(charts({ page: "compare", fac: ["city"] })).toContain(
-      "City General: 95% occupied, 58% past target. Compare it",
+      "City General Infirmary: 95% occupied, 58% past target. Compare it",
     );
     expect(out).toContain("Facility average");
     expect(out).toContain("Alerts, since 20:10 UTC");

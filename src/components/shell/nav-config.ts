@@ -296,9 +296,6 @@ export const ROLES: RoleConfig[] = [
 const BY_ID = new Map([...MODULES, OFFICE_MODULE].map((m) => [m.id, m]));
 
 export const moduleById = (id: string): NavModule | undefined => BY_ID.get(id);
-/** The address parameters that open a module on its own tab. */
-export const moduleSearch = (m: NavModule) => (m.tab ? { tab: m.tab } : {});
-
 export const roleConfig = (role: ShellRole): RoleConfig => ROLES.find((r) => r.role === role)!;
 
 /**

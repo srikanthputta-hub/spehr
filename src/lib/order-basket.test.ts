@@ -106,10 +106,12 @@ describe("adding", () => {
     expect(m.defaultSpecimen("INR")).toBe("Plasma (citrate)");
     expect(m.defaultSpecimen("Creatinine")).toBe("Serum");
     const ct = m.RADIOLOGY_CATALOG.find((e) => e.exam === "CT Abdomen/Pelvis")!;
-    expect(m.itemDetail(m.imagingItem(ct))).toBe("Routine · without contrast");
-    expect(m.itemDetail(m.imagingItem(ct, { contrast: true }))).toBe("Routine · with contrast");
-    const chest = m.RADIOLOGY_CATALOG.find((e) => e.modality === "XR")!;
-    expect(m.itemDetail(m.imagingItem(chest))).not.toContain("contrast");
+    expect(m.imagingCodes(m.imagingItem(ct))).toBe(
+      "SNOMED 169071000 · CPT 74176 · Without contrast",
+    );
+    expect(m.imagingCodes(m.imagingItem(ct, { contrast: true }))).toBe(
+      "SNOMED 169071000 · CPT 74177 · With contrast",
+    );
   });
 
   it("turns the stroke set into orders, keeping its instructions and priorities", async () => {

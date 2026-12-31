@@ -83,8 +83,6 @@ export interface DataTableProps<T> {
   pageSize?: number;
   /** Runs on a click on the row or Enter while it has focus. */
   onRowActivate?: (row: T) => void;
-  /** The row whose details are open beside the table. */
-  selectedKey?: string | null;
   /** A red or amber stripe at the start of the row. It must repeat what the row also says in words. */
   severity?: (row: T) => "critical" | "warning" | "none";
   /** A full-width row under this one, e.g. an edit form. */
@@ -161,10 +159,9 @@ export function DataTable<T>({
   toolbar,
   csvName,
   initialSort = null,
-  defaultDensity = "compact",
+  defaultDensity = "comfortable",
   pageSize,
   onRowActivate,
-  selectedKey,
   severity,
   renderDetail,
   className,
@@ -270,14 +267,14 @@ export function DataTable<T>({
     );
   };
 
-  const cellPad = density === "compact" ? "h-7 px-2 py-0.5" : "h-8 px-2 py-1.5";
+  const cellPad = density === "compact" ? "px-3 py-1" : "px-3 py-2.5";
   const showSkeleton = loading && rows.length === 0 && !error;
   const showEmpty = !showSkeleton && !error && visible.length === 0;
   const hiddenCount = columns.length - shown.length;
 
   return (
     <div className={cn("min-w-0", className)} data-testid={`table-${id}`}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-2 py-1 print:hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5 print:hidden">
         {toolbar}
         {filter && (
           <Input
@@ -289,7 +286,7 @@ export function DataTable<T>({
             }}
             placeholder={filter}
             aria-label={`Filter ${label}`}
-            className="h-7 w-full text-xs sm:w-64"
+            className="h-8 w-full text-xs sm:w-64"
           />
         )}
         <span role="status" className="text-xs tabular-nums text-ink-3">
@@ -377,7 +374,7 @@ export function DataTable<T>({
           ref={tableRef}
           aria-label={label}
           aria-busy={loading}
-          className="w-full border-separate border-spacing-0 text-left text-sm tabular-nums text-ink-2"
+          className="w-full border-separate border-spacing-0 text-left text-[13px] tabular-nums text-ink-2"
           style={
             resized
               ? {
@@ -409,7 +406,7 @@ export function DataTable<T>({
                     }
                     style={resized ? { width: prefs.widths[c.id] ?? 120 } : undefined}
                     className={cn(
-                      "group/th sticky top-0 z-10 whitespace-nowrap border-b border-line-strong bg-surface-3 px-2 py-1 text-xs font-semibold text-ink-2",
+                      "group/th sticky top-0 z-10 whitespace-nowrap border-b border-line-strong bg-surface-3 px-3 py-2 text-xs font-semibold text-ink-2",
                       c.align === "right" && "text-right",
                       resized && "overflow-hidden text-ellipsis",
                     )}
@@ -472,7 +469,7 @@ export function DataTable<T>({
                 </td>
               </tr>
             )}
-            {visible.map((row) => {
+            {visible.map((row, i) => {
               const key = rowKey(row);
               const detail = renderDetail?.(row);
               const stripe = severity?.(row) ?? "none";
@@ -481,7 +478,6 @@ export function DataTable<T>({
                   <tr
                     data-row="true"
                     tabIndex={key === tabStop ? 0 : -1}
-                    aria-current={selectedKey === key || undefined}
                     onFocus={() => setActiveKey(key)}
                     onKeyDown={(e) => onRowKeyDown(e, row)}
                     onClick={
@@ -492,7 +488,7 @@ export function DataTable<T>({
                     }
                     className={cn(
                       "hover:bg-teal-soft",
-                      selectedKey === key ? "bg-teal-soft" : "bg-surface",
+                      i % 2 === 1 ? "bg-surface-2" : "bg-surface",
                       onRowActivate && "cursor-pointer",
                     )}
                   >

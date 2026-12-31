@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { EmptyState } from "@/components/common/EmptyState";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { InlineError } from "@/components/common/InlineError";
 import {
   buildUsageEvents,
   whereUsed,
@@ -10,75 +9,23 @@ import {
   type UsageKind,
   type UsageSetRow,
 } from "@/lib/value-set-usage-history";
-import { formatCellTime, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 
 const KIND_LABEL: Record<UsageKind, string> = {
   used: "Used",
   bound: "Bound",
   lifecycle: "Library",
 };
+const KIND_TONE: Record<UsageKind, string> = {
+  used: "border-emerald-300 bg-emerald-50 text-emerald-800",
+  bound: "border-sky-300 bg-sky-50 text-sky-800",
+  lifecycle: "border-slate-300 bg-slate-50 text-slate-700",
+};
 
-/** How many safety alerts are searched for the value sets they name. */
-const ALERT_LIMIT = 500;
-const headCls = "border-b border-line bg-surface-3 px-3 py-1 text-sm font-semibold text-ink";
-
-const PLACE_COLUMNS: DataTableColumn<ReturnType<typeof whereUsed>[number]>[] = [
-  {
-    id: "set",
-    header: "Value set",
-    value: (r) => r.setName,
-    className: "font-semibold text-ink",
-    hideable: false,
-  },
-  {
-    id: "read",
-    header: "Read by, and for what",
-    value: (r) => r.consumers.map((c) => `${c.where}: ${c.how}`).join("; "),
-    cell: (r) =>
-      r.consumers.length === 0 ? (
-        <span className="text-ink-3">Not read by anything yet</span>
-      ) : (
-        <ul>
-          {r.consumers.map((c) => (
-            <li key={`${c.where}|${c.how}`} className="break-words">
-              {c.where} <span className="text-ink-3">{c.how}</span>
-            </li>
-          ))}
-        </ul>
-      ),
-  },
-  { id: "times", header: "Times used", value: (r) => r.runtimeUses, align: "right" },
-  {
-    id: "last",
-    header: "Last used",
-    value: (r) => r.lastUsed,
-    text: (r) => (r.lastUsed ? formatDateTime(r.lastUsed) : "Never"),
-    cell: (r) => (r.lastUsed ? formatCellTime(r.lastUsed) : "Never"),
-    className: "whitespace-nowrap",
-  },
-];
-
-const LOG_COLUMNS: DataTableColumn<ReturnType<typeof buildUsageEvents>[number]>[] = [
-  {
-    id: "time",
-    header: "Time",
-    value: (e) => e.at,
-    text: (e) => formatDateTime(e.at),
-    cell: (e) => formatCellTime(e.at),
-    className: "whitespace-nowrap",
-    hideable: false,
-  },
-  { id: "kind", header: "Kind", value: (e) => KIND_LABEL[e.kind], className: "whitespace-nowrap" },
-  {
-    id: "set",
-    header: "Value set",
-    value: (e) => e.setName,
-    className: "font-semibold text-ink",
-  },
-  { id: "where", header: "Where", value: (e) => e.where },
-  { id: "how", header: "How", value: (e) => e.how },
-  { id: "mrn", header: "MRN", value: (e) => e.mrn, className: "whitespace-nowrap" },
-];
+function when(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : formatDateTime(d);
+}
 
 /**
  * Usage History: a log of where and how the value sets are used in SPEHR, and a table of every place each set is read.
@@ -92,6 +39,7 @@ export function UsageHistoryPanel() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<Set<UsageKind>>(new Set(["used", "bound", "lifecycle"]));
 
   useEffect(() => {
@@ -115,7 +63,7 @@ export function UsageHistoryPanel() {
           .select("id, created_at, mrn, kind, rule_id, family")
           .ilike("family", "%Value Sets:%")
           .order("created_at", { ascending: false })
-          .limit(ALERT_LIMIT),
+          .limit(500),
       ]);
       if (cancelled) return;
       const failure = sets.error ?? deps.error ?? alerts.error;
@@ -148,11 +96,26 @@ export function UsageHistoryPanel() {
     () => (data ? whereUsed({ sets: data.sets, events, deps: data.deps }) : []),
     [data, events],
   );
-  const shown = events.filter((e) => kinds.has(e.kind));
-  const retry = () => {
-    setError(null);
-    setNonce((n) => n + 1);
-  };
+  const q = query.trim().toLowerCase();
+  const shown = events.filter(
+    (e) =>
+      kinds.has(e.kind) &&
+      (!q || `${e.setName} ${e.where} ${e.how} ${e.mrn ?? ""}`.toLowerCase().includes(q)),
+  );
+
+  if (error)
+    return (
+      <div data-testid="usage-history-error">
+        <InlineError
+          message={`Could not load usage history: ${error}`}
+          onRetry={() => {
+            setError(null);
+            setNonce((n) => n + 1);
+          }}
+        />
+      </div>
+    );
+  if (!data) return <p className="text-sm text-slate-500">Loading usage history…</p>;
 
   const toggle = (k: UsageKind) =>
     setKinds((s) => {
@@ -162,63 +125,106 @@ export function UsageHistoryPanel() {
       return n;
     });
 
-  const problem = error && `Could not load usage history: ${error}`;
   return (
-    <div data-testid="usage-history">
-      <section aria-labelledby="where-used-heading">
-        <h3 id="where-used-heading" className={headCls}>
+    <div className="space-y-6" data-testid="usage-history">
+      <section className="space-y-2" aria-labelledby="where-used-heading">
+        <h3 id="where-used-heading" className="text-base font-semibold text-navy-ink">
           Where each value set is used{" "}
-          {data && <span className="font-normal text-ink-2">({places.length} published)</span>}
+          <span className="text-sm font-normal text-slate-500">({places.length} published)</span>
         </h3>
-        <DataTable
-          id="value-set-places"
-          label="Where each value set is used"
-          columns={PLACE_COLUMNS}
-          rows={places}
-          rowKey={(r) => r.setName}
-          loading={!data}
-          error={problem}
-          onRetry={retry}
-          filter="Find value set or place"
-          csvName="value-set-places"
-          scrollClassName="max-h-[45vh]"
-          empty={<EmptyState className="border-0" description="No value set is published." />}
-        />
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className="px-3 py-2 font-semibold">Value set</th>
+                <th className="px-3 py-2 font-semibold">Read by (where, and for what)</th>
+                <th className="px-3 py-2 font-semibold">Times used</th>
+                <th className="px-3 py-2 font-semibold">Last used</th>
+              </tr>
+            </thead>
+            <tbody>
+              {places.map((r) => (
+                <tr key={r.setName} className="border-t border-slate-100 align-top">
+                  <td className="px-3 py-1.5 font-medium text-slate-800">{r.setName}</td>
+                  <td className="px-3 py-1.5">
+                    {r.consumers.length === 0 ? (
+                      <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+                        Not read by anything yet
+                      </span>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {r.consumers.map((c) => (
+                          <li key={`${c.where}|${c.how}`} className="break-words text-slate-700">
+                            {c.where} <span className="text-slate-500">— {c.how}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5 font-mono text-slate-700">{r.runtimeUses}</td>
+                  <td className="px-3 py-1.5 text-slate-600">
+                    {r.lastUsed ? when(r.lastUsed) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
-      <section aria-labelledby="usage-log-heading">
-        <h3 id="usage-log-heading" className={headCls}>
-          Usage log
+
+      <section className="space-y-2" aria-labelledby="usage-log-heading">
+        <h3 id="usage-log-heading" className="text-base font-semibold text-navy-ink">
+          Usage log{" "}
+          <span className="text-sm font-normal text-slate-500">
+            ({shown.length} of {events.length})
+          </span>
         </h3>
-        <DataTable
-          id="value-set-log"
-          label="Usage log"
-          columns={LOG_COLUMNS}
-          rows={shown}
-          rowKey={(e) => e.id}
-          loading={!data}
-          error={problem}
-          onRetry={retry}
-          filter="Find value set, place or patient"
-          csvName="value-set-usage-log"
-          pageSize={100}
-          scrollClassName="max-h-none"
-          toolbar={(Object.keys(KIND_LABEL) as UsageKind[]).map((k) => (
-            <label key={k} className="flex items-center gap-1 text-xs text-ink-2">
-              <input
-                type="checkbox"
-                className="accent-teal"
-                checked={kinds.has(k)}
-                onChange={() => toggle(k)}
-              />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="w-full max-w-xs rounded-md border border-slate-300 px-2 py-1 text-sm"
+            placeholder="Filter by value set, place or patient"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Filter the usage log"
+            data-testid="usage-filter"
+          />
+          {(Object.keys(KIND_LABEL) as UsageKind[]).map((k) => (
+            <label key={k} className="flex items-center gap-1 text-xs text-slate-700">
+              <input type="checkbox" checked={kinds.has(k)} onChange={() => toggle(k)} />
               {KIND_LABEL[k]}
             </label>
           ))}
-          empty={<EmptyState className="border-0" description="No use has been recorded." />}
-        />
-        {data?.alerts.length === ALERT_LIMIT && (
-          <p className="px-3 py-1 text-xs text-ink-3">
-            Uses by safety alerts are read from the newest {ALERT_LIMIT} alerts only.
-          </p>
+        </div>
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          {shown.length === 0 && (
+            <li className="px-3 py-3 text-sm italic text-slate-500">Nothing matches.</li>
+          )}
+          {shown.slice(0, 300).map((e) => (
+            <li
+              key={e.id}
+              className="flex flex-wrap items-start gap-x-3 gap-y-0.5 px-3 py-2 text-[12px]"
+              data-testid="usage-event"
+              data-kind={e.kind}
+            >
+              <span className="w-36 shrink-0 font-mono text-[11px] text-slate-500">
+                {when(e.at)}
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${KIND_TONE[e.kind]}`}
+              >
+                {KIND_LABEL[e.kind]}
+              </span>
+              <span className="min-w-[12rem] flex-1 break-words">
+                <strong className="text-slate-900">{e.setName}</strong>
+                <span className="text-slate-600"> · {e.where}</span>
+                <span className="block text-slate-700">{e.how}</span>
+                {e.mrn && <span className="font-mono text-[11px] text-slate-500">{e.mrn}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {shown.length > 300 && (
+          <p className="text-xs text-slate-500">Showing the newest 300 entries.</p>
         )}
       </section>
     </div>

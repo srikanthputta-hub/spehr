@@ -109,13 +109,14 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
       money(deptBilled.get(b.key) ?? 0),
     ]),
   };
-  const billEmpty = "No charge line in this selection. They are written at discharge.";
+  const billEmpty =
+    "No charge line in this selection. The billing worker writes them at discharge.";
   const deptEmpty =
     "No department has 5 invoices in this selection. Widen the time window or clear a filter.";
 
   if (f.view === "visuals")
     return (
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-3">
         <ChartCard
           title="Billed by hour"
           sub="By hour of discharge, stacked by facility. Times in UTC."
@@ -218,7 +219,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
     }),
   };
   return (
-    <div className="grid grid-cols-12 gap-2">
+    <div className="grid grid-cols-12 gap-3">
       <KpiGroup>
         <KpiCard
           label={`Billed, ${last}`}
@@ -269,7 +270,7 @@ function RevenueBody({ r, now, flow, filters: f, dispatch }: PageProps & { r: Re
           value={r.median_hours_to_pay === null ? "n/a" : r.median_hours_to_pay.toFixed(1)}
           unit={r.median_hours_to_pay === null ? undefined : "hours"}
           tag="Network only"
-          note="24h median, simulated payment"
+          note="24h median, auto-pay rule"
         />
       </KpiGroup>
 

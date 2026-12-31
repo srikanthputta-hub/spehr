@@ -12,12 +12,10 @@ import {
   type Crumb,
   type NavModule,
   type RoleConfig,
-  moduleSearch,
 } from "./nav-config";
 import { signInForPath, signInFromStored, signInOf, type SignIn, type SignInId } from "./sign-in";
-import { addOpenChart, closeAllCharts, openChartsStore } from "./open-charts";
+import { hitName } from "./palette-search";
 import { recentPatientsStore, rememberAction, rememberPatient } from "./recents";
-import { listName } from "@/lib/patient-name";
 import { useLocalStore } from "./local-store";
 
 const ROLE_KEY = "spehr.activeRole";
@@ -25,8 +23,6 @@ const ROLE_KEY = "spehr.activeRole";
 interface ShellContextValue {
   /** The person signed in: their role and home page. */
   signIn: SignIn;
-  /** The page to go back to from a chart: the open one, or the one the chart was opened from. */
-  page: NavModule;
   role: RoleConfig;
   staffName: string;
   own: NavModule[];
@@ -52,8 +48,7 @@ export function useShell(): ShellContextValue {
   return ctx;
 }
 
-/** The pages above the open one; none outside the shell (a chart in a frame, a test). */
-export const useCrumbs = (): Crumb[] => useContext(ShellContext)?.crumbs ?? [];
+const moduleSearch = (m: NavModule) => (m.tab ? { tab: m.tab } : {});
 
 /** Link props of a module. Several modules share a route, so only an exact match of the search params is current. */
 export const moduleLink = (m: NavModule) => ({
@@ -110,14 +105,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       .maybeSingle()
       .then(({ data }) => {
         if (cancelled || !data) return;
-        const patient = {
+        rememberPatient({
           mrn: data.mrn,
-          name: listName(data),
+          name: hitName(data),
           dob: data.dob ?? null,
           facility: data.facility_name ?? null,
-        };
-        rememberPatient(patient);
-        openChartsStore.set((l) => addOpenChart(l, patient));
+        });
       });
     return () => {
       cancelled = true;
@@ -141,7 +134,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   );
   const switchRole = useCallback(
     (next: SignInId) => {
-      closeAllCharts();
       if (next === "EHR") {
         try {
           window.localStorage.setItem(ROLE_KEY, next);
@@ -157,7 +149,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     [openModule, setActiveRole],
   );
   const signOut = useCallback(() => {
-    closeAllCharts();
     void supabase.auth
       .signOut()
       .catch(() => {})
@@ -168,7 +159,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ShellContextValue>(
     () => ({
       signIn,
-      page: active ?? from ?? signIn.home,
       role,
       staffName: STAFF_BY_FACILITY[facility][signIn.staff].name,
       ...railModules(role.role, active),

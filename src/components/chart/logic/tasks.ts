@@ -1,7 +1,6 @@
 /** Open work for one patient, from what is already in the chart. Pure. */
 import { criticalDueAt, firstDoseDue, orderStage, type CriticalResult } from "@/lib/worklists";
 import { dosesFor, medName, nextDue, orderState, statusText } from "./mar";
-import { testStatus } from "./orders";
 import type { AlertRow, GivenDoseRow, LabRow, MedOrderRow, RadRow } from "../types";
 
 export interface ChartTask {
@@ -14,12 +13,6 @@ export interface ChartTask {
   /** The section that deals with it. */
   anchor: string;
 }
-
-/** A stored result usually starts with its test's name, which is then not said twice. */
-const resultLine = (r: CriticalResult) => {
-  const [name, text] = [r.test_name ?? "", r.result_text ?? ""];
-  return text.toLowerCase().startsWith(name.toLowerCase()) ? text : `${name} ${text}`.trim();
-};
 
 /** Doses calculated to fall due within this time are listed. */
 export const LOOK_AHEAD_MS = 4 * 3_600_000;
@@ -40,7 +33,7 @@ export function buildTasks(input: {
   const ctx = { repeats: input.repeats, alerts: input.alerts, stop: null };
   const out: ChartTask[] = input.criticals.map((r) => ({
     id: `critical-${r.result_id}`,
-    title: `Acknowledge critical result: ${resultLine(r)}`,
+    title: `Acknowledge critical result: ${[r.test_name, r.result_text].filter(Boolean).join(" ")}`,
     detail: "Read it back on the Worklists page",
     due: criticalDueAt(r),
     urgent: true,
@@ -99,7 +92,7 @@ export function buildTasks(input: {
       out.push({
         id: `lab-${l.id}`,
         title: `Result pending: ${l.test_type ?? "laboratory test"}`,
-        detail: testStatus(l.status),
+        detail: l.status ?? "Ordered",
         due: null,
         urgent: false,
         anchor: "order-list",
@@ -109,7 +102,7 @@ export function buildTasks(input: {
       out.push({
         id: `rad-${i.id}`,
         title: `Report pending: ${i.exam_type ?? "imaging"}`,
-        detail: testStatus(i.status),
+        detail: i.status ?? "Ordered",
         due: null,
         urgent: false,
         anchor: "imaging",

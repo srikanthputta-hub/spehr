@@ -1,4 +1,3 @@
-import { buttonVariants } from "@/components/ui/button";
 import { FACILITY_KEYS, type FacilityKey } from "@/lib/network-dashboard-search";
 import { facilitySpecialty, SPECIALTY_SHORT } from "@/lib/facility-specialties";
 
@@ -38,4 +37,5 @@ export const OTHER = "Other";
 export const UNSPECIFIED_DX = "R69";
 
 /** Buttons beside the page title and in the views menu. */
-export const toolbarButton = buttonVariants({ variant: "outline", size: "sm" });
+export const toolbarButton =
+  "inline-flex h-8 flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover";

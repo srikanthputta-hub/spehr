@@ -88,7 +88,7 @@ export function Heatmap({
         </div>
       ))}
       {has("foot") && (
-        <div className="mt-1 grid gap-0.5 text-xs text-nd-ink-2" style={grid} aria-hidden>
+        <div className="mt-1 grid gap-0.5 text-[11px] text-nd-ink-2" style={grid} aria-hidden>
           <span />
           {columns.map((c) => (
             <span key={c.key} className="relative h-4">
