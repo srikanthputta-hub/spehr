@@ -690,9 +690,14 @@ export async function reconcileOrphanedBeds(facility: string): Promise<void> {
   );
   if (occupied.length === 0) return;
   const mrns = Array.from(new Set(occupied.map((b) => b.current_patient_mrn as string)));
-  const { data: active } = await supabase.from("patients").select("mrn, status").in("mrn", mrns);
+  const { data: active, error } = await supabase
+    .from("patients")
+    .select("mrn, status")
+    .in("mrn", mrns);
+  // A failed read says nothing about who is in the beds, so none is released.
+  if (error || !active) return;
   const activeSet = new Set(
-    (active ?? []).filter((p) => (p.status ?? "").toLowerCase() === "admitted").map((p) => p.mrn),
+    active.filter((p) => (p.status ?? "").toLowerCase() === "admitted").map((p) => p.mrn),
   );
   const orphanIds = occupied
     .filter((b) => !activeSet.has(b.current_patient_mrn ?? ""))

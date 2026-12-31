@@ -125,8 +125,8 @@ export function PrintSummary({ onClose }: { onClose: () => void }) {
       <article className="rounded-md border border-slate-300 bg-white p-4 sm:p-6 text-slate-900 print:border-0 print:p-0">
         <h1 className="text-[16px] font-bold">Chart summary</h1>
         <p className="text-[12px] print:text-[11px]">
-          {[p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient"} · MRN {p.mrn}{" "}
-          · DOB {formatDate(p.dob)} · {sentence(p.gender) || "Sex not recorded"} · Printed{" "}
+          {[p.first_name, p.last_name].filter(Boolean).join(" ") || "Unknown patient"} · {p.mrn} ·
+          DOB {formatDate(p.dob)} · {sentence(p.gender) || "Sex not recorded"} · Printed{" "}
           {formatDateTime(Date.now())}
         </p>
         <p className="mt-1 text-[12px] print:text-[11px]">

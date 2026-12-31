@@ -600,7 +600,9 @@ export function buildSbar(p: SbarInput): Sbar {
       p.criticals.length
         ? `Critical results not acknowledged: ${p.criticals.map((c) => c.text).join("; ")}`
         : "No unacknowledged critical results",
-      p.alerts.length ? `Active alerts: ${p.alerts.join("; ")}` : "No active alerts",
+      p.alerts.length
+        ? `Active alerts: ${p.alerts.join("; ")}`
+        : "No medication alert or rapid response open",
       p.pendingResults.length
         ? `Pending results (${p.pendingResults.length}): ${p.pendingResults.join(", ")}`
         : "No pending results",
