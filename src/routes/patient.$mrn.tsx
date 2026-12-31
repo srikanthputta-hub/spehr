@@ -19,6 +19,7 @@ import { useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { supabase } from "@/integrations/supabase/client";
 import { presentingComplaint } from "@/lib/clinical-scenarios";
 import { titleHead } from "@/lib/page-title";
+import { readFailureReason } from "@/lib/read-error";
 import { ChartProvider, useChart } from "@/components/chart/chart-context";
 import { ChartSidebar } from "@/components/chart/ChartSidebar";
 import { ChartTabBar } from "@/components/chart/ChartTabBar";
@@ -58,7 +59,7 @@ function PatientChart() {
         .eq("mrn", mrn)
         .maybeSingle();
       if (cancelled) return;
-      if (error) setError(error.message);
+      if (error) setError(readFailureReason(error));
       else setPatient(data as PatientRecord | null);
       setLoading(false);
     })();

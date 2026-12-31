@@ -69,7 +69,7 @@ const detail = (o: ChartOrder) =>
 
 /** Orders not finished yet, each of which can be modified or discontinued with a reason. */
 export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; clinician: string }) {
-  const { chart, chartError } = useBasket(patient.mrn);
+  const { chart } = useBasket(patient.mrn);
   const [open, setOpen] = useState<{ id: string; action: "modify" | "discontinue" } | null>(null);
   const [loading, setLoading] = useState(false);
   const refresh = async () => {
@@ -99,11 +99,6 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
           Refresh
         </button>
       </div>
-      {chartError && (
-        <p role="alert" className="text-[12px] text-red-800">
-          {chartError}
-        </p>
-      )}
       {chart && orders.length === 0 && (
         <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
           No active orders for this patient.

@@ -22,6 +22,7 @@ import {
   type OrderChart,
 } from "@/lib/order-chart";
 import type { OrderPatient } from "@/lib/order-placement";
+import { readFailed } from "@/lib/read-error";
 
 export type Basket = {
   lines: BasketLine[];
@@ -110,6 +111,12 @@ function basketDuplicates(b: Basket, line: BasketLine): OrderWarning[] {
     : [];
 }
 
+/** Our own sentence for a patient who is not there; for anything else the reason, not the database's wording. */
+function chartErrorText(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  return /^Patient \S+ was not found\.$/.test(text) ? text : readFailed("The chart", text);
+}
+
 /** Read the chart (again). Never rejects: the basket says when it could not be read. */
 export function refreshChart(mrn: string): Promise<OrderChart | null> {
   const load: Promise<OrderChart | null> = loadOrderChart(mrn)
@@ -119,8 +126,7 @@ export function refreshChart(mrn: string): Promise<OrderChart | null> {
     })
     .catch((e) => {
       // An old chart must not pass for the current one.
-      if (chartLoads.get(mrn) === load)
-        set(mrn, { chart: null, chartError: e instanceof Error ? e.message : String(e) });
+      if (chartLoads.get(mrn) === load) set(mrn, { chart: null, chartError: chartErrorText(e) });
       return null;
     });
   chartLoads.set(mrn, load);
