@@ -5720,33 +5720,32 @@ function MedicalDictionary({
   // entry that's actually in use on patient records.
   const countDependents = async (entry: DictEntry): Promise<number> => {
     try {
-      if (entry.code_system === "ICD-10") {
+      // throwOnError: a refused read must not count as "not in use".
+      const counted = { count: "exact", head: true } as const;
+      if (entry.code_system === "ICD-10" || entry.code_system === "SNOMED CT") {
+        const column = entry.code_system === "ICD-10" ? "icd10_code" : "snomed_code";
         const { count } = await supabase
           .from("conditions")
-          .select("id", { count: "exact", head: true })
-          .eq("icd10_code", entry.code);
-        return count ?? 0;
-      }
-      if (entry.code_system === "SNOMED CT") {
-        const { count } = await supabase
-          .from("conditions")
-          .select("id", { count: "exact", head: true })
-          .eq("snomed_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq(column, entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       if (entry.code_system === "LOINC") {
         const { count } = await supabase
           .from("lab_orders")
-          .select("id", { count: "exact", head: true })
-          .eq("loinc_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq("loinc_code", entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       if (entry.code_system === "RxNorm") {
         const { count } = await supabase
           .from("medication_orders")
-          .select("id", { count: "exact", head: true })
-          .eq("rxnorm_code", entry.code);
-        return count ?? 0;
+          .select("id", counted)
+          .eq("rxnorm_code", entry.code)
+          .throwOnError();
+        return count ?? -1;
       }
       // VSAC entries aren't referenced directly by a clinical coding column.
       return 0;

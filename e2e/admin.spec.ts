@@ -306,3 +306,34 @@ test("the labels of the safety alert tiles have enough contrast", async ({ page 
     .analyze();
   expect(violations).toEqual([]);
 });
+
+test("a dictionary code is not removed when nobody could check whether it is in use", async ({
+  page,
+  backend,
+  problems,
+}) => {
+  const code = "R99.9";
+  backend.tables.medical_terminology.push({
+    ...backend.tables.medical_terminology[0],
+    id: "term-unused",
+    code_system: "ICD-10",
+    code,
+    display: "Unused entry",
+    category: "Test entries",
+  });
+  const removed = () =>
+    backend.writes.filter((w) => w.table === "medical_terminology" && w.method === "DELETE").length;
+  page.on("dialog", (d) => void d.accept());
+  const recover = failReads(backend, "conditions");
+  await open(page, "/system-admin?tab=dictionary&subtab=taxonomy");
+  await page.getByRole("switch", { name: "Last 48h only" }).uncheck();
+  const remove = page.getByRole("button", { name: `Remove ${code}` });
+  await remove.click();
+  await expect(page.getByText("Could not verify usage — delete blocked")).toBeVisible();
+  expect(removed()).toBe(0);
+  recover();
+  await remove.click();
+  await expect(page.getByText("Entry removed")).toBeVisible();
+  expect(removed()).toBe(1);
+  expectOnlyFailedReads(problems);
+});
