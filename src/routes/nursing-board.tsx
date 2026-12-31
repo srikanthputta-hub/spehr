@@ -669,7 +669,7 @@ function Dashboard() {
 
           {alerts.problem && (
             <div className="border-b border-slate-200 p-3">
-              <InlineError message={`${alerts.problem} ${ALERTS_RETRY}`} />
+              <InlineError message={`${alerts.problem} ${ALERTS_RETRY}`} onRetry={alerts.retry} />
             </div>
           )}
           {/* Outside the scrolling table, so the sentence is not cut off on a phone. */}

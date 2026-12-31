@@ -108,6 +108,12 @@ export function useBoardAlerts(
     problem: missing.length
       ? `Could not read: ${missing.join(", ")}. The alerts below may be incomplete.`
       : null,
+    /** Reads again what `problem` names, and nothing else. */
+    retry: () => {
+      if (rules?.failed.length) setAttempt((n) => n + 1);
+      if (criticals.error) void criticals.refresh();
+      if (safety.error) void safety.refresh();
+    },
     /** True once everything an alert depends on has been read, so that no alert can be stated. */
     complete: rules?.key === codeKey && !missing.length && !!criticals.data && !!safety.data,
   };

@@ -39,7 +39,7 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { titleHead } from "@/lib/page-title";
 import { readFailed, readFailureReason } from "@/lib/read-error";
-import { BedsNotReadError } from "@/hooks/useAIAutomation";
+import { BedCheckError } from "@/hooks/useAIAutomation";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { utcDay, utcDayRange } from "@/lib/utc-day";
 
@@ -136,7 +136,7 @@ function AdmissionsBoard() {
     try {
       res = await admitPatient(facility, input);
     } catch (e) {
-      if (e instanceof BedsNotReadError) return { ok: false, error: e.message };
+      if (e instanceof BedCheckError) return { ok: false, error: e.message };
       throw e;
     }
     if (!res.ok) return res;

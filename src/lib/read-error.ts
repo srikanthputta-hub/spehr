@@ -10,7 +10,7 @@ export function readFailureReason(error: Failure): string {
   if (/quota|restricted|\b402\b/i.test(text)) return "The database has reached its data limit.";
   if (/failed to fetch|network|load failed|offline/i.test(text))
     return "There is no connection to the database.";
-  if (/timeout|timed out/i.test(text)) return "The database took too long to answer.";
+  if (/timeout|timed out|in time/i.test(text)) return "The database took too long to answer.";
   return "The database did not answer as expected.";
 }
 

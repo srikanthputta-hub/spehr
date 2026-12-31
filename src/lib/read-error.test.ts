@@ -8,6 +8,7 @@ it.each([
   ],
   ["TypeError: Failed to fetch", /no connection/],
   ["canceling statement due to statement timeout", /too long/],
+  ["the database did not answer in time", /too long/],
   ['relation "x" does not exist', /did not answer as expected/],
 ])("explains %s", (message, reason) => {
   expect(readFailureReason({ message })).toMatch(reason);

@@ -381,7 +381,10 @@ function PhysicianBoard() {
         </div>
         {alerts.problem && (
           <div className="lg:col-span-3">
-            <InlineError message={`${alerts.problem} They are read again every 30 seconds.`} />
+            <InlineError
+              message={`${alerts.problem} They are read again every 30 seconds.`}
+              onRetry={alerts.retry}
+            />
           </div>
         )}
         {/* Patient list */}

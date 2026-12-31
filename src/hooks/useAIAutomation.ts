@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getAutomationEnabled, useAutomationEnabled } from "@/hooks/useAutomationEnabled";
 import { ensureNlpRulesHydrated } from "@/lib/safety-conflicts";
-import { readFailed } from "@/lib/read-error";
+import { readFailed, readFailureReason } from "@/lib/read-error";
 import { bedLabel, chooseBed, isFree, type BedOption } from "@/lib/requested-bed";
 import { intakeFromPatientRow, intakeToSoap, loadIntakeFor, saveIntake } from "@/lib/intake-record";
 import { sampleForSex } from "@/lib/sex-specific-labs";
@@ -313,8 +313,8 @@ function trackedDelay(mrn: string, ms: number) {
 /* Bed allocation + 1-minute cleaning state machine                    */
 /* ------------------------------------------------------------------ */
 
-/** The beds could not be read: nobody knows whether one is free, so nothing may be said or done about it. */
-export class BedsNotReadError extends Error {}
+/** A bed could not be read or reserved: nobody knows whether one is free, so nothing may be said or done about it. */
+export class BedCheckError extends Error {}
 
 async function assignBedForPatient(p: NewPatient): Promise<string | null> {
   if (!p.mrn || !p.facility_name) return null;
@@ -325,8 +325,7 @@ async function assignBedForPatient(p: NewPatient): Promise<string | null> {
     .eq("current_patient_mrn", p.mrn)
     .maybeSingle();
   // PGRST116: read, but the patient is in more than one bed.
-  if (unread && unread.code !== "PGRST116")
-    throw new BedsNotReadError(readFailed("The beds", unread));
+  if (unread && unread.code !== "PGRST116") throw new BedCheckError(readFailed("The beds", unread));
   if (existing) {
     const room = `${existing.room_number}-${existing.bed_letter}`;
     await supabase
@@ -349,20 +348,9 @@ async function assignBedForPatient(p: NewPatient): Promise<string | null> {
     .order("room_number", { ascending: true })
     .order("bed_letter", { ascending: true })
     .limit(5);
-  if (failed) throw new BedsNotReadError(readFailed("The beds", failed));
+  if (failed) throw new BedCheckError(readFailed("The beds", failed));
   for (const open of candidates ?? []) {
-    const { data: claimed, error } = await supabase
-      .from("bed_management")
-      .update({
-        status: "Occupied",
-        current_patient_mrn: p.mrn,
-        status_updated_at: new Date().toISOString(),
-      } as any)
-      .eq("id", open.id)
-      .eq("status", "Available")
-      .is("current_patient_mrn", null) // hard guard against double-booking
-      .select("id");
-    if (error || !claimed || claimed.length === 0) continue; // lost race, try next
+    if (!(await claimBed(open.id, p.mrn))) continue; // lost race, try next
     const room = `${open.room_number}-${open.bed_letter}`;
     await supabase
       .from("patients")
@@ -400,14 +388,21 @@ export async function claimBedForAdmission(facility: string, mrn: string): Promi
     .limit(5);
   if (error) throw notAdmitted(error);
   for (const open of candidates ?? []) {
-    if (await claimBed(open.id, mrn)) return bedLabel(open); // else: lost race, try next
+    if (await claimForAdmission(open.id, mrn)) return bedLabel(open); // else: lost race, try next
   }
   return null;
 }
 
 const notAdmitted = (error: { message: string }) =>
-  new BedsNotReadError(`${readFailed("The beds", error)} The patient was not admitted.`);
+  new BedCheckError(`${readFailed("The beds", error)} The patient was not admitted.`);
 
+/** claimBed for somebody who is not in the hospital yet. */
+const claimForAdmission = (id: string, mrn: string) =>
+  claimBed(id, mrn).catch((e: Error) => {
+    throw new BedCheckError(`${e.message} The patient was not admitted.`);
+  });
+
+/** False when somebody else has the bed. A write that failed throws: it says nothing about the other beds either. */
 async function claimBed(id: string, mrn: string): Promise<boolean> {
   const { data: claimed, error } = await supabase
     .from("bed_management")
@@ -420,7 +415,8 @@ async function claimBed(id: string, mrn: string): Promise<boolean> {
     .eq("status", "Available")
     .is("current_patient_mrn", null) // hard guard against double-booking
     .select("id");
-  return !error && !!claimed?.length;
+  if (error) throw new BedCheckError(`The bed could not be reserved. ${readFailureReason(error)}`);
+  return claimed.length > 0;
 }
 
 /** Claims the bed somebody asked for, or says why it cannot be had and which beds are free. Never another bed. */
@@ -441,7 +437,7 @@ export async function claimRequestedBed(
   };
   const choice = chooseBed(await read(), requested);
   if (!choice.bed) return choice;
-  if (await claimBed(choice.bed.id, mrn)) return { room: bedLabel(choice.bed) };
+  if (await claimForAdmission(choice.bed.id, mrn)) return { room: bedLabel(choice.bed) };
   const free = (await read()).filter(isFree).map(bedLabel);
   return { problem: `${bedLabel(choice.bed)} was taken a moment ago.`, free };
 }
@@ -762,11 +758,12 @@ export async function seedAdmission(
   } catch (e) {
     console.warn("[seedAdmission] bed assignment failed", e);
     // Not "no bed is free": the patient may be in one. The row stays as it is, and the next reconcile tries again.
-    if (e instanceof BedsNotReadError) {
-      if (isOnScreen(p.facility_name))
-        toast.error("Beds could not be checked", { id: "beds-not-read", description: e.message });
-      return;
-    }
+    if (isOnScreen(p.facility_name))
+      toast.error("Beds could not be checked", {
+        id: "beds-not-read",
+        description: e instanceof BedCheckError ? e.message : readFailed("The beds", null),
+      });
+    return;
   }
   // Hard guarantee: if no bed could be claimed for this admission, undo
   // the patient row so the network never holds a roomless ghost. The
