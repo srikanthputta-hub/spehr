@@ -34,7 +34,7 @@ import { MED_STATUSES } from "@/lib/order-status";
 import { STAFF_ROLES, buildRoster, type RoleKey } from "@/lib/shift-roster";
 import { IN_NETWORK_FACILITIES_LIST } from "../../supabase/functions/_shared/in-network-facilities";
 import { titleHead } from "@/lib/page-title";
-import { readFailed } from "@/lib/read-error";
+import { countError, readFailed } from "@/lib/read-error";
 
 export const Route = createFileRoute("/admin-dashboard")({
   head: titleHead("Site Manager"),
@@ -182,16 +182,19 @@ function AdminDashboard() {
 
   // Pay rates come from the staff directory, the table System Admin > Users shows.
   const [staff, setStaff] = useState<DirectoryStaff[]>([]);
+  const [staffLoading, setStaffLoading] = useState(true);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffAttempt, setStaffAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setStaffLoading(true);
     void supabase
       .from("hospital_staff")
       .select("name,role,facility_name,hourly_rate")
       .eq("facility_name", facility)
       .then(({ data, error }) => {
         if (cancelled) return;
+        setStaffLoading(false);
         setStaffError(error ? readFailed("The pay rates", error) : null);
         setStaff(data ?? []);
       });
@@ -242,7 +245,7 @@ function AdminDashboard() {
             .select("id", { count: "exact", head: true })
             .eq("facility_name", facility)
             .in("status", [...MED_STATUSES.waiting]);
-          return { count: res.count, error: res.error };
+          return { count: res.count, error: countError(res) };
         },
         { count: null, error: DATABASE_TIMEOUT },
       );
@@ -952,9 +955,11 @@ function AdminDashboard() {
                     <div className="mt-auto pt-2 text-[11px] text-slate-500">
                       {s.pay
                         ? `$${s.pay.rate}/hr${s.pay.basis === "role" ? " (facility rate for the role)" : ""}`
-                        : staffError
-                          ? "Rate could not be read"
-                          : "Rate not on file"}
+                        : staffLoading
+                          ? "Reading the rate…"
+                          : staffError
+                            ? "Rate could not be read"
+                            : "Rate not on file"}
                     </div>
                   </div>
                 );

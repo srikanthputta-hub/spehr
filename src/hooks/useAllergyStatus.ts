@@ -14,7 +14,9 @@ export async function loadChartedAllergies(mrn: string) {
 }
 
 /** The allergies of one patient, from the patient record and the charted rows, read once for every view of it. */
-export function useAllergyStatus(p: AllergySource & { mrn: string }): AllergyStatus {
+export function useAllergyStatus(
+  p: AllergySource & { mrn: string },
+): AllergyStatus & { incomplete?: boolean } {
   const { data, isError } = useQuery({
     queryKey: ["charted-allergies", p.mrn],
     queryFn: () => loadChartedAllergies(p.mrn),
@@ -24,5 +26,7 @@ export function useAllergyStatus(p: AllergySource & { mrn: string }): AllergySta
   if (data) return status;
   if (status.state !== "recorded")
     return { ...status, text: isError ? "Could not be read" : "Checking…" };
-  return isError ? { ...status, text: `${status.text} (the list may be incomplete)` } : status;
+  return isError
+    ? { ...status, text: `${status.text} (the list may be incomplete)`, incomplete: true }
+    : status;
 }

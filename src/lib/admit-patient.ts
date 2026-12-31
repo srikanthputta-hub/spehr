@@ -219,7 +219,7 @@ export async function admitPatient(facility: string, input: AdmitInput): Promise
         facility_name: data.facility_name,
         chief_complaint: data.chief_complaint ?? null,
       },
-      { manual: true },
+      { manual: true, room: claimedRoom },
     );
   } catch (e) {
     console.warn("[admit] seedAdmission failed", e);

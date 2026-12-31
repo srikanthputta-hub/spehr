@@ -318,14 +318,16 @@ export class BedCheckError extends Error {}
 
 async function assignBedForPatient(p: NewPatient): Promise<string | null> {
   if (!p.mrn || !p.facility_name) return null;
-  // Skip if this patient already has a bed.
-  const { data: existing, error: unread } = await supabase
+  // Skip if this patient already has a bed. Somebody in two beds keeps the first and gets no third.
+  const { data: held, error: unread } = await supabase
     .from("bed_management")
     .select("id, room_number, bed_letter")
     .eq("current_patient_mrn", p.mrn)
-    .maybeSingle();
-  // PGRST116: read, but the patient is in more than one bed.
-  if (unread && unread.code !== "PGRST116") throw new BedCheckError(readFailed("The beds", unread));
+    .order("room_number", { ascending: true })
+    .order("bed_letter", { ascending: true })
+    .limit(1);
+  if (unread) throw new BedCheckError(readFailed("The beds", unread));
+  const existing = held?.[0];
   if (existing) {
     const room = `${existing.room_number}-${existing.bed_letter}`;
     await supabase
@@ -741,7 +743,8 @@ function isOnScreen(facility: string | null): boolean {
  */
 export async function seedAdmission(
   p: NewPatient,
-  opts: { manual?: boolean; immediate?: boolean } = {},
+  /** `room`: the bed the caller has already reserved, so none is looked for. */
+  opts: { manual?: boolean; immediate?: boolean; room?: string } = {},
 ) {
   if (!p.mrn) return;
   const manual = !!opts.manual;
@@ -754,7 +757,7 @@ export async function seedAdmission(
   // always reflects the real bed assignment.
   let assignedRoom: string | null = null;
   try {
-    assignedRoom = await assignBedForPatient(p);
+    assignedRoom = opts.room ?? (await assignBedForPatient(p));
   } catch (e) {
     console.warn("[seedAdmission] bed assignment failed", e);
     // Not "no bed is free": the patient may be in one. The row stays as it is, and the next reconcile tries again.

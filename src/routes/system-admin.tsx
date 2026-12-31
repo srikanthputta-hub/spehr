@@ -3354,7 +3354,10 @@ function LiveTerminologyMatrix({ dict, facility }: { dict: DictEntry[]; facility
           </h2>
         </div>
         <div className="text-xs text-slate-500">
-          <LoadingValue loading={false} failed={!!loadError && rows.length === 0}>
+          <LoadingValue
+            loading={loading && rows.length === 0}
+            failed={!!loadError && rows.length === 0}
+          >
             {rows.length}
           </LoadingValue>{" "}
           {rows.length === 1 ? "patient" : "patients"}
@@ -4098,7 +4101,7 @@ function FhirInteroperability({ facility }: { facility: string }) {
           </h2>
         </div>
         <div className="text-xs text-slate-500">
-          <LoadingValue loading={loading} failed={!!loadError}>
+          <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
             {rows.length}
           </LoadingValue>{" "}
           encounters

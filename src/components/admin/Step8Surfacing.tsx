@@ -236,6 +236,7 @@ type CdsRow = {
 
 export function CdsOverridesFeed() {
   const [rows, setRows] = useState<CdsRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -251,6 +252,7 @@ export function CdsOverridesFeed() {
         .order("created_at", { ascending: false })
         .limit(150);
       if (cancelled) return;
+      setLoading(false);
       setLoadError(error ? error.message : null);
       if (!error) setRows((data ?? []) as CdsRow[]);
     };
@@ -290,8 +292,9 @@ export function CdsOverridesFeed() {
       )}
       {rows.length === 0 && loadError ? null : rows.length === 0 ? (
         <p className="text-xs text-slate-500 px-1 py-3">
-          No CDS overrides recorded yet. When a clinician proceeds past a drug↔allergy or
-          drug↔condition warning, the override is logged here.
+          {loading
+            ? "Loading the decisions…"
+            : "No CDS overrides recorded yet. When a clinician proceeds past a drug↔allergy or drug↔condition warning, the override is logged here."}
         </p>
       ) : (
         <div className="scroll-feed divide-y divide-slate-100">

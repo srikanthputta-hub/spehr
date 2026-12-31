@@ -9,7 +9,7 @@ import { KpiTile } from "@/components/common/KpiTile";
 import { InlineError } from "@/components/common/InlineError";
 import { LoadingValue } from "@/components/common/LoadingSkeleton";
 import { pageTitle } from "@/lib/page-title";
-import { readFailed } from "@/lib/read-error";
+import { countError, readFailed } from "@/lib/read-error";
 import { LAB_STATUSES, MED_STATUSES, RAD_STATUSES } from "@/lib/order-status";
 
 export const Route = createFileRoute("/ancillary-services")({
@@ -93,9 +93,9 @@ function AncillaryHub() {
       ]);
       if (!active) return;
       // A count that could not be read is not zero.
-      const failed = [pharmPending, pharmGiven, labPend, labRes, radPend, radRep].find(
-        (r) => r.error,
-      )?.error;
+      const failed = [pharmPending, pharmGiven, labPend, labRes, radPend, radRep]
+        .map(countError)
+        .find(Boolean);
       setError(failed ? readFailed("The counts", failed) : null);
       setState(failed ? "failed" : "ready");
       if (failed) return;

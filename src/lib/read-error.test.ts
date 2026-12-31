@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { readFailed, readFailureReason } from "./read-error";
+import { countError, readFailed, readFailureReason } from "./read-error";
 
 it.each([
   [
@@ -19,4 +19,11 @@ it("never shows the database's own text", () => {
     "The invoices could not be loaded. The database did not answer as expected.",
   );
   expect(readFailed("The invoices", null)).toMatch(/^The invoices could not be loaded\./);
+});
+
+it("explains a failed count, whose error has no text", () => {
+  expect(readFailureReason(countError({ error: { message: "" }, status: 402 }))).toMatch(
+    /data limit/,
+  );
+  expect(countError({ error: null, status: 200 })).toBeNull();
 });
