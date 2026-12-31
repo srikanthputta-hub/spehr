@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { InlineError } from "@/components/common/InlineError";
 import { CardSkeleton } from "@/components/common/LoadingSkeleton";
+import { readFailed } from "@/lib/read-error";
 import {
   groupConsumers,
   usageRows,
@@ -14,7 +15,7 @@ import {
 /** Which published value sets something in the app actually reads, and which are idle. */
 export function ValueSetUsagePanel() {
   const [rows, setRows] = useState<UsageRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -24,8 +25,9 @@ export function ValueSetUsagePanel() {
         supabase.from("value_set_dependencies").select("value_set_id, consumer"),
       ]);
       if (cancelled) return;
-      if (sets.error || deps.error) throw new Error("read failed");
-      setFailed(false);
+      const failure = sets.error ?? deps.error;
+      if (failure) throw new Error(failure.message);
+      setFailed(null);
       const usageSets: UsageSet[] = (
         (sets.data ?? []) as Array<{
           id: string;
@@ -40,8 +42,8 @@ export function ValueSetUsagePanel() {
         codeCount: Array.isArray(s.codes) ? s.codes.length : 0,
       }));
       setRows(usageRows(usageSets, (deps.data ?? []) as UsageDependency[]));
-    })().catch(() => {
-      if (!cancelled) setFailed(true);
+    })().catch((e: unknown) => {
+      if (!cancelled) setFailed(e instanceof Error ? e.message : String(e));
     });
     return () => {
       cancelled = true;
@@ -51,7 +53,7 @@ export function ValueSetUsagePanel() {
   if (failed)
     return (
       <InlineError
-        message="Could not load value set usage."
+        message={readFailed("The value set usage", failed)}
         onRetry={() => setNonce((n) => n + 1)}
       />
     );

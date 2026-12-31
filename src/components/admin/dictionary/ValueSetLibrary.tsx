@@ -12,6 +12,9 @@ import {
   CloudUpload,
   RefreshCw,
 } from "lucide-react";
+import { InlineError } from "@/components/common/InlineError";
+import { LoadingValue } from "@/components/common/LoadingSkeleton";
+import { readFailed } from "@/lib/read-error";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -147,6 +150,8 @@ export function ValueSetLibrary() {
   const [log, setLog] = useState<
     Array<{ id: string; created_at: string; actor: string; message: string }>
   >([]);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logAttempt, setLogAttempt] = useState(0);
   const [resyncTarget, setResyncTarget] = useState<ValueSet | null>(null);
   const [resyncLoading, setResyncLoading] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
@@ -162,13 +167,15 @@ export function ValueSetLibrary() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("terminology_activity_log" as any)
         .select("id, created_at, actor, message")
         .eq("feature", "library")
         .order("created_at", { ascending: false })
         .limit(50);
-      if (!cancelled && data) setLog(data as any);
+      if (cancelled) return;
+      setLogError(error ? readFailed("The activity log", error) : null);
+      if (data) setLog(data as any);
     };
     load();
     const ch = supabase
@@ -188,7 +195,7 @@ export function ValueSetLibrary() {
       cancelled = true;
       supabase.removeChannel(ch);
     };
-  }, []);
+  }, [logAttempt]);
 
   const logActivity = (action: string, message: string, ref_id?: string | null) => {
     void supabase.from("terminology_activity_log" as any).insert({
@@ -917,8 +924,10 @@ export function ValueSetLibrary() {
                     active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
                   }`}
                 >
-                  {countsReady ? (
-                    count
+                  {countsReady || (!loading && loadError) ? (
+                    <LoadingValue loading={false} failed={!countsReady}>
+                      {count}
+                    </LoadingValue>
                   ) : (
                     <span
                       className="h-2 w-3 animate-pulse rounded bg-current opacity-30"
@@ -944,7 +953,11 @@ export function ValueSetLibrary() {
           rows={filtered}
           rowKey={(r) => r.id}
           loading={loading}
-          error={loadError && `Could not load the value sets: ${loadError}`}
+          error={
+            loadError &&
+            readFailed("The value sets", loadError) +
+              (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
           onRetry={() => {
             setLoading(rows.length === 0);
             void refreshRows();
@@ -962,7 +975,8 @@ export function ValueSetLibrary() {
 
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[11px] md:px-5">
         <div className="mb-1 text-xs font-semibold text-slate-700">Library Activity Log</div>
-        {log.length === 0 ? (
+        {logError && <InlineError message={logError} onRetry={() => setLogAttempt((n) => n + 1)} />}
+        {log.length === 0 && logError ? null : log.length === 0 ? (
           <div className="text-slate-400">No activity yet.</div>
         ) : (
           <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
@@ -1604,6 +1618,8 @@ function ValueSetDrawer({
     Array<{ id: string; name: string; oid: string | null; status: string }>
   >([]);
   const [memberOfLoading, setMemberOfLoading] = useState(false);
+  const [memberOfError, setMemberOfError] = useState<string | null>(null);
+  const [memberOfAttempt, setMemberOfAttempt] = useState(0);
 
   // --- Editable Rule state (intensional) -----------------------------------
   const [ruleRoot, setRuleRoot] = useState("");
@@ -1651,6 +1667,7 @@ function ValueSetDrawer({
         .select("id, name, oid, status, grouping_members")
         .eq("type", "grouping");
       if (cancelled) return;
+      setMemberOfError(error ? readFailed("The groupings of this value set", error) : null);
       if (error) {
         setMemberOf([]);
         setMemberOfLoading(false);
@@ -1673,7 +1690,7 @@ function ValueSetDrawer({
     return () => {
       cancelled = true;
     };
-  }, [vs?.id]);
+  }, [vs?.id, memberOfAttempt]);
 
   if (!vs) return null;
 
@@ -1819,7 +1836,7 @@ function ValueSetDrawer({
         // Below the simulation strip, which would otherwise cover the title and the close button.
         className="top-[var(--sim-strip-h)] h-[calc(100dvh-var(--sim-strip-h))] w-full overflow-y-auto sm:max-w-2xl"
       >
-        <SheetHeader className="pr-8 text-left">
+        <SheetHeader className="pr-12 text-left">
           <SheetTitle className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span>{vs.name}</span>
             {vs.status === "draft" ? (
@@ -1869,7 +1886,7 @@ function ValueSetDrawer({
         </SheetHeader>
 
         <Tabs defaultValue="members" className="mt-4">
-          <TabsList className="flex w-full justify-start overflow-x-auto sm:grid sm:grid-cols-5 [&>button]:px-2 [&>button]:text-xs">
+          <TabsList className="flex h-12 w-full justify-start overflow-x-auto sm:grid sm:h-9 sm:grid-cols-5 [&>button]:h-10 [&>button]:shrink-0 [&>button]:px-3 [&>button]:text-xs sm:[&>button]:h-auto sm:[&>button]:px-2">
             <TabsTrigger value="members">Concept Members</TabsTrigger>
             <TabsTrigger value="memberOf">Member Of</TabsTrigger>
             <TabsTrigger value="rule" disabled={vs.type !== "intensional"}>
@@ -1928,6 +1945,11 @@ function ValueSetDrawer({
               <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                 <Loader2 className="h-3 w-3 animate-spin" /> Loading…
               </div>
+            ) : memberOfError ? (
+              <InlineError
+                message={memberOfError}
+                onRetry={() => setMemberOfAttempt((n) => n + 1)}
+              />
             ) : memberOf.length === 0 ? (
               <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                 Not a member of any grouping value set.

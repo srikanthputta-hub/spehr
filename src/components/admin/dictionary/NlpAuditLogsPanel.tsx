@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sparkles, RefreshCw } from "lucide-react";
@@ -22,6 +24,7 @@ export default function NlpAuditLogsPanel() {
   const [loading, setLoading] = useState(cachedAuditRows.length === 0);
   const [busy, setBusy] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(cachedAuditRows.length === 0);
   const firedIdsRef = useRef<Set<string>>(new Set());
   const inFlightRef = useRef<Set<string>>(new Set());
@@ -43,8 +46,9 @@ export default function NlpAuditLogsPanel() {
         setTimeout(() => resolve({ data: null, timedOut: true }), 10_000),
       );
       const result = (await Promise.race([query, timeout])) as AuditQueryResult;
-      if (result.timedOut) return;
+      if (result.timedOut) throw new Error("timeout");
       if (result.error) throw result.error;
+      setLoadError(null);
 
       const list = sortAuditRows((result.data ?? []) as AuditRow[], "created_at");
       setRows((prev) => {
@@ -74,7 +78,8 @@ export default function NlpAuditLogsPanel() {
           return {};
         });
       }
-    } catch {
+    } catch (e) {
+      setLoadError((e as { message?: string } | null)?.message ?? String(e));
       // Keep the current list in place on transient errors/timeouts to avoid flicker.
     } finally {
       setLoading(false);
@@ -187,12 +192,24 @@ export default function NlpAuditLogsPanel() {
         className="max-w-md bg-white md:text-[13px]"
       />
 
+      {!loading && loadError && (
+        <InlineError
+          message={
+            readFailed("The coding audit", loadError) +
+            (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
+          onRetry={() => {
+            setLoading(rows.length === 0);
+            void refresh();
+          }}
+        />
+      )}
       {loading ? (
         <div className="space-y-3">
           <CardSkeleton lines={4} />
           <CardSkeleton lines={4} />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 && loadError ? null : filtered.length === 0 ? (
         <EmptyState
           icon={Sparkles}
           description={

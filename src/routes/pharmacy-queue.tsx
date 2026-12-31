@@ -20,6 +20,7 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { titleHead } from "@/lib/page-title";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { readFailed } from "@/lib/read-error";
 import { InlineError } from "@/components/common/InlineError";
 import { Button } from "@/components/ui/button";
 import {
@@ -186,13 +187,18 @@ function PharmacyQueue() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The orders of this facility were read at least once: only then is an empty list an answer. */
+  const [ordersRead, setOrdersRead] = useState(false);
+  const [ordersAttempt, setOrdersAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dispensed, setDispensed] = useState<DispensedRow[]>([]);
   const [dispensedState, setDispensedState] = useState<"loading" | "ready" | "failed">("loading");
+  const [dispensedError, setDispensedError] = useState<string | null>(null);
   const [dispensedAttempt, setDispensedAttempt] = useState(0);
   const [countsState, setCountsState] = useState<"loading" | "ready" | "failed">("loading");
   const [boardPatients, setBoardPatients] = useState<BoardPatient[]>([]);
   const [heldAlerts, setHeldAlerts] = useState<HeldAlert[]>([]);
+  const [heldFailed, setHeldFailed] = useState(false);
   const [nowTs, setNowTs] = useState<number>(Date.now());
 
   const [patient, setPatient] = useState<Patient | null>(null);
@@ -207,6 +213,15 @@ function PharmacyQueue() {
   // green tile.
   const [administeredCount, setAdministeredCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
+
+  // What was read for the last facility says nothing about this one. Declared first, so that it runs before the reads.
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    setOrdersRead(false);
+    setDispensedState("loading");
+    setCountsState("loading");
+  }, [facility]);
 
   // Load the Nursing Board roster (latest 25 admitted patients) for the
   // active facility — same source the Nursing Board / Lab Board use.
@@ -287,7 +302,7 @@ function PharmacyQueue() {
     }
     let active = true;
     const load = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("clinical_safety_alerts")
         .select(
           "id, kind, medication_order_id, auto_resolve_at, risk_score, created_at, drug, drug_b, allergy_name, family, severity",
@@ -295,7 +310,8 @@ function PharmacyQueue() {
         .eq("status", "Pending Review")
         .in("medication_order_id", heldOrderIds);
       if (!active) return;
-      setHeldAlerts((data ?? []) as HeldAlert[]);
+      setHeldFailed(!!error);
+      if (!error) setHeldAlerts((data ?? []) as HeldAlert[]);
     };
     load();
     const channel = supabase
@@ -345,6 +361,7 @@ function PharmacyQueue() {
       else {
         setError(null);
         setOrders((data ?? []) as Order[]);
+        setOrdersRead(true);
       }
       setLoading(false);
     })();
@@ -374,7 +391,7 @@ function PharmacyQueue() {
       active = false;
       supabase.removeChannel(channel);
     };
-  }, [facility]);
+  }, [facility, ordersAttempt]);
 
   const visibleOrders = useMemo(
     () => orders.filter((o) => (o.facility_name ?? "Memorial Hospital") === facility),
@@ -404,6 +421,7 @@ function PharmacyQueue() {
         .limit(150);
       if (!active) return;
       setDispensedState(error ? "failed" : "ready");
+      setDispensedError(error ? error.message : null);
       if (!error) setDispensed(data ?? []);
     };
     // Real counts for the KPI tiles — exact head counts against the full
@@ -596,7 +614,7 @@ function PharmacyQueue() {
           {
             label: "Pending",
             value: (
-              <LoadingValue loading={loading} failed={!!error}>
+              <LoadingValue loading={loading} failed={!!error && !ordersRead}>
                 {waiting.length}
               </LoadingValue>
             ),
@@ -605,7 +623,7 @@ function PharmacyQueue() {
           {
             label: "On hold",
             value: (
-              <LoadingValue loading={loading} failed={!!error}>
+              <LoadingValue loading={loading} failed={!!error && !ordersRead}>
                 {held.length}
               </LoadingValue>
             ),
@@ -656,7 +674,13 @@ function PharmacyQueue() {
               icon={<Inbox className="h-3.5 w-3.5" />}
               title="To verify"
               subtitle="Live"
-              right={<span className="font-mono">{waiting.length}</span>}
+              right={
+                <span className="font-mono">
+                  <LoadingValue loading={loading} failed={!!error && !ordersRead}>
+                    {waiting.length}
+                  </LoadingValue>
+                </span>
+              }
             />
             <div className="max-h-[calc(100vh-160px)] overflow-y-auto divide-y divide-slate-100">
               {loading && (
@@ -664,7 +688,20 @@ function PharmacyQueue() {
                   <TableSkeleton rows={4} columns={2} />
                 </div>
               )}
-              {error && <div className="p-4 text-xs text-red-600">Unable to load: {error}</div>}
+              {!loading && error && (
+                <div className="p-3">
+                  <InlineError
+                    message={
+                      readFailed("The orders", error) +
+                      (ordersRead ? " What is shown may be out of date." : "")
+                    }
+                    onRetry={() => {
+                      setLoading(!ordersRead);
+                      setOrdersAttempt((n) => n + 1);
+                    }}
+                  />
+                </div>
+              )}
               {!loading && waiting.length === 0 && !error && (
                 <EmptyState
                   icon={CheckCircle2}
@@ -782,7 +819,11 @@ function PharmacyQueue() {
         <section className="col-span-12 lg:col-span-8 xl:col-span-9 space-y-4">
           {!selected ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center text-sm text-slate-500">
-              No order is selected. Orders on hold can be opened to see why.
+              {loading
+                ? "Reading the orders…"
+                : error && !ordersRead
+                  ? "The orders could not be read, so none can be shown here."
+                  : "No order is selected. Orders on hold can be opened to see why."}
             </div>
           ) : (
             <>
@@ -894,7 +935,9 @@ function PharmacyQueue() {
                     <p className="mt-1">
                       {selectedAlert
                         ? `${heldReason(selectedAlert)}${selectedAlert.severity ? ` (${selectedAlert.severity.toLowerCase()} severity)` : ""}`
-                        : "The reason is not recorded with this order."}
+                        : heldFailed
+                          ? "The reason could not be read. It is on the Physician board and in Safety Alerts."
+                          : "The reason is not recorded with this order."}
                     </p>
                     <p className="mt-1 text-slate-500">
                       The alert is decided on the Physician board or in Safety Alerts.
@@ -922,7 +965,12 @@ function PharmacyQueue() {
                 rows={recentDispensed}
                 rowKey={(m) => m.key}
                 loading={dispensedState === "loading"}
-                error={dispensedState === "failed" ? "Could not load the finished orders." : null}
+                error={
+                  dispensedState === "failed"
+                    ? readFailed("The finished orders", dispensedError) +
+                      (recentDispensed.length > 0 ? " What is shown may be out of date." : "")
+                    : null
+                }
                 onRetry={() => setDispensedAttempt((n) => n + 1)}
                 head="navy"
                 className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[840px]"

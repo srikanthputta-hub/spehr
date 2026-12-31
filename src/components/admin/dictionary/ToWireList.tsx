@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { useState } from "react";
 import { closeAuditFinding, evidenceLine, type AuditFinding } from "@/lib/value-set-audit";
 import {
@@ -47,8 +49,6 @@ export function ToWireList({
     }
   };
 
-  const problem = error ?? failure;
-
   return (
     <BoardSection
       id="to-wire"
@@ -58,12 +58,23 @@ export function ToWireList({
       hint="What stands between a published set and being used. Kept current by the Auto Terminologist."
       tone="sky"
     >
-      {problem && (
-        <p role="alert" className="py-2 text-sm text-red-700" data-testid="to-wire-error">
-          {problem}
+      {error && (
+        <div className="py-2" data-testid="to-wire-error">
+          <InlineError
+            message={
+              readFailed("The sets to wire", error) +
+              (rows?.length ? " What is shown may be out of date." : "")
+            }
+            onRetry={onChanged}
+          />
+        </div>
+      )}
+      {failure && (
+        <p role="alert" className="py-2 text-sm text-red-700">
+          {failure}
         </p>
       )}
-      {rows === null && !problem && <EmptyNote>Loading…</EmptyNote>}
+      {rows === null && !error && <EmptyNote>Loading…</EmptyNote>}
       {rows !== null && rows.length === 0 && (
         <EmptyNote testId="to-wire-empty">Every published value set is in use.</EmptyNote>
       )}

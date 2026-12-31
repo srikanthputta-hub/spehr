@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +19,7 @@ export default function NlpApprovalTrail() {
   const [rows, setRows] = useState<AuditRow[]>(cachedApprovalRows);
   const [loading, setLoading] = useState(cachedApprovalRows.length === 0);
   const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(cachedApprovalRows.length === 0);
 
   const filtered = useMemo(() => {
@@ -45,8 +48,9 @@ export default function NlpApprovalTrail() {
         setTimeout(() => resolve({ data: null, timedOut: true }), 10_000),
       );
       const result = (await Promise.race([query, timeout])) as AuditQueryResult;
-      if (result.timedOut) return;
+      if (result.timedOut) throw new Error("timeout");
       if (result.error) throw result.error;
+      setLoadError(null);
 
       const fetched = sortAuditRows((result.data ?? []) as AuditRow[], "updated_at");
       setRows((prev) => {
@@ -54,7 +58,8 @@ export default function NlpApprovalTrail() {
         cachedApprovalRows = fetched;
         return fetched;
       });
-    } catch {
+    } catch (e) {
+      setLoadError((e as { message?: string } | null)?.message ?? String(e));
       // Leave existing rows in place on transient error — no flicker.
     } finally {
       setLoading(false);
@@ -101,12 +106,24 @@ export default function NlpApprovalTrail() {
         className="max-w-md bg-white md:text-[13px]"
       />
 
+      {!loading && loadError && (
+        <InlineError
+          message={
+            readFailed("The approvals", loadError) +
+            (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
+          onRetry={() => {
+            setLoading(rows.length === 0);
+            void refresh();
+          }}
+        />
+      )}
       {loading ? (
         <div className="space-y-3">
           <CardSkeleton lines={4} />
           <CardSkeleton lines={4} />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : rows.length === 0 && loadError ? null : filtered.length === 0 ? (
         <EmptyState
           icon={Sparkles}
           description={

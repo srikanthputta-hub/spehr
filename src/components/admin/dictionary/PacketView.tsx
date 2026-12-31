@@ -1,3 +1,5 @@
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import {
   ENTRY_PURPOSE_FIELDS,
@@ -862,15 +864,11 @@ export function PacketView({ slug }: { slug: string }) {
     return (
       <div className="space-y-3">
         {back}
-        <div
-          role="alert"
-          data-testid="packet-error"
-          className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
-        >
-          Could not load this item: {state.message}{" "}
-          <button type="button" className={btnNeutral} onClick={() => void load()}>
-            Try again
-          </button>
+        <div data-testid="packet-error">
+          <InlineError
+            message={readFailed("This item", state.message)}
+            onRetry={() => void load()}
+          />
         </div>
       </div>
     );

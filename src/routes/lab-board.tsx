@@ -30,6 +30,7 @@ import {
 } from "@/lib/lab-samples";
 import { LAB_STATUSES, labOrderState } from "@/lib/order-status";
 import { titleHead } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 
 const OPEN_STATUSES = [...LAB_STATUSES.waiting, ...LAB_STATUSES.active];
 
@@ -111,17 +112,23 @@ function LabBoard() {
   // facility's queue outgrows the cap).
   const [pendingCount, setPendingCount] = useState(0);
   const [resultedCount, setResultedCount] = useState(0);
+  /** The two totals of this facility were read. */
+  const [countsRead, setCountsRead] = useState(false);
+  const [countsError, setCountsError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const initialLoadRef = useRef(true);
+  // Which read is the latest: an answer for the facility chosen before is not shown under this one.
+  const readRef = useRef(0);
 
   const load = async () => {
+    const mine = ++readRef.current;
     if (initialLoadRef.current) setLoading(true);
     const [
       { data: labData, error: labError },
       { data: completedData, error: completedError },
-      { data: patientData },
-      { count: pendingTotal },
-      { count: resultedTotal },
+      { data: patientData, error: patientError },
+      { count: pendingTotal, error: pendingError },
+      { count: resultedTotal, error: resultedError },
     ] = await fetchWithTimeout(async () => {
       const [labRes, completedRes, patientRes, pendingCountRes, resultedCountRes] =
         await Promise.all([
@@ -172,16 +179,22 @@ function LabBoard() {
       { count: null, error: DATABASE_TIMEOUT },
       { count: null, error: DATABASE_TIMEOUT },
     ]);
+    if (mine !== readRef.current) return;
     const failed = labError ?? completedError;
-    setLoadError(failed ? `Could not load the lab orders: ${failed.message}.` : null);
+    setLoadError(failed ? failed.message : null);
     if (failed) {
       setLoading(false);
       return;
     }
     setOrders((labData as LabOrderRow[]) ?? []);
     setCompletedOrders((completedData as LabOrderRow[]) ?? []);
-    setPendingCount(pendingTotal ?? 0);
-    setResultedCount(resultedTotal ?? 0);
+    const countError = pendingError ?? resultedError;
+    setCountsRead(!countError);
+    setCountsError(countError ? countError.message : null);
+    if (!countError) {
+      setPendingCount(pendingTotal ?? 0);
+      setResultedCount(resultedTotal ?? 0);
+    }
     const rows =
       (patientData as Array<{
         mrn: string | null;
@@ -191,21 +204,27 @@ function LabBoard() {
         admission_time: string | null;
         gender: string | null;
       }> | null) ?? [];
-    setBoardPatients(
-      rows
-        .filter((p): p is typeof p & { mrn: string } => !!p.mrn)
-        .map((p) => ({
-          mrn: p.mrn,
-          name: (p.name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")) || "Unknown",
-          admission_time: p.admission_time,
-          gender: p.gender,
-        })),
-    );
+    // After a failed read the patients of an earlier one stay, unless another facility was chosen since.
+    if (!patientError || initialLoadRef.current)
+      setBoardPatients(
+        rows
+          .filter((p): p is typeof p & { mrn: string } => !!p.mrn)
+          .map((p) => ({
+            mrn: p.mrn,
+            name: (p.name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")) || "Unknown",
+            admission_time: p.admission_time,
+            gender: p.gender,
+          })),
+      );
     setLoading(false);
     initialLoadRef.current = false;
   };
 
   useEffect(() => {
+    // Nothing is known yet about a facility that was just chosen.
+    initialLoadRef.current = true;
+    setCountsRead(false);
+    setCountsError(null);
     load();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleLoad = () => {
@@ -472,8 +491,13 @@ function LabBoard() {
     }
   };
 
-  // Until a read has succeeded, "0 pending" would be a guess.
-  const countsKnown = !loading && !(loadError && orders.length === 0);
+  // Until a read has succeeded, "0 pending" would be a guess. After a failed one the last lists stay, and say so.
+  const listsRead = !loading && !initialLoadRef.current;
+  const countsKnown = !loading && countsRead;
+  const problem =
+    loadError &&
+    readFailed("The lab orders", loadError) +
+      (listsRead ? " What is shown may be out of date." : "");
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -544,24 +568,34 @@ function LabBoard() {
               subtitle="Ring-fenced queue · Live"
               right={
                 <span className="font-mono">
-                  <LoadingValue loading={loading} failed={!countsKnown}>
+                  <LoadingValue loading={loading} failed={!!loadError && !listsRead}>
                     {pending.length}
                   </LoadingValue>{" "}
                   OPEN
-                  {pendingCount > pending.length && ` (+${pendingCount - pending.length} more)`}
+                  {countsKnown &&
+                    pendingCount > pending.length &&
+                    ` (+${pendingCount - pending.length} more)`}
                 </span>
               }
             />
+            {!loading && problem && (
+              <div className="p-4">
+                <InlineError message={problem} onRetry={load} />
+              </div>
+            )}
+            {!loading && !problem && countsError && (
+              <div className="p-4">
+                <InlineError message={readFailed("The lab totals", countsError)} onRetry={load} />
+              </div>
+            )}
             {loading ? (
               <div className="p-4">
                 <TableSkeleton rows={4} columns={3} />
               </div>
-            ) : !countsKnown ? (
-              <div className="p-4">
-                <InlineError message={loadError!} onRetry={load} />
-              </div>
             ) : pending.length === 0 ? (
-              <EmptyState description={`Queue clear — no pending lab orders for ${facility}.`} />
+              problem ? null : (
+                <EmptyState description={`Queue clear — no pending lab orders for ${facility}.`} />
+              )
             ) : (
               <ul className="divide-y divide-slate-200">
                 {pending.map((o) => {
@@ -724,7 +758,7 @@ function LabBoard() {
               tone="teal"
               icon={<span>🗄️</span>}
               title={`Recent Completed Labs Feed — ${facility}`}
-              subtitle={`Auto-Updating · Newest first · ${recentResulted.length} entries${resultedCount > recentResulted.length ? ` (+${resultedCount - recentResulted.length} more)` : ""}`}
+              subtitle={`Auto-Updating · Newest first${loading || (loadError && recentResulted.length === 0) ? "" : ` · ${recentResulted.length} entries`}${countsKnown && resultedCount > recentResulted.length ? ` (+${resultedCount - recentResulted.length} more)` : ""}`}
               right={<span className="font-mono">LIVE</span>}
             />
             <DataTable
@@ -735,7 +769,7 @@ function LabBoard() {
               rowKey={(o) => o.key}
               severity={(o) => (o.hasCritical ? "critical" : "none")}
               loading={loading}
-              error={loadError}
+              error={problem}
               onRetry={load}
               head="navy"
               className="[&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4 [&_table]:min-w-[960px]"

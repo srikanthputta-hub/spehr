@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { InlineError } from "@/components/common/InlineError";
+import { readFailed } from "@/lib/read-error";
 import { supabase } from "@/integrations/supabase/client";
 import { Activity, ChevronRight, Database, Layers, ShieldAlert, Sparkles } from "lucide-react";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -234,19 +236,23 @@ type CdsRow = {
 
 export function CdsOverridesFeed() {
   const [rows, setRows] = useState<CdsRow[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("cds_overrides")
         .select(
           "id, created_at, mrn, alert_type, severity, drug_name, condition_name, reason, physician_name, physician_id, drug_rxnorm, condition_snomed, fired_at, decision, patient_name, facility_name, risk_score",
         )
         .order("created_at", { ascending: false })
         .limit(150);
-      if (!cancelled) setRows((data ?? []) as CdsRow[]);
+      if (cancelled) return;
+      setLoadError(error ? error.message : null);
+      if (!error) setRows((data ?? []) as CdsRow[]);
     };
     load();
     const ch = supabase
@@ -257,8 +263,7 @@ export function CdsOverridesFeed() {
       cancelled = true;
       supabase.removeChannel(ch);
     };
-  }, []);
-
+  }, [attempt]);
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -274,7 +279,16 @@ export function CdsOverridesFeed() {
           Physician decisions on contraindication alerts
         </span>
       </div>
-      {rows.length === 0 ? (
+      {loadError && (
+        <InlineError
+          message={
+            readFailed("The decisions", loadError) +
+            (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      )}
+      {rows.length === 0 && loadError ? null : rows.length === 0 ? (
         <p className="text-xs text-slate-500 px-1 py-3">
           No CDS overrides recorded yet. When a clinician proceeds past a drug↔allergy or
           drug↔condition warning, the override is logged here.
@@ -453,16 +467,20 @@ type EventRow = {
 
 export function AutoApiEventsFeed() {
   const [rows, setRows] = useState<EventRow[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("auto_api_events")
         .select("id, created_at, event_type, mrn, actor, facility_name")
         .order("created_at", { ascending: false })
         .limit(150);
-      if (!cancelled) setRows((data ?? []) as EventRow[]);
+      if (cancelled) return;
+      setLoadError(error ? error.message : null);
+      if (!error) setRows((data ?? []) as EventRow[]);
     };
     load();
     const ch = supabase
@@ -473,8 +491,7 @@ export function AutoApiEventsFeed() {
       cancelled = true;
       supabase.removeChannel(ch);
     };
-  }, []);
-
+  }, [attempt]);
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
@@ -485,7 +502,16 @@ export function AutoApiEventsFeed() {
           Last 150 · live · cross-loop telemetry
         </span>
       </div>
-      {rows.length === 0 ? (
+      {loadError && (
+        <InlineError
+          message={
+            readFailed("The events", loadError) +
+            (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      )}
+      {rows.length === 0 && loadError ? null : rows.length === 0 ? (
         <p className="text-xs text-slate-500 px-1 py-3">No AUTO API events yet.</p>
       ) : (
         <div className="scroll-feed divide-y divide-slate-100">

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { Wallet, RefreshCw, Smartphone } from "lucide-react";
+import { InlineError } from "@/components/common/InlineError";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { InfoHint } from "@/components/ui/info-hint";
+import { readFailed } from "@/lib/read-error";
 
 /**
  * MySPEHR Portal Activity feed. Renders the most recent PaymentNotice rows
@@ -31,7 +33,11 @@ type Payment = {
 export function MyspehrPortalActivity({ facility }: { facility: string }) {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+
+  // The payments of another facility are not this one's.
+  useEffect(() => setPayments([]), [facility]);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,6 +51,9 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
       if (facility && facility !== "all") q = q.eq("fhir_invoices.facility_name", facility);
       const pRes = await q.order("created_at", { ascending: false }).limit(15);
       if (cancelled) return;
+      setLoading(false);
+      setError(pRes.error ? readFailed("The portal activity", pRes.error) : null);
+      if (pRes.error) return;
       type PaymentJoinRow = Payment & {
         fhir_invoices?: { invoice_no?: string | null; facility_name?: string | null } | null;
       };
@@ -53,7 +62,6 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
         invoice_no: r?.fhir_invoices?.invoice_no ?? null,
       }));
       setPayments(pRows);
-      setLoading(false);
     }
     void run();
     return () => {
@@ -102,9 +110,17 @@ export function MyspehrPortalActivity({ facility }: { facility: string }) {
         </button>
       </div>
 
+      {!loading && error && (
+        <div className="px-5 py-4">
+          <InlineError
+            message={`${error}${isEmpty ? "" : " What is shown may be out of date."}`}
+            onRetry={() => setNonce((n) => n + 1)}
+          />
+        </div>
+      )}
       {loading ? (
         <div className="px-5 py-8 text-center text-xs text-slate-500">Loading…</div>
-      ) : isEmpty ? (
+      ) : isEmpty && error ? null : isEmpty ? (
         <div className="px-5 py-8 text-center text-xs text-slate-500">
           No portal activity yet. Once a MySPEHR patient pays an invoice, it lands here in real
           time.

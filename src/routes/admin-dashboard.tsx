@@ -17,6 +17,7 @@ import CohortCountsStrip from "@/components/analytics/CohortCountsStrip";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { KpiTile } from "@/components/common/KpiTile";
 import { EmptyState } from "@/components/common/EmptyState";
+import { InlineError } from "@/components/common/InlineError";
 import { LoadingValue, TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { severityRowVariants } from "@/components/common/SeverityRow";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,7 @@ import { MED_STATUSES } from "@/lib/order-status";
 import { STAFF_ROLES, buildRoster, type RoleKey } from "@/lib/shift-roster";
 import { IN_NETWORK_FACILITIES_LIST } from "../../supabase/functions/_shared/in-network-facilities";
 import { titleHead } from "@/lib/page-title";
+import { readFailed } from "@/lib/read-error";
 
 export const Route = createFileRoute("/admin-dashboard")({
   head: titleHead("Site Manager"),
@@ -136,6 +138,9 @@ function roleBadgeClass(role: string) {
   }
 }
 
+/** Shown after a failed read while the rows of an earlier one stay on the screen. */
+const MAY_BE_OLD = " What is shown may be out of date.";
+
 function fullName(p: Patient) {
   return p.name || [p.first_name, p.last_name].filter(Boolean).join(" ") || p.mrn || "—";
 }
@@ -158,7 +163,12 @@ function AdminDashboard() {
   const { facility } = useFacility();
   const { can } = useRolePermissions("Admin");
   const [patients, setPatients] = useState<Patient[]>([]);
+  // `patientsRead`: the patients were read at least once. Until then every count of them is unknown, not zero.
+  const [patientsRead, setPatientsRead] = useState(false);
+  const [patientsError, setPatientsError] = useState<string | null>(null);
   const [pendingPharm, setPendingPharm] = useState<number | null>(null);
+  const [pharmError, setPharmError] = useState<string | null>(null);
+  const [pharmAttempt, setPharmAttempt] = useState(0);
   const [pharmLoading, setPharmLoading] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -172,6 +182,8 @@ function AdminDashboard() {
 
   // Pay rates come from the staff directory, the table System Admin > Users shows.
   const [staff, setStaff] = useState<DirectoryStaff[]>([]);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffAttempt, setStaffAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void supabase
@@ -180,32 +192,40 @@ function AdminDashboard() {
       .eq("facility_name", facility)
       .then(({ data, error }) => {
         if (cancelled) return;
-        if (error) toast.error("Could not load pay rates", { description: error.message });
+        setStaffError(error ? readFailed("The pay rates", error) : null);
         setStaff(data ?? []);
       });
     return () => {
       cancelled = true;
     };
-  }, [facility]);
+  }, [facility, staffAttempt]);
 
   const [transfers, setTransfers] = useState<TransferRequest[]>([]);
   const [transfersLoading, setTransfersLoading] = useState(true);
+  const [transfersRead, setTransfersRead] = useState(false);
+  const [transfersError, setTransfersError] = useState<string | null>(null);
+  const [stuckError, setStuckError] = useState<string | null>(null);
   const [stuckTransfers, setStuckTransfers] = useState<TransferRequest[]>([]);
   const [actingOn, setActingOn] = useState<string | null>(null);
 
+  const loadPatients = async () => {
+    const { data, error } = await fetchWithTimeout(
+      async () => {
+        const res = await queryPatients();
+        return { data: res.data, error: res.error };
+      },
+      { data: null, error: DATABASE_TIMEOUT },
+    );
+    setPatientsError(error ? error.message : null);
+    if (!error) {
+      setPatients((data ?? []) as Patient[]);
+      setPatientsRead(true);
+    }
+    setLoading(false);
+  };
+
   useEffect(() => {
-    (async () => {
-      const { data, error } = await fetchWithTimeout(
-        async () => {
-          const res = await queryPatients();
-          return { data: res.data, error: res.error };
-        },
-        { data: [], error: null },
-      );
-      if (error) toast.error(error.message);
-      else setPatients((data ?? []) as Patient[]);
-      setLoading(false);
-    })();
+    void loadPatients();
   }, []);
 
   // Pharmacy Bottleneck — facility-scoped. `medication_orders.facility_name`
@@ -228,12 +248,13 @@ function AdminDashboard() {
       );
       if (cancelled) return;
       setPendingPharm(error ? null : (count ?? 0));
+      setPharmError(error ? error.message : null);
       setPharmLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [facility]);
+  }, [facility, pharmAttempt]);
 
   // Re-sync immediately when the facility switches so the new tab shows
   // the correct current shift state without waiting for the next tick.
@@ -251,10 +272,13 @@ function AdminDashboard() {
           .order("created_at", { ascending: false });
         return { data: res.data, error: res.error };
       },
-      { data: [], error: null },
+      { data: null, error: DATABASE_TIMEOUT },
     );
-    if (error) toast.error(error.message);
-    else setTransfers((data ?? []) as TransferRequest[]);
+    setTransfersError(error ? readFailed("The transfer requests", error) : null);
+    if (!error) {
+      setTransfers((data ?? []) as TransferRequest[]);
+      setTransfersRead(true);
+    }
     setTransfersLoading(false);
   };
 
@@ -273,14 +297,10 @@ function AdminDashboard() {
           .order("created_at", { ascending: false });
         return { data: res.data, error: res.error };
       },
-      { data: [], error: null },
+      { data: null, error: DATABASE_TIMEOUT },
     );
+    setStuckError(error ? readFailed("The transfers that did not finish", error) : null);
     if (!error) setStuckTransfers((data ?? []) as TransferRequest[]);
-  };
-
-  const reloadPatients = async () => {
-    const { data, error } = await queryPatients();
-    if (!error) setPatients((data ?? []) as Patient[]);
   };
 
   useEffect(() => {
@@ -388,7 +408,7 @@ function AdminDashboard() {
 
       toast.success("Patient successfully transferred and rerouted across network servers.");
       setTransfers((cur) => cur.filter((x) => x.id !== t.id));
-      await Promise.all([reloadPatients(), loadStuckTransfers()]);
+      await Promise.all([loadPatients(), loadStuckTransfers()]);
     } catch (e) {
       toast.error("Transfer failed", {
         description:
@@ -418,7 +438,7 @@ function AdminDashboard() {
       }
       toast.success("Patient delete confirmed — transfer marked Completed.");
       setStuckTransfers((cur) => cur.filter((x) => x.id !== t.id));
-      await reloadPatients();
+      await loadPatients();
     } finally {
       setActingOn(null);
     }
@@ -490,6 +510,33 @@ function AdminDashboard() {
     return () => clearInterval(interval);
   }, [roster]);
 
+  // Neither "0" nor "no requests" may stand in for a read that failed.
+  const patientsUnknown = !loading && !patientsRead;
+  const transfersUnknown = !transfersLoading && !transfersRead;
+  const countsError =
+    patientsError || pharmError
+      ? readFailed(
+          patientsError && pharmError
+            ? "The patients and the pharmacy count"
+            : patientsError
+              ? "The patients"
+              : "The pharmacy count",
+          patientsError ?? pharmError,
+        ) + (patientsError && patientsRead ? MAY_BE_OLD : "")
+      : null;
+  const retryCounts = () => {
+    if (patientsError) {
+      setLoading(!patientsRead);
+      void loadPatients();
+    }
+    if (pharmError) setPharmAttempt((n) => n + 1);
+  };
+  const retryTransfers = () => {
+    setTransfersLoading(!transfersRead);
+    void loadTransfers();
+    void loadStuckTransfers();
+  };
+
   // Derive the visible roster: per role, On Duty + Next Shift only.
   const census = activePatients.length;
   const rosterCards = useMemo(() => {
@@ -552,7 +599,15 @@ function AdminDashboard() {
         {/* As many equal columns as there are tiles: the cohort tiles come from the published value sets. */}
         <div className="grid grid-cols-1 gap-4 md:auto-cols-fr md:grid-flow-col">
           <div className="relative">
-            <KpiTile value={loading ? "…" : activePatients.length} label="Total Active Census" />
+            <KpiTile
+              className="h-full"
+              value={
+                <LoadingValue loading={loading} failed={patientsUnknown}>
+                  {activePatients.length}
+                </LoadingValue>
+              }
+              label="Total Active Census"
+            />
             <InfoHint
               className="absolute top-4 right-4"
               text={`Facility-scoped count of patients where status = "Admitted" at ${facility}.`}
@@ -560,6 +615,7 @@ function AdminDashboard() {
           </div>
           <div className="relative">
             <KpiTile
+              className="h-full"
               value={
                 <LoadingValue loading={pharmLoading} failed={pendingPharm === null}>
                   {pendingPharm}
@@ -575,7 +631,14 @@ function AdminDashboard() {
           <CohortCountsStrip variant="card" facilityName={facility} />
         </div>
 
-        <FacilityAnalytics patients={facilityPatients} facility={facility} loading={loading} />
+        {countsError && <InlineError message={countsError} onRetry={retryCounts} />}
+
+        <FacilityAnalytics
+          patients={facilityPatients}
+          facility={facility}
+          loading={loading}
+          failed={patientsUnknown}
+        />
 
         {/* Pending Network Transfer Requests */}
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -584,13 +647,22 @@ function AdminDashboard() {
               📥 Pending Network Transfer Requests
             </h2>
             <span className="text-xs text-slate-500">
-              {facilityTransfers.length} awaiting review · {facility}
+              <LoadingValue loading={transfersLoading} failed={transfersUnknown}>
+                {facilityTransfers.length}
+              </LoadingValue>{" "}
+              awaiting review · {facility}
             </span>
           </div>
-          <div className="p-5">
+          <div className="space-y-3 p-5">
+            {!transfersLoading && (transfersError ?? stuckError) && (
+              <InlineError
+                message={`${transfersError ?? stuckError}${transfersError && transfersRead ? MAY_BE_OLD : ""}`}
+                onRetry={retryTransfers}
+              />
+            )}
             {transfersLoading ? (
               <TableSkeleton rows={3} columns={4} />
-            ) : facilityTransfers.length === 0 ? (
+            ) : transfersUnknown ? null : facilityTransfers.length === 0 ? (
               <EmptyState
                 className="border-0 px-0 py-4 [&>p]:max-w-none"
                 description={`No pending inter-facility transfer requests for ${facility}.`}
@@ -784,7 +856,10 @@ function AdminDashboard() {
           </div>
 
           {/* Roster cards */}
-          <div className="p-5">
+          <div className="space-y-3 p-5">
+            {staffError && (
+              <InlineError message={staffError} onRetry={() => setStaffAttempt((n) => n + 1)} />
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {(hydrated ? rosterCards : []).map((s) => {
                 const pct = s.load && s.cap > 0 ? Math.round((s.load.assigned / s.cap) * 100) : 0;
@@ -829,9 +904,11 @@ function AdminDashboard() {
                       <div className="mt-3">
                         <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-600">
                           <span>
-                            {s.load
-                              ? `${s.load.assigned} of ${census} patients (limit ${s.cap})`
-                              : `Queued for next shift`}
+                            {s.load && (loading || patientsUnknown)
+                              ? `${loading ? "…" : "—"} of ${loading ? "…" : "—"} patients (limit ${s.cap})`
+                              : s.load
+                                ? `${s.load.assigned} of ${census} patients (limit ${s.cap})`
+                                : `Queued for next shift`}
                           </span>
                           <span className="flex items-center gap-2 whitespace-nowrap font-medium tabular-nums text-slate-700">
                             {onDuty ? (
@@ -855,10 +932,10 @@ function AdminDashboard() {
                                 starts in {formatShiftHours(hoursRemaining)}
                               </span>
                             )}
-                            {onDuty && <span>{pct}%</span>}
+                            {onDuty && patientsRead && <span>{pct}%</span>}
                           </span>
                         </div>
-                        {onDuty && (
+                        {onDuty && patientsRead && (
                           <Progress
                             value={pct}
                             aria-label={`${s.name}: patient load against the limit of ${s.cap}`}
@@ -875,7 +952,9 @@ function AdminDashboard() {
                     <div className="mt-auto pt-2 text-[11px] text-slate-500">
                       {s.pay
                         ? `$${s.pay.rate}/hr${s.pay.basis === "role" ? " (facility rate for the role)" : ""}`
-                        : "Rate not on file"}
+                        : staffError
+                          ? "Rate could not be read"
+                          : "Rate not on file"}
                     </div>
                   </div>
                 );
@@ -895,10 +974,13 @@ function FacilityAnalytics({
   patients,
   facility,
   loading,
+  failed,
 }: {
   patients: Patient[];
   facility: string;
   loading: boolean;
+  /** The patients were never read, so no number of them is known. */
+  failed: boolean;
 }) {
   const totals = useMemo(() => encounterCounts(patients, Date.now()), [patients]);
 
@@ -926,7 +1008,7 @@ function FacilityAnalytics({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiTile
           value={
-            <LoadingValue loading={loading}>
+            <LoadingValue loading={loading} failed={failed}>
               {totals.admissions.toLocaleString("en-US")}
             </LoadingValue>
           }
@@ -934,13 +1016,15 @@ function FacilityAnalytics({
         />
         <KpiTile
           value={
-            <LoadingValue loading={loading}>{totals.admitted.toLocaleString("en-US")}</LoadingValue>
+            <LoadingValue loading={loading} failed={failed}>
+              {totals.admitted.toLocaleString("en-US")}
+            </LoadingValue>
           }
           label="Currently Admitted"
         />
         <KpiTile
           value={
-            <LoadingValue loading={loading}>
+            <LoadingValue loading={loading} failed={failed}>
               {totals.discharges.toLocaleString("en-US")}
             </LoadingValue>
           }
@@ -959,47 +1043,53 @@ function FacilityAnalytics({
             </div>
           </div>
           <div className="text-[11px] text-slate-500">
-            {loading ? "loading…" : `${totals.admitted} active`}
+            {loading ? "loading…" : `${failed ? "—" : totals.admitted} active`}
           </div>
         </div>
-        <div className="px-3 py-4" style={{ height: Math.max(160, chartData.length * 28 + 70) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={chartData}
-              layout="vertical"
-              margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
-            >
-              <CartesianGrid strokeDasharray="2 3" stroke="#e2e8f0" horizontal={false} />
-              <XAxis
-                type="number"
-                allowDecimals={false}
-                tick={{ fontSize: 11, fill: "#475569" }}
-                axisLine={{ stroke: "#cbd5e1" }}
-                tickLine={false}
-              />
-              <YAxis
-                type="category"
-                dataKey="department"
-                width={190}
-                interval={0}
-                tick={{ fontSize: 11, fill: "#475569" }}
-                axisLine={{ stroke: "#cbd5e1" }}
-                tickLine={false}
-              />
-              <Tooltip
-                cursor={{ fill: "rgba(13,148,136,0.06)" }}
-                contentStyle={{
-                  fontSize: 12,
-                  borderRadius: 6,
-                  border: "1px solid #cbd5e1",
-                  boxShadow: "0 4px 12px rgba(15,23,42,0.08)",
-                }}
-                formatter={(v: number) => [v, "Active"]}
-              />
-              <Bar dataKey="count" fill="#0d9488" radius={[0, 3, 3, 0]} maxBarSize={18} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        {failed ? (
+          <p className="px-5 py-8 text-center text-[13px] text-slate-500">
+            The departments are shown once the patients can be read.
+          </p>
+        ) : (
+          <div className="px-3 py-4" style={{ height: Math.max(160, chartData.length * 28 + 70) }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={chartData}
+                layout="vertical"
+                margin={{ top: 10, right: 20, left: 0, bottom: 10 }}
+              >
+                <CartesianGrid strokeDasharray="2 3" stroke="#e2e8f0" horizontal={false} />
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  tick={{ fontSize: 11, fill: "#475569" }}
+                  axisLine={{ stroke: "#cbd5e1" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="department"
+                  width={190}
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#475569" }}
+                  axisLine={{ stroke: "#cbd5e1" }}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ fill: "rgba(13,148,136,0.06)" }}
+                  contentStyle={{
+                    fontSize: 12,
+                    borderRadius: 6,
+                    border: "1px solid #cbd5e1",
+                    boxShadow: "0 4px 12px rgba(15,23,42,0.08)",
+                  }}
+                  formatter={(v: number) => [v, "Active"]}
+                />
+                <Bar dataKey="count" fill="#0d9488" radius={[0, 3, 3, 0]} maxBarSize={18} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { formatDateTime } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { withRecordedAllergies } from "@/lib/allergies";
 import { useFacility } from "@/lib/facility-context";
+import { readFailed } from "@/lib/read-error";
 import { presentingComplaint, scenarioForPatient } from "@/lib/clinical-scenarios";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -794,9 +795,14 @@ const flowColumns = (openSummary: (p: PatientRow) => void): DataTableColumn<Pati
   },
 ];
 
+const NO_ROWS: PatientRow[] = [];
+
 export function PatientFlowCensusLog() {
   const { facility } = useFacility();
-  const [rows, setRows] = useState<PatientRow[]>([]);
+  const [allRows, setRows] = useState<PatientRow[]>([]);
+  /** The facility `allRows` belongs to. */
+  const [readFor, setReadFor] = useState<string | null>(null);
+  const rows = readFor === facility ? allRows : NO_ROWS;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -814,9 +820,12 @@ export function PatientFlowCensusLog() {
         .eq("facility_name", facility)
         .order("admission_time", { ascending: false })
         .limit(150);
-      if (!cancelled && !error && data) setRows(data as PatientRow[]);
+      if (!cancelled && !error && data) {
+        setRows(data as PatientRow[]);
+        setReadFor(facility);
+      }
       if (!cancelled) {
-        setLoadError(error ? `Could not load the census: ${error.message}` : null);
+        setLoadError(error ? error.message : null);
         setLoading(false);
       }
     };
@@ -853,14 +862,14 @@ export function PatientFlowCensusLog() {
         <div className="flex items-center gap-2 text-xs">
           <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 font-medium tabular-nums text-emerald-700">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
+            <LoadingValue loading={loading} failed={!!loadError && readFor !== facility}>
               {admittedCount}
             </LoadingValue>{" "}
             Active
           </span>
           <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 font-medium tabular-nums text-slate-600">
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-            <LoadingValue loading={loading} failed={!!loadError && rows.length === 0}>
+            <LoadingValue loading={loading} failed={!!loadError && readFor !== facility}>
               {dischargedCount}
             </LoadingValue>{" "}
             Discharged
@@ -876,7 +885,11 @@ export function PatientFlowCensusLog() {
           rows={rows}
           rowKey={(p) => p.id}
           loading={loading}
-          error={loadError}
+          error={
+            loadError &&
+            readFailed("The census", loadError) +
+              (rows.length > 0 ? " What is shown may be out of date." : "")
+          }
           onRetry={() => setAttempt((n) => n + 1)}
           empty={
             <EmptyState className="border-0" description={`No patient records for ${facility}.`} />
