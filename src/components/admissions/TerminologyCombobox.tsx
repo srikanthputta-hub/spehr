@@ -92,7 +92,7 @@ export function TerminologyCombobox({
           }
         }}
         placeholder={placeholder}
-        className="h-9 w-full rounded-md border border-border bg-background px-3 pr-8 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition"
+        className="h-9 w-full rounded-md border border-border bg-background px-3 pr-8 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40 focus:border-teal transition placeholder:italic placeholder:text-slate-400"
       />
       {loading && (
         <Loader2 className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
@@ -100,15 +100,15 @@ export function TerminologyCombobox({
       {showDropdown && (
         <div className="absolute z-40 mt-1 w-full max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg text-sm">
           {error && (
-            <div className="px-3 py-2 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-200">
+            <div className="px-3 py-2 text-xs text-amber-700 bg-amber-50 border-b border-amber-200">
               Terminology server unavailable — you can still type freely.
             </div>
           )}
           {!error && loading && results.length === 0 && (
-            <div className="px-3 py-2 text-[11px] text-muted-foreground">Searching…</div>
+            <div className="px-3 py-2 text-xs text-muted-foreground">Searching…</div>
           )}
           {!error && !loading && results.length === 0 && (
-            <div className="px-3 py-2 text-[11px] text-muted-foreground">No matches</div>
+            <div className="px-3 py-2 text-xs text-muted-foreground">No matches</div>
           )}
           {results.map((r, i) => (
             <button

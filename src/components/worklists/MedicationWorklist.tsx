@@ -17,9 +17,13 @@ import {
 } from "@/lib/worklist-data";
 import { DOSE_HORIZON_HOURS, toggleDose, type DoseRow } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
-import { DueBadge, Panel, TD, TH } from "./parts";
+import { DueBadge, Panel, TABLE, TD, TH, THEAD } from "./parts";
 
 type Patients = Map<string, UnitPatient>;
+
+/** A checkbox, and the 40 px square around it that also ticks it. */
+const BOX = "h-4 w-4 accent-[var(--teal)]";
+const TICK = "-m-3 inline-grid h-10 w-10 place-items-center";
 
 function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
   const p = patients.get(mrn);
@@ -32,7 +36,7 @@ function PatientCell({ mrn, patients }: { mrn: string; patients: Patients }) {
       >
         {p ? patientName(p) : mrn}
       </Link>
-      <div className="text-xs text-muted-foreground">
+      <div className="whitespace-nowrap text-xs text-muted-foreground">
         {mrn} · Room {p?.room ?? "—"}
       </div>
     </td>
@@ -107,7 +111,7 @@ function GiveDialog({
       }
     >
       <p className="mb-2 text-sm" data-testid="dose-patient">
-        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · MRN {mrn} · Room{" "}
+        <strong>{patient ? patientName(patient) : "Name not read"}</strong> · {mrn} · Room{" "}
         {patient?.room ?? "—"}
         <span className={cn("block", allergies?.state !== "none" && "font-semibold text-critical")}>
           Allergies: {allergies?.text ?? "not read"}
@@ -201,27 +205,30 @@ export function MedicationWorklist({
         {due.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            className="m-4"
+            className="border-0 py-8"
             description={`No dose is due in the next ${DOSE_HORIZON_HOURS} hours.`}
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
+            <table className={TABLE}>
+              <thead className={THEAD}>
                 <tr>
-                  <th className={TH}>
+                  <th className={`${TH} w-10`}>
                     {/* Doses are recorded for one patient at a time, so this needs one ticked first. */}
-                    <input
-                      type="checkbox"
-                      aria-label={
-                        patientMrn
-                          ? `Select every dose of ${patientMrn} that can be given`
-                          : "Select a dose first to select every dose of that patient"
-                      }
-                      disabled={!!canGive || !patientMrn}
-                      checked={!!patientMrn && chosen.length === ofPatient.length}
-                      onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
-                    />
+                    <label className={TICK}>
+                      <input
+                        type="checkbox"
+                        className={BOX}
+                        aria-label={
+                          patientMrn
+                            ? `Select every dose of ${patientMrn} that can be given`
+                            : "Select a dose first to select every dose of that patient"
+                        }
+                        disabled={!!canGive || !patientMrn}
+                        checked={!!patientMrn && chosen.length === ofPatient.length}
+                        onChange={(e) => setTicked(e.target.checked ? ofPatient : [])}
+                      />
+                    </label>
                   </th>
                   <th className={TH}>Due</th>
                   <th className={TH}>Patient</th>
@@ -239,13 +246,16 @@ export function MedicationWorklist({
                     )}
                   >
                     <td className={TD}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${d.medication} for ${d.mrn}`}
-                        disabled={!!canGive || !!d.blocked}
-                        checked={!d.blocked && isTicked(d)}
-                        onChange={() => setTicked(toggleDose(chosen, d))}
-                      />
+                      <label className={TICK}>
+                        <input
+                          type="checkbox"
+                          className={BOX}
+                          aria-label={`Select ${d.medication} for ${d.mrn}`}
+                          disabled={!!canGive || !!d.blocked}
+                          checked={!d.blocked && isTicked(d)}
+                          onChange={() => setTicked(toggleDose(chosen, d))}
+                        />
+                      </label>
                     </td>
                     <td className={TD}>
                       {d.dueAt === null && !d.blocked ? (
@@ -281,8 +291,8 @@ export function MedicationWorklist({
           note="Held, rejected and home medications cannot be marked given"
         >
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-border bg-muted/50">
+            <table className={TABLE}>
+              <thead className={THEAD}>
                 <tr>
                   <th className={TH}>Patient</th>
                   <th className={TH}>Medication</th>
@@ -299,6 +309,7 @@ export function MedicationWorklist({
                     </td>
                     <td className={TD}>
                       <StatusBadge
+                        className="whitespace-nowrap"
                         status={d.blocked?.startsWith("Home") ? "neutral" : "warning"}
                         label={d.blocked ?? "Not for administration"}
                       />
@@ -355,13 +366,13 @@ export function PharmacyWorklist({
       {rows.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          className="m-4"
+          className="border-0 py-8"
           description="No order is waiting for verification or on safety hold."
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border bg-muted/50">
+          <table className={TABLE}>
+            <thead className={THEAD}>
               <tr>
                 <th className={TH}>First dose</th>
                 <th className={TH}>Patient</th>
@@ -388,6 +399,7 @@ export function PharmacyWorklist({
                   </td>
                   <td className={TD}>
                     <StatusBadge
+                      className="whitespace-nowrap"
                       status={d.group === "unverified" ? "neutral" : "warning"}
                       label={d.blocked ?? ""}
                     />

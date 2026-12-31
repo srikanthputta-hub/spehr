@@ -68,7 +68,7 @@ export function ConfirmDischargeDialog({
     >
       <div className="space-y-4">
         <DischargeChecklist mrn={patient.mrn} role={role} onReady={setReady} />
-        <div className="space-y-1.5">
+        <div className="grid gap-1.5">
           <Label htmlFor="discharge-reason">Reason for discharge (required)</Label>
           <Textarea
             id="discharge-reason"

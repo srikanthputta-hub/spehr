@@ -17,7 +17,7 @@ import {
   dischargeChecks,
   type DischargeItemKey,
 } from "@/lib/worklists";
-import { LiveSection } from "./parts";
+import { LiveSection, namedResult } from "./parts";
 import { toastError } from "./undo-toast";
 
 export function ChecklistView({
@@ -37,8 +37,8 @@ export function ChecklistView({
   const pending = state.pending.length;
 
   return (
-    <fieldset className="space-y-2 text-sm">
-      <legend className="mb-1 text-xs font-semibold text-foreground">
+    <fieldset className="min-w-0 space-y-2 text-sm">
+      <legend className="mb-2 text-xs font-semibold text-foreground">
         Before discharge (all required)
       </legend>
       {criticals > 0 && (
@@ -52,8 +52,12 @@ export function ChecklistView({
               Discharge blocked: {criticals} critical {criticals === 1 ? "result" : "results"} not
               acknowledged.
             </span>{" "}
-            {state.criticals.map((c) => `${c.test_name} ${c.result_text}`).join("; ")}.{" "}
-            <Link to="/worklists" search={{ tab: "critical" }} className="font-semibold underline">
+            {state.criticals.map((c) => namedResult(c.test_name, c.result_text)).join("; ")}.{" "}
+            <Link
+              to="/worklists"
+              search={{ tab: "critical" }}
+              className="whitespace-nowrap font-semibold underline"
+            >
               Acknowledge with read-back
             </Link>
           </div>
@@ -72,7 +76,7 @@ export function ChecklistView({
               <input
                 id={inputId}
                 type="checkbox"
-                className="mt-1"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--teal)]"
                 checked={!!done}
                 disabled={busy !== null || blocked}
                 onChange={(e) =>
@@ -109,7 +113,7 @@ export function ChecklistView({
                   </div>
                 )}
                 {isFollowUp && !done && (
-                  <div className="mt-1 space-y-1">
+                  <div className="mt-1.5 space-y-1.5">
                     <Input
                       aria-label="Follow-up: with whom and when"
                       value={followUp}

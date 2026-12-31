@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import { useNow, useOpenCriticals } from "@/hooks/useWorklists";
 import { criticalCounts, type CriticalResult } from "@/lib/worklists";
 import { cn } from "@/lib/utils";
@@ -51,7 +51,7 @@ export function CriticalResultsBadge({
       search={{ tab: "critical" }}
       data-testid="critical-results-badge"
       className={cn(
-        "flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold shadow-sm sm:px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         TONES[b.tone],
         className,
       )}
@@ -68,7 +68,10 @@ export function CriticalResultsBadge({
         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
       )}
       <span className="min-w-0">{b.text}</span>
-      <span className="ml-auto shrink-0 text-xs font-medium">Worklists</span>
+      <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs font-medium underline-offset-2 group-hover:underline">
+        Worklists
+        <ChevronRight className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
+      </span>
     </Link>
   );
 }

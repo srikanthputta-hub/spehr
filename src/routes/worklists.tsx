@@ -6,6 +6,7 @@ import { MedicationWorklist, PharmacyWorklist } from "@/components/worklists/Med
 import { LiveSection } from "@/components/worklists/parts";
 import { ShiftHandoff } from "@/components/worklists/ShiftHandoff";
 import { TaskWorklist } from "@/components/worklists/TaskWorklist";
+import { useCurrentTabInView } from "@/hooks/useCurrentTabInView";
 import { useLiveRead, useNow, useOpenCriticals } from "@/hooks/useWorklists";
 import { DISABLED_MESSAGE, useRolePermissions } from "@/hooks/useRolePermissions";
 import { staffForFacility, useFacility } from "@/lib/facility-context";
@@ -42,6 +43,7 @@ function WorklistsPage() {
   const { tab = "critical", unit } = Route.useSearch();
   const navigate = Route.useNavigate();
   const now = useNow();
+  const tabRow = useCurrentTabInView<HTMLElement>(tab);
   const [chosenRole, setChosenRole] = useState<Role | null>(null);
   const role: Role = chosenRole ?? (activeRole in ROLES ? (activeRole as Role) : "RN");
   const actor = { name: staffForFacility(facility, role).name, role };
@@ -65,14 +67,18 @@ function WorklistsPage() {
 
   return (
     <main className="min-h-screen bg-background">
-      <div className="print:hidden">
+      <div className="border-b border-border print:hidden">
         <BoardHeader
           title="Clinical worklists"
           badge="Worklists"
           subtitle={`Work that is due at ${facility}`}
         />
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 pt-3 md:px-5">
-          <nav aria-label="Worklists" className="flex flex-wrap gap-1">
+        <div className="mx-auto flex max-w-[1448px] flex-wrap items-end gap-x-4 gap-y-2 px-4 pt-3 md:px-6">
+          <nav
+            ref={tabRow}
+            aria-label="Worklists"
+            className="flex max-w-full gap-1 overflow-x-auto border-border [scrollbar-width:none] max-md:w-full max-md:border-b md:-mb-px"
+          >
             {(Object.keys(TABS) as Tab[]).map((t) => (
               <button
                 key={t}
@@ -80,7 +86,7 @@ function WorklistsPage() {
                 aria-current={t === tab ? "page" : undefined}
                 onClick={() => void navigate({ search: (s) => ({ ...s, tab: t }) })}
                 className={cn(
-                  "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium",
+                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:-outline-offset-2!",
                   t === tab
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -95,16 +101,16 @@ function WorklistsPage() {
               </button>
             ))}
           </nav>
-          <div className="flex flex-wrap items-center gap-3 pb-2 text-xs text-muted-foreground md:ml-auto">
+          <div className="flex w-full items-center gap-3 text-xs text-muted-foreground pb-2 md:ml-auto md:w-auto">
             {tab !== "critical" && (
-              <label className="flex items-center gap-1.5">
+              <label className="flex min-w-0 items-center gap-1.5 whitespace-nowrap max-md:flex-[2]">
                 Unit
                 <select
                   value={unit ?? ""}
                   onChange={(e) =>
                     void navigate({ search: (s) => ({ ...s, unit: e.target.value || undefined }) })
                   }
-                  className="h-8 rounded-md border border-input bg-background px-2 text-foreground"
+                  className="h-8 min-w-0 rounded-md max-md:flex-1 border border-input bg-background px-2 text-foreground"
                 >
                   <option value="">All units</option>
                   {/* A unit from the link stays listed even when its last patient has left. */}
@@ -114,12 +120,12 @@ function WorklistsPage() {
                 </select>
               </label>
             )}
-            <label className="flex items-center gap-1.5">
+            <label className="flex min-w-0 items-center gap-1.5 whitespace-nowrap max-md:flex-[3]">
               Acting as
               <select
                 value={role}
                 onChange={(e) => setChosenRole(e.target.value as Role)}
-                className="h-8 rounded-md border border-input bg-background px-2 text-foreground"
+                className="h-8 min-w-0 rounded-md max-md:flex-1 border border-input bg-background px-2 text-foreground"
               >
                 {(Object.keys(ROLES) as Role[]).map((r) => (
                   <option key={r} value={r}>
@@ -132,7 +138,7 @@ function WorklistsPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-[1400px] px-3 py-4 md:px-5">
+      <div className="mx-auto max-w-[1448px] px-4 py-4 md:px-6">
         {tab === "critical" ? (
           <CriticalResultsWorklist facility={facility} actor={actor} now={now} />
         ) : (

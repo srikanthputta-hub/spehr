@@ -6,6 +6,22 @@ import { Button } from "@/components/ui/button";
 import type { LiveRead } from "@/hooks/useWorklists";
 import { dueState } from "@/lib/worklists";
 
+/**
+ * The coloured edge of a row, for its first cell. A shadow, not a border: a border on a row or cell of a collapsed
+ * table is drawn half outside it, which pushes the heading out of line. The row also says in words what it means.
+ */
+export const ROW_STRIPE = {
+  critical: "shadow-[inset_4px_0_0_var(--critical)]",
+  warning: "shadow-[inset_4px_0_0_var(--warning)]",
+  none: "",
+} as const;
+
+/** "Potassium: 6.9 mmol/L". The laboratory's text sometimes starts with the test's name already. */
+export function namedResult(test: string | null, text: string | null): string {
+  if (!test || !text) return test || text || "";
+  return text.toLowerCase().startsWith(test.toLowerCase()) ? text : `${test}: ${text}`;
+}
+
 /** "Due in 12 min", or "OVERDUE by 5 min" with an icon: the state is never colour alone. */
 export function DueBadge({ dueAt, now }: { dueAt: number | null; now: number }) {
   if (dueAt === null) return <span className="text-xs text-muted-foreground">No set time</span>;
@@ -35,7 +51,7 @@ export function LiveSection<T>({
       {read.error && (
         <div
           role="alert"
-          className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-foreground"
+          className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-foreground"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0 flex-1">
@@ -49,7 +65,13 @@ export function LiveSection<T>({
           </Button>
         </div>
       )}
-      {read.data ? children(read.data) : read.error ? null : <TableSkeleton rows={5} columns={5} />}
+      {read.data ? (
+        children(read.data)
+      ) : read.error ? null : (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <TableSkeleton rows={5} columns={5} />
+        </div>
+      )}
     </>
   );
 }
@@ -66,8 +88,8 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 min-h-12">
         <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         {note && <div className="text-xs text-muted-foreground">{note}</div>}
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
@@ -77,5 +99,10 @@ export function Panel({
   );
 }
 
-export const TH = "px-3 py-2 text-left text-xs font-semibold text-muted-foreground";
-export const TD = "px-3 py-2 align-top text-sm";
+/** The heading row, as on the other boards. */
+export const THEAD = "border-b border-slate-300 bg-slate-100";
+export const TH =
+  "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4";
+export const TD = "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4";
+/** On a phone the table scrolls inside its card instead of squeezing every column. */
+export const TABLE = "w-full min-w-[640px]";

@@ -18,6 +18,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BoardHeader } from "@/components/BoardShell";
+import { InlineError } from "@/components/common/InlineError";
+import { useCurrentTabInView } from "@/hooks/useCurrentTabInView";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { useFacility, useActiveStaff } from "@/lib/facility-context";
@@ -36,7 +38,7 @@ import { TableSkeleton } from "@/components/common/LoadingSkeleton";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { titleHead } from "@/lib/page-title";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { utcDay, utcDayRange } from "@/lib/utc-day";
 
 import {
@@ -77,9 +79,10 @@ function AdmissionsBoard() {
   const navigate = Route.useNavigate();
   const setTab = (next: DeskTab | undefined) => void navigate({ search: { tab: next } });
   const [bedCounts, setBedCounts] = useState({ available: 0, total: 0 });
+  const tabRow = useCurrentTabInView<HTMLElement>(tab);
 
   useEffect(() => {
-    const cancelled = false;
+    let cancelled = false;
     const load = async () => {
       const { data } = await fetchWithTimeout(
         async () => {
@@ -110,12 +113,14 @@ function AdmissionsBoard() {
       )
       .subscribe();
     return () => {
+      cancelled = true;
       supabase.removeChannel(ch);
     };
   }, [facility]);
 
   const handleAdmit = async (input: AdmitInput): Promise<AdmitResult> => {
-    if (bedCounts.available === 0) {
+    // Not while the beds are still being counted: admitPatient looks for a free bed itself.
+    if (bedCounts.total > 0 && bedCounts.available === 0) {
       const error = `No empty beds: ${facility} is at full capacity (${bedCounts.total}/${bedCounts.total} occupied). Please direct the patient to the Patient Lounge until a bed is released.`;
       toast.error("No empty beds available", { description: error });
       return { ok: false, error };
@@ -141,8 +146,9 @@ function AdmissionsBoard() {
       />
 
       <div className="on-dark sticky top-[var(--sim-strip-h)] z-10 border-b border-border bg-navy text-white">
-        <div className="max-w-[1400px] mx-auto px-3 md:px-5 h-12 flex items-center gap-2">
+        <div className="max-w-[1448px] mx-auto px-4 md:px-6 h-12 flex items-center gap-2">
           <nav
+            ref={tabRow}
             aria-label="Admissions desk"
             className="flex-1 min-w-0 overflow-x-auto snap-x snap-mandatory board-tabs-scroll"
           >
@@ -179,7 +185,7 @@ function AdmissionsBoard() {
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-3 py-4 space-y-4 md:px-5 md:py-6">
+      <div className="max-w-[1448px] mx-auto px-4 py-4 space-y-4 md:px-6 md:py-6">
         {!tab && <DeskHome facility={facility} onOpen={setTab} />}
         {/* Keep roster mounted to preserve state and avoid remount flash on tab switch */}
         <div style={{ display: tab === "roster" ? "block" : "none" }}>
@@ -250,14 +256,14 @@ const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
     id: "name",
     header: "Patient",
     value: (r) => r.name || null,
-    className: "font-semibold text-ink",
+    className: "whitespace-nowrap font-semibold text-ink",
   },
   { id: "room", header: "Room", value: (r) => r.room, className: "whitespace-nowrap font-mono" },
   {
     id: "diagnosis",
     header: "Diagnosis / Complaint",
     value: (r) => r.diagnosis ?? r.complaint,
-    className: "max-w-[260px] truncate",
+    className: "max-w-[280px] truncate",
     cell: (r) => <span title={r.complaint ?? undefined}>{r.diagnosis ?? r.complaint ?? "—"}</span>,
   },
   {
@@ -266,16 +272,22 @@ const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
     value: (r) => r.dob,
     text: (r) => formatDate(r.dob),
     cell: (r) => formatDate(r.dob),
-    className: "whitespace-nowrap",
+    className: "whitespace-nowrap tabular-nums",
   },
-  { id: "address", header: "Address", value: (r) => r.address },
+  {
+    id: "address",
+    header: "Address",
+    value: (r) => r.address,
+    className: "max-w-[260px] truncate",
+    cell: (r) => <span title={r.address ?? undefined}>{r.address ?? "—"}</span>,
+  },
   {
     id: "admitted",
     header: "Admitted",
     value: (r) => r.start,
     text: (r) => formatDateTime(r.start),
     cell: (r) => formatDateTime(r.start),
-    className: "whitespace-nowrap",
+    className: "whitespace-nowrap tabular-nums",
   },
   {
     id: "discharged",
@@ -283,7 +295,7 @@ const ROSTER_COLUMNS: DataTableColumn<EncounterRow>[] = [
     value: (r) => r.end,
     text: (r) => formatDateTime(r.end),
     cell: (r) => formatDateTime(r.end),
-    className: "whitespace-nowrap",
+    className: "whitespace-nowrap tabular-nums",
   },
 ];
 
@@ -373,13 +385,13 @@ function RosterTab({ facility }: { facility: string }) {
   }, [rows, query]);
 
   return (
-    <section className="rounded-xl border border-border bg-card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 min-h-12 border-b border-border bg-secondary/40 md:px-5">
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 min-h-12 border-b border-border bg-secondary/40">
         <div className="flex items-center gap-2">
           <ClipboardList className="h-4 w-4 text-teal" />
           <h2 className="text-sm font-semibold">Patient Census</h2>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <div className="relative min-w-0 flex-1">
             <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
@@ -392,7 +404,7 @@ function RosterTab({ facility }: { facility: string }) {
           </div>
           <button
             onClick={load}
-            className="ml-2 inline-grid place-items-center h-8 w-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+            className="inline-grid shrink-0 place-items-center h-8 w-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
             title="Refresh"
             aria-label="Refresh the census"
           >
@@ -403,6 +415,8 @@ function RosterTab({ facility }: { facility: string }) {
       <DataTable
         id="census"
         label="Patient census"
+        // The first and last column line up with the card's heading.
+        className="[&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4 [&_th]:whitespace-nowrap"
         columns={ROSTER_COLUMNS}
         rows={filtered}
         rowKey={(r) => r.mrn + r.status}
@@ -472,6 +486,8 @@ function SchedulingTab({ facility }: { facility: string }) {
   const [upcomingRows, setUpcomingRows] = useState<AppointmentRow[]>([]);
   const [historyRows, setHistoryRows] = useState<AppointmentRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const initialLoadRef = useRef(true);
 
@@ -519,7 +535,11 @@ function SchedulingTab({ facility }: { facility: string }) {
     const dayStart = utcDayRange(new Date()).start;
     const from = sixHoursAgo < dayStart ? sixHoursAgo : dayStart;
     type FhirAppointmentRow = Database["public"]["Tables"]["fhir_appointments"]["Row"];
-    const emptyFallback = { data: [] as FhirAppointmentRow[], error: null };
+    // A read that failed or ran out of time is said, never shown as an empty schedule.
+    const failed: { data: FhirAppointmentRow[] | null; error: { message: string } | null } = {
+      data: null,
+      error: DATABASE_TIMEOUT,
+    };
     const [upcomingRes, historyRes] = await Promise.all([
       fetchWithTimeout(async () => {
         const res = await supabase
@@ -531,7 +551,7 @@ function SchedulingTab({ facility }: { facility: string }) {
           .order("start_time", { ascending: true })
           .limit(200);
         return { data: res.data, error: res.error };
-      }, emptyFallback),
+      }, failed),
       fetchWithTimeout(async () => {
         const res = await supabase
           .from("fhir_appointments")
@@ -541,16 +561,21 @@ function SchedulingTab({ facility }: { facility: string }) {
           .order("start_time", { ascending: false })
           .limit(50);
         return { data: res.data, error: res.error };
-      }, emptyFallback),
+      }, failed),
     ]);
+    // Rows already on screen stay when a later read fails.
     if (upcomingRes.error)
-      toast.error("Could not load upcoming appointments", {
-        description: upcomingRes.error.message,
-      });
+      setUpcomingError(`Could not load upcoming appointments: ${upcomingRes.error.message}.`);
+    else {
+      setUpcomingError(null);
+      setUpcomingRows((upcomingRes.data ?? []) as AppointmentRow[]);
+    }
     if (historyRes.error)
-      toast.error("Could not load appointment history", { description: historyRes.error.message });
-    setUpcomingRows((upcomingRes.data ?? []) as AppointmentRow[]);
-    setHistoryRows((historyRes.data ?? []) as AppointmentRow[]);
+      setHistoryError(`Could not load appointment history: ${historyRes.error.message}.`);
+    else {
+      setHistoryError(null);
+      setHistoryRows((historyRes.data ?? []) as AppointmentRow[]);
+    }
     setLoading(false);
     initialLoadRef.current = false;
   };
@@ -594,7 +619,7 @@ function SchedulingTab({ facility }: { facility: string }) {
   const updateStatus = async (id: string, status: string) => {
     const { error } = await supabase.from("fhir_appointments").update({ status }).eq("id", id);
     if (error) toast.error("Update failed", { description: error.message });
-    else toast.success(`Appointment marked ${status}`);
+    else toast.success(`Appointment status: ${appointmentStatusLabel(status)}`);
   };
 
   const reschedule = async (id: string, start: string, end: string) => {
@@ -623,21 +648,22 @@ function SchedulingTab({ facility }: { facility: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="text-[11px] text-slate-500">
+      <div className="text-xs text-slate-500">
         Days and times in the lists are UTC, like the rest of the app. The booking and rescheduling
         forms take your browser's local time{viewerTz ? ` (${viewerTz})` : ""}.
       </div>
-      <section className="rounded-xl border border-border bg-card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 min-h-12 border-b border-border bg-secondary/40">
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 min-h-12 border-b border-border bg-secondary/40">
           <div className="flex items-center gap-2">
             <CalendarClock className="h-4 w-4 text-teal" />
             <h2 className="text-sm font-semibold">Upcoming Appointments</h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
               <button
                 onClick={() => setScheduleView("list")}
-                className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-7 text-[11px] font-semibold transition ${
+                aria-pressed={scheduleView === "list"}
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-[30px] text-xs font-semibold transition ${
                   scheduleView === "list"
                     ? "bg-teal-fill text-white"
                     : "text-slate-600 hover:bg-slate-100"
@@ -647,7 +673,8 @@ function SchedulingTab({ facility }: { facility: string }) {
               </button>
               <button
                 onClick={() => setScheduleView("calendar")}
-                className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-7 text-[11px] font-semibold transition ${
+                aria-pressed={scheduleView === "calendar"}
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-2.5 h-[30px] text-xs font-semibold transition ${
                   scheduleView === "calendar"
                     ? "bg-teal-fill text-white"
                     : "text-slate-600 hover:bg-slate-100"
@@ -658,15 +685,15 @@ function SchedulingTab({ facility }: { facility: string }) {
             </div>
             <button
               onClick={() => setOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-8 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-9 text-xs font-semibold"
             >
               <Plus className="h-3.5 w-3.5" /> Book Appointment
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 px-5 py-2 border-b border-border bg-white">
-          <span className="text-[11px] text-slate-600">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 border-b border-border bg-white">
+          <span className="text-xs text-slate-600">
             Showing:{" "}
             <span className="font-semibold text-slate-900">
               {selectedDate === null
@@ -679,7 +706,7 @@ function SchedulingTab({ facility }: { facility: string }) {
           {!isToday && (
             <button
               onClick={() => setSelectedDate(today)}
-              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2 h-6 text-[11px] font-semibold text-slate-700"
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 h-8 text-xs font-semibold text-slate-700"
             >
               Today
             </button>
@@ -687,7 +714,7 @@ function SchedulingTab({ facility }: { facility: string }) {
           {selectedDate !== null && (
             <button
               onClick={() => setSelectedDate(null)}
-              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2 h-6 text-[11px] font-semibold text-slate-700"
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 h-8 text-xs font-semibold text-slate-700"
             >
               Show all upcoming
             </button>
@@ -695,7 +722,7 @@ function SchedulingTab({ facility }: { facility: string }) {
         </div>
 
         {scheduleView === "calendar" && (
-          <div className="flex flex-col sm:flex-row sm:items-start gap-3 px-5 py-4 border-b border-border bg-white">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-4 px-4 py-4 border-b border-border bg-white">
             <Calendar
               mode="single"
               today={calendarDate(today)}
@@ -715,7 +742,7 @@ function SchedulingTab({ facility }: { facility: string }) {
               }}
               className="rounded-md border border-border"
             />
-            <p className="text-[11px] text-slate-500 sm:pt-2">
+            <p className="max-w-xs text-xs leading-relaxed text-slate-500 sm:pt-3">
               Dates with a teal dot have open appointments. Click a date to filter the list below to
               just that day.
             </p>
@@ -731,13 +758,15 @@ function SchedulingTab({ facility }: { facility: string }) {
           of scope for this change.
         */}
         {upcomingRows.length >= 200 && (
-          <div className="px-5 py-1.5 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-200">
+          <div className="px-4 py-1.5 text-xs text-amber-700 bg-amber-50 border-b border-amber-200">
             Showing the first 200 upcoming appointments — there may be more not shown here.
           </div>
         )}
         <AppointmentTable
           rows={visibleUpcomingRows}
           loading={loading}
+          error={upcomingError}
+          onRetry={load}
           onUpdateStatus={updateStatus}
           onReschedule={reschedule}
           showActions
@@ -751,21 +780,24 @@ function SchedulingTab({ facility }: { facility: string }) {
         />
       </section>
 
-      <section className="rounded-xl border border-border bg-card overflow-hidden">
-        <div className="flex items-center px-5 h-12 border-b border-border bg-secondary/40">
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="flex items-center px-4 h-12 border-b border-border bg-secondary/40">
           <CheckCircle2 className="h-4 w-4 text-slate-500 mr-2" />
           <h2 className="text-sm font-semibold">Completed / Cancelled</h2>
         </div>
         {historyRows.length >= 50 && (
-          <div className="px-5 py-1.5 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-200">
+          <div className="px-4 py-1.5 text-xs text-amber-700 bg-amber-50 border-b border-amber-200">
             Showing the 50 most recent — there may be more not shown here.
           </div>
         )}
         <AppointmentTable
           rows={historyRows}
           loading={loading}
+          error={historyError}
+          onRetry={load}
           onUpdateStatus={updateStatus}
           onReschedule={reschedule}
+          emptyDescription="No appointment has been completed or cancelled yet."
         />
       </section>
 
@@ -810,6 +842,8 @@ function originChip(r: AppointmentRow): { label: string; cls: string } | null {
 function AppointmentTable({
   rows,
   loading,
+  error,
+  onRetry,
   onUpdateStatus,
   onReschedule,
   showActions,
@@ -817,6 +851,9 @@ function AppointmentTable({
 }: {
   rows: AppointmentRow[];
   loading: boolean;
+  /** Why the list could not be read. Rows already on screen stay, under the message. */
+  error: string | null;
+  onRetry: () => void;
   onUpdateStatus: (id: string, status: string) => void;
   onReschedule: (id: string, start: string, end: string) => void | Promise<void>;
   showActions?: boolean;
@@ -831,195 +868,210 @@ function AppointmentTable({
     return d.toISOString().slice(0, 16);
   };
   return (
-    <div
-      role="region"
-      aria-label="Appointments, scrolls sideways"
-      tabIndex={0}
-      className="overflow-x-auto"
-    >
-      <table className="w-full text-[12.5px]">
-        <thead>
-          <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300">
-            <th className="px-3 py-2 font-bold">Start</th>
-            <th className="px-3 py-2 font-bold">End</th>
-            <th className="px-3 py-2 font-bold">Patient</th>
-            <th className="px-3 py-2 font-bold">Practitioner</th>
-            <th className="px-3 py-2 font-bold">Service / Reason</th>
-            <th className="px-3 py-2 font-bold">Status</th>
-            {showActions && <th className="px-3 py-2 font-bold text-right pr-4">Action</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {loading && (
-            <tr>
-              <td colSpan={showActions ? 7 : 6} className="px-5 py-4">
-                <TableSkeleton rows={4} columns={showActions ? 7 : 6} />
-              </td>
+    <>
+      {error && (
+        <div className={rows.length > 0 ? "border-b border-slate-200 p-3" : "p-3"}>
+          <InlineError message={error} onRetry={onRetry} />
+        </div>
+      )}
+      <div
+        role="region"
+        aria-label="Appointments, scrolls sideways"
+        tabIndex={0}
+        hidden={!!error && rows.length === 0}
+        className="overflow-x-auto"
+      >
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300 [&>th]:whitespace-nowrap">
+              <th className="px-3 py-2 font-bold pl-4">Start</th>
+              <th className="px-3 py-2 font-bold">End</th>
+              <th className="px-3 py-2 font-bold">Patient</th>
+              <th className="px-3 py-2 font-bold">Practitioner</th>
+              <th className="px-3 py-2 font-bold">Service / Reason</th>
+              <th className="px-3 py-2 font-bold">Status</th>
+              {showActions && <th className="px-3 py-2 font-bold text-right pr-4">Action</th>}
             </tr>
-          )}
-          {!loading && rows.length === 0 && (
-            <tr>
-              <td colSpan={showActions ? 7 : 6} className="px-5 py-10">
-                <EmptyState description={emptyDescription} />
-              </td>
-            </tr>
-          )}
-          {!loading &&
-            rows.map((r, i) => (
-              <Fragment key={r.id}>
-                <tr
-                  className={`border-b border-slate-200 ${
-                    r.status === "proposed" || r.status === "pending"
-                      ? "bg-amber-50/70 ring-1 ring-amber-200"
-                      : i % 2 === 1
-                        ? "bg-slate-50/60"
-                        : "bg-white"
-                  }`}
-                >
-                  <td className="px-3 py-2 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
-                    {formatDateTime(r.start_time)}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
-                    {formatDateTime(r.end_time)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-slate-900">{r.patient_name}</span>
-                      {(() => {
-                        const chip = originChip(r);
-                        return chip ? (
-                          <span
-                            className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${chip.cls}`}
-                          >
-                            {chip.label}
-                          </span>
-                        ) : null;
-                      })()}
-                    </div>
-                    {r.patient_mrn && (
-                      <div className="font-mono text-[11px] text-slate-500">{r.patient_mrn}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-slate-700">{r.practitioner_name ?? "—"}</td>
-                  <td className="px-3 py-2 text-slate-700">
-                    <div className="font-medium">{r.service_type ?? "—"}</div>
-                    {r.description && (
-                      <div className="text-[11px] text-slate-500">{r.description}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusBadge
-                      status={
-                        r.status === "proposed" || r.status === "pending"
-                          ? "warning"
-                          : r.status === "booked"
-                            ? "success"
-                            : r.status === "cancelled" || r.status === "noshow"
-                              ? "critical"
-                              : "neutral"
-                      }
-                      label={appointmentStatusLabel(r.status)}
-                    />
-                  </td>
-                  {showActions && (
-                    <td className="px-3 py-2 text-right pr-4">
-                      <div className="inline-flex items-center gap-1.5">
-                        {(r.status === "proposed" || r.status === "pending") && (
-                          <>
-                            <button
-                              onClick={() => onUpdateStatus(r.id, "booked")}
-                              className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-2 h-7 text-[11px] font-semibold"
-                              title="Confirm patient-requested appointment"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              onClick={() => onUpdateStatus(r.id, "cancelled")}
-                              className="rounded-md border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 px-2 h-7 text-[11px] font-semibold"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        )}
-                        <button
-                          onClick={() => {
-                            setEditing(editing === r.id ? null : r.id);
-                            setEditStart(toLocal(r.start_time));
-                            setEditEnd(toLocal(r.end_time));
-                          }}
-                          className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2 h-7 text-[11px] font-semibold text-slate-700"
-                        >
-                          Reschedule
-                        </button>
-                        <select
-                          value={r.status}
-                          onChange={(e) => onUpdateStatus(r.id, e.target.value)}
-                          className="h-7 rounded-md border border-slate-300 bg-white text-[11px] px-2"
-                        >
-                          {APPT_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {appointmentStatusLabel(s)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr>
+                <td colSpan={showActions ? 7 : 6} className="px-4 py-4">
+                  <TableSkeleton rows={4} columns={showActions ? 7 : 6} />
+                </td>
+              </tr>
+            )}
+            {!loading &&
+              rows.map((r, i) => (
+                <Fragment key={r.id}>
+                  <tr
+                    className={`border-b border-slate-200 last:border-b-0 ${
+                      r.status === "proposed" || r.status === "pending"
+                        ? "bg-amber-50/70"
+                        : i % 2 === 1
+                          ? "bg-slate-50/60"
+                          : "bg-white"
+                    }`}
+                  >
+                    <td className="py-2 pl-4 pr-3 font-mono text-[11.5px] text-slate-700 whitespace-nowrap">
+                      {formatDateTime(r.start_time)}
                     </td>
-                  )}
-                </tr>
-                {editing === r.id && (
-                  <tr className="bg-slate-50 border-b border-slate-200">
-                    <td colSpan={showActions ? 7 : 6} className="px-4 py-3">
-                      <div className="flex flex-wrap items-end gap-3">
-                        <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
-                          New start
-                          <input
-                            type="datetime-local"
-                            value={editStart}
-                            onChange={(e) => {
-                              setEditStart(e.target.value);
-                              setEditEnd(endFromDuration(e.target.value, DEFAULT_APPT_MINUTES));
+                    <td className="px-3 py-2 font-mono text-[11.5px] text-slate-500 whitespace-nowrap">
+                      {/* The date only when the visit ends on another day than it starts. */}
+                      {utcDay(r.end_time) === utcDay(r.start_time)
+                        ? formatTime(r.end_time)
+                        : formatDateTime(r.end_time)}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="whitespace-nowrap font-semibold text-slate-900">
+                          {r.patient_name}
+                        </span>
+                        {(() => {
+                          const chip = originChip(r);
+                          return chip ? (
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${chip.cls}`}
+                            >
+                              {chip.label}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
+                      {r.patient_mrn && (
+                        <div className="font-mono text-[11px] text-slate-500">{r.patient_mrn}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-700">
+                      {r.practitioner_name ?? "—"}
+                    </td>
+                    <td className="min-w-[200px] px-3 py-2 text-slate-700">
+                      <div className="font-medium">{r.service_type ?? "—"}</div>
+                      {r.description && (
+                        <div className="text-[11px] text-slate-500">{r.description}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusBadge
+                        className="whitespace-nowrap"
+                        status={
+                          r.status === "proposed" || r.status === "pending"
+                            ? "warning"
+                            : r.status === "booked"
+                              ? "success"
+                              : r.status === "cancelled" || r.status === "noshow"
+                                ? "critical"
+                                : "neutral"
+                        }
+                        label={appointmentStatusLabel(r.status)}
+                      />
+                    </td>
+                    {showActions && (
+                      <td className="px-3 py-2 text-right pr-4">
+                        <div className="inline-flex items-center gap-1.5">
+                          {(r.status === "proposed" || r.status === "pending") && (
+                            <>
+                              <button
+                                onClick={() => onUpdateStatus(r.id, "booked")}
+                                className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-2.5 h-8 text-xs font-semibold"
+                                title="Confirm patient-requested appointment"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                onClick={() => onUpdateStatus(r.id, "cancelled")}
+                                className="rounded-md border border-rose-300 text-rose-700 bg-white hover:bg-rose-50 px-2.5 h-8 text-xs font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => {
+                              setEditing(editing === r.id ? null : r.id);
+                              setEditStart(toLocal(r.start_time));
+                              setEditEnd(toLocal(r.end_time));
                             }}
-                            className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
-                          New end
-                          <input
-                            type="datetime-local"
-                            value={editEnd}
-                            onChange={(e) => setEditEnd(e.target.value)}
-                            className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs"
-                          />
-                        </label>
-                        <button
-                          onClick={async () => {
-                            if (!editStart || !editEnd) return;
-                            if (new Date(editEnd) <= new Date(editStart)) {
-                              toast.error("The end must be after the start");
-                              return;
-                            }
-                            await onReschedule(r.id, editStart, editEnd);
-                            setEditing(null);
-                          }}
-                          className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-8 text-xs font-semibold"
-                        >
-                          Save & Confirm
-                        </button>
-                        <button
-                          onClick={() => setEditing(null)}
-                          className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 h-8 text-xs font-semibold text-slate-700"
-                        >
-                          Close
-                        </button>
-                      </div>
-                    </td>
+                            className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 h-8 text-xs font-semibold text-slate-700"
+                            aria-expanded={editing === r.id}
+                          >
+                            Reschedule
+                          </button>
+                          <select
+                            value={r.status}
+                            onChange={(e) => onUpdateStatus(r.id, e.target.value)}
+                            aria-label={`Status of the appointment of ${r.patient_name}`}
+                            className="h-8 rounded-md border border-slate-300 bg-white text-xs px-2"
+                          >
+                            {APPT_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {appointmentStatusLabel(s)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </td>
+                    )}
                   </tr>
-                )}
-              </Fragment>
-            ))}
-        </tbody>
-      </table>
-    </div>
+                  {editing === r.id && (
+                    <tr className="bg-slate-50 border-b border-slate-200">
+                      <td colSpan={showActions ? 7 : 6} className="px-4 py-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                          <label className="flex flex-col gap-1.5 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
+                            New start
+                            <input
+                              type="datetime-local"
+                              value={editStart}
+                              onChange={(e) => {
+                                setEditStart(e.target.value);
+                                setEditEnd(endFromDuration(e.target.value, DEFAULT_APPT_MINUTES));
+                              }}
+                              className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-normal tracking-normal"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1.5 text-[10px] uppercase tracking-wider text-slate-600 font-semibold">
+                            New end
+                            <input
+                              type="datetime-local"
+                              value={editEnd}
+                              onChange={(e) => setEditEnd(e.target.value)}
+                              className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-normal tracking-normal"
+                            />
+                          </label>
+                          <button
+                            onClick={async () => {
+                              if (!editStart || !editEnd) return;
+                              if (new Date(editEnd) <= new Date(editStart)) {
+                                toast.error("The end must be after the start");
+                                return;
+                              }
+                              await onReschedule(r.id, editStart, editEnd);
+                              setEditing(null);
+                            }}
+                            className="rounded-md bg-teal-fill hover:bg-teal-fill/90 text-white px-3 h-9 text-xs font-semibold"
+                          >
+                            Save & Confirm
+                          </button>
+                          <button
+                            onClick={() => setEditing(null)}
+                            className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 h-9 text-xs font-semibold text-slate-700"
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+          </tbody>
+        </table>
+      </div>
+      {/* Outside the scrolling table, so the sentence is not cut off on a phone. */}
+      {!loading && !error && rows.length === 0 && (
+        <EmptyState className="border-0 py-8" description={emptyDescription} />
+      )}
+    </>
   );
 }
 
@@ -1342,7 +1394,7 @@ function BookAppointmentModal({
             </ul>
           )}
         </div>
-        <FormField label="Patient Name *" className="col-span-12 sm:col-span-7">
+        <FormField label="Patient Name" required className="col-span-12 sm:col-span-7">
           <input
             value={form.patient_name}
             onChange={(e) => setForm({ ...form, patient_name: e.target.value })}
@@ -1373,7 +1425,7 @@ function BookAppointmentModal({
               setForm({ ...form, practitioner_name: e.target.value });
               setAutoFilled(false);
             }}
-            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
           >
             <option value="">Not assigned</option>
             {PHYSICIANS.map((p) => (
@@ -1407,7 +1459,7 @@ function BookAppointmentModal({
           <select
             value={minutes}
             onChange={(e) => setMinutes(Number(e.target.value))}
-            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
+            className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-[var(--teal)]/40"
           >
             {APPT_DURATIONS.map((m) => (
               <option key={m} value={m}>
@@ -1419,7 +1471,7 @@ function BookAppointmentModal({
             Ends {endTime ? formatDateTime(endTime, { zone: "local" }) : "—"}
           </span>
         </FormField>
-        <FormField label="Status" className="col-span-12 sm:col-span-6">
+        <FormField label="Status" className="col-span-12">
           <select
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
@@ -1453,7 +1505,7 @@ function BookAppointmentModal({
         </FormField>
       </div>
       {autoFilled && (
-        <div className="mt-3 rounded border px-3 text-[11px] font-medium text-amber-800 bg-amber-50 border-amber-200 py-2">
+        <div className="mt-3 rounded-md border px-3 text-xs font-medium leading-relaxed text-amber-800 bg-amber-50 border-amber-200 py-2">
           ⚠ Practitioner, service type, reason and time were auto-filled and have not been reviewed
           — this will be booked and shown as "Auto-filled", not a staff-reviewed appointment, unless
           you edit them first.
@@ -1465,10 +1517,12 @@ function BookAppointmentModal({
 
 function FormField({
   label,
+  required,
   className,
   children,
 }: {
   label: string;
+  required?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -1476,6 +1530,12 @@ function FormField({
     <label className={`flex flex-col gap-1.5 ${className ?? ""}`}>
       <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
         {label}
+        {required && (
+          <span className="ml-1 text-red-600">
+            <span aria-hidden="true">*</span>
+            <span className="sr-only"> (required)</span>
+          </span>
+        )}
       </span>
       {children}
     </label>
