@@ -44,3 +44,11 @@ export function splitHistoryItems(raw: string | null | undefined): string[] {
     .map((part) => part.trim())
     .filter(Boolean);
 }
+
+/** A stored status or word in one style: "ordered", "ORDERED" and "PENDING_READ" become "Ordered" and "Pending read". */
+export function sentence(text: string | null | undefined): string {
+  const t = (text ?? "").trim().replace(/_/g, " ");
+  if (!t) return "";
+  const rest = t === t.toUpperCase() ? t.slice(1).toLowerCase() : t.slice(1);
+  return t[0].toUpperCase() + rest;
+}

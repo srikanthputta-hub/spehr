@@ -125,11 +125,18 @@ export function PrintTable({
           tabIndex={0}
           className="overflow-x-auto print:overflow-visible"
         >
-          <table aria-label={caption} className="w-full border-collapse text-[13px] tabular-nums">
+          <table
+            aria-label={caption}
+            className="w-full min-w-[600px] border-collapse text-[13px] tabular-nums print:min-w-0"
+          >
             <thead>
               <tr className="border-b border-ink">
                 {head.map((h) => (
-                  <th key={h} scope="col" className="py-1 pr-3 text-left text-xs font-semibold">
+                  <th
+                    key={h}
+                    scope="col"
+                    className="whitespace-nowrap py-1 pr-3 text-left text-xs font-semibold"
+                  >
                     {h}
                   </th>
                 ))}
