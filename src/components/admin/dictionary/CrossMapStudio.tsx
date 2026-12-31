@@ -185,6 +185,7 @@ export function CrossMapStudio() {
   const [log, setLog] = useState<
     Array<{ id: string; created_at: string; actor: string; message: string }>
   >([]);
+  const [logLoading, setLogLoading] = useState(true);
   const [logError, setLogError] = useState<string | null>(null);
   const [logAttempt, setLogAttempt] = useState(0);
 
@@ -198,6 +199,7 @@ export function CrossMapStudio() {
         .order("created_at", { ascending: false })
         .limit(50);
       if (cancelled) return;
+      setLogLoading(false);
       setLogError(error ? readFailed("The activity log", error) : null);
       if (data) setLog(data as any);
     };
@@ -691,7 +693,9 @@ export function CrossMapStudio() {
         <div className="mb-1 text-xs font-semibold text-slate-700">Cross-Map Activity Log</div>
         {logError && <InlineError message={logError} onRetry={() => setLogAttempt((n) => n + 1)} />}
         {log.length === 0 && logError ? null : log.length === 0 ? (
-          <div className="text-slate-500">No activity yet.</div>
+          <div className="text-slate-500">
+            {logLoading ? "Loading the activity…" : "No activity yet."}
+          </div>
         ) : (
           <ul className="font-mono text-slate-700 space-y-0.5 max-h-40 overflow-y-auto">
             {log.map((e) => (

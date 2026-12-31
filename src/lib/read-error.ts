@@ -4,6 +4,10 @@ type Failure = { message?: string } | string | null | undefined;
 
 const textOf = (e: Failure) => (typeof e === "string" ? e : (e?.message ?? ""));
 
+/** The answer to a count has no body, so its error has no text: then the status says what went wrong. */
+export const countError = (r: { error: { message: string } | null; status: number }) =>
+  r.error && { message: r.error.message || `HTTP ${r.status}` };
+
 /** Why a read failed, in plain words. */
 export function readFailureReason(error: Failure): string {
   const text = textOf(error);

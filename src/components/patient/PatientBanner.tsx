@@ -145,7 +145,11 @@ export function PatientBanner(p: PatientBannerProps) {
           <Item label="MRN" className="shrink-0">
             <span className="font-mono">{p.mrn}</span>
           </Item>
-          <Item label="Allergies" className="max-w-[300px]" clip={allergy.state !== "recorded"}>
+          <Item
+            label="Allergies"
+            className="max-w-[300px] 2xl:max-w-[520px]"
+            clip={allergy.state !== "recorded"}
+          >
             {allergy.state === "recorded" ? (
               <AllergyLine
                 items={allergy.items}

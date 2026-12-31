@@ -133,6 +133,20 @@ test("Site Manager shows no zeros and no empty transfer list after a failed read
   expectOnlyFailedReads(problems);
 });
 
+test("the pharmacy count comes back with Retry", async ({ page, backend, problems }) => {
+  const up = failReads(backend, "medication_orders");
+  await open(page, "/admin-dashboard");
+  const error = page.getByRole("alert").filter({ hasText: "The pharmacy count could not be" });
+  await expect(error).toContainText(DATA_LIMIT);
+  const unknown = page.getByRole("main").getByText("could not be read", { exact: true });
+  await expect(unknown).toHaveCount(1);
+  up();
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(error).toHaveCount(0);
+  await expect(unknown).toHaveCount(0);
+  expectOnlyFailedReads(problems);
+});
+
 test("the high-acuity tile is as tall as its neighbours, and unknown after a failed read", async ({
   page,
   backend,

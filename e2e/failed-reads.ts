@@ -8,7 +8,12 @@ export function failReads(backend: Backend, ...tables: string[]): () => void {
   backend.handle = (req) => {
     const table = new URL(req.url).pathname.split("/").pop()!;
     return down && ["GET", "HEAD"].includes(req.method) && tables.includes(table)
-      ? { ...handle(req), status: 402, body: JSON.stringify({ message: "exceed_egress_quota" }) }
+      ? {
+          ...handle(req),
+          status: 402,
+          // The answer to a count has no body, so the app gets an error without a text.
+          body: req.method === "HEAD" ? "" : JSON.stringify({ message: "exceed_egress_quota" }),
+        }
       : handle(req);
   };
   return () => (down = false);
