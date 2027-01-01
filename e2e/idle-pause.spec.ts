@@ -14,10 +14,17 @@ test("a forgotten tab stops downloading, and comes back on a key press", async (
 
   await page.clock.runFor(17 * MINUTE);
   await expect(page.getByTestId("paused-screen")).toBeVisible();
-  // What was already on its way may finish.
-  await page.clock.runFor(2 * MINUTE);
-  reads = 0;
+  // Work already on its way finishes first. The test's clock runs far ahead of it, so give it real time too.
+  await expect
+    .poll(async () => {
+      reads = 0;
+      await page.clock.runFor(MINUTE);
+      await page.waitForTimeout(300);
+      return reads;
+    })
+    .toBe(0);
   await page.clock.runFor(30 * MINUTE);
+  await page.waitForTimeout(300);
   expect(reads, "requests while paused").toBe(0);
 
   await page.keyboard.press("Shift");
