@@ -23,6 +23,8 @@ import { useAutoTerminologist } from "@/hooks/useAutoTerminologist";
 import { useCodingPipelineSweep } from "@/hooks/useCodingPipelineSweep";
 import { useSafetyAlertsWatcher } from "@/hooks/useSafetyAlertsWatcher";
 import { useCdsSuggestionsWatcher } from "@/hooks/useCdsSuggestionsWatcher";
+import { useIdlePause } from "@/hooks/useIdlePause";
+import { PausedScreen } from "@/components/PausedScreen";
 import { startLocalGcSweeper } from "@/lib/local-gc";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -173,12 +175,14 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isOfficeRoute = pathname === "/office" || pathname.startsWith("/office/");
+  // Taking the page and the engines down stops every timer and live subscription at once.
+  const paused = useIdlePause();
 
   return (
     <QueryClientProvider client={queryClient}>
       <FacilityProvider>
         {/* After hydration only: the engines must start from the saved automation switch, never from the server's default. */}
-        {!isOfficeRoute && (
+        {!isOfficeRoute && !paused && (
           <ClientOnly>
             <ClinicalAutomation />
           </ClientOnly>
@@ -186,7 +190,7 @@ function RootComponent() {
         {!isOfficeRoute && <SimulationStrip />}
         <PrintFrame />
         <div className={isOfficeRoute ? undefined : "app-screen"}>
-          <Outlet />
+          {paused ? <PausedScreen /> : <Outlet />}
         </div>
         <Toaster />
       </FacilityProvider>

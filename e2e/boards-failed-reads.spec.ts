@@ -119,9 +119,9 @@ test("bed board: counts are not 0 while loading or after a failure", async ({ pa
   await expect(board.getByText("101-A")).toBeVisible();
   await expect(available).toContainText(/\d/);
 
-  // The board reads again every 15 seconds; when that fails the beds stay, and it says so.
+  // The board reads again every minute; when that fails the beds stay, and it says so.
   await failReads(page, "bed_management");
-  await page.clock.fastForward(16_000);
+  await page.clock.fastForward(61_000);
   await expect(board.getByText(/data limit\. The beds below may be out of date/)).toBeVisible();
   await expect(board.getByText("101-A")).toBeVisible();
 });
