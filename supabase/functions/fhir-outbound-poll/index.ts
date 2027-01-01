@@ -31,6 +31,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conditionCategoryFor } from "../_shared/fhir-condition-category.ts";
+import { diffEntries, labFlagAndRange, withLabResult } from "../_shared/fhir-push-diff.ts";
 import {
   cancelledLast,
   labObservationStatus,
@@ -593,6 +594,7 @@ function buildLabObservation(mrn: string, l: any) {
       : value
         ? { valueString: String(value) }
         : {}),
+    ...(value ? labFlagAndRange(l) : {}),
   });
 }
 
@@ -1554,7 +1556,9 @@ async function buildEntriesForMrn(
     // Placer intent — every order gets a ServiceRequest, whether resulted or not.
     entries.push(entryFor(buildLabServiceRequest(mrn, l)));
     // Filler result — Observation still emitted exactly as before.
-    entries.push(entryFor(buildLabObservation(mrn, l)));
+    entries.push(
+      entryFor(buildLabObservation(mrn, withLabResult(l, (resultsRes as any)?.data ?? []))),
+    );
   }
   for (const r of ((resultsRes as any)?.data ?? []) as any[]) {
     const key = `${(r.test_name ?? "").toLowerCase()}|`;
@@ -1597,6 +1601,26 @@ async function buildEntriesForMrn(
   return { entries, skipped: null };
 }
 
+// What the poll last delivered per patient. A failed read only means a full send.
+async function readPushHashes(
+  admin: any,
+  mrns: string[],
+): Promise<Map<string, Record<string, string>>> {
+  const { data, error } = await admin
+    .from("fhir_push_hashes")
+    .select("mrn, hashes")
+    .in("mrn", mrns);
+  if (error) console.warn("[fhir-outbound-poll] push hashes read failed", error.message);
+  return new Map(((data ?? []) as any[]).map((r) => [r.mrn, r.hashes ?? {}]));
+}
+
+async function writePushHashes(admin: any, mrn: string, hashes: Record<string, string>) {
+  const { error } = await admin
+    .from("fhir_push_hashes")
+    .upsert({ mrn, hashes, pushed_at: new Date().toISOString() }, { onConflict: "mrn" });
+  if (error) console.warn("[fhir-outbound-poll] push hashes write failed", mrn, error.message);
+}
+
 async function pollClinical(admin: any) {
   const cursor = await readClinicalCursor(admin);
   const cutoff = new Date().toISOString();
@@ -1608,6 +1632,7 @@ async function pollClinical(admin: any) {
     eligible: 0,
     mrns: 0,
     entries: 0,
+    unchanged: 0,
     pushed: 0,
     failed: 0,
     skipped: [] as any[],
@@ -1634,6 +1659,10 @@ async function pollClinical(admin: any) {
   // from the last-processed (newest, mrn) and picks up strictly later
   // MRNs in the same bucket via `mrn > cursor.mrn`.
   const failCounts = await readFailCounts(admin);
+  const delivered = await readPushHashes(
+    admin,
+    selected.map((r) => r.mrn),
+  );
   let failCountsDirty = false;
   let lastAdvanced: ClinicalCursor | null = null;
   let hardStop = false;
@@ -1648,9 +1677,19 @@ async function pollClinical(admin: any) {
       failureReason = `build_error: ${(e as Error).message}`;
     }
     if (!failureReason && built && !built.skipped && built.entries.length > 0) {
-      stats.entries += built.entries.length;
-      const result = await pushBundle(built.entries);
-      if (!result.ok) {
+      // Only what the FHIR server does not have yet.
+      const { changed, hashes } = diffEntries(built.entries, delivered.get(mrn));
+      stats.entries += changed.length;
+      if (changed.length === 0) stats.unchanged += 1;
+      const result = changed.length
+        ? await pushBundle(changed)
+        : { ok: true, status: 200, body: null };
+      if (result.ok) {
+        if (changed.length) await writePushHashes(admin, mrn, hashes);
+      } else {
+        // Forget what was delivered, so the next try sends the whole chart.
+        await writePushHashes(admin, mrn, {});
+        delivered.delete(mrn);
         failureReason = `push_${result.status}: ${typeof result.body === "string" ? result.body : JSON.stringify(result.body).slice(0, 400)}`;
       }
     }

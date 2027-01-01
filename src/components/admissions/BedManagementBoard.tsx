@@ -236,8 +236,8 @@ export function BedManagementBoard({
     ch = buildChannel();
     // Staleness-safety-net only: the realtime channel above (buildChannel)
     // already delivers live updates. Loosened 4s -> 15s to cut Supabase
-    // egress (Free-plan bandwidth quota mitigation).
-    const poll = setInterval(load, 15_000);
+    // egress (Free-plan bandwidth quota mitigation), then to a minute.
+    const poll = setInterval(load, 60_000);
     return () => {
       cancelledRef.current = true;
       if (ch) teardown(ch);
