@@ -34,7 +34,7 @@ export function TriageInfo() {
   ];
   return (
     <Card title="Triage Info">
-      <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+      <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-slate-600">{k}</dt>
@@ -68,7 +68,7 @@ function CommonLabs() {
               <li
                 key={a.key}
                 className={cn(
-                  "grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_auto] items-center gap-2 px-3 py-1.5 text-[12px]",
+                  "grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_auto] items-center gap-2 px-3 py-1.5 text-[max(0.75rem,11px)]",
                   isCriticalFlag(a.latest.flag) && "bg-critical-soft",
                 )}
               >
@@ -107,7 +107,7 @@ function ActiveMedications() {
             {rows.slice(0, MEDS_SHOWN).map((m) => (
               <li
                 key={m.id}
-                className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]"
+                className="flex items-center justify-between gap-2 px-3 py-1.5 text-[max(0.75rem,11px)]"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-800">{medName(m)}</div>
@@ -134,7 +134,7 @@ function Visits() {
   const { patient, dischargedAt } = useChart();
   return (
     <Card title="Visits" icon={<Calendar className="h-3.5 w-3.5" />}>
-      <div className="text-[12px]">
+      <div className="text-[max(0.75rem,11px)]">
         <div className="grid grid-cols-[96px_1fr] border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
           <span>Date</span>
           <span>Location / Provider</span>
@@ -167,13 +167,13 @@ function Documents() {
   const { notes } = useChart();
   return (
     <Card title="Documents" icon={<FileText className="h-3.5 w-3.5" />}>
-      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 text-[12px] text-slate-700">
+      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 text-[max(0.75rem,11px)] text-slate-700">
         <span className="font-semibold">Departmental</span>
         <span className="text-[11px] text-slate-500">Most Recent</span>
       </div>
       <DataGate data={notes} what="Documents" empty="No documents on file for this patient yet.">
         {([latest]) => (
-          <div className="grid grid-cols-[minmax(0,1fr)_24px_auto] items-center px-3 py-1.5 text-[12px]">
+          <div className="grid grid-cols-[minmax(0,1fr)_24px_auto] items-center px-3 py-1.5 text-[max(0.75rem,11px)]">
             <span className="truncate text-slate-800">{latest.note_type ?? "Note"}</span>
             <FileText className="h-3.5 w-3.5 text-slate-400" aria-hidden />
             <span className="text-right font-mono text-[11px] text-slate-500">
@@ -190,7 +190,7 @@ function ActiveProblems() {
   const { problems } = useChart();
   return (
     <Card title="Active">
-      <div className="text-[12px]">
+      <div className="text-[max(0.75rem,11px)]">
         <div className="grid grid-cols-[minmax(0,1fr)_100px] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
           <span>Problem</span>
           <span>Type</span>
@@ -229,7 +229,7 @@ export function SummaryView() {
       <div className="overflow-hidden rounded-md border border-slate-300 bg-[#f7f5ef]">
         <div className="flex items-center gap-2 border-b border-slate-300 bg-[#f0ecdc] px-3 py-2">
           <ChevronUp className="h-4 w-4 text-slate-600" aria-hidden />
-          <h2 className="text-[15px] font-semibold text-slate-800">Summary</h2>
+          <h2 className="text-[0.9375rem] font-semibold text-slate-800">Summary</h2>
         </div>
         <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-emerald-700">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" aria-hidden />

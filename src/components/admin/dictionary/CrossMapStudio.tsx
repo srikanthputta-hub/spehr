@@ -443,7 +443,10 @@ export function CrossMapStudio() {
               value={src.label}
               onValueChange={(v) => setSrc(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger aria-label="Source Vocabulary" className="h-9 bg-white text-[13px]">
+              <SelectTrigger
+                aria-label="Source Vocabulary"
+                className="h-9 bg-white text-[max(0.8125rem,11px)]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -464,7 +467,7 @@ export function CrossMapStudio() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="Source code (e.g. 422504002)"
-              className="h-9 md:text-[13px]"
+              className="h-9 md:text-[max(0.8125rem,11px)]"
             />
           </div>
           <ArrowRight className="mb-2.5 hidden h-4 w-4 text-slate-400 md:block" />
@@ -476,7 +479,10 @@ export function CrossMapStudio() {
               value={tgt.label}
               onValueChange={(v) => setTgt(VOCABS.find((x) => x.label === v)!)}
             >
-              <SelectTrigger aria-label="Target Vocabulary" className="h-9 bg-white text-[13px]">
+              <SelectTrigger
+                aria-label="Target Vocabulary"
+                className="h-9 bg-white text-[max(0.8125rem,11px)]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

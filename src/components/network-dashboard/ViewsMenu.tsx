@@ -103,7 +103,7 @@ export function ViewsMenu({
           sideOffset={6}
           collisionPadding={16}
           aria-label="Saved views"
-          className="z-40 max-h-[70vh] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-nd-line-2 bg-nd-card p-2 text-[13px] text-nd-ink shadow-xl"
+          className="z-40 max-h-[70vh] w-[min(300px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-nd-line-2 bg-nd-card p-2 text-[max(0.8125rem,11px)] text-nd-ink shadow-xl"
         >
           <h2 className={`${head} pt-1`}>Ready made</h2>
           <ul>

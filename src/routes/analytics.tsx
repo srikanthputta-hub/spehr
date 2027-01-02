@@ -186,7 +186,7 @@ export function AnalyticsPage({ embedded = false }: { embedded?: boolean } = {})
           )}
           {!(error && patients.length === 0) && (
             <div className="max-h-[480px] overflow-auto">
-              <table className="w-full min-w-[860px] text-[12.5px] [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
+              <table className="w-full min-w-[860px] text-[max(0.78125rem,11px)] [&_:is(th,td):first-child]:pl-5 [&_:is(th,td):last-child]:pr-5">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-[0.14em] text-slate-500 sticky top-0">
                   <tr className="border-b border-slate-200">
                     <th className="text-left px-4 py-2 font-semibold">Timestamp</th>

@@ -53,7 +53,7 @@ function KpiTile({ className, value, label, trend, ...props }: KpiTileProps) {
       )}
       {...props}
     >
-      <div className="text-[22px] font-semibold leading-tight tabular-nums text-card-foreground">
+      <div className="text-[1.375rem] font-semibold leading-tight tabular-nums text-card-foreground">
         {value}
       </div>
       <div className="text-xs font-normal text-muted-foreground">{label}</div>

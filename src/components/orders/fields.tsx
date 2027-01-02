@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export const inputCls =
-  "h-8 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-[13px] text-slate-900 disabled:bg-slate-100 disabled:text-slate-500";
+  "h-8 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-[max(0.8125rem,11px)] text-slate-900 disabled:bg-slate-100 disabled:text-slate-500";
 export const btnCls =
   "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 export const primaryCls = cn(btnCls, "border-navy bg-navy text-white hover:bg-navy/90");

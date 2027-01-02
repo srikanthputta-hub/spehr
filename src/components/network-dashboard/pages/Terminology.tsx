@@ -365,13 +365,13 @@ function TerminologyBody({
           <ul>
             {unread.map((x) => (
               <li key={x.name} className="border-t border-nd-line py-1.5 first:border-0 first:pt-0">
-                <b className="text-[12.5px] font-medium">{x.name}</b>
+                <b className="text-[max(0.78125rem,11px)] font-medium">{x.name}</b>
                 <p className="text-xs text-nd-ink-2">{whyUnread(x, alertPeriod)}</p>
               </li>
             ))}
             {findings.map((f) => (
               <li key={`${f.kind}-${f.status}`} className="border-t border-nd-line py-1.5">
-                <b className="text-[12.5px] font-medium text-nd-watch">
+                <b className="text-[max(0.78125rem,11px)] font-medium text-nd-watch">
                   {plural(f.n, "open finding")}: {readable(f.kind).toLowerCase()}
                 </b>
               </li>
@@ -431,7 +431,7 @@ function RuleGroup({
   const blocked = mine.filter((r) => r.n === 0 && !r.ready);
   return (
     <div>
-      <h3 className="mb-1 text-[12.5px] font-semibold">{title}</h3>
+      <h3 className="mb-1 text-[max(0.78125rem,11px)] font-semibold">{title}</h3>
       {fired.length > 0 ? (
         <RankedBars
           items={fired.map((r) => ({ key: r.k, value: r.n }))}

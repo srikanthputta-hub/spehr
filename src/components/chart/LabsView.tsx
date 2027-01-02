@@ -68,7 +68,7 @@ function LabResultRow({ row }: { row: LabRow }) {
         <ResultValue result={result} />
         <span className="block text-[11px] text-slate-500">{refText(result)}</span>
         {report.includes("\n") && (
-          <details className="text-[12px]">
+          <details className="text-[max(0.75rem,11px)]">
             <summary className="cursor-pointer text-slate-600">Full report</summary>
             <p className="whitespace-pre-wrap pt-1">{report}</p>
           </details>

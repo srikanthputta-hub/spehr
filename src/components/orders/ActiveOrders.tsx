@@ -81,7 +81,7 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
   return (
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[12px] text-slate-600">
+        <p className="text-[max(0.75rem,11px)] text-slate-600">
           Orders not yet given, resulted or reported, and medications still being given. Stopping
           one of those keeps the doses given on record.
         </p>
@@ -100,7 +100,7 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
         </button>
       </div>
       {chart && orders.length === 0 && (
-        <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
+        <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[max(0.8125rem,11px)] text-slate-600">
           No active orders for this patient.
         </p>
       )}
@@ -113,8 +113,10 @@ export function ActiveOrders({ patient, clinician }: { patient: OrderPatient; cl
               <li key={o.id} className="px-3 py-2.5" data-testid="active-order">
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                   <div className="min-w-0 flex-1 basis-60">
-                    <div className="text-[13px] font-semibold text-slate-900">{o.name}</div>
-                    <div className="text-[12px] text-slate-700">{detail(o)}</div>
+                    <div className="text-[max(0.8125rem,11px)] font-semibold text-slate-900">
+                      {o.name}
+                    </div>
+                    <div className="text-[max(0.75rem,11px)] text-slate-700">{detail(o)}</div>
                     <div className="text-[11px] text-slate-600">
                       {formatDateTime(o.at)}
                       {o.by && ` by ${o.by}`}
@@ -259,7 +261,7 @@ function ChangeForm({
         </div>
       )}
       {contrastAllergy && "contrast" in edit && edit.contrast !== false && (
-        <p role="alert" className="text-[12px] font-semibold text-red-800">
+        <p role="alert" className="text-[max(0.75rem,11px)] font-semibold text-red-800">
           Contrast allergy on the chart: {contrastAllergy}. Say in the reason why contrast is
           needed.
         </p>

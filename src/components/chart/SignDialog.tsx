@@ -44,7 +44,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <div className="space-y-3">
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-[max(0.8125rem,11px)] text-muted-foreground">
           Enter your 4-digit clinician PIN to permanently sign and save the following unsigned
           change{pending.length === 1 ? "" : "s"} as{" "}
           <strong className="text-foreground">
@@ -52,7 +52,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           </strong>
           :
         </p>
-        <ul className="divide-y divide-border rounded-md border border-border bg-muted text-[12px]">
+        <ul className="divide-y divide-border rounded-md border border-border bg-muted text-[max(0.75rem,11px)]">
           {pending.map((p) => (
             <li key={p.id} className="flex items-center gap-2 px-3 py-1.5">
               <PenLine className="h-3 w-3 shrink-0 text-muted-foreground" />
@@ -76,7 +76,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           className="h-12 w-full rounded-md border-2 border-input bg-background px-3 text-center font-mono text-2xl tracking-[0.6em]"
         />
         {error && (
-          <p role="alert" className="text-center text-[12px] font-bold text-critical">
+          <p role="alert" className="text-center text-[max(0.75rem,11px)] font-bold text-critical">
             {error}
           </p>
         )}
@@ -84,7 +84,7 @@ export function SignDialog({ onClose }: { onClose: () => void }) {
           type="button"
           onClick={() => void verifyAndCommitAll()}
           disabled={signing || pin.length !== 4}
-          className="h-9 w-full rounded-md bg-emerald-700 px-3 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="h-9 w-full rounded-md bg-emerald-700 px-3 text-[max(0.8125rem,11px)] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
         >
           {signing ? "Signing…" : "Verify & Sign"}
         </button>

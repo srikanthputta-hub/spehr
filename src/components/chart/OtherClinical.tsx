@@ -16,7 +16,7 @@ function MicrobiologyList() {
       empty="No microbiology ordered."
     >
       {(rows) => (
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-slate-200 text-[max(0.75rem,11px)]">
           {rows.map((m) => (
             <li key={m.id} className="flex items-center justify-between gap-2 px-3 py-2">
               <span>{m.test_type}</span>
@@ -34,9 +34,11 @@ function DietActivity() {
   const care = careProfileFor(useChart().patient);
   return (
     <>
-      <p className="px-3 pt-2 text-[12px] text-muted-foreground">Not charted: no order on file.</p>
+      <p className="px-3 pt-2 text-[max(0.75rem,11px)] text-muted-foreground">
+        Not charted: no order on file.
+      </p>
       <SuggestedNote />
-      <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+      <dl className="grid grid-cols-[110px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
         <dt className="text-muted-foreground">Diet</dt>
         <dd data-testid="diet">{care.diet}</dd>
         <dt className="text-muted-foreground">Activity</dt>
@@ -53,7 +55,7 @@ function ImagingList() {
   return (
     <DataGate data={imaging} what="Imaging" empty="No imaging ordered.">
       {(rows) => (
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-slate-200 text-[max(0.75rem,11px)]">
           {rows.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2">
               <span>{r.exam_type ?? "Imaging"}</span>

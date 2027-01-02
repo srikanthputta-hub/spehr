@@ -79,7 +79,10 @@ export function ValueSetUsagePanel() {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={3} className="px-4 py-6 text-center text-[13px] text-slate-500">
+                <td
+                  colSpan={3}
+                  className="px-4 py-6 text-center text-[max(0.8125rem,11px)] text-slate-500"
+                >
                   No value set is published yet.
                 </td>
               </tr>

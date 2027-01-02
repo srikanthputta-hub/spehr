@@ -57,16 +57,16 @@ export function PatientDrawer({
   );
   const d = q.data;
   const btn =
-    "h-8 rounded-md border border-nd-line bg-nd-card px-3 text-[12.5px] font-medium hover:bg-nd-hover disabled:opacity-50";
+    "h-8 rounded-md border border-nd-line bg-nd-card px-3 text-[max(0.78125rem,11px)] font-medium hover:bg-nd-hover disabled:opacity-50";
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,96vw)] flex-col overflow-y-auto border-l border-nd-line bg-nd-card p-5 text-[13px] text-nd-ink shadow-xl">
+        <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,96vw)] flex-col overflow-y-auto border-l border-nd-line bg-nd-card p-5 text-[max(0.8125rem,11px)] text-nd-ink shadow-xl">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Dialog.Title className="text-[17px] font-semibold">
+              <Dialog.Title className="text-[1.0625rem] font-semibold">
                 {d ? plural(d.total, "admitted patient") : "Admitted patients"}
               </Dialog.Title>
               <Dialog.Description className="mb-3 text-nd-ink-2">
@@ -95,7 +95,7 @@ export function PatientDrawer({
           )}
           {d && d.rows.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12.5px]">
+              <table className="w-full text-left text-[max(0.78125rem,11px)]">
                 <thead className="text-xs text-nd-ink-2">
                   <tr>
                     {["Patient", "Facility", "Department", "Payer", "In bed", "Discharge"].map(

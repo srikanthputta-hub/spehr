@@ -43,7 +43,7 @@ function Item({
       </dt>
       <dd
         className={cn(
-          "h-5 text-[13px] font-medium leading-5 text-foreground",
+          "h-5 text-[max(0.8125rem,11px)] font-medium leading-5 text-foreground",
           clip ? "truncate" : "print:h-auto",
         )}
       >
@@ -90,15 +90,15 @@ export function PatientBanner(p: PatientBannerProps) {
     >
       <div className="px-3 py-1.5 md:hidden print:hidden">
         <div className="flex items-baseline gap-2">
-          <h1 className="min-w-0 truncate text-[15px] font-bold">
+          <h1 className="min-w-0 truncate text-[0.9375rem] font-bold">
             <span className="sr-only">Patient chart: </span>
             {p.name}
           </h1>
-          <span className="shrink-0 text-[13px] font-semibold">{ageSex}</span>
-          <span className="ml-auto shrink-0 font-mono text-[12px]">{p.mrn}</span>
+          <span className="shrink-0 text-[max(0.8125rem,11px)] font-semibold">{ageSex}</span>
+          <span className="ml-auto shrink-0 font-mono text-[max(0.75rem,11px)]">{p.mrn}</span>
         </div>
         {/* Allergies that do not fit beside the code status and the room get a line of their own. */}
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px]">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[max(0.75rem,11px)]">
           <div className="min-w-0 flex-auto">
             <span className="sr-only">Allergies: </span>
             {allergy.state === "recorded" ? (
@@ -136,7 +136,7 @@ export function PatientBanner(p: PatientBannerProps) {
             <span className="sr-only">Patient chart: </span>
             {p.name}
           </h1>
-          <div className="truncate text-[12px] text-muted-foreground">
+          <div className="truncate text-[max(0.75rem,11px)] text-muted-foreground">
             <span className="font-semibold text-foreground">{ageSex}</span> · DOB{" "}
             {formatDate(p.dob)}
           </div>

@@ -112,7 +112,7 @@ export function ReportTable({
         role="region"
         aria-label={`${title}, table`}
       >
-        <table className="w-full border-separate border-spacing-0 text-[12.5px] tabular-nums">
+        <table className="w-full border-separate border-spacing-0 text-[max(0.78125rem,11px)] tabular-nums">
           <caption className="sr-only">{title}, as a table</caption>
           <thead>
             <tr>

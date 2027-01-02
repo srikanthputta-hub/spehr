@@ -130,14 +130,14 @@ export function Executive({
         >
           <div className="flex h-full flex-col gap-3.5">
             <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-              <span className="text-[56px] font-semibold leading-none tracking-[-0.035em]">
+              <span className="text-[3.5rem] font-semibold leading-none tracking-[-0.035em]">
                 {partial ? int(admitted) : pct(admitted, beds)}
               </span>
               <span className="pb-1.5 text-nd-ink-2">
                 {partial ? "admitted patients match the filters" : occupancyNote}
               </span>
             </div>
-            <ul className="flex flex-1 flex-col justify-evenly gap-1.5 text-[12.5px]">
+            <ul className="flex flex-1 flex-col justify-evenly gap-1.5 text-[max(0.78125rem,11px)]">
               {FACILITIES.map((x) => {
                 const n = admittedAt(x.name);
                 const of = bedsAt(x.name);

@@ -411,7 +411,7 @@ function RadiologyBoard() {
                                 setDraftImpression((d) => ({ ...d, [o.id]: e.target.value }))
                               }
                               placeholder="e.g. No acute cardiopulmonary abnormality."
-                              className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-base md:text-[13px]"
+                              className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-base md:text-[max(0.8125rem,11px)]"
                             />
                           </div>
                           <div>
@@ -429,7 +429,7 @@ function RadiologyBoard() {
                               }
                               rows={4}
                               placeholder="Findings, technique, comparison, impression…"
-                              className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base md:text-[13px]"
+                              className="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base md:text-[max(0.8125rem,11px)]"
                             />
                           </div>
                           <div className="flex items-center gap-1.5">

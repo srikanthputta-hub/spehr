@@ -128,7 +128,7 @@ export function ShiftHandoff({
                   <div key={key}>
                     <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
                     <dd>
-                      <ul className="mt-0.5 space-y-0.5 text-[13px] text-foreground">
+                      <ul className="mt-0.5 space-y-0.5 text-[max(0.8125rem,11px)] text-foreground">
                         {sbar[key].map((line, i) => (
                           <li key={i}>{line}</li>
                         ))}

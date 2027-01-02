@@ -45,7 +45,7 @@ function EmptyState({
     >
       <Icon className="h-7 w-7 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
       {title && <div className="text-sm font-semibold text-foreground">{title}</div>}
-      <p className="max-w-md text-balance text-[13px] font-normal text-muted-foreground">
+      <p className="max-w-md text-balance text-[max(0.8125rem,11px)] font-normal text-muted-foreground">
         {description}
       </p>
       {action && (

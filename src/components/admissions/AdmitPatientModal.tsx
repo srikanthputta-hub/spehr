@@ -774,7 +774,7 @@ export function AdmitPatientModal({
         <div
           ref={errRef}
           role="alert"
-          className="flex items-center gap-2 rounded-md border border-critical/30 bg-critical-soft px-3 py-2 text-[13px] font-medium text-critical"
+          className="flex items-center gap-2 rounded-md border border-critical/30 bg-critical-soft px-3 py-2 text-[max(0.8125rem,11px)] font-medium text-critical"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {err}
@@ -813,7 +813,7 @@ function Section({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="w-full flex items-center justify-between gap-2 px-3 min-h-10 py-1.5 text-left text-[12px] font-bold uppercase tracking-wider text-slate-700 hover:bg-secondary/40 transition rounded-t-lg"
+        className="w-full flex items-center justify-between gap-2 px-3 min-h-10 py-1.5 text-left text-[max(0.75rem,11px)] font-bold uppercase tracking-wider text-slate-700 hover:bg-secondary/40 transition rounded-t-lg"
       >
         <span>
           {title}

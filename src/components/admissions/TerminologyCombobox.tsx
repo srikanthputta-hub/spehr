@@ -123,7 +123,7 @@ export function TerminologyCombobox({
                 i === active ? "bg-[var(--teal)]/10" : "hover:bg-secondary/60"
               }`}
             >
-              <div className="text-[12px] font-medium text-slate-800">{r.display}</div>
+              <div className="text-[max(0.75rem,11px)] font-medium text-slate-800">{r.display}</div>
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
                 {r.system} · {r.code}
               </div>

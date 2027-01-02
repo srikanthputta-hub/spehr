@@ -103,7 +103,7 @@ export default function NlpApprovalTrail() {
         aria-label="Filter by MRN or text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        className="max-w-md bg-white md:text-[13px]"
+        className="max-w-md bg-white md:text-[max(0.8125rem,11px)]"
       />
 
       {!loading && loadError && (

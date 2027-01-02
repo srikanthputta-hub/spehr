@@ -177,7 +177,7 @@ export function Flow(p: PageProps) {
                   aria-label={`${x.name}: ${b.occupied} occupied, ${b.turnover} in turnover, ${open} free. Filter the page`}
                   className={`rounded text-left hover:bg-nd-hover ${facs.includes(x) ? "" : "opacity-30"}`}
                 >
-                  <span className="block text-[12.5px] font-semibold">{x.name}</span>
+                  <span className="block text-[max(0.78125rem,11px)] font-semibold">{x.name}</span>
                   <span className="mb-2 block text-[11.5px] text-nd-ink-2">
                     {b.occupied} of {b.total} occupied, {open} free
                   </span>

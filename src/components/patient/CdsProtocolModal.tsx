@@ -220,7 +220,8 @@ export function CdsProtocolModal({
     }
   };
 
-  const btn = "h-9 rounded-md px-3 sm:px-4 text-[13px] font-semibold disabled:opacity-50";
+  const btn =
+    "h-9 rounded-md px-3 sm:px-4 text-[max(0.8125rem,11px)] font-semibold disabled:opacity-50";
   if (basketOpen)
     return (
       <OrdersDialog
@@ -262,14 +263,14 @@ export function CdsProtocolModal({
     >
       <div className="space-y-3">
         {suggestion.trigger_display && (
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-[max(0.75rem,11px)] text-muted-foreground">
             <span className="font-semibold">Triggered by:</span> {suggestion.trigger_display}
             {suggestion.trigger_code ? ` (${suggestion.trigger_code})` : ""}
           </p>
         )}
         <ul className="space-y-2">
           {suggestion.items.map((it, i) => (
-            <li key={i} className="text-[13px] text-foreground">
+            <li key={i} className="text-[max(0.8125rem,11px)] text-foreground">
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
@@ -299,7 +300,7 @@ export function CdsProtocolModal({
           ))}
         </ul>
         {dismissing && (
-          <label className="block text-[12px] text-foreground">
+          <label className="block text-[max(0.75rem,11px)] text-foreground">
             Why is this protocol not needed?
             <input
               autoFocus
@@ -307,7 +308,7 @@ export function CdsProtocolModal({
               onChange={(e) => setDismissReason(e.target.value)}
               list="cds-dismiss-reasons"
               placeholder="Reason (required)"
-              className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
+              className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-[max(0.8125rem,11px)]"
             />
             <datalist id="cds-dismiss-reasons">
               {DISMISS_REASONS.map((r) => (

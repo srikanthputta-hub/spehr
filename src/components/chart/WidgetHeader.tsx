@@ -6,7 +6,7 @@ import { widgetBox } from "@/components/chart/styles";
 /** Heading of one card. */
 export function WidgetHeader({ title, icon }: { title: string; icon?: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center justify-between gap-2 px-3 py-1 border-b border-slate-300 bg-[#fdfbe8] text-[12px] font-semibold text-emerald-800">
+    <div className="flex min-h-8 items-center justify-between gap-2 px-3 py-1 border-b border-slate-300 bg-[#fdfbe8] text-[max(0.75rem,11px)] font-semibold text-emerald-800">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" aria-hidden />
         <h3 className="underline decoration-emerald-700/40 underline-offset-2">{title}</h3>

@@ -46,5 +46,5 @@ export function DataGate<T>({
 
 /** One plain line for an empty card, the same everywhere in the chart. */
 export const EmptyLine = ({ children }: { children: ReactNode }) => (
-  <p className="px-3 py-2 text-[12px] text-muted-foreground">{children}</p>
+  <p className="px-3 py-2 text-[max(0.75rem,11px)] text-muted-foreground">{children}</p>
 );

@@ -7,9 +7,9 @@ import { Swatch } from "./ChartCard";
 const group =
   "inline-flex h-8 max-w-full overflow-x-auto rounded-md border border-nd-line bg-nd-card";
 const seg =
-  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[12.5px] font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink";
+  "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[max(0.78125rem,11px)] font-medium text-nd-ink-2 -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink";
 const select =
-  "h-8 min-w-0 max-w-[190px] flex-1 rounded-md border border-nd-line bg-nd-card px-2 text-[12.5px] font-medium disabled:cursor-not-allowed disabled:opacity-55 sm:flex-none";
+  "h-8 min-w-0 max-w-[190px] flex-1 rounded-md border border-nd-line bg-nd-card px-2 text-[max(0.78125rem,11px)] font-medium disabled:cursor-not-allowed disabled:opacity-55 sm:flex-none";
 
 export function FilterBar({
   filters: f,

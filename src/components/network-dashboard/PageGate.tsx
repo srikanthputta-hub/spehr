@@ -47,7 +47,7 @@ export function PageGate<T extends { as_of: string }>({
         <button
           type="button"
           onClick={onRetry}
-          className="mt-4 h-8 rounded-md border border-nd-line bg-nd-card px-2.5 text-[12.5px] font-medium hover:bg-nd-hover"
+          className="mt-4 h-8 rounded-md border border-nd-line bg-nd-card px-2.5 text-[max(0.78125rem,11px)] font-medium hover:bg-nd-hover"
         >
           Try again
         </button>

@@ -159,7 +159,7 @@ export function ShowMore({
 /** The quiet line shown when a section has nothing in it. */
 export function EmptyNote({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <p className="py-3 text-[13px] text-slate-500" data-testid={testId}>
+    <p className="py-3 text-[max(0.8125rem,11px)] text-slate-500" data-testid={testId}>
       {children}
     </p>
   );

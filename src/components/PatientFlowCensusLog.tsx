@@ -531,7 +531,7 @@ function MarkdownBlock({ md }: { md: string }) {
     out.push(
       <ul
         key={`u-${out.length}`}
-        className="list-disc pl-6 space-y-1.5 text-[14.5px] leading-[1.7] text-slate-800"
+        className="list-disc pl-6 space-y-1.5 text-[0.90625rem] leading-[1.7] text-slate-800"
       >
         {bullets.map((b, i) => (
           <li key={i}>{renderInline(b)}</li>
@@ -545,7 +545,7 @@ function MarkdownBlock({ md }: { md: string }) {
     out.push(
       <div
         key={`q-${out.length}`}
-        className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-900 space-y-1"
+        className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-[max(0.78125rem,11px)] text-amber-900 space-y-1"
       >
         {quote.map((q, i) => (
           <div key={i} className="flex items-start gap-2">
@@ -576,7 +576,7 @@ function MarkdownBlock({ md }: { md: string }) {
       out.push(
         <h3
           key={`h-${out.length}`}
-          className="text-[15px] font-bold text-slate-900 mt-5 mb-2 border-b border-slate-300 pb-1"
+          className="text-[0.9375rem] font-bold text-slate-900 mt-5 mb-2 border-b border-slate-300 pb-1"
         >
           {head[1]}
         </h3>,
@@ -586,7 +586,7 @@ function MarkdownBlock({ md }: { md: string }) {
     out.push(
       <p
         key={`p-${out.length}`}
-        className="text-[14.5px] leading-[1.8] text-slate-800 text-justify"
+        className="text-[0.90625rem] leading-[1.8] text-slate-800 text-justify"
       >
         {renderInline(line)}
       </p>,
@@ -686,7 +686,7 @@ function ClinicalNarrative({
       style={{ fontFamily: '"Times New Roman", Times, serif' }}
     >
       <MarkdownBlock md={md} />
-      <div className="mt-6 pt-3 border-t border-slate-300 text-[12px] text-slate-600">
+      <div className="mt-6 pt-3 border-t border-slate-300 text-[max(0.75rem,11px)] text-slate-600">
         Disposition:{" "}
         {isDischarged ? (
           <>
@@ -698,7 +698,7 @@ function ClinicalNarrative({
       </div>
       <div
         data-keep-together=""
-        className="mt-8 grid grid-cols-2 gap-8 text-[12.5px] text-slate-700"
+        className="mt-8 grid grid-cols-2 gap-8 text-[max(0.78125rem,11px)] text-slate-700"
       >
         <div>
           <div className="pt-1">{physicianOfRecord ?? "Attending physician not on file"}</div>

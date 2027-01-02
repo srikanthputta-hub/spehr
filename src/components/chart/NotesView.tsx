@@ -56,7 +56,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             <Brain className="h-3 w-3" /> Differential · Decision support, unsigned
           </span>
         </div>
-        <p className="text-[12px] leading-relaxed text-foreground whitespace-pre-wrap">
+        <p className="text-[max(0.75rem,11px)] leading-relaxed text-foreground whitespace-pre-wrap">
           {differentialNote(patient)}
         </p>
       </div>
@@ -85,7 +85,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
               id="note-type"
               value={noteType}
               onChange={(e) => setNoteType(e.target.value)}
-              className="min-w-0 flex-1 h-9 rounded-md border border-input px-2 text-[13px] bg-card"
+              className="min-w-0 flex-1 h-9 rounded-md border border-input px-2 text-[max(0.8125rem,11px)] bg-card"
             >
               <option>Progress Note</option>
               <option>Nursing Shift Note</option>
@@ -100,7 +100,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
             onChange={(e) => setContent(e.target.value)}
             rows={6}
             placeholder="Document clinical observations, interventions, and patient response…"
-            className="block w-full rounded-md border border-input bg-card px-3 py-2 text-[13px] font-sans"
+            className="block w-full rounded-md border border-input bg-card px-3 py-2 text-[max(0.8125rem,11px)] font-sans"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -138,7 +138,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
                         <span className="shrink-0 whitespace-nowrap rounded bg-navy text-white px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                           {n.note_type ?? "Note"}
                         </span>
-                        <span className="text-[12px] font-semibold text-foreground truncate">
+                        <span className="text-[max(0.75rem,11px)] font-semibold text-foreground truncate">
                           {author}
                         </span>
                         <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -150,7 +150,7 @@ export function NotesView({ mrn, patient }: { mrn: string; patient: PatientRecor
                         {signed ? `Signed ${formatDateTime(n.signed_at)}` : "Not signed"}
                       </div>
                     </header>
-                    <p className="text-[12px] text-foreground whitespace-pre-wrap leading-relaxed">
+                    <p className="text-[max(0.75rem,11px)] text-foreground whitespace-pre-wrap leading-relaxed">
                       {n.content}
                     </p>
                   </article>

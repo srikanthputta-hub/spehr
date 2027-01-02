@@ -55,14 +55,17 @@ export function Warnings({
   return (
     <>
       {line.check === "checking" && (
-        <p className="flex items-center gap-1.5 text-[12px] text-slate-600">
+        <p className="flex items-center gap-1.5 text-[max(0.75rem,11px)] text-slate-600">
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking allergies and interactions
         </p>
       )}
       {stops.length > 0 && (
         <div role="alert" className="space-y-1.5 rounded-md border-2 border-red-500 bg-red-50 p-2">
           {stops.map((w) => (
-            <p key={w.id} className="flex items-start gap-1.5 text-[12px] text-red-950">
+            <p
+              key={w.id}
+              className="flex items-start gap-1.5 text-[max(0.75rem,11px)] text-red-950"
+            >
               <AlertOctagon className="mt-0.5 h-3.5 w-3.5 flex-none text-red-700" aria-hidden />
               <span>
                 <b>Stop: {w.title}.</b> {w.message}
@@ -97,7 +100,7 @@ export function Warnings({
       {notes.map((w) => (
         <p
           key={w.id}
-          className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-950"
+          className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[max(0.75rem,11px)] text-amber-950"
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-none text-amber-700" aria-hidden />
           <span>
@@ -108,7 +111,7 @@ export function Warnings({
       {line.error && (
         <p
           role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-[12px] text-red-950"
+          className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-[max(0.75rem,11px)] text-red-950"
         >
           <b>Not signed.</b> {line.error}
         </p>
@@ -236,7 +239,7 @@ export function BasketLineCard({
     <li className="space-y-2 px-3 py-3" data-testid="basket-line">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold text-slate-900">{name}</div>
+          <div className="text-[max(0.8125rem,11px)] font-semibold text-slate-900">{name}</div>
           {item.kind === "imaging" && (
             <div className="text-[11px] text-slate-600">{imagingCodes(item)}</div>
           )}
@@ -244,7 +247,9 @@ export function BasketLineCard({
             <div className="text-[11px] text-slate-600">LOINC {item.loinc}</div>
           )}
           {line.note && (
-            <div className="text-[12px] text-slate-700">Order set says: {line.note}</div>
+            <div className="text-[max(0.75rem,11px)] text-slate-700">
+              Order set says: {line.note}
+            </div>
           )}
         </div>
         {item.kind === "lab" && (
@@ -300,11 +305,13 @@ export function ReviewLine({
 }) {
   return (
     <li className="space-y-1.5 px-3 py-2" data-testid="review-line">
-      <div className="text-[13px] text-slate-900">
+      <div className="text-[max(0.8125rem,11px)] text-slate-900">
         <b>{itemName(line.item)}</b>
         <span className="text-slate-700"> {itemDetail(line.item)}</span>
       </div>
-      {line.note && <div className="text-[12px] text-slate-700">Order set says: {line.note}</div>}
+      {line.note && (
+        <div className="text-[max(0.75rem,11px)] text-slate-700">Order set says: {line.note}</div>
+      )}
       <Warnings line={line} warnings={warnings} onReason={onReason} disabled={disabled} />
     </li>
   );

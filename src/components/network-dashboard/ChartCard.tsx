@@ -35,7 +35,7 @@ export function CardFrame({
     >
       <div className="mb-2.5 flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[13.5px] font-semibold leading-snug">{heading}</h2>
+          <h2 className="text-[max(0.84375rem,11px)] font-semibold leading-snug">{heading}</h2>
           {sub && <div className="mt-px text-xs text-nd-ink-2">{sub}</div>}
         </div>
         {tag && (

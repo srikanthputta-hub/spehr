@@ -59,7 +59,7 @@ export default function DischargeConformanceBanner({ mrn }: { mrn: string }) {
   };
 
   return (
-    <div className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning-soft px-3 py-2 text-[12px] text-foreground">
+    <div className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning-soft px-3 py-2 text-[max(0.75rem,11px)] text-foreground">
       <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-warning" />
       <div className="flex-1">
         <span className="font-semibold">

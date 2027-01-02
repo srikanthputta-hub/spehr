@@ -210,7 +210,7 @@ export function DashboardView(p: ViewProps) {
     <div
       ref={p.rootRef}
       data-testid="network-dashboard"
-      className={`nd-root ${p.theme === "dark" ? "dark" : ""} bg-nd-bg px-4 pb-6 text-[13px] leading-[1.45] text-nd-ink sm:px-6 ${
+      className={`nd-root ${p.theme === "dark" ? "dark" : ""} bg-nd-bg px-4 pb-6 text-[max(0.8125rem,11px)] leading-[1.45] text-nd-ink sm:px-6 ${
         wall ? "nd-wall fixed inset-0 z-50 overflow-y-auto" : "rounded-xl"
       }`}
     >
@@ -283,7 +283,7 @@ export function DashboardView(p: ViewProps) {
                       type="button"
                       aria-pressed={view === id}
                       onClick={() => dispatch({ type: "view", view: id })}
-                      className="inline-flex h-8 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium text-nd-ink-2 hover:text-nd-ink aria-pressed:bg-nd-card aria-pressed:font-semibold aria-pressed:text-nd-ink aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-nd-line-2"
+                      className="inline-flex h-8 items-center gap-2 rounded-md px-3.5 text-[max(0.8125rem,11px)] font-medium text-nd-ink-2 hover:text-nd-ink aria-pressed:bg-nd-card aria-pressed:font-semibold aria-pressed:text-nd-ink aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-nd-line-2"
                     >
                       <Icon className="h-4 w-4" aria-hidden />
                       {label}

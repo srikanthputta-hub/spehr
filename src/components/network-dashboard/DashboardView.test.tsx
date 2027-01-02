@@ -61,7 +61,9 @@ describe("Executive overview", () => {
       "When patients arrive",
       "Facility scorecard",
     ])
-      expect(out).toContain(`<h2 class="text-[13.5px] font-semibold leading-snug">${t}</h2>`);
+      expect(out).toContain(
+        `<h2 class="text-[max(0.84375rem,11px)] font-semibold leading-snug">${t}</h2>`,
+      );
     for (const t of ["Bed occupancy", "Census by facility", "When patients arrive"])
       expect(charts()).toContain(`${t}, as a table`);
     expect(out).toContain("Census by facility, as a table");

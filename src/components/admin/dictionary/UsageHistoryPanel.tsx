@@ -189,7 +189,7 @@ export function UsageHistoryPanel() {
         </h3>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <input
-            className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-base sm:max-w-xs md:text-[13px]"
+            className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-base sm:max-w-xs md:text-[max(0.8125rem,11px)]"
             placeholder="Filter by value set, place or patient"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -208,7 +208,7 @@ export function UsageHistoryPanel() {
         </div>
         <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-sm">
           {shown.length === 0 && (
-            <li className="px-4 py-6 text-center text-[13px] text-slate-500">
+            <li className="px-4 py-6 text-center text-[max(0.8125rem,11px)] text-slate-500">
               {events.length === 0
                 ? "No use has been recorded yet."
                 : "No entry matches these filters."}

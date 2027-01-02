@@ -6,7 +6,7 @@ export function InlineError({ message, onRetry }: { message: string; onRetry?: (
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-[13px] text-slate-800"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-[max(0.8125rem,11px)] text-slate-800"
     >
       <span className="flex min-w-0 flex-1 basis-56 items-start gap-2">
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />

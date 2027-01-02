@@ -68,7 +68,9 @@ function MedRow({ m }: { m: MedOrderRow }) {
     <tr className="hover:bg-slate-50">
       <td className={tdClass}>
         <span className="font-semibold">{medName(m)}</span>
-        {alert && <p className={cn("text-[12px]", criticalText)}>{alertReason(alert)}</p>}
+        {alert && (
+          <p className={cn("text-[max(0.75rem,11px)]", criticalText)}>{alertReason(alert)}</p>
+        )}
       </td>
       <td className={`${tdClass} whitespace-nowrap font-mono`}>
         {m.dose ?? "—"}

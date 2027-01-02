@@ -176,7 +176,7 @@ function CohortTileView({
                   : "border-slate-200 hover:border-slate-300"
               }`}
             >
-              <span className="flex items-center gap-1.5 text-[22px] font-semibold leading-tight tabular-nums text-card-foreground">
+              <span className="flex items-center gap-1.5 text-[1.375rem] font-semibold leading-tight tabular-nums text-card-foreground">
                 {display}
                 <ChevronDown className="h-4 w-4 text-slate-500" />
                 {urgent && <AlertTriangle className="h-5 w-5 text-red-700" />}

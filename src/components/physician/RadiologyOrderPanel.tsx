@@ -48,7 +48,7 @@ export function RadiologyOrderPanel({ patient }: { patient: OrderPatient }) {
             return (
               <li key={exam.snomed} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-slate-900">
+                  <div className="text-[max(0.8125rem,11px)] font-medium text-slate-900">
                     {exam.exam} <span className="text-slate-600">· {exam.bodyPart}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">{imagingCodes(item)}</div>

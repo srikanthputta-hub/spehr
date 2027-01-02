@@ -328,7 +328,7 @@ export function CriticalResultsWorklist({
         {(rows) => (
           <Panel title="Recently acknowledged">
             {rows.length === 0 ? (
-              <p className="px-4 py-3 text-[13px] text-muted-foreground">
+              <p className="px-4 py-3 text-[max(0.8125rem,11px)] text-muted-foreground">
                 Nobody has acknowledged a critical result here yet.
               </p>
             ) : (

@@ -72,7 +72,7 @@ export function Compare({ now, flow, census, censusFailed, filters: f, dispatch 
             type="button"
             aria-pressed={x.key === focus}
             onClick={() => pick(x.key)}
-            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[12.5px] font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
+            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-nd-line px-2.5 text-[max(0.78125rem,11px)] font-medium -outline-offset-2 last:border-0 hover:bg-nd-hover aria-pressed:bg-nd-mark-soft aria-pressed:font-semibold aria-pressed:text-nd-ink"
           >
             <Swatch color={x.color} />
             {x.name}
@@ -243,7 +243,7 @@ function RangeStrip({ row, focus }: { row: RangeRow; focus: string }) {
           />
         ))}
       </span>
-      <b className="text-[13px] font-semibold tabular-nums">{row.value}</b>
+      <b className="text-[max(0.8125rem,11px)] font-semibold tabular-nums">{row.value}</b>
       <span className="text-right tabular-nums text-nd-ink-2">{row.diff}</span>
     </li>
   );

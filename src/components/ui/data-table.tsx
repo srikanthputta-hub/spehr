@@ -192,7 +192,7 @@ export function DataTable<T>({
             aria-label={label}
             aria-busy={loading}
             className={cn(
-              "w-full text-left text-[12.5px] tabular-nums text-slate-700",
+              "w-full text-left text-[max(0.78125rem,11px)] tabular-nums text-slate-700",
               // On a phone a table of many columns is as wide as its text needs and scrolls, instead of breaking every
               // name in two. One of few columns fits.
               visible.length > 0 && columns.length > 4 && "max-md:w-max max-md:min-w-full",

@@ -6,7 +6,7 @@ export const panelClass = "rounded-md border border-slate-300 bg-white shadow-sm
 export const thClass =
   "h-8 whitespace-nowrap px-2 first:pl-3 last:pr-3 text-left md:px-3 print:whitespace-normal print:px-1.5 text-[10px] uppercase tracking-wider text-slate-600 font-bold border-b border-slate-300 bg-slate-100";
 export const tdClass =
-  "px-2 py-2 first:pl-3 last:pr-3 md:px-3 print:px-1.5 text-[12px] text-slate-800 border-b border-slate-200 align-top";
+  "px-2 py-2 first:pl-3 last:pr-3 md:px-3 print:px-1.5 text-[max(0.75rem,11px)] text-slate-800 border-b border-slate-200 align-top";
 /** Status text pulled toward the ink colour: the plain tokens fall below 4.5:1 on a card. */
 export const criticalText =
   "text-[color-mix(in_oklab,var(--critical)_80%,var(--foreground))] font-bold";

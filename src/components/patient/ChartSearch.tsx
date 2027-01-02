@@ -131,7 +131,7 @@ export function ChartSearch({
               setOpen(true);
             }}
             placeholder="Search chart: results, notes, meds, problems"
-            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none! placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-[max(0.8125rem,11px)] outline-none! placeholder:text-muted-foreground"
           />
         </label>
       </form>
@@ -141,18 +141,18 @@ export function ChartSearch({
           className="absolute left-0 right-0 top-full z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg"
         >
           {state === "error" ? (
-            <div className="flex items-center justify-between gap-2 px-3 py-3 text-[13px] text-foreground">
+            <div className="flex items-center justify-between gap-2 px-3 py-3 text-[max(0.8125rem,11px)] text-foreground">
               Could not search the chart.
               <button
                 type="button"
                 onClick={() => void load()}
-                className="h-8 rounded-md border border-border bg-card px-3 text-[12px] font-semibold hover:bg-muted"
+                className="h-8 rounded-md border border-border bg-card px-3 text-[max(0.75rem,11px)] font-semibold hover:bg-muted"
               >
                 Retry
               </button>
             </div>
           ) : entries === null ? (
-            <div className="px-3 py-3 text-[13px] text-muted-foreground">
+            <div className="px-3 py-3 text-[max(0.8125rem,11px)] text-muted-foreground">
               <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" /> Searching…
             </div>
           ) : (
@@ -178,7 +178,7 @@ export function ChartSearch({
                       className="block w-full px-3 py-2 text-left hover:bg-muted focus:bg-muted"
                     >
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 truncate text-[13px] font-semibold text-foreground">
+                        <span className="min-w-0 truncate text-[max(0.8125rem,11px)] font-semibold text-foreground">
                           {h.title}
                         </span>
                         <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -186,7 +186,7 @@ export function ChartSearch({
                           {h.at ? ` · ${formatDate(h.at)}` : ""}
                         </span>
                       </span>
-                      <span className="block truncate text-[12px] text-muted-foreground">
+                      <span className="block truncate text-[max(0.75rem,11px)] text-muted-foreground">
                         {excerpt(h.detail, query)}
                       </span>
                     </button>

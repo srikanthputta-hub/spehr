@@ -15,7 +15,7 @@ export function CurrentVitals() {
           ? `${dischargedAt === null ? "" : "Last before discharge "}${formatDateTime(latest.at)}`
           : "No reading yet"}
       </div>
-      <table className="w-full text-[12px]">
+      <table className="w-full text-[max(0.75rem,11px)]">
         <tbody>
           {FLOWSHEET_VITALS.map((k) => (
             <tr key={k}>

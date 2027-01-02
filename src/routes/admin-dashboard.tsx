@@ -1052,7 +1052,7 @@ function FacilityAnalytics({
           </div>
         </div>
         {failed ? (
-          <p className="px-5 py-8 text-center text-[13px] text-slate-500">
+          <p className="px-5 py-8 text-center text-[max(0.8125rem,11px)] text-slate-500">
             The departments are shown once the patients can be read.
           </p>
         ) : (
