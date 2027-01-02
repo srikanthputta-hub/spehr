@@ -152,7 +152,9 @@ export function PatientCommsInbox({
                 {m.subject && (
                   <div className="text-xs font-semibold text-slate-900">{m.subject}</div>
                 )}
-                <div className="text-[13px] text-slate-800 whitespace-pre-wrap">{m.message}</div>
+                <div className="text-[max(0.8125rem,11px)] text-slate-800 whitespace-pre-wrap">
+                  {m.message}
+                </div>
               </li>
             );
           })}

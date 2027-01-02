@@ -16,7 +16,7 @@ export function HistoryProblemsView({ patient }: { patient: PatientRecord }) {
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className={widgetBox}>
         <WidgetHeader title="Active Problems" />
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-slate-200 text-[max(0.75rem,11px)]">
           {problems.map((x) => (
             <li key={x.name} className="px-3 py-2 flex items-baseline justify-between gap-2">
               <span className="font-semibold text-foreground">

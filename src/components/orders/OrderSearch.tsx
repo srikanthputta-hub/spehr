@@ -187,7 +187,7 @@ export function OrderSearch({
                       {h.type}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium text-slate-900">
+                      <span className="block truncate text-[max(0.8125rem,11px)] font-medium text-slate-900">
                         {h.label}
                       </span>
                       <span className="block truncate text-[11px] text-slate-600">{h.detail}</span>

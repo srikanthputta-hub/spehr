@@ -55,7 +55,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       <section className={widgetBox}>
         <WidgetHeader title="Demographics" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
           <Row label="Name" className="font-semibold">
             {fullName}
           </Row>
@@ -70,7 +70,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Encounter / Account" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
           <Row label="Account #" className="font-mono">
             SE{patient.mrn.slice(-7)}
           </Row>
@@ -84,7 +84,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Insurance / Payor" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
           <Row label="Primary">
             {recorded(patient.insurance_provider, intake?.insuranceProvider)}
           </Row>
@@ -96,7 +96,7 @@ export function AdministrativeView({ patient }: { patient: PatientRecord }) {
       </section>
       <section className={widgetBox}>
         <WidgetHeader title="Contacts" />
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[12px]">
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1 px-3 py-2 text-[max(0.75rem,11px)]">
           <Row label="Emergency Contact">{emergency}</Row>
           <Row label="PCP">{recorded(patient.primary_care_physician, intake?.pcp)}</Row>
         </dl>

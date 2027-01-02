@@ -107,7 +107,7 @@ export function AllergyLine({
                 align="start"
                 collisionPadding={12}
                 aria-label="All allergies"
-                className="max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-0 text-[13px] print:hidden"
+                className="max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-0 text-[max(0.8125rem,11px)] print:hidden"
               >
                 <h2 className="border-b border-border px-3 py-2 font-semibold">
                   Allergies ({items.length})
@@ -116,14 +116,14 @@ export function AllergyLine({
                   {items.map((a) => (
                     <li key={a.name} className="px-3 py-1.5">
                       <span className={className}>{a.name}</span>
-                      <span className="block text-[12px] text-muted-foreground">
+                      <span className="block text-[max(0.75rem,11px)] text-muted-foreground">
                         {a.reaction ?? "Reaction not recorded"}
                       </span>
                     </li>
                   ))}
                 </ul>
                 {charted !== "read" && (
-                  <p className="border-t border-border px-3 py-2 text-[12px]">
+                  <p className="border-t border-border px-3 py-2 text-[max(0.75rem,11px)]">
                     {charted === "loading"
                       ? "Still reading the rest of the list…"
                       : "This list may be incomplete: the charted allergies could not be read."}

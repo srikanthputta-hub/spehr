@@ -11,7 +11,7 @@ export function HealthMgmtView({ patient }: { patient: PatientRecord }) {
       <section className={widgetBox}>
         <WidgetHeader title="Care Plan Goals: suggested" />
         <SuggestedNote />
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-slate-200 text-[max(0.75rem,11px)]">
           {care.goals.map((g) => (
             <li key={g} className="px-3 py-2">
               {g}
@@ -26,7 +26,7 @@ export function HealthMgmtView({ patient }: { patient: PatientRecord }) {
       <section className={widgetBox + " md:col-span-2"}>
         <WidgetHeader title="Health Maintenance and Teaching: suggested" />
         <SuggestedNote />
-        <ul className="divide-y divide-slate-200 text-[12px]">
+        <ul className="divide-y divide-slate-200 text-[max(0.75rem,11px)]">
           {care.healthMaintenance.map((h) => (
             <li key={h} className="px-3 py-2">
               {h}

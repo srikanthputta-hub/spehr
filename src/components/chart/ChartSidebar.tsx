@@ -13,7 +13,7 @@ const TELEMETRY: VitalKey[] = ["hr", "bp", "spo2"];
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="px-3 py-2 border-b border-slate-200 last:border-0">
-    <h2 className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-slate-800">
+    <h2 className="mb-1 flex items-center gap-1.5 text-[max(0.75rem,11px)] font-semibold text-slate-800">
       <span className="h-2 w-2 rounded-full bg-slate-800" aria-hidden /> {title}
     </h2>
     {children}
@@ -38,7 +38,9 @@ export function ChartSidebar() {
       className="hidden xl:block print:hidden w-[300px] shrink-0 bg-white border-l border-slate-300"
     >
       <div className="px-3 pt-2 pb-3 border-b border-slate-200">
-        <h2 className="text-[13px] font-semibold text-slate-900 leading-tight">This visit</h2>
+        <h2 className="text-[max(0.8125rem,11px)] font-semibold text-slate-900 leading-tight">
+          This visit
+        </h2>
         <div className="text-[11px] text-slate-700 mt-1">
           {patient.assigned_department?.trim() || "Department not recorded"}
           <span className="text-slate-500">
@@ -46,7 +48,7 @@ export function ChartSidebar() {
             {patient.room ? `Room ${patient.room}` : "No room"}
           </span>
         </div>
-        <div className="mt-2 text-[13px] font-semibold text-orange-700">
+        <div className="mt-2 text-[max(0.8125rem,11px)] font-semibold text-orange-700">
           {presentingComplaint(patient.chief_complaint) || "—"}
         </div>
         <div className="mt-2 flex items-baseline gap-1.5 text-[11px] text-slate-500">
@@ -71,14 +73,14 @@ export function ChartSidebar() {
               <span className="text-[10px] uppercase tracking-wider text-white/70">
                 {VITAL_INFO[k].label}
               </span>
-              <VitalSign reading={latest} vital={k} dark className="text-[17px] font-bold" />
+              <VitalSign reading={latest} vital={k} dark className="text-[1.0625rem] font-bold" />
             </div>
           ))}
         </div>
       </div>
 
       <Part title="Active Problems">
-        <ul className="space-y-0.5 text-[12px] text-slate-700">
+        <ul className="space-y-0.5 text-[max(0.75rem,11px)] text-slate-700">
           {problems.map((x) => (
             <li key={x.name}>{x.name}</li>
           ))}
@@ -87,9 +89,9 @@ export function ChartSidebar() {
 
       <Part title="Allergies">
         {allergies.items.length === 0 ? (
-          <div className={`text-[12px] ${allergyClass}`}>{allergies.text}</div>
+          <div className={`text-[max(0.75rem,11px)] ${allergyClass}`}>{allergies.text}</div>
         ) : (
-          <ul className="text-[12px] text-slate-700">
+          <ul className="text-[max(0.75rem,11px)] text-slate-700">
             {allergies.items.map((a) => (
               <li key={a.name} className="flex justify-between gap-2">
                 <span className="font-semibold text-critical">{a.name}</span>
@@ -102,7 +104,7 @@ export function ChartSidebar() {
 
       <Part title="Vitals: Current">
         <CurrentVitals />
-        <div className="mt-0.5 grid grid-cols-[52px_1fr] gap-y-1 text-[12px]">
+        <div className="mt-0.5 grid grid-cols-[52px_1fr] gap-y-1 text-[max(0.75rem,11px)]">
           <span className="text-slate-600">Code</span>
           <span className={code.alert ? criticalText : code.state === "missing" ? warningText : ""}>
             {code.text}

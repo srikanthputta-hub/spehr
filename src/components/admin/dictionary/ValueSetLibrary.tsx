@@ -900,7 +900,7 @@ export function ValueSetLibrary() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search value sets…"
               aria-label="Search value sets"
-              className="w-full sm:w-64 md:text-[13px]"
+              className="w-full sm:w-64 md:text-[max(0.8125rem,11px)]"
             />
           </div>
         </div>
@@ -966,7 +966,7 @@ export function ValueSetLibrary() {
           }}
           onRowActivate={setSelected}
           empty={
-            <p className="px-3 py-8 text-center text-[13px] text-ink-3">
+            <p className="px-3 py-8 text-center text-[max(0.8125rem,11px)] text-ink-3">
               {query.trim()
                 ? `No value set matches “${query.trim()}”.`
                 : `No value set is ${statusFilter === "review" ? "in review" : statusFilter} right now.`}

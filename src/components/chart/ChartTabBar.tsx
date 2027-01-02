@@ -32,7 +32,7 @@ function TabRow({
             onClick={() => onOpen(t.key)}
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "flex-1 rounded-b-sm rounded-t-[14px] border border-b-0 px-3 py-1.5 text-[13px] font-medium text-slate-900 transition",
+              "flex-1 rounded-b-sm rounded-t-[14px] border border-b-0 px-3 py-1.5 text-[max(0.8125rem,11px)] font-medium text-slate-900 transition",
               isActive && "font-semibold shadow-inner",
               cream
                 ? isActive

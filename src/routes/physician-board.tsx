@@ -850,7 +850,7 @@ function PhysicianBoard() {
                       <Brain className="h-3 w-3" /> Consult Note · Decision support, unsigned
                     </span>
                   </div>
-                  <p className="text-[12px] leading-relaxed text-purple-950 whitespace-pre-wrap">
+                  <p className="text-[max(0.75rem,11px)] leading-relaxed text-purple-950 whitespace-pre-wrap">
                     {differentialNote(p)}
                   </p>
                 </div>
@@ -866,7 +866,7 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[max(0.8125rem,11px)] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-lg leading-6" aria-hidden>
                           💊
@@ -879,7 +879,7 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setOrderingFor(p);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[max(0.8125rem,11px)] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-lg leading-6" aria-hidden>
                           🧪
@@ -891,7 +891,7 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_esign_note", () => setActionsView("note"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[max(0.8125rem,11px)] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <span className="text-lg leading-6" aria-hidden>
                           ✍️
@@ -903,7 +903,7 @@ function PhysicianBoard() {
                       <button
                         type="button"
                         {...gate("btn_discharge_patient", () => setActionsView("discharge"))}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[max(0.8125rem,11px)] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <LogOut className="my-0.5 h-5 w-5" aria-hidden />
                         <span className="text-center leading-tight">Discharge Patient</span>
@@ -915,7 +915,7 @@ function PhysicianBoard() {
                           setActionsMrn(null);
                           setTransferOpen(true);
                         })}
-                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[13px] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex flex-col items-center justify-center gap-1 rounded-md bg-navy px-3 py-3 text-[max(0.8125rem,11px)] font-semibold text-white shadow-sm hover:bg-navy/90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <ArrowRightLeft className="my-0.5 h-5 w-5" aria-hidden />
                         <span className="text-center leading-tight">Request Transfer</span>

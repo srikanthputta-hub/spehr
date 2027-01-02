@@ -159,7 +159,7 @@ export function BoardHeader({
                   onSelect={() => switchTo(r)}
                   className="flex cursor-pointer items-center justify-between gap-3 max-md:min-h-10"
                 >
-                  <span className="text-[13px] text-slate-800">{r.label}</span>
+                  <span className="text-[max(0.8125rem,11px)] text-slate-800">{r.label}</span>
                   <span className="shrink-0 text-[11px] font-semibold text-teal">{r.abbrev}</span>
                 </DropdownMenuItem>
               ))}
@@ -211,14 +211,14 @@ export function BoardHeader({
                   onSelect={() => switchTo(r)}
                   className="flex cursor-pointer items-center justify-between gap-3 max-md:min-h-10"
                 >
-                  <span className="text-[13px] text-slate-800">{r.label}</span>
+                  <span className="text-[max(0.8125rem,11px)] text-slate-800">{r.label}</span>
                   <span className="shrink-0 text-[11px] font-semibold text-teal">{r.abbrev}</span>
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={logout}
-                className="flex cursor-pointer items-center gap-1.5 text-[13px] text-slate-800 max-md:min-h-10"
+                className="flex cursor-pointer items-center gap-1.5 text-[max(0.8125rem,11px)] text-slate-800 max-md:min-h-10"
               >
                 <LogOut className="h-3.5 w-3.5" /> Log Out
               </DropdownMenuItem>

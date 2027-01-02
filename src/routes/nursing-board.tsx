@@ -686,18 +686,18 @@ function Dashboard() {
           )}
 
           <div className="overflow-x-auto" hidden={!loading && !known}>
-            <table className="w-full text-[12.5px] font-sans border-collapse">
+            <table className="w-full text-[max(0.78125rem,11px)] font-sans border-collapse">
               <thead>
                 <tr className="text-left text-[10px] uppercase tracking-[0.14em] text-slate-600 bg-slate-100 border-b border-slate-300 [&>th]:whitespace-nowrap">
-                  <th className="py-2 pl-4 pr-3 font-bold">Room / Bed</th>
-                  <th className="px-3 py-2 font-bold">MRN</th>
-                  <th className="px-3 py-2 font-bold">Patient Name</th>
-                  <th className="px-3 py-2 font-bold">Chief Complaint / Diagnosis</th>
-                  <th className="px-3 py-2 font-bold">Admitted</th>
-                  <th className="px-3 py-2 font-bold">Last Vitals</th>
-                  <th className="px-3 py-2 font-bold">Clinical Alerts</th>
-                  <th className="px-3 py-2 font-bold">Tasks</th>
-                  <th className="px-3 py-2 font-bold text-right pr-4">Action</th>
+                  <th className="py-2 pl-4 pr-2.5 font-bold">Room / Bed</th>
+                  <th className="px-2.5 py-2 font-bold">MRN</th>
+                  <th className="px-2.5 py-2 font-bold">Patient Name</th>
+                  <th className="px-2.5 py-2 font-bold">Chief Complaint / Diagnosis</th>
+                  <th className="px-2.5 py-2 font-bold">Admitted</th>
+                  <th className="px-2.5 py-2 font-bold">Last Vitals</th>
+                  <th className="px-2.5 py-2 font-bold">Clinical Alerts</th>
+                  <th className="px-2.5 py-2 font-bold">Tasks</th>
+                  <th className="px-2.5 py-2 font-bold text-right pr-4">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -728,14 +728,14 @@ function Dashboard() {
                             ROW_STRIPE[rowSeverity],
                           )}
                         >
-                          <span className="font-mono font-bold text-slate-900 tabular-nums text-[12.5px]">
+                          <span className="font-mono font-bold text-slate-900 tabular-nums text-[max(0.78125rem,11px)]">
                             {room}
                           </span>
                         </td>
-                        <td className="px-3 py-2 align-middle whitespace-nowrap font-mono text-slate-600 text-[12px]">
+                        <td className="px-2.5 py-2 align-middle whitespace-nowrap font-mono text-slate-600 text-[max(0.75rem,11px)]">
                           {p.mrn}
                         </td>
-                        <td className="px-3 py-2 align-middle font-semibold text-slate-900">
+                        <td className="px-2.5 py-2 align-middle font-semibold text-slate-900">
                           <div className="whitespace-nowrap">{p.name}</div>
                           {!!p.age && (
                             <div className="text-[11px] font-normal text-slate-500">
@@ -744,7 +744,7 @@ function Dashboard() {
                           )}
                           <CodeStatusLine value={p.code} />
                         </td>
-                        <td className="px-3 py-2 align-middle text-slate-700 min-w-[180px] max-w-[220px]">
+                        <td className="px-2.5 py-2 align-middle text-slate-700 min-w-[9.75rem] max-w-[13.75rem]">
                           <div className="line-clamp-2" title={p.diagnosis}>
                             {p.diagnosis || "—"}
                           </div>
@@ -757,13 +757,13 @@ function Dashboard() {
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 align-middle font-mono tabular-nums text-[11.5px] text-slate-500 whitespace-nowrap">
+                        <td className="px-2.5 py-2 align-middle font-mono tabular-nums text-[11.5px] text-slate-500 whitespace-nowrap">
                           {formatDateTime(p.admittedAt)}
                         </td>
-                        <td className="px-3 py-2 align-middle">
+                        <td className="px-2.5 py-2 align-middle">
                           <LastVitals reading={reading} />
                         </td>
-                        <td className="min-w-[180px] px-3 py-2 align-middle">
+                        <td className="min-w-[9.75rem] px-2.5 py-2 align-middle">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <ClinicalAlerts
                               alerts={alertsFor(boardPatient(p))}
@@ -773,7 +773,7 @@ function Dashboard() {
                           </span>
                         </td>
                         <td
-                          className="px-3 py-2 align-middle text-[11.5px] text-slate-700 max-w-[200px]"
+                          className="px-2.5 py-2 align-middle text-[11.5px] text-slate-700 max-w-[12.5rem]"
                           data-testid="nursing-task-cell"
                         >
                           <div
@@ -787,7 +787,7 @@ function Dashboard() {
                             {tasks.length ? nursingTaskCell(tasks) : p.task}
                           </div>
                         </td>
-                        <td className="px-3 py-2 align-middle text-right pr-4">
+                        <td className="px-2.5 py-2 align-middle text-right pr-4">
                           <div className="inline-flex items-center gap-1.5">
                             <Link
                               to="/patient/$mrn"

@@ -89,7 +89,7 @@ export function WorkloadDialog({
         <button
           type="button"
           onClick={onClose}
-          className="h-9 rounded-md border border-border bg-card px-4 text-[13px] font-semibold hover:bg-muted"
+          className="h-9 rounded-md border border-border bg-card px-4 text-[max(0.8125rem,11px)] font-semibold hover:bg-muted"
         >
           Close
         </button>
@@ -112,13 +112,13 @@ export function WorkloadDialog({
                 Pending Labs · {labs.length}
               </div>
               {labs.length === 0 ? (
-                <div className="text-[13px] text-muted-foreground">None</div>
+                <div className="text-[max(0.8125rem,11px)] text-muted-foreground">None</div>
               ) : (
                 <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
                   {labs.map((l) => (
                     <li
                       key={l.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]"
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[max(0.8125rem,11px)]"
                     >
                       <span className="text-foreground">{l.test_type ?? "—"}</span>
                       <StatusBadge status="warning" label={sentence(l.status) || "—"} />
@@ -132,13 +132,13 @@ export function WorkloadDialog({
                 Pending Medications · {meds.length}
               </div>
               {meds.length === 0 ? (
-                <div className="text-[13px] text-muted-foreground">None</div>
+                <div className="text-[max(0.8125rem,11px)] text-muted-foreground">None</div>
               ) : (
                 <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
                   {meds.map((m) => (
                     <li
                       key={m.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]"
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[max(0.8125rem,11px)]"
                     >
                       <span className="text-foreground">
                         <span className="font-medium">{m.name ?? "—"}</span>

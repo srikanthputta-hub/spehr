@@ -448,7 +448,7 @@ function FinanceBoard() {
                   aria-label="Search invoices by MRN, name, invoice number or ICD-10 code"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 sm:w-80 md:text-[13px]"
+                  className="w-full pl-8 sm:w-80 md:text-[max(0.8125rem,11px)]"
                 />
               </div>
               <Button

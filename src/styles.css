@@ -12,6 +12,8 @@
 }
 
 @theme inline {
+  /* Never below 11 px, however compact the interface is. */
+  --text-xs: max(0.75rem, 11px);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -733,6 +735,21 @@ select:where(.bg-white, .bg-card, .bg-background):not([multiple], [size]) {
 @layer base {
   * {
     border-color: var(--color-border);
+  }
+  /*
+   * Everything is sized in rem, so this is the size of the whole desktop interface. A laptop whose system enlarges the
+   * picture has room for about 1280 px and gets the more compact step. A percentage keeps the browser's own zoom and
+   * text size working. Phones and paper are not touched.
+   */
+  @media screen and (min-width: 1024px) {
+    html {
+      font-size: 93.75%;
+    }
+  }
+  @media screen and (min-width: 1024px) and (max-width: 1535px) {
+    html {
+      font-size: 85%;
+    }
   }
   body {
     background-color: var(--color-background);

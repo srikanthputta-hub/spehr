@@ -26,11 +26,11 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
   );
   const Box = ({ title, children }: { title: string; children: React.ReactNode }) => (
     <section className="h-full overflow-hidden rounded-md border border-slate-300 bg-white">
-      <div className="flex items-center px-3 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[12px] font-semibold text-blue-900">
+      <div className="flex items-center px-3 py-1.5 border-b border-slate-300 bg-[#eef5ff] text-[max(0.75rem,11px)] font-semibold text-blue-900">
         <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block mr-1.5" />
         {title}
       </div>
-      <div className="px-3 py-2 text-[12px]">{children}</div>
+      <div className="px-3 py-2 text-[max(0.75rem,11px)]">{children}</div>
     </section>
   );
 
@@ -38,7 +38,7 @@ export function AdmissionCaseHistory({ patient }: { patient: PatientRecord }) {
     <div className="px-2 pb-2">
       <div className="overflow-hidden rounded-md border border-blue-300 bg-[#f5faff]">
         <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-1.5 border-b border-blue-300 bg-[#e6f1ff]">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-blue-900">
+          <div className="flex items-center gap-2 text-[max(0.8125rem,11px)] font-semibold text-blue-900">
             <FileText className="h-4 w-4" /> Admission Case History
           </div>
           <span className="text-[11px] font-mono text-blue-800">

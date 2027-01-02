@@ -236,7 +236,7 @@ export function PopulationHealth() {
                         setKeyword(s.display);
                         setSuggestOpen(false);
                       }}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-slate-50 border-b border-slate-100 last:border-0"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[max(0.75rem,11px)] hover:bg-slate-50 border-b border-slate-100 last:border-0"
                     >
                       <span className="truncate">
                         <span className="font-mono text-slate-500">{s.code}</span>
@@ -373,7 +373,7 @@ export function PopulationHealth() {
 
         {result && (
           <div className="border-t border-slate-100 pt-3 space-y-2">
-            <div className="flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-[max(0.8125rem,11px)]">
               <div>
                 <span className="text-slate-500">Cohort size:</span>{" "}
                 <span className="font-mono font-bold text-slate-900">{result.total}</span>

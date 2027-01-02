@@ -76,7 +76,7 @@ export function DataTable({
 }) {
   const line = "border-b border-nd-line px-2.5 py-1.5";
   const body: ReactNode = (
-    <table className="w-full text-[12.5px] tabular-nums">
+    <table className="w-full text-[max(0.78125rem,11px)] tabular-nums">
       <caption className="sr-only">{title}, as a table</caption>
       <thead>
         <tr>

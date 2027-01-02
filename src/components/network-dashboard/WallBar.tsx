@@ -131,10 +131,14 @@ export function WallBar({
         }
     const overflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
+    // The wall is read from across a room: full-size type, which wallZoom then enlarges.
+    const { fontSize } = document.documentElement.style;
+    document.documentElement.style.fontSize = "100%";
     exit.current?.focus({ preventScroll: true });
     return () => {
       for (const el of hidden) el.inert = false;
       document.documentElement.style.overflow = overflow;
+      document.documentElement.style.fontSize = fontSize;
     };
   }, [root]);
 
@@ -203,7 +207,7 @@ export function WallBar({
               setSeconds(Number(e.target.value));
               writeStored(INTERVAL_KEY, e.target.value);
             }}
-            className="h-8 rounded-md border border-nd-line bg-nd-card px-2 text-[12.5px] font-medium"
+            className="h-8 rounded-md border border-nd-line bg-nd-card px-2 text-[max(0.78125rem,11px)] font-medium"
           >
             {INTERVALS.map((s) => (
               <option key={s} value={s}>

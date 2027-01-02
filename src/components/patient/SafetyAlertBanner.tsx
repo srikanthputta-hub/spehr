@@ -69,7 +69,7 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
         : `Clinical Safety Alert — ${alert.kind}`;
 
   return (
-    <div className="flex items-start gap-2 rounded-md border border-critical bg-critical-soft px-3 py-2.5 text-[13px] text-foreground shadow-sm">
+    <div className="flex items-start gap-2 rounded-md border border-critical bg-critical-soft px-3 py-2.5 text-[max(0.8125rem,11px)] text-foreground shadow-sm">
       <AlertOctagon className="mt-0.5 h-4 w-4 flex-none text-critical animate-pulse" />
       <div className="min-w-0 flex-1">
         <span className={cn("text-[11px] uppercase tracking-wide", criticalText)}>
@@ -81,7 +81,7 @@ export default function SafetyAlertBanner({ mrn }: { mrn: string }) {
             const { names, rest } = parseValueSets(alert.family);
             return (
               <>
-                <div className="mt-0.5 text-[12px]">{rest}</div>
+                <div className="mt-0.5 text-[max(0.75rem,11px)]">{rest}</div>
                 {names.length > 0 && (
                   <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
                     <span className="font-semibold uppercase tracking-wider">

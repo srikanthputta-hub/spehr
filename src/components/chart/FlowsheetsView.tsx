@@ -27,7 +27,7 @@ export function FlowsheetsView() {
       ) : (
         <div className="overflow-x-auto print:overflow-visible">
           <table
-            className="w-full min-w-[640px] md:min-w-[860px] print:min-w-0 text-[12px]"
+            className="w-full min-w-[640px] md:min-w-[860px] print:min-w-0 text-[max(0.75rem,11px)]"
             data-testid="flowsheet"
           >
             <thead>

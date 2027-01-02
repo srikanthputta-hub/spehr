@@ -33,7 +33,7 @@ export function PreventiveScreeningList({ mrn }: { mrn: string }) {
   }, [mrn]);
   const { source, rows } = screeningRows(gaps);
   return (
-    <ul className="divide-y divide-border text-[12px]" data-source={source}>
+    <ul className="divide-y divide-border text-[max(0.75rem,11px)]" data-source={source}>
       {rows.map((r) => (
         <li key={r.label} className="px-3 py-2 flex justify-between gap-2" title={r.title}>
           <span>{r.label}</span>

@@ -209,7 +209,7 @@ export function OrderBasket({
               aria-selected={view === v}
               onClick={() => setView(v)}
               className={cn(
-                "-mb-px border-b-2 px-1 pb-1.5 text-[13px] font-semibold transition-colors",
+                "-mb-px border-b-2 px-1 pb-1.5 text-[max(0.8125rem,11px)] font-semibold transition-colors",
                 view === v
                   ? "border-navy-ink text-slate-900"
                   : "border-transparent text-slate-600 hover:text-slate-900",
@@ -252,7 +252,7 @@ export function OrderBasket({
           <Results results={results} signing={signing} onClear={() => clearResults(mrn)} />
           <OrderSearch inputRef={searchRef} favorites={favorites} onAdd={(h) => void add(h)} />
           {lines.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[13px] text-slate-600">
+            <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-[max(0.8125rem,11px)] text-slate-600">
               The basket is empty. Search above to add orders.
             </p>
           ) : (
@@ -260,7 +260,7 @@ export function OrderBasket({
               <section key={g.name} className="overflow-hidden rounded-lg border border-slate-200">
                 {g.name && (
                   <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5">
-                    <h3 className="min-w-0 truncate text-[12px] font-semibold text-slate-800">
+                    <h3 className="min-w-0 truncate text-[max(0.75rem,11px)] font-semibold text-slate-800">
                       {g.name}
                     </h3>
                     <span className="flex shrink-0 items-center gap-1.5">
@@ -327,7 +327,7 @@ export function OrderBasket({
           )}
         >
           <div
-            className="min-w-0 flex-1 basis-48 text-[12px] max-sm:basis-full text-slate-700"
+            className="min-w-0 flex-1 basis-48 text-[max(0.75rem,11px)] max-sm:basis-full text-slate-700"
             aria-live="polite"
           >
             {signing
@@ -395,13 +395,18 @@ function PatientFacts({ chart }: { chart: OrderChart | null }) {
         {facts.map(([label, value, alert]) => (
           <div key={label}>
             <dt className="text-[11px] font-medium text-slate-600">{label}</dt>
-            <dd className={cn("text-[13px]", alert ? "font-bold text-red-800" : "text-slate-900")}>
+            <dd
+              className={cn(
+                "text-[max(0.8125rem,11px)]",
+                alert ? "font-bold text-red-800" : "text-slate-900",
+              )}
+            >
               {value}
             </dd>
           </div>
         ))}
       </dl>
-      <div className="mt-2 border-t border-slate-200 pt-1.5 text-[12px]">
+      <div className="mt-2 border-t border-slate-200 pt-1.5 text-[max(0.75rem,11px)]">
         <span className="font-medium text-slate-600">Active safety alerts: </span>
         {!chart ? (
           "Not read"
@@ -435,7 +440,7 @@ function Results({
       className="overflow-hidden rounded-lg border border-slate-200"
     >
       <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
-        <h3 className="text-[12px] font-semibold text-slate-800">Signed just now</h3>
+        <h3 className="text-[max(0.75rem,11px)] font-semibold text-slate-800">Signed just now</h3>
         <button type="button" onClick={onClear} className={cn(btnCls, "h-7")}>
           Clear
         </button>
@@ -445,7 +450,7 @@ function Results({
           <li
             key={r.lineId}
             data-testid="sign-result"
-            className="flex items-start gap-2 px-3 py-1.5 text-[13px]"
+            className="flex items-start gap-2 px-3 py-1.5 text-[max(0.8125rem,11px)]"
           >
             <StatusBadge
               status={OUTCOME[r.outcome].tone}
@@ -454,7 +459,9 @@ function Results({
             />
             <span className="min-w-0">
               <b>{r.name}</b> <span className="text-slate-700">{r.detail}</span>
-              {r.message && <span className="block text-[12px] text-slate-800">{r.message}</span>}
+              {r.message && (
+                <span className="block text-[max(0.75rem,11px)] text-slate-800">{r.message}</span>
+              )}
             </span>
           </li>
         ))}

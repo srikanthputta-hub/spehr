@@ -188,7 +188,9 @@ export function DeskHome({
     </div>
   );
   const unread = (
-    <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">Could not be loaded.</p>
+    <p className="px-4 py-8 text-center text-[max(0.8125rem,11px)] text-muted-foreground">
+      Could not be loaded.
+    </p>
   );
   const n = (v: number | undefined) =>
     v ??

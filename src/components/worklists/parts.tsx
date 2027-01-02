@@ -107,7 +107,7 @@ export const THEAD = "border-b border-slate-300 bg-slate-100";
 export const TH =
   "whitespace-nowrap px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600 first:pl-4 last:pr-4 max-sm:px-1.5 max-sm:first:pl-3";
 export const TD =
-  "px-3 py-2 align-top text-[13px] first:pl-4 last:pr-4 max-sm:px-1.5 max-sm:first:pl-3";
+  "px-3 py-2 align-top text-[max(0.8125rem,11px)] first:pl-4 last:pr-4 max-sm:px-1.5 max-sm:first:pl-3";
 export const TABLE = "w-full sm:min-w-[640px]";
 /**
  * On a phone the last columns would be off the screen, and with them why a drug is held. There their content stands in

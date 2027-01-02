@@ -33,10 +33,10 @@ export function KpiCard({
           </span>
         )}
       </div>
-      <div className="mt-0.5 text-[21px] font-semibold leading-tight tracking-tight sm:text-[25px]">
+      <div className="mt-0.5 text-[1.3125rem] font-semibold leading-tight tracking-tight sm:text-[1.5625rem]">
         {value}
         {unit && (
-          <span className="ml-1.5 text-[13px] font-medium tracking-normal text-nd-ink-2">
+          <span className="ml-1.5 text-[max(0.8125rem,11px)] font-medium tracking-normal text-nd-ink-2">
             {unit}
           </span>
         )}

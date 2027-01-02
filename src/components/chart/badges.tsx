@@ -58,7 +58,7 @@ export function FlagText({ flag }: { flag: ResultFlag | null }) {
       {RESULT_FLAG_TEXT[flag]}
     </span>
   ) : (
-    <span className={cn("text-[12px]", warningText)}>{RESULT_FLAG_TEXT[flag]}</span>
+    <span className={cn("text-[max(0.75rem,11px)]", warningText)}>{RESULT_FLAG_TEXT[flag]}</span>
   );
 }
 

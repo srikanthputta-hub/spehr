@@ -111,7 +111,8 @@ export function AttentionView() {
 }
 
 function AttentionList({ packets, empty }: { packets: VsacPacket[]; empty: string }) {
-  if (packets.length === 0) return <p className="pb-3 pt-2 text-[13px] text-slate-500">{empty}</p>;
+  if (packets.length === 0)
+    return <p className="pb-3 pt-2 text-[max(0.8125rem,11px)] text-slate-500">{empty}</p>;
   return (
     <ul className="mt-2 divide-y divide-slate-200">
       {packets.map((p) => (

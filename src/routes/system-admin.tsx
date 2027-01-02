@@ -3674,7 +3674,7 @@ function FhirInteropTopLevel() {
           <select
             value={facility}
             onChange={(e) => setFacility(e.target.value)}
-            className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-800 transition hover:bg-slate-50"
+            className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[max(0.8125rem,11px)] font-medium text-slate-800 transition hover:bg-slate-50"
           >
             <option value="all">All Facilities</option>
             {FACILITIES.map((f) => (
@@ -5125,7 +5125,7 @@ function TaxonomyTree({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter codes…"
               aria-label="Filter codes"
-              className="h-9 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-base sm:w-64 md:text-[13px] outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
+              className="h-9 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-base sm:w-64 md:text-[max(0.8125rem,11px)] outline-none focus:border-teal focus:ring-2 focus:ring-teal/30"
             />
           </div>
         </div>
@@ -5187,7 +5187,7 @@ function TaxonomyTree({
                             ) : (
                               <ChevronRight className="h-3 w-3 text-slate-400 shrink-0" />
                             )}
-                            <span className="text-[12px] font-medium text-slate-700">
+                            <span className="text-[max(0.75rem,11px)] font-medium text-slate-700">
                               {cat.name}
                             </span>
                             <span className="ml-auto text-[11px] tabular-nums text-slate-500">
@@ -5206,7 +5206,7 @@ function TaxonomyTree({
                                     {leaf.code}
                                   </span>
                                   <span
-                                    className="min-w-0 truncate text-[12px] text-slate-700"
+                                    className="min-w-0 truncate text-[max(0.75rem,11px)] text-slate-700"
                                     title={leaf.display}
                                   >
                                     {leaf.display}
@@ -5809,7 +5809,7 @@ function MedicalDictionary({
               <select
                 value={facilityFilter}
                 onChange={(e) => setFacilityFilter(e.target.value)}
-                className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-800 transition hover:bg-slate-50"
+                className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[max(0.8125rem,11px)] font-medium text-slate-800 transition hover:bg-slate-50"
               >
                 <option value="all">All Facilities</option>
                 {FACILITIES.map((f) => (
@@ -5842,7 +5842,7 @@ function MedicalDictionary({
                 onChange={(e) => setActiveSystem(e.target.value)}
                 title="Code system to export"
                 aria-label="Code system to export"
-                className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-800 transition hover:bg-slate-50"
+                className="h-9 max-w-full cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-[max(0.8125rem,11px)] font-medium text-slate-800 transition hover:bg-slate-50"
               >
                 {CODE_SYSTEMS.map((s) => (
                   <option key={s} value={s}>
@@ -5907,7 +5907,7 @@ function MedicalDictionary({
               onClick={() => setSubtab(id)}
               title={label}
               aria-current={active ? "true" : undefined}
-              className={`flex items-center justify-center gap-2 min-h-10 px-3 py-2 text-[13px] sm:min-h-9 font-semibold rounded-lg transition cursor-pointer text-center ${
+              className={`flex items-center justify-center gap-2 min-h-10 px-3 py-2 text-[max(0.8125rem,11px)] sm:min-h-9 font-semibold rounded-lg transition cursor-pointer text-center ${
                 active
                   ? "bg-white text-navy-ink shadow-sm ring-1 ring-slate-200"
                   : "text-slate-600 hover:bg-white/60 hover:text-slate-900"

@@ -93,7 +93,7 @@ function PatientChart() {
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
-              className="mr-4 mt-4 h-9 rounded-md border border-border bg-card px-4 text-[13px] font-semibold hover:bg-muted"
+              className="mr-4 mt-4 h-9 rounded-md border border-border bg-card px-4 text-[max(0.8125rem,11px)] font-semibold hover:bg-muted"
             >
               Retry
             </button>
